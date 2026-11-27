@@ -198,21 +198,40 @@ fn build_editor_methods(
 		Arc::new(move || {
 			state.lock().unwrap().vp_ctrl.deactivate();
 			on_back();
+			#[cfg(not(target_os = "android"))]
 			tasks.push_window(|win| {
 				win.close();
 			});
+			#[cfg(target_os = "android")]
+			let _ = &tasks;
 		})
 	};
 
 	let do_play = {
 		let state = Arc::clone(&state);
+		let tasks = tasks.clone();
 		Arc::new(move || {
-			let (entry, opts) = {
-				let guard = state.lock().unwrap();
-				let opts = guard.launch_options.lock().unwrap().clone();
-				(guard.entry.clone(), opts)
-			};
-			projects::launch_scene(&entry, &opts);
+			#[cfg(not(target_os = "android"))]
+			{
+				let _ = &tasks;
+				let (entry, opts) = {
+					let guard = state.lock().unwrap();
+					let opts = guard.launch_options.lock().unwrap().clone();
+					(guard.entry.clone(), opts)
+				};
+				projects::launch_scene(&entry, &opts);
+			}
+			#[cfg(target_os = "android")]
+			{
+				let _ = &state;
+				tasks.push_tree(|tree| {
+					Toast::builder()
+						.title("Android Modu")
+						.message("Ayrı süreçte oynatma yalnızca masaüstünde desteklenir.")
+						.kind(ToastKind::Info)
+						.show(tree);
+				});
+			}
 		})
 	};
 

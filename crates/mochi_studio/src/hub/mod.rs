@@ -50,10 +50,11 @@ pub(crate) struct HubState {
 	pub search_query: String,
 	pub scene_cards: Vec<(ObjectID, SceneEntry)>,
 	pub cwd: PathBuf,
+	pub on_open_scene: Arc<dyn Fn(PathBuf) + Send + Sync>,
 }
 
 impl HubState {
-	pub fn new(cwd: PathBuf) -> Self {
+	pub fn new(cwd: PathBuf, on_open_scene: Arc<dyn Fn(PathBuf) + Send + Sync>) -> Self {
 		Self {
 			ids: None,
 			launch_options: Arc::new(Mutex::new(LaunchOptions::default())),
@@ -64,8 +65,19 @@ impl HubState {
 			search_query: String::new(),
 			scene_cards: Vec::new(),
 			cwd,
+			on_open_scene,
 		}
 	}
+}
+
+
+fn clear_tree_roots(tree: &mut UiTree) {
+	let roots = tree.roots.clone();
+	for root_id in roots {
+		tree.remove(root_id);
+	}
+	tree.needs_layout = true;
+	tree.needs_redraw = true;
 }
 
 
@@ -74,10 +86,12 @@ pub fn mount_welcome(
 	cwd: PathBuf,
 	theme: Theme,
 	tasks: &TaskQueue,
+	on_open_scene: Arc<dyn Fn(PathBuf) + Send + Sync>,
 ) -> Result<(), String> {
-	let state = Arc::new(Mutex::new(HubState::new(cwd)));
+	let state = Arc::new(Mutex::new(HubState::new(cwd, on_open_scene)));
 	let methods = build_method_table(Arc::clone(&state), tasks.clone());
 
+	clear_tree_roots(tree);
 	let qdl_scene = nimbus::qdl::load_into_tree(
 		include_str!("../../design/welcome.qdl"),
 		tree,
@@ -375,7 +389,7 @@ fn populate_scene_cards(
 	list_id: ObjectID,
 	entries: &[SceneEntry],
 	state: &Arc<Mutex<HubState>>,
-	tasks: &TaskQueue,
+	_tasks: &TaskQueue,
 ) -> Vec<(ObjectID, SceneEntry)> {
 	let mut cards = Vec::with_capacity(entries.len());
 
@@ -488,17 +502,14 @@ fn populate_scene_cards(
 		);
 
 		let edit_scene_path = entry.scene_path.clone();
-		let edit_tasks = tasks.clone();
+		let on_open_scene = Arc::clone(&state.lock().unwrap().on_open_scene);
 		tree.insert_child(
 			actions_row,
 			Button::builder()
 				.text("Editör")
 				.variant(ButtonVariant::Tonal)
 				.on_click(move || {
-					projects::launch_editor(&edit_scene_path);
-					edit_tasks.push_window(|win| {
-						win.close();
-					});
+					on_open_scene(edit_scene_path.clone());
 				})
 				.build(),
 		);
@@ -543,7 +554,7 @@ mod tests {
 			.parent()
 			.unwrap()
 			.to_path_buf();
-		let state = Arc::new(Mutex::new(HubState::new(workspace_root)));
+		let state = Arc::new(Mutex::new(HubState::new(workspace_root, Arc::new(|_| {}))));
 		let methods = build_method_table(Arc::clone(&state), tasks.clone());
 
 		let scene = nimbus::qdl::load_into_tree_with_registry(
