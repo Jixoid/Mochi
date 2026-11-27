@@ -304,6 +304,7 @@ impl AshSwapchain {
 			}
 		}
 
+		let composite_alpha = select_composite_alpha(caps.supported_composite_alpha);
 		let create_info = vk::SwapchainCreateInfoKHR::default()
 			.surface(surface)
 			.min_image_count(image_count)
@@ -314,7 +315,7 @@ impl AshSwapchain {
 			.image_usage(vk::ImageUsageFlags::COLOR_ATTACHMENT)
 			.image_sharing_mode(vk::SharingMode::EXCLUSIVE)
 			.pre_transform(caps.current_transform)
-			.composite_alpha(vk::CompositeAlphaFlagsKHR::OPAQUE)
+			.composite_alpha(composite_alpha)
 			.present_mode(present_mode)
 			.clipped(true);
 
@@ -634,6 +635,7 @@ impl RhiSwapchain<AshVulkanBackend> for AshSwapchain {
 			image_count = caps.max_image_count;
 		}
 
+		let composite_alpha = select_composite_alpha(caps.supported_composite_alpha);
 		let create_info = vk::SwapchainCreateInfoKHR::default()
 			.surface(inner.surface)
 			.min_image_count(image_count)
@@ -644,7 +646,7 @@ impl RhiSwapchain<AshVulkanBackend> for AshSwapchain {
 			.image_usage(vk::ImageUsageFlags::COLOR_ATTACHMENT)
 			.image_sharing_mode(vk::SharingMode::EXCLUSIVE)
 			.pre_transform(caps.current_transform)
-			.composite_alpha(vk::CompositeAlphaFlagsKHR::OPAQUE)
+			.composite_alpha(composite_alpha)
 			.present_mode(inner.present_mode)
 			.clipped(true)
 			.old_swapchain(old_swapchain);
@@ -757,4 +759,18 @@ impl RhiSwapchain<AshVulkanBackend> for AshSwapchain {
 	fn vsync(&self) -> bool {
 		self.inner.lock().unwrap().vsync
 	}
+}
+
+fn select_composite_alpha(supported: vk::CompositeAlphaFlagsKHR) -> vk::CompositeAlphaFlagsKHR {
+	for flag in [
+		vk::CompositeAlphaFlagsKHR::OPAQUE,
+		vk::CompositeAlphaFlagsKHR::INHERIT,
+		vk::CompositeAlphaFlagsKHR::PRE_MULTIPLIED,
+		vk::CompositeAlphaFlagsKHR::POST_MULTIPLIED,
+	] {
+		if supported.contains(flag) {
+			return flag;
+		}
+	}
+	vk::CompositeAlphaFlagsKHR::OPAQUE
 }

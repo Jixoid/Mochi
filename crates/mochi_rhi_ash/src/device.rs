@@ -208,6 +208,11 @@ impl AshDevice {
 			extension_names.push(ash::khr::win32_surface::NAME.as_ptr());
 		}
 
+		#[cfg(target_os = "android")]
+		{
+			extension_names.push(ash::khr::android_surface::NAME.as_ptr());
+		}
+
 		let supported_inst_exts = unsafe {
 			entry
 				.enumerate_instance_extension_properties(None)
@@ -389,26 +394,39 @@ impl AshDevice {
 			}
 		}
 
+		let mut sup_f12 = vk::PhysicalDeviceVulkan12Features::default();
+		let mut sup_f13 = vk::PhysicalDeviceVulkan13Features::default();
+		let mut sup_f2 = vk::PhysicalDeviceFeatures2::default()
+			.push_next(&mut sup_f12)
+			.push_next(&mut sup_f13);
+		unsafe {
+			instance.get_physical_device_features2(physical_device, &mut sup_f2);
+		}
+		let sup_f10 = sup_f2.features;
+
 		let mut features12 = vk::PhysicalDeviceVulkan12Features::default()
-			.buffer_device_address(true)
-			.descriptor_indexing(true)
-			.shader_sampled_image_array_non_uniform_indexing(true)
-			.descriptor_binding_partially_bound(true)
-			.descriptor_binding_variable_descriptor_count(true)
-			.descriptor_binding_sampled_image_update_after_bind(true)
-			.runtime_descriptor_array(true)
-			.scalar_block_layout(true);
+			.buffer_device_address(sup_f12.buffer_device_address == vk::TRUE)
+			.descriptor_indexing(sup_f12.descriptor_indexing == vk::TRUE)
+			.shader_sampled_image_array_non_uniform_indexing(
+				sup_f12.shader_sampled_image_array_non_uniform_indexing == vk::TRUE,
+			)
+			.descriptor_binding_partially_bound(
+				sup_f12.descriptor_binding_partially_bound == vk::TRUE,
+			)
+			.descriptor_binding_sampled_image_update_after_bind(
+				sup_f12.descriptor_binding_sampled_image_update_after_bind == vk::TRUE,
+			)
+			.runtime_descriptor_array(sup_f12.runtime_descriptor_array == vk::TRUE)
+			.scalar_block_layout(sup_f12.scalar_block_layout == vk::TRUE);
 
 		let mut features13 = vk::PhysicalDeviceVulkan13Features::default()
-			.dynamic_rendering(true)
-			.synchronization2(true)
-			.shader_demote_to_helper_invocation(true);
+			.dynamic_rendering(sup_f13.dynamic_rendering == vk::TRUE)
+			.synchronization2(sup_f13.synchronization2 == vk::TRUE);
 
 		let features = vk::PhysicalDeviceFeatures::default()
-			.sampler_anisotropy(true)
-			.fill_mode_non_solid(true)
-			.shader_int64(true)
-			.depth_clamp(true);
+			.sampler_anisotropy(sup_f10.sampler_anisotropy == vk::TRUE)
+			.shader_int64(sup_f10.shader_int64 == vk::TRUE)
+			.depth_clamp(sup_f10.depth_clamp == vk::TRUE);
 
 		let device_create_info = vk::DeviceCreateInfo::default()
 			.queue_create_infos(&queue_create_infos)
