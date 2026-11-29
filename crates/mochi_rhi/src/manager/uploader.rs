@@ -51,11 +51,19 @@ pub struct UploadImage2Builder<'a> {
 	pub dest: &'a mut dyn Image2,
 	pub time: Option<TransferTime>,
 	pub src: &'a [u8],
+	pub mip_level: Option<u32>,
+	pub array_layer: Option<u32>,
 }
 
 impl<'a> UploadImage2Builder<'a> {
 	pub fn new(dest: &'a mut dyn Image2, src: &'a [u8]) -> Self {
-		Self { dest, time: None, src }
+		Self {
+			dest,
+			time: None,
+			src,
+			mip_level: None,
+			array_layer: None,
+		}
 	}
 
 	pub fn upload(self, uploader: &dyn Uploader) {
@@ -66,6 +74,18 @@ impl<'a> UploadImage2Builder<'a> {
 	pub fn time(mut self, time: TransferTime) -> Self {
 		debug_assert_matches!(self.time, None);
 		self.time = Some(time);
+		self
+	}
+
+	pub fn mip_level(mut self, mip_level: u32) -> Self {
+		debug_assert_matches!(self.mip_level, None);
+		self.mip_level = Some(mip_level);
+		self
+	}
+
+	pub fn array_layer(mut self, array_layer: u32) -> Self {
+		debug_assert_matches!(self.array_layer, None);
+		self.array_layer = Some(array_layer);
 		self
 	}
 }

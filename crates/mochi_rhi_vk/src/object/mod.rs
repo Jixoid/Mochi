@@ -12,10 +12,12 @@
 
 mod buffer;
 mod image;
+mod query;
 mod sampler;
 mod view;
 
 pub use buffer::*;
 pub use image::*;
+pub use query::*;
 pub use view::*;
 pub use sampler::*;

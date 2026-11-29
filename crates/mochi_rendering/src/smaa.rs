@@ -12,8 +12,7 @@
 
 use std::sync::Arc;
 use mochi_rhi::{
-	self as rhi, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
-	Sampler2Builder, ShaderBuilder, ShaderStage, TransferTime, UploadImage2Builder, View2Builder, VT,
+	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, Sampler2Builder, ShaderBuilder, ShaderStage, TransferTime, UploadImage2Builder, VT, View2Builder,
 };
 use mochi_except::*;
 
@@ -78,6 +77,11 @@ pub struct SmaaResolvePushConstants {
 	pub velocity_tex_id: u32,
 	pub has_history: u32,
 }
+
+unsafe impl rhi::NoUninit for SmaaEdgePushConstants {}
+unsafe impl rhi::NoUninit for SmaaBlendPushConstants {}
+unsafe impl rhi::NoUninit for SmaaNeighborPushConstants {}
+unsafe impl rhi::NoUninit for SmaaResolvePushConstants {}
 
 pub struct SmaaTargets {
 	pub width: u32,
@@ -204,9 +208,7 @@ impl SmaaManager {
 		let edge_pipeline = PipelineGraphicsBuilder::new(edge_layout.as_ref(), vec![edge_vert.as_ref(), edge_frag.as_ref()])
 			.polygon_mode(rhi::PolygonMode::Fill)
 			.topology(rhi::PrimitiveTopology::TriangleList)
-			.color_format(Format::V2Norm8U)
-			.depth(Format::Undefined, false)
-			.blend(false)
+			.color_targets(&[rhi::ColorTargetState::new(Format::V2Norm8U, BlendState::DISABLED)])
 			.samples(rhi::MsaaSamples::Off)
 			.build(pipemng)
 			.expect("Failed to create SMAA edge pipeline");
@@ -232,9 +234,7 @@ impl SmaaManager {
 		let blend_pipeline = PipelineGraphicsBuilder::new(blend_layout.as_ref(), vec![blend_vert.as_ref(), blend_frag.as_ref()])
 			.polygon_mode(rhi::PolygonMode::Fill)
 			.topology(rhi::PrimitiveTopology::TriangleList)
-			.color_format(Format::V4Norm8U)
-			.depth(Format::Undefined, false)
-			.blend(false)
+			.color_targets(&[rhi::ColorTargetState::new(Format::V4Norm8U, BlendState::DISABLED)])
 			.samples(rhi::MsaaSamples::Off)
 			.build(pipemng)
 			.expect("Failed to create SMAA blend pipeline");
@@ -260,9 +260,7 @@ impl SmaaManager {
 		let neighbor_pipeline = PipelineGraphicsBuilder::new(neighbor_layout.as_ref(), vec![neighbor_vert.as_ref(), neighbor_frag.as_ref()])
 			.polygon_mode(rhi::PolygonMode::Fill)
 			.topology(rhi::PrimitiveTopology::TriangleList)
-			.color_format(swapchain_color_format)
-			.depth(Format::Undefined, false)
-			.blend(false)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 			.samples(rhi::MsaaSamples::Off)
 			.build(pipemng)
 			.expect("Failed to create SMAA neighbor pipeline");
@@ -288,9 +286,7 @@ impl SmaaManager {
 		)
 		.polygon_mode(rhi::PolygonMode::Fill)
 		.topology(rhi::PrimitiveTopology::TriangleList)
-		.color_format(swapchain_color_format)
-		.depth(Format::Undefined, false)
-		.blend(false)
+		.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 		.samples(rhi::MsaaSamples::Off)
 		.build(pipemng)
 		.expect("Failed to create SMAA neighbor reproject pipeline");
@@ -316,9 +312,7 @@ impl SmaaManager {
 		let resolve_pipeline = PipelineGraphicsBuilder::new(resolve_layout.as_ref(), vec![resolve_vert.as_ref(), resolve_frag.as_ref()])
 			.polygon_mode(rhi::PolygonMode::Fill)
 			.topology(rhi::PrimitiveTopology::TriangleList)
-			.color_format(swapchain_color_format)
-			.depth(Format::Undefined, false)
-			.blend(false)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 			.samples(rhi::MsaaSamples::Off)
 			.build(pipemng)
 			.expect("Failed to create SMAA resolve pipeline");

@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use mochi_asset::{DirectionalLightDesc, PointLightDesc, SceneAsset, SpotLightDesc, TransformDesc};
 use mochi_core::GpuContext;
-use mochi_except::{mochi_error, mochi_verb};
+use mochi_except::mochi_error;
 use mochi_math::{Quat, Rad, Transform, Vec3, Vec4};
 use mochi_rendering::RenderingSystem;
 use mochi_rhi::{
@@ -397,7 +397,6 @@ impl StudioViewportBridge {
 						mochi_error!("Imported image transition failed: {e}");
 					}
 					let tex_id = imported.texture_id();
-					mochi_verb!("External viewport texture imported ({width}x{height}, tex_id={tex_id})");
 					self.imported = Some(imported);
 
 					if let Some(vp_id) = viewport_id

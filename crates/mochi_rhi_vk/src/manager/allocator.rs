@@ -16,12 +16,13 @@ use gpu_allocator::vulkan::{AllocationCreateDesc, AllocationScheme, Allocator as
 
 use mochi_rhi::{
 	AllocationCreate, AllocationLocation, Allocator, AllocatorStatisticsHelper, Buffer, BufferBuilder, BufferUsage, Format, Image2,
-	Image2Builder, ImageTiling, ImageUsage, MsaaSamples, RhiError, RhiResult, Sampler2, Sampler2Builder, SamplerAddressMode, View2,
-	View2Builder,
+	Image2Builder, ImageTiling, ImageUsage, MsaaSamples, RhiError, RhiResult, Sampler2, Sampler2Builder, SamplerAddressMode,
+	SamplerMipmapMode, View2, View2Builder,
 };
 
 use crate::convert::{
-	to_vk_address_mode, to_vk_buffer_usage, to_vk_filter, to_vk_format, to_vk_image_tiling, to_vk_image_usage, to_vk_sample_count,
+	to_vk_address_mode, to_vk_border_color, to_vk_buffer_usage, to_vk_compare_op, to_vk_filter, to_vk_format, to_vk_image_aspect,
+	to_vk_image_create_flags, to_vk_image_tiling, to_vk_image_usage, to_vk_mipmap_mode, to_vk_sample_count, to_vk_view2_type,
 };
 use crate::manager::DeviceCompat;
 use crate::object::{VkBuffer, VkImage2, VkSampler2, VkView2};
@@ -143,6 +144,10 @@ impl Allocator for VkAllocator {
 		let vk_tiling = to_vk_image_tiling(tiling);
 		let vk_samples = to_vk_sample_count(samples);
 
+		let mip_levels = desc.mip_levels.unwrap_or(1).max(1);
+		let array_layers = desc.array_layers.unwrap_or(1).max(1);
+		let vk_flags = to_vk_image_create_flags(desc.flags);
+
 		let extent = vk::Extent3D {
 			width: desc.width,
 			height: desc.height,
@@ -150,11 +155,12 @@ impl Allocator for VkAllocator {
 		};
 
 		let image_info = vk::ImageCreateInfo::default()
+			.flags(vk_flags)
 			.image_type(vk::ImageType::TYPE_2D)
 			.format(vk_format)
 			.extent(extent)
-			.mip_levels(1)
-			.array_layers(1)
+			.mip_levels(mip_levels)
+			.array_layers(array_layers)
 			.samples(vk_samples)
 			.tiling(vk_tiling)
 			.usage(vk_usage)
@@ -205,31 +211,52 @@ impl Allocator for VkAllocator {
 			desc.width,
 			desc.height,
 			desc.format,
+			mip_levels,
+			array_layers,
+			samples,
 		)))
 	}
 
 	fn try_alloc_sampler2(&self, desc: Sampler2Builder) -> RhiResult<Box<dyn Sampler2>> {
 		let is_clamp_to_border = desc.address_mode[0] == SamplerAddressMode::ClampToBorder;
-		let anisotropy = self.compat.caps.has_sampler_anisotropy && !is_clamp_to_border;
-		let border_color = if is_clamp_to_border {
-			vk::BorderColor::FLOAT_OPAQUE_WHITE
-		} else {
-			vk::BorderColor::INT_OPAQUE_BLACK
+		let (anisotropy_enable, max_anisotropy) = match desc.anisotropy {
+			Some(val) if self.compat.caps.has_sampler_anisotropy => (true, val.max(1.0)),
+			Some(_) => (false, 1.0),
+			None => {
+				let enable = self.compat.caps.has_sampler_anisotropy && !is_clamp_to_border;
+				(enable, if enable { 16.0 } else { 1.0 })
+			}
+		};
+
+		let border_color = desc.border_color.map(to_vk_border_color).unwrap_or_else(|| {
+			if is_clamp_to_border {
+				vk::BorderColor::FLOAT_OPAQUE_WHITE
+			} else {
+				vk::BorderColor::INT_OPAQUE_BLACK
+			}
+		});
+
+		let max_lod = match desc.max_lod {
+			Some(v) if v != f32::MAX => v,
+			_ => vk::LOD_CLAMP_NONE,
 		};
 
 		let sampler_info = vk::SamplerCreateInfo::default()
 			.mag_filter(to_vk_filter(desc.mag_filter))
 			.min_filter(to_vk_filter(desc.min_filter))
+			.mipmap_mode(to_vk_mipmap_mode(desc.mipmap_mode.unwrap_or(SamplerMipmapMode::Linear)))
 			.address_mode_u(to_vk_address_mode(desc.address_mode[0]))
 			.address_mode_v(to_vk_address_mode(desc.address_mode[1]))
 			.address_mode_w(to_vk_address_mode(desc.address_mode[2]))
-			.anisotropy_enable(anisotropy)
-			.max_anisotropy(if anisotropy { 16.0 } else { 1.0 })
+			.mip_lod_bias(desc.mip_lod_bias.unwrap_or(0.0))
+			.anisotropy_enable(anisotropy_enable)
+			.max_anisotropy(max_anisotropy)
+			.compare_enable(desc.compare_op.is_some())
+			.compare_op(desc.compare_op.map(to_vk_compare_op).unwrap_or(vk::CompareOp::ALWAYS))
+			.min_lod(desc.min_lod.unwrap_or(0.0))
+			.max_lod(max_lod)
 			.border_color(border_color)
-			.unnormalized_coordinates(false)
-			.compare_enable(false)
-			.compare_op(vk::CompareOp::ALWAYS)
-			.mipmap_mode(vk::SamplerMipmapMode::LINEAR);
+			.unnormalized_coordinates(false);
 
 		let sampler = unsafe {
 			self
@@ -248,27 +275,29 @@ impl Allocator for VkAllocator {
 			.downcast_ref::<VkImage2>()
 			.ok_or_else(|| RhiError::ResourceCreation("Invalid Image2 backend type".into()))?;
 
-		let is_depth = matches!(
-			desc.format,
-			Format::Depth32f | Format::Depth24Stencil8 | Format::Depth16 | Format::Depth32fStencil8
-		);
+		let aspect_mask = desc.aspect.map(to_vk_image_aspect).unwrap_or_else(|| {
+			let is_depth = matches!(
+				desc.format,
+				Format::Depth32f | Format::Depth24Stencil8 | Format::Depth16 | Format::Depth32fStencil8
+			);
+			if is_depth {
+				vk::ImageAspectFlags::DEPTH
+			} else {
+				vk::ImageAspectFlags::COLOR
+			}
+		});
 
-		let aspect_mask = if is_depth {
-			vk::ImageAspectFlags::DEPTH
-		} else {
-			vk::ImageAspectFlags::COLOR
-		};
-
+		let range = desc.range.unwrap_or_default();
 		let view_info = vk::ImageViewCreateInfo::default()
 			.image(vk_image.handle())
-			.view_type(vk::ImageViewType::TYPE_2D)
+			.view_type(to_vk_view2_type(desc.view_type.unwrap_or_default()))
 			.format(to_vk_format(desc.format))
 			.subresource_range(vk::ImageSubresourceRange {
 				aspect_mask,
-				base_mip_level: 0,
-				level_count: 1,
-				base_array_layer: 0,
-				layer_count: 1,
+				base_mip_level: range.base_mip_level,
+				level_count: range.level_count.unwrap_or(vk::REMAINING_MIP_LEVELS),
+				base_array_layer: range.base_array_layer,
+				layer_count: range.layer_count.unwrap_or(vk::REMAINING_ARRAY_LAYERS),
 			});
 
 		let view = unsafe {

@@ -44,13 +44,21 @@ pub trait RecordGraphics {
 	// Draw
 	fn draw(&mut self, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32);
 	fn draw_indexed(&mut self, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32);
+	fn draw_indirect(&mut self, buffer: &dyn Buffer, offset: u64, draw_count: u32, stride: u32);
+	fn draw_indexed_indirect(&mut self, buffer: &dyn Buffer, offset: u64, draw_count: u32, stride: u32);
+	fn draw_indexed_indirect_count(
+		&mut self,
+		buffer: &dyn Buffer,
+		offset: u64,
+		count_buffer: &dyn Buffer,
+		count_offset: u64,
+		max_draw_count: u32,
+		stride: u32,
+	);
 }
 
 impl dyn RecordGraphics + '_ {
-	pub fn push_constant<T: Copy>(&mut self, stage: ShaderStage, offset: u32, value: &T) {
-		let size = std::mem::size_of::<T>();
-		let ptr = value as *const T as *const u8;
-		let slice = unsafe { std::slice::from_raw_parts(ptr, size) };
-		self.push_constant_bytes(stage, offset, slice);
+	pub fn push_constant<T: bytemuck::NoUninit>(&mut self, stage: ShaderStage, offset: u32, value: &T) {
+		self.push_constant_bytes(stage, offset, bytemuck::bytes_of(value));
 	}
 }

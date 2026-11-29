@@ -109,6 +109,10 @@ impl Uploader for VkUploader {
 		}
 
 		let (width, height) = desc.dest.extent();
+		let mip_level = desc.mip_level.unwrap_or(0);
+		let array_layer = desc.array_layer.unwrap_or(0);
+		let mip_w = (width >> mip_level).max(1);
+		let mip_h = (height >> mip_level).max(1);
 		let dst_img = (*desc.dest)
 			.as_any()
 			.downcast_ref::<VkImage2>()
@@ -149,9 +153,9 @@ impl Uploader for VkUploader {
 			.image(dst_img.handle())
 			.subresource_range(vk::ImageSubresourceRange {
 				aspect_mask: vk::ImageAspectFlags::COLOR,
-				base_mip_level: 0,
+				base_mip_level: mip_level,
 				level_count: 1,
-				base_array_layer: 0,
+				base_array_layer: array_layer,
 				layer_count: 1,
 			});
 
@@ -170,12 +174,16 @@ impl Uploader for VkUploader {
 			.buffer_image_height(0)
 			.image_subresource(vk::ImageSubresourceLayers {
 				aspect_mask: vk::ImageAspectFlags::COLOR,
-				mip_level: 0,
-				base_array_layer: 0,
+				mip_level,
+				base_array_layer: array_layer,
 				layer_count: 1,
 			})
 			.image_offset(vk::Offset3D { x: 0, y: 0, z: 0 })
-			.image_extent(vk::Extent3D { width, height, depth: 1 });
+			.image_extent(vk::Extent3D {
+				width: mip_w,
+				height: mip_h,
+				depth: 1,
+			});
 
 		unsafe {
 			self.device.cmd_copy_buffer_to_image(
@@ -197,9 +205,9 @@ impl Uploader for VkUploader {
 			.image(dst_img.handle())
 			.subresource_range(vk::ImageSubresourceRange {
 				aspect_mask: vk::ImageAspectFlags::COLOR,
-				base_mip_level: 0,
+				base_mip_level: mip_level,
 				level_count: 1,
-				base_array_layer: 0,
+				base_array_layer: array_layer,
 				layer_count: 1,
 			});
 

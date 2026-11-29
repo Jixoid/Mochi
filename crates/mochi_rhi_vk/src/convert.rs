@@ -13,8 +13,9 @@
 use ash::vk;
 
 use mochi_rhi::{
-	BufferUsage, CullMode, Format, ImageTiling, ImageUsage, IndexType, MsaaSamples, PolygonMode, PrimitiveTopology, SamplerAddressMode,
-	SamplerFilter, ShaderStage,
+	AccessFlags, BlendFactor, BlendOp, BorderColor, BufferUsage, ColorWriteMask, CompareOp, CullMode, Format, FrontFace, ImageAspect,
+	ImageCreateFlags, ImageLayout, ImageTiling, ImageUsage, IndexType, LoadOp, MsaaSamples, PipelineStage, PolygonMode, PrimitiveTopology,
+	SamplerAddressMode, SamplerFilter, SamplerMipmapMode, ShaderStage, StencilOp, StencilOpState, StoreOp, View2Type,
 };
 
 
@@ -428,6 +429,325 @@ pub fn to_vk_sample_count(samples: MsaaSamples) -> vk::SampleCountFlags {
 		MsaaSamples::X4 => vk::SampleCountFlags::TYPE_4,
 		MsaaSamples::X8 => vk::SampleCountFlags::TYPE_8,
 		_ => vk::SampleCountFlags::TYPE_1,
+	}
+}
+
+#[inline]
+pub fn to_vk_load_op(op: LoadOp) -> vk::AttachmentLoadOp {
+	match op {
+		LoadOp::Load => vk::AttachmentLoadOp::LOAD,
+		LoadOp::Clear => vk::AttachmentLoadOp::CLEAR,
+		LoadOp::DontCare => vk::AttachmentLoadOp::DONT_CARE,
+	}
+}
+
+#[inline]
+pub fn to_vk_store_op(op: StoreOp) -> vk::AttachmentStoreOp {
+	match op {
+		StoreOp::Store => vk::AttachmentStoreOp::STORE,
+		StoreOp::DontCare => vk::AttachmentStoreOp::DONT_CARE,
+	}
+}
+
+#[inline]
+pub fn to_vk_compare_op(op: CompareOp) -> vk::CompareOp {
+	match op {
+		CompareOp::Never => vk::CompareOp::NEVER,
+		CompareOp::Less => vk::CompareOp::LESS,
+		CompareOp::Equal => vk::CompareOp::EQUAL,
+		CompareOp::LessOrEqual => vk::CompareOp::LESS_OR_EQUAL,
+		CompareOp::Greater => vk::CompareOp::GREATER,
+		CompareOp::GreaterOrEqual => vk::CompareOp::GREATER_OR_EQUAL,
+		CompareOp::NotEqual => vk::CompareOp::NOT_EQUAL,
+		CompareOp::Always => vk::CompareOp::ALWAYS,
+	}
+}
+
+#[inline]
+pub fn to_vk_front_face(face: FrontFace) -> vk::FrontFace {
+	match face {
+		FrontFace::CounterClockwise => vk::FrontFace::COUNTER_CLOCKWISE,
+		FrontFace::Clockwise => vk::FrontFace::CLOCKWISE,
+	}
+}
+
+#[inline]
+pub fn to_vk_blend_factor(f: BlendFactor) -> vk::BlendFactor {
+	match f {
+		BlendFactor::Zero => vk::BlendFactor::ZERO,
+		BlendFactor::One => vk::BlendFactor::ONE,
+		BlendFactor::SrcAlpha => vk::BlendFactor::SRC_ALPHA,
+		BlendFactor::OneMinusSrcAlpha => vk::BlendFactor::ONE_MINUS_SRC_ALPHA,
+		BlendFactor::DstAlpha => vk::BlendFactor::DST_ALPHA,
+		BlendFactor::OneMinusDstAlpha => vk::BlendFactor::ONE_MINUS_DST_ALPHA,
+		BlendFactor::SrcColor => vk::BlendFactor::SRC_COLOR,
+		BlendFactor::OneMinusSrcColor => vk::BlendFactor::ONE_MINUS_SRC_COLOR,
+	}
+}
+
+#[inline]
+pub fn to_vk_blend_op(op: BlendOp) -> vk::BlendOp {
+	match op {
+		BlendOp::Add => vk::BlendOp::ADD,
+		BlendOp::Subtract => vk::BlendOp::SUBTRACT,
+		BlendOp::ReverseSubtract => vk::BlendOp::REVERSE_SUBTRACT,
+		BlendOp::Min => vk::BlendOp::MIN,
+		BlendOp::Max => vk::BlendOp::MAX,
+	}
+}
+
+#[inline]
+pub fn to_vk_color_write_mask(mask: ColorWriteMask) -> vk::ColorComponentFlags {
+	let mut flags = vk::ColorComponentFlags::empty();
+	if mask.contains(ColorWriteMask::R) {
+		flags |= vk::ColorComponentFlags::R;
+	}
+	if mask.contains(ColorWriteMask::G) {
+		flags |= vk::ColorComponentFlags::G;
+	}
+	if mask.contains(ColorWriteMask::B) {
+		flags |= vk::ColorComponentFlags::B;
+	}
+	if mask.contains(ColorWriteMask::A) {
+		flags |= vk::ColorComponentFlags::A;
+	}
+	flags
+}
+
+#[inline]
+pub fn to_vk_stencil_op(op: StencilOp) -> vk::StencilOp {
+	match op {
+		StencilOp::Keep => vk::StencilOp::KEEP,
+		StencilOp::Zero => vk::StencilOp::ZERO,
+		StencilOp::Replace => vk::StencilOp::REPLACE,
+		StencilOp::IncrementAndClamp => vk::StencilOp::INCREMENT_AND_CLAMP,
+		StencilOp::DecrementAndClamp => vk::StencilOp::DECREMENT_AND_CLAMP,
+		StencilOp::Invert => vk::StencilOp::INVERT,
+		StencilOp::IncrementAndWrap => vk::StencilOp::INCREMENT_AND_WRAP,
+		StencilOp::DecrementAndWrap => vk::StencilOp::DECREMENT_AND_WRAP,
+	}
+}
+
+#[inline]
+pub fn to_vk_stencil_op_state(state: StencilOpState) -> vk::StencilOpState {
+	vk::StencilOpState::default()
+		.fail_op(to_vk_stencil_op(state.fail_op))
+		.pass_op(to_vk_stencil_op(state.pass_op))
+		.depth_fail_op(to_vk_stencil_op(state.depth_fail_op))
+		.compare_op(to_vk_compare_op(state.compare_op))
+		.compare_mask(state.compare_mask)
+		.write_mask(state.write_mask)
+		.reference(state.reference)
+}
+
+#[inline]
+pub fn to_vk_image_create_flags(flags: ImageCreateFlags) -> vk::ImageCreateFlags {
+	let mut res = vk::ImageCreateFlags::empty();
+	if flags.contains(ImageCreateFlags::CubeCompatible) {
+		res |= vk::ImageCreateFlags::CUBE_COMPATIBLE;
+	}
+	if flags.contains(ImageCreateFlags::MutableFormat) {
+		res |= vk::ImageCreateFlags::MUTABLE_FORMAT;
+	}
+	res
+}
+
+#[inline]
+pub fn to_vk_image_aspect(aspect: ImageAspect) -> vk::ImageAspectFlags {
+	let mut res = vk::ImageAspectFlags::empty();
+	if aspect.contains(ImageAspect::Color) {
+		res |= vk::ImageAspectFlags::COLOR;
+	}
+	if aspect.contains(ImageAspect::Depth) {
+		res |= vk::ImageAspectFlags::DEPTH;
+	}
+	if aspect.contains(ImageAspect::Stencil) {
+		res |= vk::ImageAspectFlags::STENCIL;
+	}
+	res
+}
+
+#[inline]
+pub fn to_vk_view2_type(vt: View2Type) -> vk::ImageViewType {
+	match vt {
+		View2Type::D2 => vk::ImageViewType::TYPE_2D,
+		View2Type::D2Array => vk::ImageViewType::TYPE_2D_ARRAY,
+		View2Type::Cube => vk::ImageViewType::CUBE,
+		View2Type::CubeArray => vk::ImageViewType::CUBE_ARRAY,
+	}
+}
+
+#[inline]
+pub fn to_vk_mipmap_mode(mode: SamplerMipmapMode) -> vk::SamplerMipmapMode {
+	match mode {
+		SamplerMipmapMode::Nearest => vk::SamplerMipmapMode::NEAREST,
+		SamplerMipmapMode::Linear => vk::SamplerMipmapMode::LINEAR,
+	}
+}
+
+#[inline]
+pub fn to_vk_border_color(color: BorderColor) -> vk::BorderColor {
+	match color {
+		BorderColor::FloatTransparentBlack => vk::BorderColor::FLOAT_TRANSPARENT_BLACK,
+		BorderColor::FloatOpaqueBlack => vk::BorderColor::FLOAT_OPAQUE_BLACK,
+		BorderColor::FloatOpaqueWhite => vk::BorderColor::FLOAT_OPAQUE_WHITE,
+		BorderColor::IntTransparentBlack => vk::BorderColor::INT_TRANSPARENT_BLACK,
+		BorderColor::IntOpaqueBlack => vk::BorderColor::INT_OPAQUE_BLACK,
+		BorderColor::IntOpaqueWhite => vk::BorderColor::INT_OPAQUE_WHITE,
+	}
+}
+
+#[inline]
+pub fn to_vk_pipeline_stage(stage: PipelineStage) -> vk::PipelineStageFlags2 {
+	let mut res = vk::PipelineStageFlags2::empty();
+	if stage.contains(PipelineStage::TopOfPipe) {
+		res |= vk::PipelineStageFlags2::TOP_OF_PIPE;
+	}
+	if stage.contains(PipelineStage::DrawIndirect) {
+		res |= vk::PipelineStageFlags2::DRAW_INDIRECT;
+	}
+	if stage.contains(PipelineStage::VertexInput) {
+		res |= vk::PipelineStageFlags2::VERTEX_INPUT;
+	}
+	if stage.contains(PipelineStage::VertexShader) {
+		res |= vk::PipelineStageFlags2::VERTEX_SHADER;
+	}
+	if stage.contains(PipelineStage::FragmentShader) {
+		res |= vk::PipelineStageFlags2::FRAGMENT_SHADER;
+	}
+	if stage.contains(PipelineStage::EarlyFragmentTests) {
+		res |= vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS;
+	}
+	if stage.contains(PipelineStage::LateFragmentTests) {
+		res |= vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS;
+	}
+	if stage.contains(PipelineStage::ColorAttachmentOutput) {
+		res |= vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT;
+	}
+	if stage.contains(PipelineStage::ComputeShader) {
+		res |= vk::PipelineStageFlags2::COMPUTE_SHADER;
+	}
+	if stage.contains(PipelineStage::Transfer) {
+		res |= vk::PipelineStageFlags2::TRANSFER;
+	}
+	if stage.contains(PipelineStage::BottomOfPipe) {
+		res |= vk::PipelineStageFlags2::BOTTOM_OF_PIPE;
+	}
+	if stage.contains(PipelineStage::AllGraphics) {
+		res |= vk::PipelineStageFlags2::ALL_GRAPHICS;
+	}
+	if stage.contains(PipelineStage::AllCommands) {
+		res |= vk::PipelineStageFlags2::ALL_COMMANDS;
+	}
+	res
+}
+
+#[inline]
+pub fn to_vk_pipeline_stage1(stage: PipelineStage) -> vk::PipelineStageFlags {
+	let mut res = vk::PipelineStageFlags::empty();
+	if stage.contains(PipelineStage::TopOfPipe) {
+		res |= vk::PipelineStageFlags::TOP_OF_PIPE;
+	}
+	if stage.contains(PipelineStage::DrawIndirect) {
+		res |= vk::PipelineStageFlags::DRAW_INDIRECT;
+	}
+	if stage.contains(PipelineStage::VertexInput) {
+		res |= vk::PipelineStageFlags::VERTEX_INPUT;
+	}
+	if stage.contains(PipelineStage::VertexShader) {
+		res |= vk::PipelineStageFlags::VERTEX_SHADER;
+	}
+	if stage.contains(PipelineStage::FragmentShader) {
+		res |= vk::PipelineStageFlags::FRAGMENT_SHADER;
+	}
+	if stage.contains(PipelineStage::EarlyFragmentTests) {
+		res |= vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS;
+	}
+	if stage.contains(PipelineStage::LateFragmentTests) {
+		res |= vk::PipelineStageFlags::LATE_FRAGMENT_TESTS;
+	}
+	if stage.contains(PipelineStage::ColorAttachmentOutput) {
+		res |= vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT;
+	}
+	if stage.contains(PipelineStage::ComputeShader) {
+		res |= vk::PipelineStageFlags::COMPUTE_SHADER;
+	}
+	if stage.contains(PipelineStage::Transfer) {
+		res |= vk::PipelineStageFlags::TRANSFER;
+	}
+	if stage.contains(PipelineStage::BottomOfPipe) {
+		res |= vk::PipelineStageFlags::BOTTOM_OF_PIPE;
+	}
+	if stage.contains(PipelineStage::AllGraphics) {
+		res |= vk::PipelineStageFlags::ALL_GRAPHICS;
+	}
+	if stage.contains(PipelineStage::AllCommands) {
+		res |= vk::PipelineStageFlags::ALL_COMMANDS;
+	}
+	res
+}
+
+#[inline]
+pub fn to_vk_access_flags(access: AccessFlags) -> vk::AccessFlags2 {
+	let mut res = vk::AccessFlags2::empty();
+	if access.contains(AccessFlags::IndirectCommandRead) {
+		res |= vk::AccessFlags2::INDIRECT_COMMAND_READ;
+	}
+	if access.contains(AccessFlags::IndexRead) {
+		res |= vk::AccessFlags2::INDEX_READ;
+	}
+	if access.contains(AccessFlags::VertexAttributeRead) {
+		res |= vk::AccessFlags2::VERTEX_ATTRIBUTE_READ;
+	}
+	if access.contains(AccessFlags::UniformRead) {
+		res |= vk::AccessFlags2::UNIFORM_READ;
+	}
+	if access.contains(AccessFlags::ShaderRead) {
+		res |= vk::AccessFlags2::SHADER_READ;
+	}
+	if access.contains(AccessFlags::ShaderWrite) {
+		res |= vk::AccessFlags2::SHADER_WRITE;
+	}
+	if access.contains(AccessFlags::ColorAttachmentRead) {
+		res |= vk::AccessFlags2::COLOR_ATTACHMENT_READ;
+	}
+	if access.contains(AccessFlags::ColorAttachmentWrite) {
+		res |= vk::AccessFlags2::COLOR_ATTACHMENT_WRITE;
+	}
+	if access.contains(AccessFlags::DepthStencilAttachmentRead) {
+		res |= vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ;
+	}
+	if access.contains(AccessFlags::DepthStencilAttachmentWrite) {
+		res |= vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE;
+	}
+	if access.contains(AccessFlags::TransferRead) {
+		res |= vk::AccessFlags2::TRANSFER_READ;
+	}
+	if access.contains(AccessFlags::TransferWrite) {
+		res |= vk::AccessFlags2::TRANSFER_WRITE;
+	}
+	if access.contains(AccessFlags::MemoryRead) {
+		res |= vk::AccessFlags2::MEMORY_READ;
+	}
+	if access.contains(AccessFlags::MemoryWrite) {
+		res |= vk::AccessFlags2::MEMORY_WRITE;
+	}
+	res
+}
+
+#[inline]
+pub fn to_vk_image_layout(layout: ImageLayout) -> vk::ImageLayout {
+	match layout {
+		ImageLayout::Undefined => vk::ImageLayout::UNDEFINED,
+		ImageLayout::General => vk::ImageLayout::GENERAL,
+		ImageLayout::ColorAttachment => vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+		ImageLayout::DepthAttachment => vk::ImageLayout::DEPTH_ATTACHMENT_OPTIMAL,
+		ImageLayout::DepthStencilAttachment => vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+		ImageLayout::DepthReadOnly => vk::ImageLayout::DEPTH_READ_ONLY_OPTIMAL,
+		ImageLayout::ShaderReadOnly => vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+		ImageLayout::TransferSrc => vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+		ImageLayout::TransferDst => vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+		ImageLayout::PresentSrc => vk::ImageLayout::PRESENT_SRC_KHR,
 	}
 }
 

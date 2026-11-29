@@ -12,7 +12,7 @@
 
 use std::debug_assert_matches;
 
-use crate::{AllocationCreate, AllocationLocation, Allocator, AsAny, Format, ImageTiling, ImageUsage, MsaaSamples};
+use crate::{AllocationCreate, AllocationLocation, Allocator, AsAny, Format, ImageCreateFlags, ImageTiling, ImageUsage, MsaaSamples};
 
 
 /// Image2 Object
@@ -27,6 +27,9 @@ pub trait Image2: AsAny + Send + Sync {
 
 	fn extent(&self) -> (u32, u32);
 	fn format(&self) -> Format;
+	fn mip_levels(&self) -> u32;
+	fn array_layers(&self) -> u32;
+	fn samples(&self) -> MsaaSamples;
 }
 
 
@@ -35,6 +38,9 @@ pub struct Image2Builder {
 	pub width: u32,
 	pub height: u32,
 	pub format: Format,
+	pub mip_levels: Option<u32>,
+	pub array_layers: Option<u32>,
+	pub flags: ImageCreateFlags,
 	pub usage: Option<ImageUsage>,
 	pub tiling: Option<ImageTiling>,
 	pub create: Option<AllocationCreate>,
@@ -48,6 +54,9 @@ impl Image2Builder {
 			width,
 			height,
 			format,
+			mip_levels: None,
+			array_layers: None,
+			flags: ImageCreateFlags::empty(),
 			usage: None,
 			tiling: None,
 			create: None,
@@ -60,6 +69,36 @@ impl Image2Builder {
 		alloca.alloc_image2(self)
 	}
 
+
+	pub fn mip_levels(mut self, mip_levels: u32) -> Self {
+		debug_assert_matches!(self.mip_levels, None);
+		self.mip_levels = Some(mip_levels.max(1));
+		self
+	}
+
+	pub fn mip_levels_auto(mut self) -> Self {
+		debug_assert_matches!(self.mip_levels, None);
+		self.mip_levels = Some(((self.width.max(self.height).max(1) as f32).log2().floor() as u32) + 1);
+		self
+	}
+
+	pub fn array_layers(mut self, array_layers: u32) -> Self {
+		debug_assert_matches!(self.array_layers, None);
+		self.array_layers = Some(array_layers.max(1));
+		self
+	}
+
+	pub fn flags(mut self, flags: ImageCreateFlags) -> Self {
+		self.flags = flags;
+		self
+	}
+
+	pub fn cubemap(mut self) -> Self {
+		debug_assert_matches!(self.array_layers, None);
+		self.array_layers = Some(6);
+		self.flags |= ImageCreateFlags::CubeCompatible;
+		self
+	}
 
 	pub fn usage(mut self, usage: ImageUsage) -> Self {
 		debug_assert_matches!(self.usage, None);

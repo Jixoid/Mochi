@@ -15,15 +15,17 @@ use std::os::unix::io::RawFd;
 
 use ash::vk;
 pub use mochi_rhi::ExternalMemoryHandle;
-use mochi_rhi::{CommandManager, ExportableTarget, Format, Image2, ImportedTexture, MsaaSamples, RenderTarget, RhiError, RhiResult, View2};
+use mochi_rhi::{
+	CommandManager, ExportableTarget, Format, Image2, ImportedTexture, LoadOp, MsaaSamples, RenderTarget, RhiError, RhiResult, StoreOp, View2,
+};
 
-use crate::command::VkCommand;
+use crate::VkCommand;
 #[cfg(any(unix, windows))]
-use crate::convert::to_vk_format;
+use crate::to_vk_format;
 #[cfg(any(unix, windows))]
-use crate::manager::VkDevice;
-use crate::object::{VkImage2, VkView2};
-use crate::render_target::VkRenderTarget;
+use crate::VkDevice;
+use crate::{VkImage2, VkView2};
+use crate::{VkColorAttachment, VkDepthAttachment, VkRenderTarget};
 
 
 pub const EXTERNAL_SHARED_IMAGE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
@@ -524,16 +526,30 @@ impl ExportableImage {
 
 	pub fn as_render_target(&self, depth_image: vk::Image, depth_view: vk::ImageView, depth_format: Format) -> VkRenderTarget {
 		VkRenderTarget {
-			color_image: self.image,
-			color_view: self.view,
-			resolve_image: vk::Image::null(),
-			resolve_view: vk::ImageView::null(),
-			color_format: self.format,
-			depth_image,
-			depth_view,
-			resolve_depth_image: vk::Image::null(),
-			resolve_depth_view: vk::ImageView::null(),
-			depth_format,
+			color: vec![VkColorAttachment {
+				image: self.image,
+				view: self.view,
+				format: self.format,
+				resolve: (vk::Image::null(), vk::ImageView::null()),
+				load_op: LoadOp::Clear,
+				store_op: StoreOp::Store,
+				clear_color: [0.0; 4],
+			}],
+			depth: if depth_image != vk::Image::null() {
+				Some(VkDepthAttachment {
+					image: depth_image,
+					view: depth_view,
+					format: depth_format,
+					resolve: (vk::Image::null(), vk::ImageView::null()),
+					load_op: LoadOp::Clear,
+					store_op: StoreOp::Store,
+					clear_depth: 1.0,
+					clear_stencil: 0,
+					read_only: false,
+				})
+			} else {
+				None
+			},
 			extent: vk::Extent2D {
 				width: self.width,
 				height: self.height,

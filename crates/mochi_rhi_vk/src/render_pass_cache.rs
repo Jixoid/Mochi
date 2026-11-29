@@ -14,10 +14,10 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use ash::vk;
 
-use mochi_rhi::{Format, RhiError, RhiResult};
+use mochi_rhi::{Format, RhiError, RhiResult, StoreOp};
 
-use crate::convert::{to_vk_format, to_vk_sample_count};
-use crate::render_target::VkRenderTarget;
+use crate::{to_vk_format, to_vk_sample_count};
+use crate::VkRenderTarget;
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -43,25 +43,20 @@ impl RenderPassKey {
 	}
 
 	pub fn for_target(target: &VkRenderTarget, clear: bool) -> Self {
-		let is_depth_only = target.color_image == vk::Image::null();
-		let color_format = if is_depth_only {
-			vk::Format::UNDEFINED
-		} else {
-			to_vk_format(target.color_format)
-		};
-		let depth_format = if target.depth_image == vk::Image::null() {
-			vk::Format::UNDEFINED
-		} else {
-			to_vk_format(target.depth_format)
-		};
-		let has_depth_resolve = target.resolve_depth_view != vk::ImageView::null();
-		let depth_store = is_depth_only || (!has_depth_resolve && target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+		let is_depth_only = target.color.is_empty();
+		let color_format = target.color.first().map(|c| to_vk_format(c.format)).unwrap_or(vk::Format::UNDEFINED);
+		let has_color_resolve = target.color.first().is_some_and(|c| c.resolve.1 != vk::ImageView::null());
+		let depth_format = target.depth.map(|d| to_vk_format(d.format)).unwrap_or(vk::Format::UNDEFINED);
+		let has_depth_resolve = target.depth.is_some_and(|d| d.resolve.1 != vk::ImageView::null());
+		let depth_store = target.depth.is_some_and(|d| d.store_op == StoreOp::Store)
+			|| is_depth_only
+			|| (!has_depth_resolve && target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
 
 		Self {
 			color_format,
 			depth_format,
 			samples: to_vk_sample_count(target.samples),
-			has_color_resolve: target.resolve_view != vk::ImageView::null(),
+			has_color_resolve,
 			depth_store,
 			clear,
 		}

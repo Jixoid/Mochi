@@ -15,13 +15,13 @@ use ash::vk::{self, Handle};
 use gpu_allocator::vulkan::{Allocation, AllocationCreateDesc, AllocationScheme, Allocator};
 
 use mochi_except::*;
-use mochi_rhi::{Command, Format, MsaaSamples, RenderTarget, RhiError, RhiResult, Surface, Swapchain};
+use mochi_rhi::{Command, Format, LoadOp, MsaaSamples, RenderTarget, RhiError, RhiResult, StoreOp, Surface, Swapchain};
 
-use crate::command::VkCommand;
-use crate::convert::{from_vk_format, to_vk_sample_count};
-use crate::manager::{DeviceCompat, DeviceInner};
-use crate::render_target::VkRenderTarget;
-use crate::sync::{VkFence, VkSemaphore};
+use crate::VkCommand;
+use crate::{from_vk_format, to_vk_sample_count};
+use crate::{DeviceCompat, DeviceInner};
+use crate::{VkColorAttachment, VkDepthAttachment, VkRenderTarget};
+use crate::{VkFence, VkSemaphore};
 
 
 const MAX_FRAMES_IN_FLIGHT: usize = 2;
@@ -514,16 +514,34 @@ impl VkSwapchain {
 			};
 
 			let target = VkRenderTarget {
-				color_image,
-				color_view,
-				resolve_image,
-				resolve_view,
-				color_format: from_vk_format(inner.color_format),
-				depth_image,
-				depth_view,
-				resolve_depth_image: vk::Image::null(),
-				resolve_depth_view: vk::ImageView::null(),
-				depth_format: from_vk_format(inner.depth_format),
+				color: vec![VkColorAttachment {
+					image: color_image,
+					view: color_view,
+					format: from_vk_format(inner.color_format),
+					resolve: (resolve_image, resolve_view),
+					load_op: LoadOp::Clear,
+					store_op: if resolve_view != vk::ImageView::null() {
+						StoreOp::DontCare
+					} else {
+						StoreOp::Store
+					},
+					clear_color: [0.0; 4],
+				}],
+				depth: if depth_image != vk::Image::null() {
+					Some(VkDepthAttachment {
+						image: depth_image,
+						view: depth_view,
+						format: from_vk_format(inner.depth_format),
+						resolve: (vk::Image::null(), vk::ImageView::null()),
+						load_op: LoadOp::Clear,
+						store_op: StoreOp::DontCare,
+						clear_depth: 1.0,
+						clear_stencil: 0,
+						read_only: false,
+					})
+				} else {
+					None
+				},
 				extent: inner.extent,
 				final_layout: vk::ImageLayout::PRESENT_SRC_KHR,
 				samples: inner.msaa_samples,

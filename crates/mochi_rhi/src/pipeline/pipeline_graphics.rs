@@ -12,7 +12,10 @@
 
 use std::{debug_assert_matches, sync::Arc};
 
-use crate::{AsAny, CullMode, Format, MsaaSamples, PipelineLayout, PipelineManager, PolygonMode, PrimitiveTopology, RhiResult, Shader};
+use crate::{
+	AsAny, ColorTargetState, CullMode, DepthState, FrontFace, MsaaSamples, PipelineLayout, PipelineManager, PolygonMode, PrimitiveTopology,
+	RhiResult, Shader, StencilState,
+};
 
 
 /// Graphics Pipeline Object
@@ -26,11 +29,12 @@ pub struct PipelineGraphicsBuilder<'a> {
 	pub polymode: Option<PolygonMode>,
 	pub topology: Option<PrimitiveTopology>,
 	pub cull_mode: Option<CullMode>,
-	pub color_format: Option<Format>,
-	pub depth_format: Option<Format>,
-	pub blend_enable: Option<bool>,
-	pub depth_write: Option<bool>,
+	pub front_face: Option<FrontFace>,
+	pub color_targets: Vec<ColorTargetState>,
+	pub depth: Option<DepthState>,
+	pub stencil: Option<StencilState>,
 	pub samples: Option<MsaaSamples>,
+	pub alpha_to_coverage: bool,
 }
 
 impl<'a> PipelineGraphicsBuilder<'a> {
@@ -41,11 +45,12 @@ impl<'a> PipelineGraphicsBuilder<'a> {
 			polymode: None,
 			topology: None,
 			cull_mode: None,
-			color_format: None,
-			depth_format: None,
-			blend_enable: None,
-			depth_write: None,
+			front_face: None,
+			color_targets: Vec::new(),
+			depth: None,
+			stencil: None,
 			samples: None,
+			alpha_to_coverage: false,
 		}
 	}
 
@@ -72,29 +77,43 @@ impl<'a> PipelineGraphicsBuilder<'a> {
 		self
 	}
 
-	pub fn color_format(mut self, format: Format) -> Self {
-		debug_assert_matches!(self.color_format, None);
-		self.color_format = Some(format);
+	pub fn front_face(mut self, front_face: FrontFace) -> Self {
+		debug_assert_matches!(self.front_face, None);
+		self.front_face = Some(front_face);
 		self
 	}
 
-	pub fn depth(mut self, format: Format, write: bool) -> Self {
-		debug_assert_matches!(self.depth_format, None);
-		debug_assert_matches!(self.depth_write, None);
-		self.depth_format = Some(format);
-		self.depth_write = Some(write);
+	pub fn color_targets(mut self, targets: &[ColorTargetState]) -> Self {
+		debug_assert!(self.color_targets.is_empty());
+		self.color_targets.extend_from_slice(targets);
 		self
 	}
 
-	pub fn blend(mut self, enable: bool) -> Self {
-		debug_assert_matches!(self.blend_enable, None);
-		self.blend_enable = Some(enable);
+	pub fn add_color_target(mut self, target: ColorTargetState) -> Self {
+		self.color_targets.push(target);
+		self
+	}
+
+	pub fn depth(mut self, depth: DepthState) -> Self {
+		debug_assert!(self.depth.is_none());
+		self.depth = Some(depth);
+		self
+	}
+
+	pub fn stencil(mut self, stencil: StencilState) -> Self {
+		debug_assert!(self.stencil.is_none());
+		self.stencil = Some(stencil);
 		self
 	}
 
 	pub fn samples(mut self, samples: MsaaSamples) -> Self {
 		debug_assert_matches!(self.samples, None);
 		self.samples = Some(samples);
+		self
+	}
+
+	pub fn alpha_to_coverage(mut self, enable: bool) -> Self {
+		self.alpha_to_coverage = enable;
 		self
 	}
 }

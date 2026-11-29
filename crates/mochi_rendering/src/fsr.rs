@@ -12,8 +12,7 @@
 
 use std::sync::Arc;
 use mochi_rhi::{
-	self as rhi, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
-	Sampler2Builder, ShaderBuilder, ShaderStage, View2Builder, VT,
+	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, Sampler2Builder, ShaderBuilder, ShaderStage, VT, View2Builder,
 };
 use mochi_except::*;
 
@@ -50,6 +49,9 @@ pub struct FsrRcasPushConstants {
 	pub _pad0: f32,
 	pub _pad1: f32,
 }
+
+unsafe impl rhi::NoUninit for Fsr3UpscalePushConstants {}
+unsafe impl rhi::NoUninit for FsrRcasPushConstants {}
 
 pub struct FsrTargets {
 	pub width: u32,
@@ -108,8 +110,7 @@ impl FsrManager {
 		.build(pipemng)
 		.expect("Failed to create FSR upscale layout");
 		let upscale_pipeline = PipelineGraphicsBuilder::new(upscale_layout.as_ref(), vec![upscale_vert.as_ref(), upscale_frag.as_ref()])
-			.color_format(swapchain_color_format)
-			.depth(Format::Undefined, false)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to create FSR upscale pipeline");
 
@@ -127,8 +128,7 @@ impl FsrManager {
 		.build(pipemng)
 		.expect("Failed to create FSR RCAS layout");
 		let rcas_pipeline = PipelineGraphicsBuilder::new(rcas_layout.as_ref(), vec![rcas_vert.as_ref(), rcas_frag.as_ref()])
-			.color_format(swapchain_color_format)
-			.depth(Format::Undefined, false)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to create FSR RCAS pipeline");
 
@@ -217,8 +217,7 @@ impl FsrManager {
 			.build(pipemng)
 			.expect("Failed to create FSR upscale frag shader");
 		self.upscale_pipeline = PipelineGraphicsBuilder::new(self.upscale_layout.as_ref(), vec![upscale_vert.as_ref(), upscale_frag.as_ref()])
-			.color_format(swapchain_color_format)
-			.depth(Format::Undefined, false)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to recreate FSR upscale pipeline");
 
@@ -229,8 +228,7 @@ impl FsrManager {
 			.build(pipemng)
 			.expect("Failed to create FSR RCAS frag shader");
 		self.rcas_pipeline = PipelineGraphicsBuilder::new(self.rcas_layout.as_ref(), vec![rcas_vert.as_ref(), rcas_frag.as_ref()])
-			.color_format(swapchain_color_format)
-			.depth(Format::Undefined, false)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to recreate FSR RCAS pipeline");
 	}

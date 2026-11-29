@@ -69,6 +69,9 @@ pub struct CullPushConstants {
 	pub max_spot_lights: u32,
 }
 
+unsafe impl rhi::NoUninit for BuildPushConstants {}
+unsafe impl rhi::NoUninit for CullPushConstants {}
+
 
 pub struct ClusterManager {
 	aabb_buffer: Box<dyn rhi::Buffer>,

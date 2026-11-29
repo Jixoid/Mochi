@@ -18,17 +18,17 @@ use raw_window_handle::{DisplayHandle, WindowHandle};
 
 use mochi_except::*;
 use mochi_rhi::{
-	Allocator, Buffer, CommandManager, Device, ExportableTarget, ExternalMemoryHandle, Format, ImportedTexture, Queue, QueueGroup,
+	Allocator, Buffer, CommandManager, Device, ExportableTarget, ExternalMemoryHandle, Format, ImportedTexture, QueryPool, Queue, QueueGroup,
 	RenderTarget, RenderTargetBuilder, RhiError, RhiResult, Sampler2, Surface, Swapchain, View2,
 };
 
 #[cfg(any(unix, windows))]
 use crate::external::{ExportableImage, ImportedExternalTexture};
 
-use crate::manager::{VkAllocator, VkCommandManager, VkPipelineManager, VkSurface, VkSwapchain, VkUploader};
-use crate::object::{VkSampler2, VkView2};
-use crate::render_pass_cache::RenderPassCache;
-use crate::render_target::VkRenderTarget;
+use crate::{VkAllocator, VkCommandManager, VkPipelineManager, VkSurface, VkSwapchain, VkUploader};
+use crate::{VkQueryPool, VkSampler2, VkView2};
+use crate::RenderPassCache;
+use crate::VkRenderTarget;
 
 
 pub struct VkBindlessHeap {
@@ -52,6 +52,7 @@ pub struct DeviceCapabilities {
 	pub has_shader_int64: bool,
 	pub has_depth_clamp: bool,
 	pub has_sampler_anisotropy: bool,
+	pub timestamp_period_ns: f32,
 }
 
 impl DeviceCapabilities {
@@ -69,6 +70,7 @@ pub struct DeviceCompat {
 	pub dynamic_rendering_khr: Option<ash::khr::dynamic_rendering::Device>,
 	pub synchronization2_khr: Option<ash::khr::synchronization2::Device>,
 	pub buffer_device_address_khr: Option<ash::khr::buffer_device_address::Device>,
+	pub debug_utils_device: Option<ash::ext::debug_utils::Device>,
 	pub render_pass_cache: RenderPassCache,
 }
 
@@ -438,6 +440,8 @@ impl VkDevice {
 			f2.features
 		};
 
+		let props = unsafe { instance.get_physical_device_properties(physical_device) };
+
 		let mut caps = DeviceCapabilities {
 			api_version: device_api_version,
 			has_dynamic_rendering_core: false,
@@ -451,6 +455,7 @@ impl VkDevice {
 			has_shader_int64: sup_f10.shader_int64 == vk::TRUE,
 			has_depth_clamp: sup_f10.depth_clamp == vk::TRUE,
 			has_sampler_anisotropy: sup_f10.sampler_anisotropy == vk::TRUE,
+			timestamp_period_ns: props.limits.timestamp_period,
 		};
 
 		let mut features12 = vk::PhysicalDeviceVulkan12Features::default();
@@ -583,11 +588,18 @@ impl VkDevice {
 			None
 		};
 
+		let debug_utils_device = if debug_utils_loader.is_some() {
+			Some(ash::ext::debug_utils::Device::new(&instance, &device))
+		} else {
+			None
+		};
+
 		let compat = Arc::new(DeviceCompat {
 			caps,
 			dynamic_rendering_khr,
 			synchronization2_khr,
 			buffer_device_address_khr,
+			debug_utils_device,
 			render_pass_cache: RenderPassCache::new(),
 		});
 
@@ -603,7 +615,6 @@ impl VkDevice {
 		let allocator =
 			GpuAllocator::new(&allocator_desc).map_err(|e| RhiError::InitializationFailed(format!("Failed to create GPU allocator: {e}")))?;
 
-		let props = unsafe { instance.get_physical_device_properties(physical_device) };
 		let dev_name = unsafe { std::ffi::CStr::from_ptr(props.device_name.as_ptr()) }.to_string_lossy();
 		let pdt = match props.device_type {
 			PhysicalDeviceType::INTEGRATED_GPU => "integrated",
@@ -875,6 +886,11 @@ impl Device for VkDevice {
 
 	fn create_render_target(&self, desc: RenderTargetBuilder) -> Box<dyn RenderTarget> {
 		Box::new(VkRenderTarget::new_from_builder(desc))
+	}
+
+	fn create_timestamp_query_pool(&self, count: u32) -> RhiResult<Box<dyn QueryPool>> {
+		let pool = VkQueryPool::new(self.device(), count, self.inner.compat.caps.timestamp_period_ns)?;
+		Ok(Box::new(pool))
 	}
 
 	fn create_surface(&self, window: WindowHandle<'_>, display: DisplayHandle<'_>) -> RhiResult<Box<dyn Surface>> {

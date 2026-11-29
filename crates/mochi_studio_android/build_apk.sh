@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CRATE_DIR="$ROOT_DIR/crates/mochi_studio_android"
 OUT_DIR="$ROOT_DIR/target/android-apk"
 JNI_DIR="$OUT_DIR/jniLibs"
-ABI="${1:-armeabi-v7a}"
+ABI="${1:-arm64-v8a}"
 API_LEVEL=29
 
 export ANDROID_HOME="${ANDROID_HOME:-/home/alforce/Android/Sdk}"

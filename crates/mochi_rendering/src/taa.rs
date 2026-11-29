@@ -12,8 +12,7 @@
 
 use std::sync::Arc;
 use mochi_rhi::{
-	self as rhi, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
-	Sampler2Builder, ShaderBuilder, ShaderStage, View2Builder, VT,
+	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, Sampler2Builder, ShaderBuilder, ShaderStage, VT, View2Builder,
 };
 use mochi_except::*;
 
@@ -47,6 +46,9 @@ pub struct TaaSharpenPushConstants {
 	pub _pad0: f32,
 	pub _pad1: f32,
 }
+
+unsafe impl rhi::NoUninit for TaaPushConstants {}
+unsafe impl rhi::NoUninit for TaaSharpenPushConstants {}
 
 pub struct TaaTargets {
 	pub width: u32,
@@ -100,8 +102,7 @@ impl TaaManager {
 		.build(pipemng)
 		.expect("Failed to create TAA resolve layout");
 		let resolve_pipeline = PipelineGraphicsBuilder::new(resolve_layout.as_ref(), vec![resolve_vert.as_ref(), resolve_frag.as_ref()])
-			.color_format(swapchain_color_format)
-			.depth(Format::Undefined, false)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to create TAA resolve pipeline");
 
@@ -124,8 +125,7 @@ impl TaaManager {
 		.build(pipemng)
 		.expect("Failed to create TAA sharpen layout");
 		let sharpen_pipeline = PipelineGraphicsBuilder::new(sharpen_layout.as_ref(), vec![sharpen_vert.as_ref(), sharpen_frag.as_ref()])
-			.color_format(swapchain_color_format)
-			.depth(Format::Undefined, false)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to create TAA sharpen pipeline");
 

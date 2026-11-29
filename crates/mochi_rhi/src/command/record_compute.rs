@@ -31,14 +31,12 @@ pub trait RecordCompute {
 
 	// Dispatch & Barrier
 	fn dispatch(&mut self, group_count_x: u32, group_count_y: u32, group_count_z: u32);
+	fn dispatch_indirect(&mut self, buffer: &dyn Buffer, offset: u64);
 	fn barrier(&mut self);
 }
 
 impl dyn RecordCompute + '_ {
-	pub fn push_constant<T: Copy>(&mut self, stage: ShaderStage, offset: u32, value: &T) {
-		let size = std::mem::size_of::<T>();
-		let ptr = value as *const T as *const u8;
-		let slice = unsafe { std::slice::from_raw_parts(ptr, size) };
-		self.push_constant_bytes(stage, offset, slice);
+	pub fn push_constant<T: bytemuck::NoUninit>(&mut self, stage: ShaderStage, offset: u32, value: &T) {
+		self.push_constant_bytes(stage, offset, bytemuck::bytes_of(value));
 	}
 }

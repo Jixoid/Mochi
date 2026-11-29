@@ -12,8 +12,7 @@
 
 use std::sync::Arc;
 use mochi_rhi::{
-	self as rhi, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
-	Sampler2Builder, ShaderBuilder, ShaderStage, View2Builder, VT,
+	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, Sampler2Builder, ShaderBuilder, ShaderStage, VT, View2Builder,
 };
 use mochi_except::*;
 
@@ -47,6 +46,9 @@ pub struct FullscreenBlitPushConstants {
 	pub _pad1: u32,
 	pub _pad2: u32,
 }
+
+unsafe impl rhi::NoUninit for Fsr3FrameGenPushConstants {}
+unsafe impl rhi::NoUninit for FullscreenBlitPushConstants {}
 
 pub struct FsrFrameGenTargets {
 	pub width: u32,
@@ -105,8 +107,7 @@ impl FsrFrameGenManager {
 		.build(pipemng)
 		.expect("Failed to create frame_gen pipeline layout");
 		let frame_gen_pipeline = PipelineGraphicsBuilder::new(frame_gen_layout.as_ref(), vec![fg_vert.as_ref(), fg_frag.as_ref()])
-			.color_format(swapchain_color_format)
-			.depth(Format::Undefined, false)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to create frame_gen pipeline");
 
@@ -129,8 +130,7 @@ impl FsrFrameGenManager {
 		.build(pipemng)
 		.expect("Failed to create blit pipeline layout");
 		let blit_pipeline = PipelineGraphicsBuilder::new(blit_layout.as_ref(), vec![blit_vert.as_ref(), blit_frag.as_ref()])
-			.color_format(swapchain_color_format)
-			.depth(Format::Undefined, false)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to create blit pipeline");
 
@@ -219,8 +219,7 @@ impl FsrFrameGenManager {
 			.build(pipemng)
 			.expect("Failed to create frame_gen fragment shader");
 		self.frame_gen_pipeline = PipelineGraphicsBuilder::new(self.frame_gen_layout.as_ref(), vec![fg_vert.as_ref(), fg_frag.as_ref()])
-			.color_format(swapchain_color_format)
-			.depth(Format::Undefined, false)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to recreate frame_gen pipeline");
 
@@ -231,8 +230,7 @@ impl FsrFrameGenManager {
 			.build(pipemng)
 			.expect("Failed to create blit fragment shader");
 		self.blit_pipeline = PipelineGraphicsBuilder::new(self.blit_layout.as_ref(), vec![blit_vert.as_ref(), blit_frag.as_ref()])
-			.color_format(swapchain_color_format)
-			.depth(Format::Undefined, false)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to recreate blit pipeline");
 	}

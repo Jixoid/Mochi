@@ -14,8 +14,7 @@ use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
 use crate::types::{BlendMode, PassKind};
 use mochi_rhi::{
-	self as rhi, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PolygonMode, PrimitiveTopology,
-	PushConstantSlot, Shader, ShaderBuilder, ShaderStage, VT,
+	self as rhi, BlendState, ColorTargetState, DepthStateBuilder, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PolygonMode, PrimitiveTopology, PushConstantSlot, Shader, ShaderBuilder, ShaderStage, VT,
 };
 
 
@@ -63,20 +62,23 @@ impl MaterialTemplate {
 		.build(pipe_mng)
 		.expect("Failed to create pipeline layout");
 
-		let (blend_enable, depth_write) = match blend_mode {
-			BlendMode::Opaque | BlendMode::Masked { .. } => (false, true),
-			BlendMode::Transparent | BlendMode::Additive => (true, false),
+		let (blend_state, depth_write) = match blend_mode {
+			BlendMode::Opaque | BlendMode::Masked { .. } => (BlendState::DISABLED, true),
+			BlendMode::Transparent => (BlendState::ALPHA_BLEND, false),
+			BlendMode::Additive => (BlendState::ADDITIVE, false),
 		};
 
-		let forward_pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert.as_ref(), frag.as_ref()])
+		let mut forward_builder = PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert.as_ref(), frag.as_ref()])
 			.polygon_mode(PolygonMode::Fill)
 			.topology(PrimitiveTopology::TriangleList)
-			.color_format(color_format)
-			.depth(depth_format, depth_write)
-			.blend(blend_enable)
-			.samples(samples)
-			.build(pipe_mng)
-			.expect("Failed to create forward pipeline");
+			.color_targets(&[ColorTargetState::new(color_format, blend_state)])
+			.samples(samples);
+
+		if depth_format != Format::Undefined {
+			forward_builder = forward_builder.depth(DepthStateBuilder::new(depth_format, depth_write).build());
+		}
+
+		let forward_pipeline = forward_builder.build(pipe_mng).expect("Failed to create forward pipeline");
 
 		Arc::new(Self {
 			id,
@@ -102,20 +104,23 @@ impl MaterialTemplate {
 	}
 
 	pub fn set_msaa(&self, pipe_mng: &dyn rhi::PipelineManager, samples: rhi::MsaaSamples) {
-		let (blend_enable, depth_write) = match self.blend_mode {
-			BlendMode::Opaque | BlendMode::Masked { .. } => (false, true),
-			BlendMode::Transparent | BlendMode::Additive => (true, false),
+		let (blend_state, depth_write) = match self.blend_mode {
+			BlendMode::Opaque | BlendMode::Masked { .. } => (BlendState::DISABLED, true),
+			BlendMode::Transparent => (BlendState::ALPHA_BLEND, false),
+			BlendMode::Additive => (BlendState::ADDITIVE, false),
 		};
 
-		let new_pipe = PipelineGraphicsBuilder::new(self.layout.as_ref(), vec![self.vert_shader.as_ref(), self.frag_shader.as_ref()])
+		let mut builder = PipelineGraphicsBuilder::new(self.layout.as_ref(), vec![self.vert_shader.as_ref(), self.frag_shader.as_ref()])
 			.polygon_mode(PolygonMode::Fill)
 			.topology(PrimitiveTopology::TriangleList)
-			.color_format(self.color_format)
-			.depth(self.depth_format, depth_write)
-			.blend(blend_enable)
-			.samples(samples)
-			.build(pipe_mng)
-			.expect("Failed to recreate forward pipeline");
+			.color_targets(&[ColorTargetState::new(self.color_format, blend_state)])
+			.samples(samples);
+
+		if self.depth_format != Format::Undefined {
+			builder = builder.depth(DepthStateBuilder::new(self.depth_format, depth_write).build());
+		}
+
+		let new_pipe = builder.build(pipe_mng).expect("Failed to recreate forward pipeline");
 
 		*self.forward_pipeline.write().unwrap() = new_pipe;
 		self.samples.store(samples.count(), Ordering::Relaxed);

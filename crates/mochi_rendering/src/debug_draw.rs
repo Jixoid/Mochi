@@ -60,6 +60,8 @@ struct DebugPushConstants {
 	data_address: u64,
 }
 
+unsafe impl rhi::NoUninit for DebugPushConstants {}
+
 const _: () = {
 	assert!(std::mem::size_of::<DebugPushConstants>() == 16);
 };
@@ -322,14 +324,14 @@ impl DebugDrawRenderer {
 		let line_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_LINE_FRAG_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create debug line frag shader");
-		let line_pipeline = match PipelineGraphicsBuilder::new(vert_layout.as_ref(), vec![line_vert.as_ref(), line_frag.as_ref()])
+		let mut line_builder = PipelineGraphicsBuilder::new(vert_layout.as_ref(), vec![line_vert.as_ref(), line_frag.as_ref()])
 			.topology(rhi::PrimitiveTopology::LineList)
-			.color_format(color_format)
-			.depth(depth_format, false)
-			.blend(true)
-			.samples(samples)
-			.build(pipemng)
-		{
+			.color_targets(&[rhi::ColorTargetState::new(color_format, rhi::BlendState::ALPHA_BLEND)])
+			.samples(samples);
+		if depth_format != Format::Undefined {
+			line_builder = line_builder.depth(rhi::DepthStateBuilder::new(depth_format, false).build());
+		}
+		let line_pipeline = match line_builder.build(pipemng) {
 			Ok(p) => Some(p),
 			Err(e) => {
 				mochi_warn!("DebugDraw: line pipeline skipped: {e}");
@@ -343,14 +345,14 @@ impl DebugDrawRenderer {
 		let bb_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_BILLBOARD_FRAG_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create debug billboard frag shader");
-		let billboard_pipeline = match PipelineGraphicsBuilder::new(vert_layout.as_ref(), vec![bb_vert.as_ref(), bb_frag.as_ref()])
+		let mut bb_builder = PipelineGraphicsBuilder::new(vert_layout.as_ref(), vec![bb_vert.as_ref(), bb_frag.as_ref()])
 			.topology(rhi::PrimitiveTopology::TriangleList)
-			.color_format(color_format)
-			.depth(depth_format, false)
-			.blend(true)
-			.samples(samples)
-			.build(pipemng)
-		{
+			.color_targets(&[rhi::ColorTargetState::new(color_format, rhi::BlendState::ALPHA_BLEND)])
+			.samples(samples);
+		if depth_format != Format::Undefined {
+			bb_builder = bb_builder.depth(rhi::DepthStateBuilder::new(depth_format, false).build());
+		}
+		let billboard_pipeline = match bb_builder.build(pipemng) {
 			Ok(p) => Some(p),
 			Err(e) => {
 				mochi_warn!("DebugDraw: billboard pipeline skipped: {e}");
@@ -364,14 +366,14 @@ impl DebugDrawRenderer {
 		let grid_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_GRID_FRAG_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create debug grid frag shader");
-		let grid_pipeline = match PipelineGraphicsBuilder::new(frag_layout.as_ref(), vec![grid_vert.as_ref(), grid_frag.as_ref()])
+		let mut grid_builder = PipelineGraphicsBuilder::new(frag_layout.as_ref(), vec![grid_vert.as_ref(), grid_frag.as_ref()])
 			.topology(rhi::PrimitiveTopology::TriangleList)
-			.color_format(color_format)
-			.depth(depth_format, false)
-			.blend(true)
-			.samples(samples)
-			.build(pipemng)
-		{
+			.color_targets(&[rhi::ColorTargetState::new(color_format, rhi::BlendState::ALPHA_BLEND)])
+			.samples(samples);
+		if depth_format != Format::Undefined {
+			grid_builder = grid_builder.depth(rhi::DepthStateBuilder::new(depth_format, false).build());
+		}
+		let grid_pipeline = match grid_builder.build(pipemng) {
 			Ok(p) => Some(p),
 			Err(e) => {
 				mochi_warn!("DebugDraw: grid pipeline skipped: {e}");

@@ -329,8 +329,8 @@ impl ApplicationHandler for EngineApp {
 							alloc,
 							pipemng,
 							uploader,
-							target.color_format(),
-							target.depth_format(),
+							target.color_formats().first().copied().unwrap_or(mochi_rhi::Format::Undefined),
+							target.depth_format().unwrap_or(mochi_rhi::Format::Undefined),
 							display.msaa_samples(),
 						);
 

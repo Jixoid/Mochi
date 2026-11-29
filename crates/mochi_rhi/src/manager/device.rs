@@ -13,7 +13,7 @@
 use raw_window_handle::{DisplayHandle, WindowHandle};
 
 use crate::{
-	Allocator, AsAny, ExportableTarget, ExternalMemoryHandle, Format, ImportedTexture, RenderTarget, RenderTargetBuilder, RhiResult,
+	Allocator, AsAny, ExportableTarget, ExternalMemoryHandle, Format, ImportedTexture, QueryPool, RenderTarget, RenderTargetBuilder, RhiResult,
 	Sampler2, Surface, Swapchain, View2,
 };
 use crate::Buffer;
@@ -88,6 +88,7 @@ pub trait Device: AsAny + Send + Sync {
 	fn fini_descriptor_heap(&mut self);
 
 	fn create_render_target(&self, desc: RenderTargetBuilder) -> Box<dyn RenderTarget>;
+	fn create_timestamp_query_pool(&self, count: u32) -> RhiResult<Box<dyn QueryPool>>;
 
 	fn create_surface(&self, window: WindowHandle<'_>, display: DisplayHandle<'_>) -> RhiResult<Box<dyn Surface>>;
 	fn create_swapchain(&self, surface: &dyn Surface, width: u32, height: u32, vsync: bool) -> RhiResult<Box<dyn Swapchain>>;

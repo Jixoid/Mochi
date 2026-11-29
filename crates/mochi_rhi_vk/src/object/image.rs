@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use ash::vk;
 use gpu_allocator::vulkan::{Allocation, Allocator};
 
-use mochi_rhi::{Format, Image2};
+use mochi_rhi::{Format, Image2, MsaaSamples};
 
 
 pub struct Image2Inner {
@@ -25,6 +25,9 @@ pub struct Image2Inner {
 	width: u32,
 	height: u32,
 	format: Format,
+	mip_levels: u32,
+	array_layers: u32,
+	samples: MsaaSamples,
 }
 
 unsafe impl Send for Image2Inner {}
@@ -54,6 +57,7 @@ unsafe impl Send for VkImage2 {}
 unsafe impl Sync for VkImage2 {}
 
 impl VkImage2 {
+	#[allow(clippy::too_many_arguments)]
 	pub fn new(
 		device: &ash::Device,
 		allocator: Arc<Mutex<Allocator>>,
@@ -62,6 +66,9 @@ impl VkImage2 {
 		width: u32,
 		height: u32,
 		format: Format,
+		mip_levels: u32,
+		array_layers: u32,
+		samples: MsaaSamples,
 	) -> Self {
 		Self {
 			inner: Arc::new(Mutex::new(Image2Inner {
@@ -72,6 +79,9 @@ impl VkImage2 {
 				width,
 				height,
 				format,
+				mip_levels,
+				array_layers,
+				samples,
 			})),
 		}
 	}
@@ -86,6 +96,9 @@ impl VkImage2 {
 				width,
 				height,
 				format,
+				mip_levels: 1,
+				array_layers: 1,
+				samples: MsaaSamples::Off,
 			})),
 		}
 	}
@@ -115,5 +128,17 @@ impl Image2 for VkImage2 {
 
 	fn format(&self) -> Format {
 		self.inner.lock().unwrap().format
+	}
+
+	fn mip_levels(&self) -> u32 {
+		self.inner.lock().unwrap().mip_levels
+	}
+
+	fn array_layers(&self) -> u32 {
+		self.inner.lock().unwrap().array_layers
+	}
+
+	fn samples(&self) -> MsaaSamples {
+		self.inner.lock().unwrap().samples
 	}
 }

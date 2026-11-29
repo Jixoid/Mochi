@@ -12,8 +12,7 @@
 
 use std::sync::Arc;
 use mochi_rhi::{
-	self as rhi, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
-	Sampler2Builder, ShaderBuilder, ShaderStage, View2Builder, VT,
+	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, Sampler2Builder, ShaderBuilder, ShaderStage, VT, View2Builder,
 };
 
 
@@ -28,6 +27,8 @@ pub struct VelocityPushConstants {
 	pub depth_tex_id: u32,
 	pub _pad: u32,
 }
+
+unsafe impl rhi::NoUninit for VelocityPushConstants {}
 
 pub struct VelocityTarget {
 	pub width: u32,
@@ -64,8 +65,7 @@ impl VelocityManager {
 		.build(pipemng)
 		.expect("Failed to create velocity pipeline layout");
 		let pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert.as_ref(), frag.as_ref()])
-			.color_format(Format::V2Float16)
-			.depth(Format::Undefined, false)
+			.color_targets(&[rhi::ColorTargetState::new(Format::V2Float16, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to create velocity pipeline");
 

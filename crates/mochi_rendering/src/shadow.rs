@@ -37,6 +37,8 @@ pub struct ShadowPushConstants {
 	pub joint_addr: u64,
 }
 
+unsafe impl rhi::NoUninit for ShadowPushConstants {}
+
 pub struct CascadeData {
 	pub image: Box<dyn rhi::Image2>,
 	pub view: Box<dyn rhi::View2>,
@@ -81,7 +83,12 @@ impl ShadowManager {
 		.map_err(|e| format!("Failed to create shadow pipeline layout: {e}"))?;
 
 		let pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![shadow_vert.as_ref()])
-			.depth(Format::Depth32f, true)
+			.depth(
+				rhi::DepthStateBuilder::new(Format::Depth32f, true)
+					.depth_clamp(true)
+					.bias(rhi::DepthBias::new(1.25, 1.75, 0.0))
+					.build(),
+			)
 			.build(pipemng)
 			.map_err(|e| format!("Failed to create shadow pipeline: {e}"))?;
 

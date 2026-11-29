@@ -12,6 +12,7 @@
 
 mod buffer;
 mod image;
+mod query;
 mod sampler;
 mod types;
 mod view;
@@ -19,5 +20,6 @@ mod view;
 pub use types::*;
 pub use buffer::*;
 pub use image::*;
+pub use query::*;
 pub use view::*;
 pub use sampler::*;

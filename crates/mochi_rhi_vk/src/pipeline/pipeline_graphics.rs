@@ -14,9 +14,12 @@ use std::ffi::CString;
 use std::sync::Arc;
 use ash::vk;
 
-use mochi_rhi::{Format, MsaaSamples, PipelineGraphics, PipelineGraphicsBuilder, PolygonMode, PrimitiveTopology, RhiError, RhiResult};
+use mochi_rhi::{Format, FrontFace, MsaaSamples, PipelineGraphics, PipelineGraphicsBuilder, PolygonMode, PrimitiveTopology, RhiError, RhiResult};
 
-use crate::convert::{to_vk_cull_mode, to_vk_format, to_vk_polygon_mode, to_vk_primitive_topology, to_vk_sample_count, to_vk_shader_stage};
+use crate::convert::{
+	to_vk_blend_factor, to_vk_blend_op, to_vk_color_write_mask, to_vk_compare_op, to_vk_cull_mode, to_vk_format, to_vk_front_face,
+	to_vk_polygon_mode, to_vk_primitive_topology, to_vk_sample_count, to_vk_shader_stage, to_vk_stencil_op_state,
+};
 use crate::manager::DeviceCompat;
 use crate::pipeline::{VkPipelineLayout, VkShader};
 use crate::render_pass_cache::RenderPassKey;
@@ -76,11 +79,9 @@ impl VkPipelineGraphics {
 
 		let polymode = desc.polymode.unwrap_or(PolygonMode::Fill);
 		let topology = desc.topology.unwrap_or(PrimitiveTopology::TriangleList);
-		let color_format = desc.color_format.unwrap_or(Format::Undefined);
-		let depth_format = desc.depth_format.unwrap_or(Format::Undefined);
-		let blend_enable = desc.blend_enable.unwrap_or(false);
-		let depth_write = desc.depth_write.unwrap_or(true);
+		let front_face = desc.front_face.unwrap_or(FrontFace::CounterClockwise);
 		let samples = desc.samples.unwrap_or(MsaaSamples::Off);
+		let depth_format = desc.depth.map(|d| d.format).unwrap_or(Format::Undefined);
 
 		let mut c_entries = Vec::with_capacity(shaders.len());
 		for sh in &shaders {
@@ -123,71 +124,90 @@ impl VkPipelineGraphics {
 			}
 		};
 
-		let is_depth_only = color_format == Format::Undefined;
-		let (depth_bias_enable, depth_bias_constant, depth_bias_slope) = if is_depth_only { (true, 1.25, 1.75) } else { (false, 0.0, 0.0) };
+		let depth_clamp_enable = desc.depth.is_some_and(|d| d.depth_clamp) && compat.caps.has_depth_clamp;
+		let (depth_bias_enable, depth_bias_constant, depth_bias_slope, depth_bias_clamp) = match desc.depth.and_then(|d| d.bias) {
+			Some(bias) => (true, bias.constant_factor, bias.slope_factor, bias.clamp),
+			None => (false, 0.0, 0.0, 0.0),
+		};
 
 		let rasterizer = vk::PipelineRasterizationStateCreateInfo::default()
-			.depth_clamp_enable(is_depth_only && compat.caps.has_depth_clamp)
+			.depth_clamp_enable(depth_clamp_enable)
 			.rasterizer_discard_enable(false)
 			.polygon_mode(to_vk_polygon_mode(polymode))
 			.cull_mode(cull_mode)
-			.front_face(vk::FrontFace::COUNTER_CLOCKWISE)
+			.front_face(to_vk_front_face(front_face))
 			.depth_bias_enable(depth_bias_enable)
 			.depth_bias_constant_factor(depth_bias_constant)
 			.depth_bias_slope_factor(depth_bias_slope)
+			.depth_bias_clamp(depth_bias_clamp)
 			.line_width(1.0);
 
 		let multisampling = vk::PipelineMultisampleStateCreateInfo::default()
 			.sample_shading_enable(false)
-			.rasterization_samples(to_vk_sample_count(samples));
+			.rasterization_samples(to_vk_sample_count(samples))
+			.alpha_to_coverage_enable(desc.alpha_to_coverage);
 
-		let has_depth = depth_format != Format::Undefined;
-		let depth_stencil = vk::PipelineDepthStencilStateCreateInfo::default()
-			.depth_test_enable(has_depth)
-			.depth_write_enable(has_depth && depth_write)
-			.depth_compare_op(if has_depth {
-				vk::CompareOp::LESS_OR_EQUAL
-			} else {
-				vk::CompareOp::ALWAYS
+		let mut depth_stencil = match desc.depth {
+			Some(d) if d.format != Format::Undefined => vk::PipelineDepthStencilStateCreateInfo::default()
+				.depth_test_enable(d.test_enable)
+				.depth_write_enable(d.write_enable)
+				.depth_compare_op(to_vk_compare_op(d.compare_op))
+				.depth_bounds_test_enable(false),
+			_ => vk::PipelineDepthStencilStateCreateInfo::default()
+				.depth_test_enable(false)
+				.depth_write_enable(false)
+				.depth_compare_op(vk::CompareOp::ALWAYS)
+				.depth_bounds_test_enable(false),
+		};
+
+		depth_stencil = match desc.stencil {
+			Some(s) => depth_stencil
+				.stencil_test_enable(true)
+				.front(to_vk_stencil_op_state(s.front))
+				.back(to_vk_stencil_op_state(s.back)),
+			None => depth_stencil.stencil_test_enable(false),
+		};
+
+		let color_formats: Vec<vk::Format> = desc
+			.color_targets
+			.iter()
+			.filter(|ct| ct.format != Format::Undefined)
+			.map(|ct| to_vk_format(ct.format))
+			.collect();
+
+		let color_attachments: Vec<vk::PipelineColorBlendAttachmentState> = desc
+			.color_targets
+			.iter()
+			.filter(|ct| ct.format != Format::Undefined)
+			.map(|ct| {
+				let b = ct.blend;
+				vk::PipelineColorBlendAttachmentState::default()
+					.color_write_mask(to_vk_color_write_mask(b.write_mask))
+					.blend_enable(b.enable)
+					.src_color_blend_factor(to_vk_blend_factor(b.src_color))
+					.dst_color_blend_factor(to_vk_blend_factor(b.dst_color))
+					.color_blend_op(to_vk_blend_op(b.color_op))
+					.src_alpha_blend_factor(to_vk_blend_factor(b.src_alpha))
+					.dst_alpha_blend_factor(to_vk_blend_factor(b.dst_alpha))
+					.alpha_blend_op(to_vk_blend_op(b.alpha_op))
 			})
-			.depth_bounds_test_enable(false)
-			.stencil_test_enable(false);
-
-		let color_blend_attachment = if blend_enable {
-			vk::PipelineColorBlendAttachmentState::default()
-				.color_write_mask(vk::ColorComponentFlags::RGBA)
-				.blend_enable(true)
-				.src_color_blend_factor(vk::BlendFactor::SRC_ALPHA)
-				.dst_color_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
-				.color_blend_op(vk::BlendOp::ADD)
-				.src_alpha_blend_factor(vk::BlendFactor::ONE)
-				.dst_alpha_blend_factor(vk::BlendFactor::ONE_MINUS_SRC_ALPHA)
-				.alpha_blend_op(vk::BlendOp::ADD)
-		} else {
-			vk::PipelineColorBlendAttachmentState::default()
-				.color_write_mask(vk::ColorComponentFlags::RGBA)
-				.blend_enable(false)
-		};
-
-		let color_formats = if !is_depth_only {
-			vec![to_vk_format(color_format)]
-		} else {
-			Vec::new()
-		};
-
-		let color_attachments = if !is_depth_only { vec![color_blend_attachment] } else { Vec::new() };
+			.collect();
 
 		let color_blending = vk::PipelineColorBlendStateCreateInfo::default()
 			.logic_op_enable(false)
 			.attachments(&color_attachments);
 
-		let vk_color_fmt = to_vk_format(color_format);
+		let vk_color_fmt = color_formats.first().copied().unwrap_or(vk::Format::UNDEFINED);
 		let vk_depth_fmt = to_vk_format(depth_format);
 		let vk_samples = to_vk_sample_count(samples);
 
 		let mut rendering_info = vk::PipelineRenderingCreateInfo::default()
 			.color_attachment_formats(&color_formats)
 			.depth_attachment_format(vk_depth_fmt);
+
+		if matches!(depth_format, Format::Depth24Stencil8 | Format::Depth32fStencil8) {
+			rendering_info = rendering_info.stencil_attachment_format(vk_depth_fmt);
+		}
 
 		let mut pipeline_info = vk::GraphicsPipelineCreateInfo::default()
 			.stages(&shader_stages)
