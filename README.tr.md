@@ -1,73 +1,49 @@
 # Mochi
 
-Modern ve saf Rust ile geliştirilen 3D oyun motoru ve render çerçevesi.  
-**QAOS** çatısı altında geliştirilen Mochi; temiz, katmanlı bir mimariye, modern Vulkan 1.3+ grafik standartlarına, bellek güvenliğine ve veri odaklı tasarıma odaklanır.
+QAOS çatısı altında Rust ile geliştirilen bir 3D oyun motoru. Mochi; Vulkan tabanlı bir render katmanını, modüler sahne ve varlık yapısını, yerleşik fizik ve ses desteğini ve Nimbus ile geliştirilen görsel editörü (**Mochi Studio**) bir araya getirir.
 
 Diğer diller: [en](README.md)
 
 ---
 
-## Özellikler
+## Neler Sunuyor?
 
-Mochi, modern GPU mimarilerini ve Rust dilinin gücünü en üst düzeyde kullanacak şekilde sıfırdan tasarlanmıştır:
-
-* **Modern Vulkan 1.3+ RHI (`mochi_rhi_ash`):**
-  * **Dinamik Render (Dynamic Rendering):** Eski nesil `VkRenderPass` ve `VkFramebuffer` kalabalığını ortadan kaldırır.
-  * **Buffer Device Address (BDA):** Vertex ve sahne verilerine doğrudan 64-bit GPU adresleri üzerinden hızlı erişim.
-  * **Push Constants & Skaler Yerleşim:** Ağır descriptor set yükü olmadan anlık veri transferi.
-* **Fiziksel Tabanlı Render (PBR):**
-  * **Cook-Torrance BRDF:** GGX mikro yüzey dağılımı, Smith geometrik gölgelemesi ve Schlick Fresnel yaklaşımı.
-  * **Çoklu Işıklandırma Hattı:** Yumuşak mesafe düşüşü ve ortam aydınlatması ile 4 yönsel ışık (Directional Light) ve 64 nokta ışık (Point Light) desteği.
-  * **Modern PBR Materyal Sistemi:** Materyal şablonları (Templates), özellik geçersiz kılmalı örnekler (Instances) ve GPU Uniform Buffer entegrasyonu.
-* **64-Bit Radix Sort Sıralı Render Kuyruğu:**
-  * Çizim çağrıları 64-bit Radix Sort anahtarlarıyla sıralanır: Geçiş türü (Pass Type), Saydamlık (Translucency), GPU durum değişimlerini en aza indiren Pipeline/Materyal karma değeri (Hashing) ve Derinlik (Early-Z optimizasyonu için opak nesnelerde önden-arkaya, saydam nesnelerde arkadan-öne).
-* **Veri Odaklı ECS (`hecs`):**
-  * Hızlı, önbellek dostu (cache-friendly) arketip tabanlı Varlık Bileşen Sistemi.
-  * Yerleşik bileşenler: `TransformComponent`, `CameraComponent`, `DirectionalLightComponent`, `PointLightComponent`, `MeshRendererComponent`.
-* **Veri Odaklı Varlık ve Sahne Sistemi (`.masset` & `.mscene`):**
-  * **RON (Rusty Object Notation):** Geliştirme sürecinde ve versiyon kontrolünde kolay okunan insan dostu yapılandırma (`.masset.ron`, `.mscene.ron`, `mochi.ron`).
-  * **Bincode:** Dağıtım sürümleri için sıfır maliyetli ve ultra hızlı binary derleme.
-  * `hecs::World` içine doğrudan çalışma zamanı sahne örneklendirme (instantiation).
-* **Platformlar Arası Ses Desteği (`mochi_ahi_cpal`):**
-  * ALSA, PulseAudio, JACK, WASAPI ve CoreAudio destekli saf Rust CPAL ses backend'i.
+- **3D Görüntüleme:** Yönsel, nokta ve spot ışıklar, gölgeler ve yapılandırılabilir kenar yumuşatma seçenekleriyle Vulkan tabanlı fiziksel render.
+- **Sahne ve Varlıklar:** Varlık-bileşen (ECS) tabanlı sahne yapısı, glTF/GLB model içe aktarma ve okunabilir `.ron` proje/sahne dosyaları.
+- **Mochi Studio:** Projeleri yönetmek, sahneleri incelemek ve 3D önizleme yapmak için Nimbus ile geliştirilen görsel editör.
+- **Fizik, Ses ve Script:** Yerleşik fizik simülasyonu, platformlar arası ses çıkışı ve script desteği.
+- **Komut Satırı Araçları:** Yeni proje oluşturmak, model içe aktarmak, sahne çalıştırmak veya editörü açmak için basit CLI komutları.
 
 ---
 
-## Yapılandırma (`mochi.ron`)
+## Başlangıç
 
-Motor parametreleri proje kökündeki `mochi.ron` dosyası üzerinden ayarlanabilir:
+Mochi Studio'yu açmak için:
 
-```ron
-ProjectConfig(
-    name: "Mochi Engine",
-    version: "0.1.0",
-    window: WindowConfig(
-        title: "Mochi Engine",
-        width: 1280,
-        height: 720,
-        resizable: true,
-        vsync: true,
-    ),
-    rendering: RenderingConfig(
-        max_frames_in_flight: 2,
-    ),
-    scene: SceneConfig(
-        start_scene: "assets/scenes/main.mscene.ron",
-    ),
-)
+```bash
+cargo run -- studio
+```
+
+Bir projeyi veya sahneyi çalıştırmak için:
+
+```bash
+cargo run -- run proje/yolu
+```
+
+Yeni bir proje oluşturmak için:
+
+```bash
+cargo run -- init yeni_proje
 ```
 
 ---
 
 ## Görseller
 
-![Damaged Helmet 3D Model](images/DamagedHelmet.png)
-*PBR render testi.*
+![Mochi Studio](images/MochiStudio.png)
+*Mochi Studio.*
 
-![WaterBottle 3D Model](images/WaterBottle.png)  
-*PBR render testi.*
-
-![Suzanne 3D Model](images/Suzanne.png)  
+![Damaged Helmet](images/DamagedHelmet.png)
 *PBR render testi.*
 
 ---
