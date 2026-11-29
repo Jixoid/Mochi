@@ -22,7 +22,7 @@ APKSIGNER="$BUILD_TOOLS/apksigner"
 
 mkdir -p "$OUT_DIR" "$JNI_DIR"
 
-echo "==> [1/5] Building libmochi_studio_android.so via cargo-ndk..."
+echo "==> [1/6] Building libmochi_studio_android.so via cargo-ndk..."
 cd "$ROOT_DIR"
 cargo ndk -t "$ABI" -P "$API_LEVEL" -o "$JNI_DIR" build -p mochi_studio_android --release
 
@@ -46,7 +46,43 @@ if "$READELF" -d "$SO_PATH" | grep -q "libc++_shared.so"; then
     fi
 fi
 
-echo "==> [2/5] Linking AndroidManifest.xml with aapt2..."
+echo "==> [2/6] Compiling NimbusActivity.kt -> classes.dex..."
+NIMBUS_KT="$(cargo metadata --format-version 1 | python3 -c '
+import json, os, sys
+meta = json.load(sys.stdin)
+for pkg in meta.get("packages", []):
+    if pkg.get("name") == "nimbus_platform":
+        p = os.path.join(os.path.dirname(pkg["manifest_path"]), "android", "org", "qaos", "nimbus", "NimbusActivity.kt")
+        if os.path.isfile(p):
+            print(p)
+            sys.exit(0)
+sys.exit(1)
+')"
+if [[ -z "$NIMBUS_KT" || ! -f "$NIMBUS_KT" ]]; then
+    echo "ERROR: Could not locate NimbusActivity.kt via cargo metadata" >&2
+    exit 1
+fi
+
+CLASSES_DIR="$OUT_DIR/classes"
+DEX_DIR="$OUT_DIR/dex"
+rm -rf "$CLASSES_DIR" "$DEX_DIR"
+mkdir -p "$CLASSES_DIR" "$DEX_DIR"
+kotlinc -jvm-target 1.8 \
+    -Xmetadata-version=2.0.0 \
+    -Xno-param-assertions \
+    -Xno-call-assertions \
+    -Xno-receiver-assertions \
+    -classpath "$PLATFORM_JAR" \
+    -d "$CLASSES_DIR" \
+    "$NIMBUS_KT"
+if javap -p -c "$CLASSES_DIR/org/qaos/nimbus/"*.class | grep -i "kotlin/"; then
+    echo "ERROR: Unexpected kotlin-stdlib bytecode reference in NimbusActivity!" >&2
+    exit 1
+fi
+"$BUILD_TOOLS/d8" --min-api "$API_LEVEL" --lib "$PLATFORM_JAR" --output "$DEX_DIR" \
+    "$CLASSES_DIR/org/qaos/nimbus/"*.class
+
+echo "==> [3/6] Linking AndroidManifest.xml with aapt2..."
 UNALIGNED_APK="$OUT_DIR/mochi_studio_android.unaligned.apk"
 ALIGNED_APK="$OUT_DIR/mochi_studio_android.aligned.apk"
 FINAL_APK="$OUT_DIR/mochi_studio_android.apk"
@@ -57,14 +93,16 @@ rm -f "$UNALIGNED_APK" "$ALIGNED_APK" "$FINAL_APK"
     --manifest "$CRATE_DIR/AndroidManifest.xml" \
     -o "$UNALIGNED_APK"
 
-echo "==> [3/5] Packaging uncompressed lib/$ABI/*.so into APK..."
-python3 - "$UNALIGNED_APK" "$JNI_DIR/$ABI" "$ABI" <<'PY'
+echo "==> [4/6] Packaging classes.dex and lib/$ABI/*.so into APK..."
+python3 - "$UNALIGNED_APK" "$JNI_DIR/$ABI" "$ABI" "$DEX_DIR/classes.dex" <<'PY'
 import os
 import sys
 import zipfile
 
-apk_path, so_dir, abi = sys.argv[1], sys.argv[2], sys.argv[3]
-with zipfile.ZipFile(apk_path, "a", compression=zipfile.ZIP_STORED) as zf:
+apk_path, so_dir, abi, dex_path = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+with zipfile.ZipFile(apk_path, "a") as zf:
+    zf.write(dex_path, "classes.dex", compress_type=zipfile.ZIP_DEFLATED)
+    print("    added classes.dex (deflated)")
     for fname in sorted(os.listdir(so_dir)):
         if fname.endswith(".so"):
             src = os.path.join(so_dir, fname)
@@ -73,7 +111,7 @@ with zipfile.ZipFile(apk_path, "a", compression=zipfile.ZIP_STORED) as zf:
             print(f"    added {arc} (stored)")
 PY
 
-echo "==> [4/5] Aligning APK..."
+echo "==> [5/6] Aligning APK..."
 "$ZIPALIGN" -f -p 4 "$UNALIGNED_APK" "$ALIGNED_APK"
 
 KEYSTORE="$OUT_DIR/debug.keystore"
@@ -90,7 +128,7 @@ if [[ ! -f "$KEYSTORE" ]]; then
         -dname "CN=Android Debug,O=Android,C=US"
 fi
 
-echo "==> [5/5] Signing APK..."
+echo "==> [6/6] Signing APK..."
 "$APKSIGNER" sign \
     --ks "$KEYSTORE" \
     --ks-pass pass:android \
