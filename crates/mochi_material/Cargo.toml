@@ -5,6 +5,6 @@ edition = "2024"
 license.workspace = true
 
 [dependencies]
-mochi_rhi = { path = "../mochi_rhi_ash", package = "mochi_rhi_ash" }
+mochi_rhi = { path = "../mochi_rhi" }
 mochi_math = { path = "../mochi_math" }
 mochi_except = { path = "../mochi_except" }

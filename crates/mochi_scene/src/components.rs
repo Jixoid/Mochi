@@ -15,10 +15,7 @@ use std::sync::Arc;
 use mochi_material::MaterialInstance;
 use crate::mesh::Mesh;
 use mochi_math::{Mat3x4, Mat4x4, Transform, Vec3, Vec4};
-pub use mochi_phi::{
-	BodyDef, BodyHandle, BodyType, ColliderDef, ColliderHandle, ColliderShape, JointHandle,
-	PhysicsMaterial, SpringJointDef,
-};
+pub use mochi_phi::{BodyDef, BodyHandle, BodyType, ColliderDef, ColliderHandle, ColliderShape, JointHandle, PhysicsMaterial, SpringJointDef};
 
 
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -185,7 +182,7 @@ impl MeshRendererComponent {
 
 pub struct SkeletonComponent {
 	pub joint_matrices: Vec<Mat3x4<f32>>,
-	pub joint_buffer: Option<mochi_rhi::Buffer>,
+	pub joint_buffer: Option<Box<dyn mochi_rhi::Buffer>>,
 }
 
 impl SkeletonComponent {
@@ -203,7 +200,7 @@ impl SkeletonComponent {
 		}
 	}
 
-	pub fn update_gpu(&mut self, device: &mochi_rhi::Device, alloc: &mochi_rhi::Allocator) {
+	pub fn update_gpu(&mut self, alloc: &dyn mochi_rhi::Allocator, uploader: &dyn mochi_rhi::Uploader) {
 		if self.joint_matrices.is_empty() {
 			return;
 		}
@@ -216,24 +213,25 @@ impl SkeletonComponent {
 		};
 
 		if needs_realloc {
-			self.joint_buffer = Some(mochi_rhi::Buffer::new(
-				alloc,
-				byte_size.max(256),
-				mochi_rhi::BufferUsage::StorageBuffer | mochi_rhi::BufferUsage::DeviceAddress,
-				mochi_rhi::AllocationCreate::Mapped,
-				mochi_rhi::AllocationLocation::Auto,
-			));
+			self.joint_buffer = Some(
+				mochi_rhi::BufferBuilder::new(byte_size.max(256))
+					.usage(mochi_rhi::BufferUsage::StorageBuffer | mochi_rhi::BufferUsage::DeviceAddress)
+					.create(mochi_rhi::AllocationCreate::Mapped)
+					.location(mochi_rhi::AllocationLocation::Auto)
+					.build(alloc),
+			);
 		}
 
 		if let Some(buf) = &mut self.joint_buffer {
-			let uploader = mochi_rhi::Uploader::new(device);
 			let bytes = unsafe {
 				std::slice::from_raw_parts(
 					self.joint_matrices.as_ptr() as *const u8,
 					self.joint_matrices.len() * std::mem::size_of::<Mat3x4<f32>>(),
 				)
 			};
-			uploader.copy_memory_to_buffer(mochi_rhi::TransferTime::Now, bytes, buf);
+			mochi_rhi::UploadBufferBuilder::new(buf.as_mut(), bytes)
+				.time(mochi_rhi::TransferTime::Now)
+				.upload(uploader);
 		}
 	}
 
@@ -323,12 +321,7 @@ pub struct SpringJointComponent {
 }
 
 impl SpringJointComponent {
-	pub fn new(
-		target_entity_name: impl Into<String>,
-		rest_length: f32,
-		stiffness: f32,
-		damping: f32,
-	) -> Self {
+	pub fn new(target_entity_name: impl Into<String>, rest_length: f32, stiffness: f32, damping: f32) -> Self {
 		Self {
 			target_entity_name: target_entity_name.into(),
 			local_anchor_a: Vec3::ZERO,
@@ -358,8 +351,6 @@ impl SpringJointsComponent {
 	}
 
 	pub fn single(joint: SpringJointComponent) -> Self {
-		Self {
-			joints: vec![joint],
-		}
+		Self { joints: vec![joint] }
 	}
 }

@@ -85,11 +85,7 @@ impl<T: Float> Transform<T> {
 
 	pub fn inverse(&self) -> Self {
 		let inv_rot = self.rotation.inverse();
-		let inv_scale = Vec3::new(
-			T::ONE / self.scale.x,
-			T::ONE / self.scale.y,
-			T::ONE / self.scale.z,
-		);
+		let inv_scale = Vec3::new(T::ONE / self.scale.x, T::ONE / self.scale.y, T::ONE / self.scale.z);
 		let inv_trans = inv_rot * (-self.translation * inv_scale);
 
 		Self {

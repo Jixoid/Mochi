@@ -143,8 +143,8 @@
         (
             name: Some("HelmetTopSpotLight"),
             transform: Some((
-                translation: (0.0, 4.0, 0.5),
-                rotation: (-0.7071, 0.0, 0.0, 0.7071),
+                translation: (0.0, 3.0, 0.0),
+                rotation: (-0.7071068, 0.0, 0.0, 0.7071068),
                 scale: (1.0, 1.0, 1.0),
             )),
             camera: None,
@@ -152,10 +152,10 @@
             point_light: None,
             spot_light: Some((
                 color: (1.0, 0.9, 0.8),
-                intensity: 4.0,
+                intensity: 10.0,
                 radius: 8.0,
-                inner_cone_angle_deg: 20.0,
-                outer_cone_angle_deg: 35.0,
+                inner_cone_angle_deg: 60.0,
+                outer_cone_angle_deg: 65.0,
                 cast_shadows: true,
             )),
             mesh_renderer: None,
@@ -213,7 +213,7 @@
             name: Some("Helmet"),
             transform: Some((
                 translation: (0.0, 1.45, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
+                rotation: (0.5, 0.0, 0.0, 0.8660254),
                 scale: (0.65, 0.65, 0.65),
             )),
             camera: None,

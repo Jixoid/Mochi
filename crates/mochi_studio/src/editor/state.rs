@@ -13,9 +13,10 @@
 use std::sync::{Arc, Mutex};
 
 use mochi_asset::{
-	CameraDesc, ColliderDesc, DirectionalLightDesc, EntityDesc, MeshRendererDesc, PointLightDesc,
-	RigidBodyDesc, SceneAsset, SpotLightDesc, TransformDesc,
+	CameraDesc, ColliderDesc, DirectionalLightDesc, EntityDesc, MeshRendererDesc, PointLightDesc, RigidBodyDesc, SceneAsset, SpotLightDesc,
+	TransformDesc,
 };
+use mochi_math::{Quat, Rad, Vec3};
 use nimbus::core::{ObjectID, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole, Theme};
@@ -46,14 +47,34 @@ pub struct EditorIds {
 }
 
 
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum CameraDragMode {
+	#[default]
+	None,
+	Orbit,
+	Pan,
+	Freelook,
+}
+
+
 pub struct OrbitCameraState {
 	pub yaw_deg: f32,
 	pub pitch_deg: f32,
 	pub distance: f32,
 	pub target: [f32; 3],
-	pub dragging: bool,
+	pub drag_mode: CameraDragMode,
+	pub fly_speed: f32,
 	pub last_x: f32,
 	pub last_y: f32,
+	pub key_w: bool,
+	pub key_a: bool,
+	pub key_s: bool,
+	pub key_d: bool,
+	pub key_q: bool,
+	pub key_e: bool,
+	pub key_shift: bool,
+	pub key_alt: bool,
+	pub key_ctrl: bool,
 }
 
 impl Default for OrbitCameraState {
@@ -63,10 +84,130 @@ impl Default for OrbitCameraState {
 			pitch_deg: 20.0,
 			distance: 10.0,
 			target: [0.0, 0.0, 0.0],
-			dragging: false,
+			drag_mode: CameraDragMode::None,
+			fly_speed: 6.0,
 			last_x: 0.0,
 			last_y: 0.0,
+			key_w: false,
+			key_a: false,
+			key_s: false,
+			key_d: false,
+			key_q: false,
+			key_e: false,
+			key_shift: false,
+			key_alt: false,
+			key_ctrl: false,
 		}
+	}
+}
+
+impl OrbitCameraState {
+	pub fn rotation(&self) -> Quat<f32> {
+		let yaw = Rad {
+			rad: self.yaw_deg.to_radians(),
+		};
+		let pitch = Rad {
+			rad: -self.pitch_deg.to_radians(),
+		};
+		Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), yaw) * Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), pitch)
+	}
+
+	pub fn basis(&self) -> (Vec3<f32>, Vec3<f32>, Vec3<f32>) {
+		let rot = self.rotation();
+		let right = rot * Vec3::new(1.0, 0.0, 0.0);
+		let up = rot * Vec3::new(0.0, 1.0, 0.0);
+		let forward = rot * Vec3::new(0.0, 0.0, -1.0);
+		(right, up, forward)
+	}
+
+	pub fn eye_position(&self) -> Vec3<f32> {
+		let t = Vec3::new(self.target[0], self.target[1], self.target[2]);
+		t + self.rotation() * Vec3::new(0.0, 0.0, self.distance.max(0.5))
+	}
+
+	pub fn orbit(&mut self, dx: f32, dy: f32) {
+		self.yaw_deg = (self.yaw_deg - dx * 0.35).rem_euclid(360.0);
+		self.pitch_deg = (self.pitch_deg + dy * 0.35).clamp(-89.0, 89.0);
+	}
+
+	pub fn pan(&mut self, dx: f32, dy: f32) {
+		let (right, up, _) = self.basis();
+		let scale = self.distance.max(0.5) * 0.0022;
+		let delta = (-right * dx + up * dy) * scale;
+		self.target[0] += delta.x;
+		self.target[1] += delta.y;
+		self.target[2] += delta.z;
+	}
+
+	pub fn freelook(&mut self, dx: f32, dy: f32) {
+		let eye = self.eye_position();
+		self.yaw_deg = (self.yaw_deg - dx * 0.25).rem_euclid(360.0);
+		self.pitch_deg = (self.pitch_deg + dy * 0.25).clamp(-89.0, 89.0);
+		let new_target = eye - self.rotation() * Vec3::new(0.0, 0.0, self.distance.max(0.5));
+		self.target = [new_target.x, new_target.y, new_target.z];
+	}
+
+	pub fn zoom(&mut self, scroll_y: f32) {
+		if self.drag_mode == CameraDragMode::Freelook {
+			self.fly_speed = (self.fly_speed * 1.15_f32.powf(scroll_y / 32.0)).clamp(0.5, 100.0);
+		} else {
+			self.distance = (self.distance * 0.9_f32.powf(scroll_y / 32.0)).clamp(0.5, 250.0);
+		}
+	}
+
+	pub fn step_fly(&mut self, dt: f32) -> bool {
+		if self.drag_mode != CameraDragMode::Freelook || dt <= 0.0 {
+			return false;
+		}
+		let (right, _, forward) = self.basis();
+		let mut move_dir = Vec3::ZERO;
+		if self.key_w {
+			move_dir += forward;
+		}
+		if self.key_s {
+			move_dir -= forward;
+		}
+		if self.key_d {
+			move_dir += right;
+		}
+		if self.key_a {
+			move_dir -= right;
+		}
+		if self.key_e {
+			move_dir.y += 1.0;
+		}
+		if self.key_q {
+			move_dir.y -= 1.0;
+		}
+		let len_sq = move_dir.dot(&move_dir);
+		if len_sq < 1e-6 {
+			return false;
+		}
+		let mult = if self.key_shift {
+			2.5
+		} else if self.key_alt {
+			0.35
+		} else {
+			1.0
+		};
+		let delta = move_dir.normalize() * (self.fly_speed * mult * dt);
+		self.target[0] += delta.x;
+		self.target[1] += delta.y;
+		self.target[2] += delta.z;
+		true
+	}
+
+	pub fn clear_inputs(&mut self) {
+		self.drag_mode = CameraDragMode::None;
+		self.key_w = false;
+		self.key_a = false;
+		self.key_s = false;
+		self.key_d = false;
+		self.key_q = false;
+		self.key_e = false;
+		self.key_shift = false;
+		self.key_alt = false;
+		self.key_ctrl = false;
 	}
 }
 
@@ -85,12 +226,7 @@ pub struct HistoryStack {
 }
 
 impl HistoryStack {
-	pub fn push_snapshot(
-		&mut self,
-		scene: &SceneAsset,
-		selected_index: Option<usize>,
-		label: impl Into<String>,
-	) {
+	pub fn push_snapshot(&mut self, scene: &SceneAsset, selected_index: Option<usize>, label: impl Into<String>) {
 		if self.undo.len() >= MAX_HISTORY_LEN {
 			self.undo.remove(0);
 		}
@@ -215,9 +351,7 @@ pub struct EditorState {
 
 impl EditorState {
 	pub fn record_undo(&mut self, label: impl Into<String>) {
-		self
-			.history
-			.push_snapshot(&self.scene, self.selected_index, label);
+		self.history.push_snapshot(&self.scene, self.selected_index, label);
 	}
 
 	pub fn reload_viewport_scene(&self) {
@@ -231,11 +365,7 @@ impl EditorState {
 
 
 pub fn clear_children(tree: &mut UiTree, parent_id: ObjectID) {
-	let children = tree
-		.nodes
-		.get(parent_id)
-		.map(|n| n.children.clone())
-		.unwrap_or_default();
+	let children = tree.nodes.get(parent_id).map(|n| n.children.clone()).unwrap_or_default();
 	for child_id in children {
 		tree.remove(child_id);
 	}
@@ -255,10 +385,7 @@ pub fn entity_display_name(entity: &EntityDesc, index: usize) -> String {
 pub fn entity_badge_and_color(entity: &EntityDesc) -> (&'static str, DColor) {
 	if entity.camera.is_some() {
 		("Cam", DColor::from(Color::new(0.73, 0.53, 0.98, 1.0)))
-	} else if entity.directional_light.is_some()
-		|| entity.point_light.is_some()
-		|| entity.spot_light.is_some()
-	{
+	} else if entity.directional_light.is_some() || entity.point_light.is_some() || entity.spot_light.is_some() {
 		("Light", DColor::from(Color::new(0.95, 0.79, 0.30, 1.0)))
 	} else if entity.rigid_body.is_some() {
 		("Phys", DColor::from(Color::new(0.32, 0.72, 0.41, 1.0)))
@@ -268,5 +395,65 @@ pub fn entity_badge_and_color(entity: &EntityDesc) -> (&'static str, DColor) {
 		("Script", DColor::from(Color::new(0.94, 0.56, 0.32, 1.0)))
 	} else {
 		("Node", DColor::from(MonetRole::OnSurfaceVariant))
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn test_freelook_preserves_eye_position() {
+		let mut cam = OrbitCameraState::default();
+		let eye_before = cam.eye_position();
+		cam.freelook(40.0, -25.0);
+		let eye_after = cam.eye_position();
+		assert!((eye_before.x - eye_after.x).abs() < 1e-4);
+		assert!((eye_before.y - eye_after.y).abs() < 1e-4);
+		assert!((eye_before.z - eye_after.z).abs() < 1e-4);
+	}
+
+	#[test]
+	fn test_pan_moves_target_perpendicular_to_view() {
+		let mut cam = OrbitCameraState::default();
+		let (_, _, forward) = cam.basis();
+		let target_before = Vec3::new(cam.target[0], cam.target[1], cam.target[2]);
+		cam.pan(30.0, -20.0);
+		let target_after = Vec3::new(cam.target[0], cam.target[1], cam.target[2]);
+		let delta = target_after - target_before;
+		assert!(delta.dot(&delta) > 1e-6);
+		assert!(delta.dot(&forward).abs() < 1e-4);
+	}
+
+	#[test]
+	fn test_zoom_adjusts_distance_in_orbit_and_speed_in_freelook() {
+		let mut cam = OrbitCameraState::default();
+		let dist0 = cam.distance;
+		let speed0 = cam.fly_speed;
+		cam.zoom(32.0);
+		assert!(cam.distance < dist0);
+		assert!((cam.fly_speed - speed0).abs() < 1e-6);
+
+		cam.drag_mode = CameraDragMode::Freelook;
+		let dist1 = cam.distance;
+		cam.zoom(32.0);
+		assert!((cam.distance - dist1).abs() < 1e-6);
+		assert!(cam.fly_speed > speed0);
+	}
+
+	#[test]
+	fn test_step_fly_moves_only_in_freelook() {
+		let mut cam = OrbitCameraState::default();
+		cam.key_w = true;
+		assert!(!cam.step_fly(0.016));
+
+		cam.drag_mode = CameraDragMode::Freelook;
+		let (_, _, forward) = cam.basis();
+		let t0 = Vec3::new(cam.target[0], cam.target[1], cam.target[2]);
+		assert!(cam.step_fly(0.1));
+		let t1 = Vec3::new(cam.target[0], cam.target[1], cam.target[2]);
+		let moved = (t1 - t0).normalize();
+		assert!((moved.dot(&forward) - 1.0).abs() < 1e-4);
 	}
 }

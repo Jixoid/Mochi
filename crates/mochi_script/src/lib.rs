@@ -91,7 +91,7 @@ impl ScriptSystem {
 				});
 
 			if let Ok(true) = script.reload_if_changed() {
-				mochi_disp!("Hot-reloaded script '{}'", path_str);
+				mochi_log!("Hot-reloaded script '{}'", path_str);
 			}
 
 			let entity_bits = entity.to_bits().get();

@@ -20,12 +20,7 @@ use nimbus::ui::Text;
 use super::state::EditorState;
 
 
-pub fn push_console_log(
-	tree: &mut UiTree,
-	state: &Arc<Mutex<EditorState>>,
-	level: &str,
-	msg: &str,
-) {
+pub fn push_console_log(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, level: &str, msg: &str) {
 	let Some(console_id) = state.lock().unwrap().ids.map(|i| i.console_log_list) else {
 		return;
 	};

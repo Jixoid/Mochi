@@ -65,10 +65,7 @@ pub enum ColliderShape {
 	/// Convex polygon cloud of vertices forming a convex hull.
 	ConvexHull { vertices: Vec<Vec3<f32>> },
 	/// Static triangle mesh with vertices and indexed triangle faces.
-	TriMesh {
-		vertices: Vec<Vec3<f32>>,
-		indices: Vec<u32>,
-	},
+	TriMesh { vertices: Vec<Vec3<f32>>, indices: Vec<u32> },
 }
 
 impl ColliderShape {

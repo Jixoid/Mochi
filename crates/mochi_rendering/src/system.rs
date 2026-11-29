@@ -11,31 +11,24 @@
 
 
 use std::sync::Arc;
-use mochi_material::{
-	BlendMode, MaterialInstance, MaterialStorage, MaterialTemplate, PassKind, TextureManager,
-};
+use mochi_material::{BlendMode, MaterialInstance, MaterialStorage, MaterialTemplate, PassKind, TextureManager};
 use crate::aa::AntiAliasingMode;
 use crate::cluster::ClusterManager;
 use crate::debug_draw::{DebugDraw, DebugDrawRenderer};
 use crate::frame::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
 use crate::queue::RenderQueue;
-use crate::shadow::{
-	CASCADE_COUNT, MAX_SHADOW_CASTING_SPOT_LIGHTS, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE,
-	ShadowManager, ShadowPushConstants,
-};
-use crate::smaa::{
-	SmaaBlendPushConstants, SmaaEdgePushConstants, SmaaManager, SmaaNeighborPushConstants,
-	SmaaResolvePushConstants,
-};
+use crate::shadow::{CASCADE_COUNT, MAX_SHADOW_CASTING_SPOT_LIGHTS, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, ShadowPushConstants};
+use crate::smaa::{SmaaBlendPushConstants, SmaaEdgePushConstants, SmaaManager, SmaaNeighborPushConstants, SmaaResolvePushConstants};
 use crate::fsr::{Fsr3UpscalePushConstants, FsrManager, FsrRcasPushConstants};
 use crate::frame_gen::*;
 use crate::taa::{TaaManager, TaaPushConstants, TaaSharpenPushConstants};
 use crate::velocity::{VelocityManager, VelocityPushConstants};
-use mochi_rhi as rhi;
-use mochi_scene::{
-	CameraComponent, DirectionalLightComponent, Scene, SkeletonComponent, SpotLightComponent,
-	TransformComponent,
+use mochi_math::Vec4;
+use mochi_rhi::{
+	self as rhi, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
+	RenderTargetBuilder, Sampler2Builder, ShaderBuilder, ShaderStage, View2Builder, VT,
 };
+use mochi_scene::{CameraComponent, DirectionalLightComponent, Scene, SkeletonComponent, SpotLightComponent, TransformComponent};
 use mochi_display::Display;
 use mochi_except::*;
 
@@ -69,40 +62,39 @@ pub struct FxaaPushConstants {
 }
 
 pub struct MsaaOffscreenAttachments {
-	pub color_image: rhi::Image2,
-	pub color_view: rhi::ImageView2,
-	pub depth_image: rhi::Image2,
-	pub depth_view: rhi::ImageView2,
+	pub color_image: Box<dyn rhi::Image2>,
+	pub color_view: Box<dyn rhi::View2>,
+	pub depth_image: Box<dyn rhi::Image2>,
+	pub depth_view: Box<dyn rhi::View2>,
 }
 
 pub struct OffscreenSceneTarget {
-	pub color_image: rhi::Image2,
-	pub color_view: rhi::ImageView2,
-	pub depth_image: rhi::Image2,
-	pub depth_view: rhi::ImageView2,
+	pub color_image: Box<dyn rhi::Image2>,
+	pub color_view: Box<dyn rhi::View2>,
+	pub depth_image: Box<dyn rhi::Image2>,
+	pub depth_view: Box<dyn rhi::View2>,
 	pub descriptor_id: u32,
 	pub depth_descriptor_id: u32,
 	pub width: u32,
 	pub height: u32,
-	pub color_format: rhi::Format,
-	pub depth_format: rhi::Format,
+	pub color_format: Format,
+	pub depth_format: Format,
 	pub msaa_samples: rhi::MsaaSamples,
 	pub msaa_attachments: Option<MsaaOffscreenAttachments>,
 }
 
 pub struct HistoryTarget {
-	pub image: rhi::Image2,
-	pub view: rhi::ImageView2,
+	pub image: Box<dyn rhi::Image2>,
+	pub view: Box<dyn rhi::View2>,
 	pub descriptor_id: u32,
 	pub width: u32,
 	pub height: u32,
-	pub format: rhi::Format,
+	pub format: Format,
 }
 
 
 pub struct RenderingSystem {
-	cmd_buffers: Vec<rhi::Command>,
-	cmdmng: rhi::CommandManager,
+	cmd_buffers: Vec<Box<dyn rhi::Command>>,
 	frame_buffers: [SceneFrameBuffer; Self::MAX_FRAMES_IN_FLIGHT as usize],
 	prev_view_proj: Option<[f32; 16]>,
 	prev_jitter: [f32; 2],
@@ -116,10 +108,10 @@ pub struct RenderingSystem {
 	aa_mode: AntiAliasingMode,
 	offscreen_targets: [Option<OffscreenSceneTarget>; Self::MAX_FRAMES_IN_FLIGHT as usize],
 	history_target: Option<HistoryTarget>,
-	fxaa_pipeline: Option<rhi::Pipeline>,
-	fxaa_meta: Option<rhi::PipelineMeta>,
-	fxaa_sampler: Option<rhi::Sampler2>,
-	point_sampler: Option<rhi::Sampler2>,
+	fxaa_pipeline: Option<Arc<dyn PipelineGraphics>>,
+	fxaa_layout: Option<Arc<dyn PipelineLayout>>,
+	fxaa_sampler: Option<Box<dyn rhi::Sampler2>>,
+	point_sampler: Option<Box<dyn rhi::Sampler2>>,
 	smaa_manager: Option<SmaaManager>,
 	velocity_manager: Option<VelocityManager>,
 	taa_manager: Option<TaaManager>,
@@ -149,15 +141,18 @@ impl RenderingSystem {
 	/// The engine architecture is fixed at MAX_FRAMES_IN_FLIGHT = 2 for full double buffering.
 	pub const MAX_FRAMES_IN_FLIGHT: u32 = 2;
 
-	pub fn new(cmdmng: &rhi::CommandManager) -> Result<Self, String> {
+	pub fn new(cmdmng: &dyn rhi::CommandManager) -> Result<Self, String> {
 		let mut cmd_buffers = Vec::with_capacity(Self::MAX_FRAMES_IN_FLIGHT as usize);
 		for _ in 0..Self::MAX_FRAMES_IN_FLIGHT {
-			cmd_buffers.push(cmdmng.allocate_graphic_command()?);
+			cmd_buffers.push(
+				cmdmng
+					.allocate_graphics_command()
+					.map_err(|e| format!("Failed to allocate graphics command: {e}"))?,
+			);
 		}
 
 		Ok(Self {
 			cmd_buffers,
-			cmdmng: cmdmng.clone(),
 			frame_buffers: [SceneFrameBuffer::new(), SceneFrameBuffer::new()],
 			prev_view_proj: None,
 			prev_jitter: [0.0; 2],
@@ -172,7 +167,7 @@ impl RenderingSystem {
 			offscreen_targets: [None, None],
 			history_target: None,
 			fxaa_pipeline: None,
-			fxaa_meta: None,
+			fxaa_layout: None,
 			fxaa_sampler: None,
 			point_sampler: None,
 			smaa_manager: None,
@@ -203,21 +198,24 @@ impl RenderingSystem {
 		&mut self.debug_draw
 	}
 
+	#[allow(clippy::too_many_arguments)]
 	pub fn init_pipeline(
 		&mut self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
-		color_format: rhi::Format,
-		depth_format: rhi::Format,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		pipemng: &dyn rhi::PipelineManager,
+		uploader: &dyn rhi::Uploader,
+		color_format: Format,
+		depth_format: Format,
 		samples: rhi::MsaaSamples,
 	) {
 		mochi_verb!("Initializing modern PBR graphics pipeline");
 
-		let texture_manager = TextureManager::new(device, alloc, &self.cmdmng);
+		let texture_manager = TextureManager::new(device, alloc, uploader);
 		self.texture_manager = Some(texture_manager);
 
 		let template = MaterialTemplate::new_forward(
-			device,
+			pipemng,
 			PBR_VERT_SPV,
 			PBR_FRAG_SPV,
 			BlendMode::Opaque,
@@ -228,7 +226,7 @@ impl RenderingSystem {
 		);
 
 		let transparent_template = MaterialTemplate::new_forward(
-			device,
+			pipemng,
 			PBR_VERT_SPV,
 			PBR_FRAG_SPV,
 			BlendMode::Transparent,
@@ -242,68 +240,64 @@ impl RenderingSystem {
 		let transparent_mat = MaterialInstance::new_default(Arc::clone(&transparent_template));
 		self.material_storage.register(Arc::clone(&default_mat));
 		self.material_storage.register(Arc::clone(&transparent_mat));
-		self.material_storage.update_gpu(device, alloc);
+		self.material_storage.update_gpu(alloc, uploader);
 
-		let fxaa_vert = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Vertex,
-			FULLSCREEN_VERT_SPV,
-			"main",
-		);
-		let fxaa_frag = rhi::Shader::new(device, rhi::ShaderStage::Pixel, FXAA_FRAG_SPV, "main");
-		let fxaa_meta = rhi::PipelineMeta::new_raw(
-			rhi::ShaderStage::Pixel,
-			std::mem::size_of::<FxaaPushConstants>() as u32,
-		);
-		let fxaa_pipeline = rhi::GraphicsPipelineBuilder::new(device, &fxaa_meta)
-			.shaders(&[&fxaa_vert, &fxaa_frag])
+		let fxaa_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create FXAA vertex shader");
+		let fxaa_frag = ShaderBuilder::new(ShaderStage::Pixel, FXAA_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create FXAA fragment shader");
+		let fxaa_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
+			stage: ShaderStage::Pixel,
+			types: vec![VT::new(std::mem::size_of::<FxaaPushConstants>() as u64, 4, Format::Undefined, 1)],
+		}])
+		.build(pipemng)
+		.expect("Failed to create FXAA layout");
+		let fxaa_pipeline = PipelineGraphicsBuilder::new(fxaa_layout.as_ref(), vec![fxaa_vert.as_ref(), fxaa_frag.as_ref()])
 			.color_format(color_format)
-			.depth_write(false)
-			.build();
-		let fxaa_sampler = device
-			.create_sampler(
-				rhi::SamplerFilter::Linear,
-				rhi::SamplerAddressMode::ClampToEdge,
-			)
-			.expect("Failed to create FXAA linear sampler");
+			.depth(Format::Undefined, false)
+			.build(pipemng)
+			.expect("Failed to create FXAA pipeline");
+		let fxaa_sampler = Sampler2Builder::new(
+			[rhi::SamplerAddressMode::ClampToEdge; 3],
+			rhi::SamplerFilter::Linear,
+			rhi::SamplerFilter::Linear,
+		)
+		.build(alloc);
 
-		self.fxaa_meta = Some(fxaa_meta);
+		self.fxaa_layout = Some(fxaa_layout);
 		self.fxaa_pipeline = Some(fxaa_pipeline);
 		self.fxaa_sampler = Some(fxaa_sampler);
 
-		let smaa_manager = SmaaManager::new(device, alloc, &self.cmdmng, color_format);
+		let smaa_manager = SmaaManager::new(device, alloc, pipemng, uploader, color_format);
 		self.smaa_manager = Some(smaa_manager);
 
-		let point_sampler = device
-			.create_sampler(
-				rhi::SamplerFilter::Nearest,
-				rhi::SamplerAddressMode::ClampToEdge,
-			)
-			.expect("Failed to create point clamp sampler");
+		let point_sampler = Sampler2Builder::new(
+			[rhi::SamplerAddressMode::ClampToEdge; 3],
+			rhi::SamplerFilter::Nearest,
+			rhi::SamplerFilter::Nearest,
+		)
+		.build(alloc);
 		self.point_sampler = Some(point_sampler);
 
-		let velocity_manager = VelocityManager::new(device);
+		let velocity_manager = VelocityManager::new(pipemng, alloc);
 		self.velocity_manager = Some(velocity_manager);
 
-		let taa_manager = TaaManager::new(device, color_format);
+		let taa_manager = TaaManager::new(pipemng, alloc, color_format);
 		self.taa_manager = Some(taa_manager);
 
-		let fsr_manager = FsrManager::new(device, color_format);
+		let fsr_manager = FsrManager::new(pipemng, alloc, color_format);
 		self.fsr_manager = Some(fsr_manager);
 
-		let frame_gen_manager = FsrFrameGenManager::new(device, color_format);
+		let frame_gen_manager = FsrFrameGenManager::new(pipemng, alloc, color_format);
 		self.frame_gen_manager = Some(frame_gen_manager);
 
-		self.debug_renderer = Some(DebugDrawRenderer::new(
-			device,
-			color_format,
-			depth_format,
-			samples,
-		));
+		self.debug_renderer = Some(DebugDrawRenderer::new(pipemng, color_format, depth_format, samples));
 
-		match ClusterManager::new(device, alloc) {
+		match ClusterManager::new(pipemng, alloc) {
 			Ok(cm) => {
-				mochi_disp!("Clustered Forward light manager initialized");
+				mochi_verb!("Clustered Forward light manager initialized");
 				self.cluster_manager = Some(cm);
 			}
 			Err(err) => {
@@ -311,9 +305,9 @@ impl RenderingSystem {
 			}
 		}
 
-		match ShadowManager::new(device, alloc) {
+		match ShadowManager::new(pipemng, alloc) {
 			Ok(sm) => {
-				mochi_disp!("Cascaded Shadow Map manager initialized (4 cascades, 2048x2048)");
+				mochi_verb!("Cascaded Shadow Map manager initialized (4 cascades, 2048x2048)");
 				self.shadow_manager = Some(sm);
 			}
 			Err(err) => {
@@ -321,7 +315,7 @@ impl RenderingSystem {
 			}
 		}
 
-		mochi_disp!(
+		mochi_verb!(
 			"PBR graphics pipeline initialized. Opaque Template ID: {}, Transparent Template ID: {}, Samples: {:?}",
 			template.id(),
 			transparent_template.id(),
@@ -348,8 +342,9 @@ impl RenderingSystem {
 
 	pub fn set_frame_generation(
 		&mut self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		pipemng: &dyn rhi::PipelineManager,
 		display: &mut Display,
 		enabled: bool,
 	) {
@@ -374,10 +369,10 @@ impl RenderingSystem {
 			}
 
 			if let Some(template) = &self.default_template {
-				template.set_msaa(device, msaa_samples);
+				template.set_msaa(pipemng, msaa_samples);
 			}
 			if let Some(transparent_template) = &self.transparent_template {
-				transparent_template.set_msaa(device, msaa_samples);
+				transparent_template.set_msaa(pipemng, msaa_samples);
 			}
 
 			if self.frame_gen_enabled || self.aa_mode.is_post_process() {
@@ -400,13 +395,9 @@ impl RenderingSystem {
 				}
 			}
 
-			mochi_disp!(
+			mochi_log!(
 				"FSR 3.1 Frame Generation toggled: {}",
-				if enabled {
-					"ENABLED (Paced 2-Phase)"
-				} else {
-					"DISABLED"
-				}
+				if enabled { "ENABLED (Paced 2-Phase)" } else { "DISABLED" }
 			);
 		}
 	}
@@ -421,8 +412,9 @@ impl RenderingSystem {
 
 	pub fn set_aa_mode(
 		&mut self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		pipemng: &dyn rhi::PipelineManager,
 		display: &mut Display,
 		mode: AntiAliasingMode,
 	) {
@@ -446,10 +438,10 @@ impl RenderingSystem {
 		}
 
 		if let Some(template) = &self.default_template {
-			template.set_msaa(device, msaa_samples);
+			template.set_msaa(pipemng, msaa_samples);
 		}
 		if let Some(transparent_template) = &self.transparent_template {
-			transparent_template.set_msaa(device, msaa_samples);
+			transparent_template.set_msaa(pipemng, msaa_samples);
 		}
 
 		if mode.is_post_process() || self.frame_gen_enabled {
@@ -488,18 +480,18 @@ impl RenderingSystem {
 			fg.free_targets();
 		}
 
-		mochi_disp!("Anti-Aliasing mode set to: {}", mode.name());
+		mochi_log!("Anti-Aliasing mode set to: {}", mode.name());
 	}
 
 	#[allow(clippy::too_many_arguments)]
 	pub fn ensure_offscreen_target(
 		&mut self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
 		width: u32,
 		height: u32,
-		color_format: rhi::Format,
-		depth_format: rhi::Format,
+		color_format: Format,
+		depth_format: Format,
 		msaa_samples: rhi::MsaaSamples,
 		frame_idx: usize,
 	) {
@@ -518,15 +510,7 @@ impl RenderingSystem {
 			target.msaa_samples = msaa_samples;
 			if needs_msaa {
 				let (msaa_col_img, msaa_col_view, msaa_depth_img, msaa_depth_view) =
-					Self::create_msaa_attachments(
-						device,
-						alloc,
-						width,
-						height,
-						color_format,
-						depth_format,
-						msaa_samples,
-					);
+					Self::create_msaa_attachments(alloc, width, height, color_format, depth_format, msaa_samples);
 				target.msaa_attachments = Some(MsaaOffscreenAttachments {
 					color_image: msaa_col_img,
 					color_view: msaa_col_view,
@@ -539,43 +523,31 @@ impl RenderingSystem {
 			return;
 		}
 
-		let color_image = rhi::Image2::builder(width, height, color_format)
+		let color_image = Image2Builder::new(width, height, color_format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
-		let color_view = device
-			.create_image_view(&color_image, color_format)
-			.expect("Failed to create offscreen color view");
+		let color_view = View2Builder::new(color_image.as_ref(), color_format).build(alloc);
 
-		let depth_image = rhi::Image2::builder(width, height, depth_format)
+		let depth_image = Image2Builder::new(width, height, depth_format)
 			.usage(rhi::ImageUsage::DepthStencilAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
-		let depth_view = device
-			.create_image_view(&depth_image, depth_format)
-			.expect("Failed to create offscreen depth view");
+		let depth_view = View2Builder::new(depth_image.as_ref(), depth_format).build(alloc);
 
 		let descriptor_id = if let Some(sampler) = &self.fxaa_sampler {
-			device.write_texture_descriptor(&color_view, sampler)
+			device.write_texture_descriptor(color_view.as_ref(), sampler.as_ref())
 		} else {
 			0
 		};
 
 		let depth_descriptor_id = if let Some(sampler) = &self.point_sampler {
-			device.write_texture_descriptor(&depth_view, sampler)
+			device.write_texture_descriptor(depth_view.as_ref(), sampler.as_ref())
 		} else {
 			0
 		};
 
 		let msaa_attachments = if needs_msaa {
 			let (msaa_col_img, msaa_col_view, msaa_depth_img, msaa_depth_view) =
-				Self::create_msaa_attachments(
-					device,
-					alloc,
-					width,
-					height,
-					color_format,
-					depth_format,
-					msaa_samples,
-				);
+				Self::create_msaa_attachments(alloc, width, height, color_format, depth_format, msaa_samples);
 			Some(MsaaOffscreenAttachments {
 				color_image: msaa_col_img,
 				color_view: msaa_col_view,
@@ -603,37 +575,33 @@ impl RenderingSystem {
 	}
 
 	fn create_msaa_attachments(
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
+		alloc: &dyn rhi::Allocator,
 		width: u32,
 		height: u32,
-		color_format: rhi::Format,
-		depth_format: rhi::Format,
+		color_format: Format,
+		depth_format: Format,
 		samples: rhi::MsaaSamples,
-	) -> (rhi::Image2, rhi::ImageView2, rhi::Image2, rhi::ImageView2) {
-		let col_img = rhi::Image2::builder(width, height, color_format)
+	) -> (Box<dyn rhi::Image2>, Box<dyn rhi::View2>, Box<dyn rhi::Image2>, Box<dyn rhi::View2>) {
+		let col_img = Image2Builder::new(width, height, color_format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::TransientAttachment)
 			.samples(samples)
 			.build(alloc);
-		let col_view = device
-			.create_image_view(&col_img, color_format)
-			.expect("Failed to create MSAA offscreen color view");
+		let col_view = View2Builder::new(col_img.as_ref(), color_format).build(alloc);
 
-		let depth_img = rhi::Image2::builder(width, height, depth_format)
+		let depth_img = Image2Builder::new(width, height, depth_format)
 			.usage(rhi::ImageUsage::DepthStencilAttachment | rhi::ImageUsage::TransientAttachment)
 			.samples(samples)
 			.build(alloc);
-		let depth_view = device
-			.create_image_view(&depth_img, depth_format)
-			.expect("Failed to create MSAA offscreen depth view");
+		let depth_view = View2Builder::new(depth_img.as_ref(), depth_format).build(alloc);
 
 		(col_img, col_view, depth_img, depth_view)
 	}
 
 	pub fn set_msaa(
 		&mut self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		pipemng: &dyn rhi::PipelineManager,
 		display: &mut Display,
 		samples: rhi::MsaaSamples,
 	) {
@@ -648,10 +616,10 @@ impl RenderingSystem {
 		}
 
 		if let Some(template) = &self.default_template {
-			template.set_msaa(device, samples);
+			template.set_msaa(pipemng, samples);
 		}
 		if let Some(transparent_template) = &self.transparent_template {
-			transparent_template.set_msaa(device, samples);
+			transparent_template.set_msaa(pipemng, samples);
 		}
 
 		if self.frame_gen_enabled || self.aa_mode.is_post_process() {
@@ -674,11 +642,7 @@ impl RenderingSystem {
 			}
 		}
 
-		mochi_disp!("MSAA changed to {:?}", samples);
-	}
-
-	pub fn cmdmng(&self) -> &rhi::CommandManager {
-		&self.cmdmng
+		mochi_log!("MSAA changed to {:?}", samples);
 	}
 
 	pub fn texture_manager(&self) -> Option<&TextureManager> {
@@ -712,11 +676,12 @@ impl RenderingSystem {
 	#[allow(clippy::too_many_arguments)]
 	pub fn render(
 		&mut self,
-		sync: &mut rhi::Synchronizer,
-		cmdmng: &rhi::CommandManager,
+		cmdmng: &dyn rhi::CommandManager,
 		display: &mut Display,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		pipemng: &dyn rhi::PipelineManager,
+		uploader: &dyn rhi::Uploader,
 		scene: &Scene,
 		time: f32,
 		delta_time: f32,
@@ -739,24 +704,21 @@ impl RenderingSystem {
 				}
 			}
 
-			sync.begin_frame();
-			let frame = sync.current_frame() as usize;
-			let wait_sem = sync.image_available_semaphore();
-			let img_idx = display.acquire_next_image_with_semaphore(&wait_sem);
+			let frame = (self.frame_index as usize) % (Self::MAX_FRAMES_IN_FLIGHT as usize);
+			let img_idx = display.acquire_next_image();
 			let width = display.width();
 			let height = display.height();
 
 			let cmd = &mut self.cmd_buffers[frame];
 			cmd.begin();
 
-			if let (Some(fg), Some(swapchain_target)) =
-				(&self.frame_gen_manager, display.render_target(img_idx))
+			if let (Some(fg), Some(swapchain_target)) = (&self.frame_gen_manager, display.render_target(img_idx))
 				&& let Some(fg_targets) = &fg.targets
 			{
 				let target_no_depth = swapchain_target.without_depth();
-				cmd.render_pass(&target_no_depth, [0.0, 0.0, 0.0, 1.0], |pass| {
+				cmd.record_graphics(target_no_depth.as_ref(), Some(Vec4::new_with(0.0, 0.0, 0.0, 1.0)), |pass| {
 					pass.set_viewport_and_scissor(width, height);
-					pass.bind_pipeline(&fg.blit_pipeline);
+					pass.bind_pipeline(fg.blit_pipeline.as_ref());
 
 					let pc = FullscreenBlitPushConstants {
 						texture_id: fg_targets.color_descriptor_ids[self.fg_curr_idx],
@@ -770,12 +732,8 @@ impl RenderingSystem {
 			}
 
 			cmd.end();
-
-			let sig_sem = display.render_finished_semaphore(img_idx);
-			let fence = sync.in_flight_fence();
-			cmdmng.submit_with_sync(cmd, Some(&wait_sem), Some(&sig_sem), Some(&fence));
-			sync.end_frame();
-			display.present_with_semaphore(img_idx, &sig_sem);
+			cmdmng.submit_sync(cmd.as_ref());
+			display.present(cmd.as_ref(), img_idx);
 
 			// Transition back to Generate phase for next frame
 			self.frame_gen_phase = FrameGenPhase::Generate;
@@ -786,18 +744,12 @@ impl RenderingSystem {
 
 		let phase_a_start = std::time::Instant::now();
 
-		sync.begin_frame();
-		let frame = sync.current_frame() as usize;
-		let wait_sem = sync.image_available_semaphore();
-		let img_idx = display.acquire_next_image_with_semaphore(&wait_sem);
+		let frame = (self.frame_index as usize) % (Self::MAX_FRAMES_IN_FLIGHT as usize);
+		let img_idx = display.acquire_next_image();
 
 		let width = display.width();
 		let height = display.height();
-		let aspect = if height > 0 {
-			width as f32 / height as f32
-		} else {
-			1.0
-		};
+		let aspect = if height > 0 { width as f32 / height as f32 } else { 1.0 };
 		let is_post_process = self.aa_mode.is_post_process() || self.frame_gen_enabled;
 		let (render_w, render_h) = self.aa_mode.render_extent(width, height);
 		let target_w = if is_post_process { render_w } else { width };
@@ -805,24 +757,17 @@ impl RenderingSystem {
 		let fg_curr_idx = self.fg_curr_idx;
 		let fg_prev_idx = self.fg_prev_idx;
 
-		let (cam_transform, camera) = scene
-			.active_camera()
-			.map(|(_e, t, c)| (t, c))
-			.unwrap_or_else(|| {
-				let default_t = TransformComponent(mochi_math::Transform::from_translation(
-					mochi_math::Vec3::new(0.0, 1.0, 3.0),
-				));
-				(default_t, CameraComponent::default())
-			});
+		let (cam_transform, camera) = scene.active_camera().map(|(_e, t, c)| (t, c)).unwrap_or_else(|| {
+			let default_t = TransformComponent(mochi_math::Transform::from_translation(mochi_math::Vec3::new(0.0, 1.0, 3.0)));
+			(default_t, CameraComponent::default())
+		});
 
 		let clear_color = camera.clear_color;
 
-		let mut cascade_view_proj =
-			[[[mochi_math::Mat4x4::IDENTITY.to_array(); 4]; MAX_DIRECTIONAL_LIGHTS]; 1][0];
+		let mut cascade_view_proj = [[[mochi_math::Mat4x4::IDENTITY.to_array(); 4]; MAX_DIRECTIONAL_LIGHTS]; 1][0];
 		let mut cascade_shadow_ids = [[0u32; 4]; MAX_DIRECTIONAL_LIGHTS];
 		let cascade_split_depths = [2.5, 8.0, 24.0, 80.0];
-		let mut spot_shadow_view_proj =
-			[[mochi_math::Mat4x4::IDENTITY.to_array(); MAX_SHADOW_CASTING_SPOT_LIGHTS]; 1][0];
+		let mut spot_shadow_view_proj = [[mochi_math::Mat4x4::IDENTITY.to_array(); MAX_SHADOW_CASTING_SPOT_LIGHTS]; 1][0];
 		let mut spot_shadow_ids = [0u32; MAX_SHADOW_CASTING_SPOT_LIGHTS];
 
 		if let Some(sm) = &mut self.shadow_manager {
@@ -843,24 +788,12 @@ impl RenderingSystem {
 			}
 
 			let mut spot_slot = 0;
-			for (_e, (t, light)) in scene
-				.world()
-				.query::<(&TransformComponent, &SpotLightComponent)>()
-				.iter()
-			{
+			for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &SpotLightComponent)>().iter() {
 				if light.cast_shadows && spot_slot < MAX_SHADOW_CASTING_SPOT_LIGHTS {
 					let pos = t.translation;
 					let dir = t.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
-					sm.ensure_spot_shadow_set(device, alloc, frame, spot_slot)
-						.ok();
-					sm.update_spot_shadow(
-						frame,
-						spot_slot,
-						pos,
-						dir,
-						light.outer_cone_angle_deg,
-						light.radius,
-					);
+					sm.ensure_spot_shadow_set(device, alloc, frame, spot_slot).ok();
+					sm.update_spot_shadow(frame, spot_slot, pos, dir, light.outer_cone_angle_deg, light.radius);
 					spot_shadow_view_proj[spot_slot] = sm.spot_shadow_view_proj(frame, spot_slot);
 					spot_shadow_ids[spot_slot] = sm.spot_shadow_id(frame, spot_slot);
 					spot_slot += 1;
@@ -895,8 +828,8 @@ impl RenderingSystem {
 
 		// Update frame scene buffer (Camera + Dynamic Lights + Shadows + MipBias)
 		let (curr_vp, curr_jitter) = self.frame_buffers[frame].update(
-			device,
 			alloc,
+			uploader,
 			scene,
 			&cam_transform,
 			&camera,
@@ -923,27 +856,21 @@ impl RenderingSystem {
 
 		// Update GPU buffers for active skeletons
 		for (_entity, skeleton) in scene.world().query::<&mut SkeletonComponent>().iter() {
-			skeleton.update_gpu(device, alloc);
+			skeleton.update_gpu(alloc, uploader);
 		}
 
 		// Extract packets for ShadowCaster pass
-		self.shadow_queue.extract_from_scene(
-			scene,
-			PassKind::ShadowCaster,
-			cam_transform.translation,
-			&mut self.material_storage,
-		);
+		self
+			.shadow_queue
+			.extract_from_scene(scene, PassKind::ShadowCaster, cam_transform.translation, &mut self.material_storage);
 
 		// Extract packets and sort for ForwardLit pass
-		self.render_queue.extract_from_scene(
-			scene,
-			PassKind::ForwardLit,
-			cam_transform.translation,
-			&mut self.material_storage,
-		);
+		self
+			.render_queue
+			.extract_from_scene(scene, PassKind::ForwardLit, cam_transform.translation, &mut self.material_storage);
 
 		// Update material storage GPU buffer
-		self.material_storage.update_gpu(device, alloc);
+		self.material_storage.update_gpu(alloc, uploader);
 
 		if is_post_process && let Some(target) = display.render_target(0) {
 			let msaa_samples = self.aa_mode.required_msaa();
@@ -963,7 +890,7 @@ impl RenderingSystem {
 		let material_addr = self.material_storage.buffer_address();
 
 		if let Some(dr) = &mut self.debug_renderer {
-			dr.upload(device, alloc, frame, &self.debug_draw);
+			dr.upload(alloc, uploader, frame, &self.debug_draw);
 		}
 
 		let cmd = &mut self.cmd_buffers[frame];
@@ -974,13 +901,13 @@ impl RenderingSystem {
 			for light_idx in 0..MAX_DIRECTIONAL_LIGHTS {
 				if let Some(set) = &sm.cascade_sets[frame][light_idx] {
 					for cascade in set.cascades.iter().take(CASCADE_COUNT) {
-						let cascade_target = rhi::RenderTarget::builder(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE)
-							.depth(&cascade.image, &cascade.view, rhi::Format::Depth32f)
+						let cascade_target = RenderTargetBuilder::new(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE)
+							.depth(cascade.image.as_ref(), cascade.view.as_ref(), Format::Depth32f)
 							.build(device);
 
-						cmd.render_pass(&cascade_target, clear_color, |pass| {
+						cmd.record_graphics(cascade_target.as_ref(), Some(Vec4::from(clear_color)), |pass| {
 							pass.set_viewport_and_scissor(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-							pass.bind_pipeline(&sm.pipeline);
+							pass.bind_pipeline(sm.pipeline.as_ref());
 
 							let view_proj = mochi_math::Mat4x4::from_array(cascade.view_proj);
 
@@ -1015,13 +942,13 @@ impl RenderingSystem {
 			// Spot Light Shadow Map render passes for all active shadow-casting spot lights
 			for slot in 0..sm.active_spot_counts[frame] {
 				if let Some(spot) = &sm.spot_shadow_sets[frame][slot] {
-					let spot_target = rhi::RenderTarget::builder(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE)
-						.depth(&spot.image, &spot.view, rhi::Format::Depth32f)
+					let spot_target = RenderTargetBuilder::new(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE)
+						.depth(spot.image.as_ref(), spot.view.as_ref(), Format::Depth32f)
 						.build(device);
 
-					cmd.render_pass(&spot_target, clear_color, |pass| {
+					cmd.record_graphics(spot_target.as_ref(), Some(Vec4::from(clear_color)), |pass| {
 						pass.set_viewport_and_scissor(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE);
-						pass.bind_pipeline(&sm.pipeline);
+						pass.bind_pipeline(sm.pipeline.as_ref());
 
 						let view_proj = mochi_math::Mat4x4::from_array(spot.view_proj);
 
@@ -1057,51 +984,37 @@ impl RenderingSystem {
 		if let Some(cm) = &mut self.cluster_manager {
 			let proj = camera.projection_matrix(aspect);
 			let inv_proj = proj.inverse();
-			cm.update_camera(cmd, inv_proj.to_array(), camera.near, camera.far);
-			cm.cull_lights(cmd, scene_addr, frame);
+			cm.update_camera(cmd.as_mut(), inv_proj.to_array(), camera.near, camera.far);
+			cm.cull_lights(cmd.as_mut(), scene_addr, frame);
 		}
 
 		if is_post_process {
 			if let Some(offscreen) = &self.offscreen_targets[frame] {
-				let mut target_builder = rhi::RenderTarget::builder(target_w, target_h)
+				let mut target_builder = RenderTargetBuilder::new(target_w, target_h)
 					.color(
-						&offscreen.color_image,
-						&offscreen.color_view,
+						offscreen.color_image.as_ref(),
+						offscreen.color_view.as_ref(),
 						offscreen.color_format,
 					)
 					.depth(
-						&offscreen.depth_image,
-						&offscreen.depth_view,
+						offscreen.depth_image.as_ref(),
+						offscreen.depth_view.as_ref(),
 						offscreen.depth_format,
 					);
 
 				if let Some(msaa) = &offscreen.msaa_attachments {
 					target_builder = target_builder
-						.multisample_color(&msaa.color_image, &msaa.color_view)
-						.multisample_depth(&msaa.depth_image, &msaa.depth_view)
-						.samples(offscreen.msaa_samples);
+						.samples(offscreen.msaa_samples)
+						.multisample_color(msaa.color_image.as_ref(), msaa.color_view.as_ref())
+						.multisample_depth(msaa.depth_image.as_ref(), msaa.depth_view.as_ref());
 				}
 
 				let scene_target = target_builder.build(device);
 
-				cmd.render_pass(&scene_target, clear_color, |pass| {
-					Self::record_scene_packets(
-						pass,
-						target_w,
-						target_h,
-						&self.render_queue,
-						scene_addr,
-						material_addr,
-					);
+				cmd.record_graphics(scene_target.as_ref(), Some(Vec4::from(clear_color)), |pass| {
+					Self::record_scene_packets(pass, target_w, target_h, &self.render_queue, scene_addr, material_addr);
 					if let Some(dr) = &self.debug_renderer {
-						dr.record(
-							pass,
-							target_w,
-							target_h,
-							scene_addr,
-							frame,
-							self.debug_draw.draw_grid,
-						);
+						dr.record(pass, target_w, target_h, scene_addr, frame, self.debug_draw.draw_grid);
 					}
 				});
 
@@ -1110,13 +1023,12 @@ impl RenderingSystem {
 					if let Some(vm) = &mut self.velocity_manager {
 						vm.ensure_target(device, alloc, target_w, target_h, frame);
 						if let Some(vt) = vm.target(frame) {
-							let velocity_rt = rhi::RenderTarget::builder(target_w, target_h)
-								.color(&vt.image, &vt.view, rhi::Format::V2Float16)
+							let velocity_rt = RenderTargetBuilder::new(target_w, target_h)
+								.color(vt.image.as_ref(), vt.view.as_ref(), Format::V2Float16)
 								.build(device);
-							let vel_clear = [0.0, 0.0, 0.0, 0.0];
-							cmd.render_pass(&velocity_rt, vel_clear, |pass| {
+							cmd.record_graphics(velocity_rt.as_ref(), Some(Vec4::ZERO), |pass| {
 								pass.set_viewport_and_scissor(target_w, target_h);
-								pass.bind_pipeline(&vm.pipeline);
+								pass.bind_pipeline(vm.pipeline.as_ref());
 
 								let pc = VelocityPushConstants {
 									scene_addr,
@@ -1137,34 +1049,35 @@ impl RenderingSystem {
 				{
 					if let Some(swapchain_target) = display.render_target(img_idx) {
 						let swapchain_format = swapchain_target.color_format();
-						fg.update_swapchain_format(device, swapchain_format);
+						fg.update_swapchain_format(pipemng, swapchain_format);
 					}
 					fg.ensure_targets(device, alloc, width, height);
 				}
 
-				let final_output_target = if self.frame_gen_enabled
+				let owned_fg_target = if self.frame_gen_enabled
 					&& let Some(fg) = &self.frame_gen_manager
 					&& let Some(fg_targets) = &fg.targets
 				{
 					Some(
-						rhi::RenderTarget::builder(width, height)
+						RenderTargetBuilder::new(width, height)
 							.color(
-								&fg_targets.color_images[fg_curr_idx],
-								&fg_targets.color_views[fg_curr_idx],
+								fg_targets.color_images[fg_curr_idx].as_ref(),
+								fg_targets.color_views[fg_curr_idx].as_ref(),
 								fg.swapchain_color_format,
 							)
 							.build(device),
 					)
 				} else {
-					display.render_target(img_idx)
+					None
 				};
+				let final_output_target = owned_fg_target.as_deref().or_else(|| display.render_target(img_idx));
 
 				if self.aa_mode.is_fxaa() {
-					if let (Some(target), Some(fxaa_pipeline)) = (&final_output_target, &self.fxaa_pipeline) {
+					if let (Some(target), Some(fxaa_pipeline)) = (final_output_target, &self.fxaa_pipeline) {
 						let target_no_depth = target.without_depth();
-						cmd.render_pass(&target_no_depth, clear_color, |pass| {
+						cmd.record_graphics(target_no_depth.as_ref(), Some(Vec4::from(clear_color)), |pass| {
 							pass.set_viewport_and_scissor(width, height);
-							pass.bind_pipeline(fxaa_pipeline);
+							pass.bind_pipeline(fxaa_pipeline.as_ref());
 
 							let pc = FxaaPushConstants {
 								texture_id: offscreen.descriptor_id,
@@ -1184,25 +1097,15 @@ impl RenderingSystem {
 					let needs_history = self.aa_mode.needs_history();
 					smaa.ensure_targets(device, alloc, width, height, needs_history);
 					if let Some(targets) = &smaa.targets {
-						let rt_metrics = [
-							1.0 / width as f32,
-							1.0 / height as f32,
-							width as f32,
-							height as f32,
-						];
+						let rt_metrics = [1.0 / width as f32, 1.0 / height as f32, width as f32, height as f32];
 
 						// 1. Pass 1: SMAA Edge Detection (Color)
-						let edges_rt = rhi::RenderTarget::builder(width, height)
-							.color(
-								&targets.edges_image,
-								&targets.edges_view,
-								rhi::Format::V2Norm8U,
-							)
+						let edges_rt = RenderTargetBuilder::new(width, height)
+							.color(targets.edges_image.as_ref(), targets.edges_view.as_ref(), Format::V2Norm8U)
 							.build(device);
-						let edge_clear = [0.0, 0.0, 0.0, 0.0];
-						cmd.render_pass(&edges_rt, edge_clear, |pass| {
+						cmd.record_graphics(edges_rt.as_ref(), Some(Vec4::ZERO), |pass| {
 							pass.set_viewport_and_scissor(width, height);
-							pass.bind_pipeline(&smaa.edge_pipeline);
+							pass.bind_pipeline(smaa.edge_pipeline.as_ref());
 
 							let pc = SmaaEdgePushConstants {
 								rt_metrics,
@@ -1216,17 +1119,12 @@ impl RenderingSystem {
 						});
 
 						// 2. Pass 2: SMAA Blending Weight Calculation
-						let blend_rt = rhi::RenderTarget::builder(width, height)
-							.color(
-								&targets.blend_image,
-								&targets.blend_view,
-								rhi::Format::V4Norm8U,
-							)
+						let blend_rt = RenderTargetBuilder::new(width, height)
+							.color(targets.blend_image.as_ref(), targets.blend_view.as_ref(), Format::V4Norm8U)
 							.build(device);
-						let blend_clear = [0.0, 0.0, 0.0, 0.0];
-						cmd.render_pass(&blend_rt, blend_clear, |pass| {
+						cmd.record_graphics(blend_rt.as_ref(), Some(Vec4::ZERO), |pass| {
 							pass.set_viewport_and_scissor(width, height);
-							pass.bind_pipeline(&smaa.blend_pipeline);
+							pass.bind_pipeline(smaa.blend_pipeline.as_ref());
 
 							let subsample_indices = match self.aa_mode {
 								AntiAliasingMode::SmaaT2x | AntiAliasingMode::Smaa4x => {
@@ -1259,26 +1157,23 @@ impl RenderingSystem {
 							.unwrap_or(0);
 
 						if needs_history {
-							if let (Some(history_images), Some(history_views), Some(history_descs)) = (
-								&targets.history_images,
-								&targets.history_views,
-								&targets.history_descriptor_ids,
-							) {
+							if let (Some(history_images), Some(history_views), Some(history_descs)) =
+								(&targets.history_images, &targets.history_views, &targets.history_descriptor_ids)
+							{
 								let curr_idx = (self.frame_index % 2) as usize;
 								let prev_idx = 1 - curr_idx;
 
 								// 3. Pass 3: SMAA Neighborhood Blending (Reprojected with Velocity in Alpha)
-								let history_rt = rhi::RenderTarget::builder(width, height)
+								let history_rt = RenderTargetBuilder::new(width, height)
 									.color(
-										&history_images[curr_idx],
-										&history_views[curr_idx],
+										history_images[curr_idx].as_ref(),
+										history_views[curr_idx].as_ref(),
 										smaa.swapchain_color_format,
 									)
 									.build(device);
-								let hist_clear = [0.0, 0.0, 0.0, 0.0];
-								cmd.render_pass(&history_rt, hist_clear, |pass| {
+								cmd.record_graphics(history_rt.as_ref(), Some(Vec4::ZERO), |pass| {
 									pass.set_viewport_and_scissor(width, height);
-									pass.bind_pipeline(&smaa.neighbor_reproject_pipeline);
+									pass.bind_pipeline(smaa.neighbor_reproject_pipeline.as_ref());
 
 									let pc = SmaaNeighborPushConstants {
 										rt_metrics,
@@ -1292,11 +1187,11 @@ impl RenderingSystem {
 								});
 
 								// 4. Pass 4: SMAA Temporal Resolve
-								if let Some(target) = &final_output_target {
+								if let Some(target) = final_output_target {
 									let target_no_depth = target.without_depth();
-									cmd.render_pass(&target_no_depth, clear_color, |pass| {
+									cmd.record_graphics(target_no_depth.as_ref(), Some(Vec4::from(clear_color)), |pass| {
 										pass.set_viewport_and_scissor(width, height);
-										pass.bind_pipeline(&smaa.resolve_pipeline);
+										pass.bind_pipeline(smaa.resolve_pipeline.as_ref());
 
 										let pc = SmaaResolvePushConstants {
 											rt_metrics,
@@ -1313,11 +1208,11 @@ impl RenderingSystem {
 							}
 						} else {
 							// 3. Pass 3: SMAA Neighborhood Blending
-							if let Some(target) = &final_output_target {
+							if let Some(target) = final_output_target {
 								let target_no_depth = target.without_depth();
-								cmd.render_pass(&target_no_depth, clear_color, |pass| {
+								cmd.record_graphics(target_no_depth.as_ref(), Some(Vec4::from(clear_color)), |pass| {
 									pass.set_viewport_and_scissor(width, height);
-									pass.bind_pipeline(&smaa.neighbor_pipeline);
+									pass.bind_pipeline(smaa.neighbor_pipeline.as_ref());
 
 									let pc = SmaaNeighborPushConstants {
 										rt_metrics,
@@ -1337,12 +1232,7 @@ impl RenderingSystem {
 				{
 					taa.ensure_targets(device, alloc, width, height);
 					if let Some(targets) = &taa.targets {
-						let rt_metrics = [
-							1.0 / width as f32,
-							1.0 / height as f32,
-							width as f32,
-							height as f32,
-						];
+						let rt_metrics = [1.0 / width as f32, 1.0 / height as f32, width as f32, height as f32];
 
 						let curr_idx = (self.frame_index % 2) as usize;
 						let prev_idx = 1 - curr_idx;
@@ -1355,17 +1245,16 @@ impl RenderingSystem {
 							.unwrap_or(0);
 
 						// 1. Pass 1: TAA Resolve (Scene Color + Previous History + Velocity + Depth -> Current History)
-						let resolve_rt = rhi::RenderTarget::builder(width, height)
+						let resolve_rt = RenderTargetBuilder::new(width, height)
 							.color(
-								&targets.history_images[curr_idx],
-								&targets.history_views[curr_idx],
+								targets.history_images[curr_idx].as_ref(),
+								targets.history_views[curr_idx].as_ref(),
 								taa.swapchain_color_format,
 							)
 							.build(device);
-						let resolve_clear = [0.0, 0.0, 0.0, 0.0];
-						cmd.render_pass(&resolve_rt, resolve_clear, |pass| {
+						cmd.record_graphics(resolve_rt.as_ref(), Some(Vec4::ZERO), |pass| {
 							pass.set_viewport_and_scissor(width, height);
-							pass.bind_pipeline(&taa.resolve_pipeline);
+							pass.bind_pipeline(taa.resolve_pipeline.as_ref());
 
 							let pc = TaaPushConstants {
 								rt_metrics,
@@ -1382,11 +1271,11 @@ impl RenderingSystem {
 						});
 
 						// 2. Pass 2: TAA Sharpen / Present
-						if let Some(target) = &final_output_target {
+						if let Some(target) = final_output_target {
 							let target_no_depth = target.without_depth();
-							cmd.render_pass(&target_no_depth, clear_color, |pass| {
+							cmd.record_graphics(target_no_depth.as_ref(), Some(Vec4::from(clear_color)), |pass| {
 								pass.set_viewport_and_scissor(width, height);
-								pass.bind_pipeline(&taa.sharpen_pipeline);
+								pass.bind_pipeline(taa.sharpen_pipeline.as_ref());
 
 								let pc = TaaSharpenPushConstants {
 									rt_metrics,
@@ -1407,7 +1296,7 @@ impl RenderingSystem {
 				{
 					if let Some(swapchain_target) = display.render_target(img_idx) {
 						let swapchain_format = swapchain_target.color_format();
-						fsr.update_swapchain_format(device, swapchain_format);
+						fsr.update_swapchain_format(pipemng, swapchain_format);
 					}
 
 					// AMD FidelityFX FSR Temporal Super Resolution
@@ -1423,42 +1312,23 @@ impl RenderingSystem {
 							.map(|vt| vt.descriptor_id)
 							.unwrap_or(0);
 
-						let render_metrics = [
-							1.0 / render_w as f32,
-							1.0 / render_h as f32,
-							render_w as f32,
-							render_h as f32,
-						];
-						let display_metrics = [
-							1.0 / width as f32,
-							1.0 / height as f32,
-							width as f32,
-							height as f32,
-						];
-						let jitter_ndc_x = if jitter.0 != 0.0 {
-							2.0 * jitter.0 / render_w as f32
-						} else {
-							0.0
-						};
-						let jitter_ndc_y = if jitter.1 != 0.0 {
-							2.0 * jitter.1 / render_h as f32
-						} else {
-							0.0
-						};
+						let render_metrics = [1.0 / render_w as f32, 1.0 / render_h as f32, render_w as f32, render_h as f32];
+						let display_metrics = [1.0 / width as f32, 1.0 / height as f32, width as f32, height as f32];
+						let jitter_ndc_x = if jitter.0 != 0.0 { 2.0 * jitter.0 / render_w as f32 } else { 0.0 };
+						let jitter_ndc_y = if jitter.1 != 0.0 { 2.0 * jitter.1 / render_h as f32 } else { 0.0 };
 						let jitter_params = [jitter_ndc_x, jitter_ndc_y, jitter.0, jitter.1];
 
 						// Pass 1: FSR Temporal Super Resolution Reconstruction
-						let resolve_rt = rhi::RenderTarget::builder(width, height)
+						let resolve_rt = RenderTargetBuilder::new(width, height)
 							.color(
-								&targets.history_images[curr_idx],
-								&targets.history_views[curr_idx],
+								targets.history_images[curr_idx].as_ref(),
+								targets.history_views[curr_idx].as_ref(),
 								fsr.swapchain_color_format,
 							)
 							.build(device);
-						let resolve_clear = [0.0, 0.0, 0.0, 0.0];
-						cmd.render_pass(&resolve_rt, resolve_clear, |pass| {
+						cmd.record_graphics(resolve_rt.as_ref(), Some(Vec4::ZERO), |pass| {
 							pass.set_viewport_and_scissor(width, height);
-							pass.bind_pipeline(&fsr.upscale_pipeline);
+							pass.bind_pipeline(fsr.upscale_pipeline.as_ref());
 
 							let pc = Fsr3UpscalePushConstants {
 								render_metrics,
@@ -1480,11 +1350,11 @@ impl RenderingSystem {
 						fsr.has_history = true;
 
 						// Pass 2: AMD RCAS (Robust Contrast Adaptive Sharpening)
-						if let Some(target) = &final_output_target {
+						if let Some(target) = final_output_target {
 							let target_no_depth = target.without_depth();
-							cmd.render_pass(&target_no_depth, clear_color, |pass| {
+							cmd.record_graphics(target_no_depth.as_ref(), Some(Vec4::from(clear_color)), |pass| {
 								pass.set_viewport_and_scissor(width, height);
-								pass.bind_pipeline(&fsr.rcas_pipeline);
+								pass.bind_pipeline(fsr.rcas_pipeline.as_ref());
 
 								let sharpness = match self.aa_mode {
 									AntiAliasingMode::FsrNativeAa => 0.25,
@@ -1507,14 +1377,13 @@ impl RenderingSystem {
 						}
 					}
 				} else if self.frame_gen_enabled
-					&& let Some(target) = &final_output_target
-					&& let (Some(fg), Some(offscreen)) =
-						(&self.frame_gen_manager, &self.offscreen_targets[frame])
+					&& let Some(target) = final_output_target
+					&& let (Some(fg), Some(offscreen)) = (&self.frame_gen_manager, &self.offscreen_targets[frame])
 				{
 					let target_no_depth = target.without_depth();
-					cmd.render_pass(&target_no_depth, clear_color, |pass| {
+					cmd.record_graphics(target_no_depth.as_ref(), Some(Vec4::from(clear_color)), |pass| {
 						pass.set_viewport_and_scissor(width, height);
-						pass.bind_pipeline(&fg.blit_pipeline);
+						pass.bind_pipeline(fg.blit_pipeline.as_ref());
 
 						let pc = FullscreenBlitPushConstants {
 							texture_id: offscreen.descriptor_id,
@@ -1528,44 +1397,22 @@ impl RenderingSystem {
 				}
 			}
 		} else if let Some(target) = display.render_target(img_idx) {
-			cmd.render_pass(&target, clear_color, |pass| {
-				Self::record_scene_packets(
-					pass,
-					width,
-					height,
-					&self.render_queue,
-					scene_addr,
-					material_addr,
-				);
+			cmd.record_graphics(target, Some(Vec4::from(clear_color)), |pass| {
+				Self::record_scene_packets(pass, width, height, &self.render_queue, scene_addr, material_addr);
 				if let Some(dr) = &self.debug_renderer {
-					dr.record(
-						pass,
-						width,
-						height,
-						scene_addr,
-						frame,
-						self.debug_draw.draw_grid,
-					);
+					dr.record(pass, width, height, scene_addr, frame, self.debug_draw.draw_grid);
 				}
 			});
 		}
 
-		let offscreen_depth_id = self.offscreen_targets[frame]
-			.as_ref()
-			.map(|o| o.depth_descriptor_id)
-			.unwrap_or(0);
+		let offscreen_depth_id = self.offscreen_targets[frame].as_ref().map(|o| o.depth_descriptor_id).unwrap_or(0);
 		let velocity_tex_id = self
 			.velocity_manager
 			.as_ref()
 			.and_then(|v| v.target(frame))
 			.map(|vt| vt.descriptor_id)
 			.unwrap_or(0);
-		let display_metrics = [
-			1.0 / width as f32,
-			1.0 / height as f32,
-			width as f32,
-			height as f32,
-		];
+		let display_metrics = [1.0 / width as f32, 1.0 / height as f32, width as f32, height as f32];
 
 		if self.frame_gen_enabled
 			&& let Some(fg) = &mut self.frame_gen_manager
@@ -1575,9 +1422,9 @@ impl RenderingSystem {
 				// Pass 1: Render Generated Frame into img_idx
 				if let Some(swapchain_target) = display.render_target(img_idx) {
 					let target_no_depth = swapchain_target.without_depth();
-					cmd.render_pass(&target_no_depth, clear_color, |pass| {
+					cmd.record_graphics(target_no_depth.as_ref(), Some(Vec4::from(clear_color)), |pass| {
 						pass.set_viewport_and_scissor(width, height);
-						pass.bind_pipeline(&fg.frame_gen_pipeline);
+						pass.bind_pipeline(fg.frame_gen_pipeline.as_ref());
 
 						let pc = Fsr3FrameGenPushConstants {
 							display_metrics,
@@ -1596,12 +1443,8 @@ impl RenderingSystem {
 				}
 
 				cmd.end();
-
-				let sig_sem = display.render_finished_semaphore(img_idx);
-				let fence = sync.in_flight_fence();
-				cmdmng.submit_with_sync(cmd, Some(&wait_sem), Some(&sig_sem), Some(&fence));
-				sync.end_frame();
-				display.present_with_semaphore(img_idx, &sig_sem);
+				cmdmng.submit_sync(cmd.as_ref());
+				display.present(cmd.as_ref(), img_idx);
 
 				self.last_phase_a_time = Some(std::time::Instant::now());
 				self.phase_a_duration = phase_a_start.elapsed();
@@ -1610,9 +1453,9 @@ impl RenderingSystem {
 				// First frame after initialization/reset: blit curr_idx directly to img_idx
 				if let Some(swapchain_target) = display.render_target(img_idx) {
 					let target_no_depth = swapchain_target.without_depth();
-					cmd.render_pass(&target_no_depth, clear_color, |pass| {
+					cmd.record_graphics(target_no_depth.as_ref(), Some(Vec4::from(clear_color)), |pass| {
 						pass.set_viewport_and_scissor(width, height);
-						pass.bind_pipeline(&fg.blit_pipeline);
+						pass.bind_pipeline(fg.blit_pipeline.as_ref());
 
 						let pc = FullscreenBlitPushConstants {
 							texture_id: fg_targets.color_descriptor_ids[fg_curr_idx],
@@ -1626,12 +1469,8 @@ impl RenderingSystem {
 				}
 
 				cmd.end();
-
-				let sig_sem = display.render_finished_semaphore(img_idx);
-				let fence = sync.in_flight_fence();
-				cmdmng.submit_with_sync(cmd, Some(&wait_sem), Some(&sig_sem), Some(&fence));
-				sync.end_frame();
-				display.present_with_semaphore(img_idx, &sig_sem);
+				cmdmng.submit_sync(cmd.as_ref());
+				display.present(cmd.as_ref(), img_idx);
 
 				fg.has_history = true;
 				self.fg_prev_idx = self.fg_curr_idx;
@@ -1639,13 +1478,8 @@ impl RenderingSystem {
 			}
 		} else {
 			cmd.end();
-
-			let sig_sem = display.render_finished_semaphore(img_idx);
-			let fence = sync.in_flight_fence();
-			cmdmng.submit_with_sync(cmd, Some(&wait_sem), Some(&sig_sem), Some(&fence));
-			sync.end_frame();
-
-			display.present_with_semaphore(img_idx, &sig_sem);
+			cmdmng.submit_sync(cmd.as_ref());
+			display.present(cmd.as_ref(), img_idx);
 		}
 		self.debug_draw.clear();
 	}
@@ -1653,10 +1487,11 @@ impl RenderingSystem {
 	#[allow(clippy::too_many_arguments)]
 	pub fn render_to_target(
 		&mut self,
-		cmdmng: &rhi::CommandManager,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
-		target: &rhi::RenderTarget,
+		cmdmng: &dyn rhi::CommandManager,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		target: &dyn rhi::RenderTarget,
 		width: u32,
 		height: u32,
 		scene: &Scene,
@@ -1666,19 +1501,13 @@ impl RenderingSystem {
 		delta_time: f32,
 	) {
 		let frame = 0usize;
-		let aspect = if height > 0 {
-			width as f32 / height as f32
-		} else {
-			1.0
-		};
+		let aspect = if height > 0 { width as f32 / height as f32 } else { 1.0 };
 		let clear_color = camera.clear_color;
 
-		let mut cascade_view_proj =
-			[[[mochi_math::Mat4x4::IDENTITY.to_array(); 4]; MAX_DIRECTIONAL_LIGHTS]; 1][0];
+		let mut cascade_view_proj = [[[mochi_math::Mat4x4::IDENTITY.to_array(); 4]; MAX_DIRECTIONAL_LIGHTS]; 1][0];
 		let mut cascade_shadow_ids = [[0u32; 4]; MAX_DIRECTIONAL_LIGHTS];
 		let cascade_split_depths = [2.5, 8.0, 24.0, 80.0];
-		let mut spot_shadow_view_proj =
-			[[mochi_math::Mat4x4::IDENTITY.to_array(); MAX_SHADOW_CASTING_SPOT_LIGHTS]; 1][0];
+		let mut spot_shadow_view_proj = [[mochi_math::Mat4x4::IDENTITY.to_array(); MAX_SHADOW_CASTING_SPOT_LIGHTS]; 1][0];
 		let mut spot_shadow_ids = [0u32; MAX_SHADOW_CASTING_SPOT_LIGHTS];
 
 		if let Some(sm) = &mut self.shadow_manager {
@@ -1699,24 +1528,12 @@ impl RenderingSystem {
 			}
 
 			let mut spot_slot = 0;
-			for (_e, (t, light)) in scene
-				.world()
-				.query::<(&TransformComponent, &SpotLightComponent)>()
-				.iter()
-			{
+			for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &SpotLightComponent)>().iter() {
 				if light.cast_shadows && spot_slot < MAX_SHADOW_CASTING_SPOT_LIGHTS {
 					let pos = t.translation;
 					let dir = t.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
-					sm.ensure_spot_shadow_set(device, alloc, frame, spot_slot)
-						.ok();
-					sm.update_spot_shadow(
-						frame,
-						spot_slot,
-						pos,
-						dir,
-						light.outer_cone_angle_deg,
-						light.radius,
-					);
+					sm.ensure_spot_shadow_set(device, alloc, frame, spot_slot).ok();
+					sm.update_spot_shadow(frame, spot_slot, pos, dir, light.outer_cone_angle_deg, light.radius);
 					spot_shadow_view_proj[spot_slot] = sm.spot_shadow_view_proj(frame, spot_slot);
 					spot_shadow_ids[spot_slot] = sm.spot_shadow_id(frame, spot_slot);
 					spot_slot += 1;
@@ -1737,8 +1554,8 @@ impl RenderingSystem {
 
 		self.frame_index += 1;
 		let (curr_vp, curr_jitter) = self.frame_buffers[frame].update(
-			device,
 			alloc,
+			uploader,
 			scene,
 			cam_transform,
 			camera,
@@ -1764,28 +1581,22 @@ impl RenderingSystem {
 		self.prev_jitter = curr_jitter;
 
 		for (_entity, skeleton) in scene.world().query::<&mut SkeletonComponent>().iter() {
-			skeleton.update_gpu(device, alloc);
+			skeleton.update_gpu(alloc, uploader);
 		}
 
-		self.shadow_queue.extract_from_scene(
-			scene,
-			PassKind::ShadowCaster,
-			cam_transform.translation,
-			&mut self.material_storage,
-		);
-		self.render_queue.extract_from_scene(
-			scene,
-			PassKind::ForwardLit,
-			cam_transform.translation,
-			&mut self.material_storage,
-		);
-		self.material_storage.update_gpu(device, alloc);
+		self
+			.shadow_queue
+			.extract_from_scene(scene, PassKind::ShadowCaster, cam_transform.translation, &mut self.material_storage);
+		self
+			.render_queue
+			.extract_from_scene(scene, PassKind::ForwardLit, cam_transform.translation, &mut self.material_storage);
+		self.material_storage.update_gpu(alloc, uploader);
 
 		let scene_addr = self.frame_buffers[frame].address();
 		let material_addr = self.material_storage.buffer_address();
 
 		if let Some(dr) = &mut self.debug_renderer {
-			dr.upload(device, alloc, frame, &self.debug_draw);
+			dr.upload(alloc, uploader, frame, &self.debug_draw);
 		}
 
 		let cmd = &mut self.cmd_buffers[frame];
@@ -1796,13 +1607,13 @@ impl RenderingSystem {
 			for light_idx in 0..MAX_DIRECTIONAL_LIGHTS {
 				if let Some(set) = &sm.cascade_sets[frame][light_idx] {
 					for cascade in set.cascades.iter().take(CASCADE_COUNT) {
-						let cascade_target = rhi::RenderTarget::builder(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE)
-							.depth(&cascade.image, &cascade.view, rhi::Format::Depth32f)
+						let cascade_target = RenderTargetBuilder::new(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE)
+							.depth(cascade.image.as_ref(), cascade.view.as_ref(), Format::Depth32f)
 							.build(device);
 
-						cmd.render_pass(&cascade_target, clear_color, |pass| {
+						cmd.record_graphics(cascade_target.as_ref(), Some(Vec4::from(clear_color)), |pass| {
 							pass.set_viewport_and_scissor(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-							pass.bind_pipeline(&sm.pipeline);
+							pass.bind_pipeline(sm.pipeline.as_ref());
 
 							let view_proj = mochi_math::Mat4x4::from_array(cascade.view_proj);
 							for packet in &self.shadow_queue.packets {
@@ -1830,46 +1641,71 @@ impl RenderingSystem {
 					}
 				}
 			}
+
+			// Spot Light Shadow Map render passes for all active shadow-casting spot lights
+			for slot in 0..sm.active_spot_counts[frame] {
+				if let Some(spot) = &sm.spot_shadow_sets[frame][slot] {
+					let spot_target = RenderTargetBuilder::new(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE)
+						.depth(spot.image.as_ref(), spot.view.as_ref(), Format::Depth32f)
+						.build(device);
+
+					cmd.record_graphics(spot_target.as_ref(), Some(Vec4::from(clear_color)), |pass| {
+						pass.set_viewport_and_scissor(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE);
+						pass.bind_pipeline(sm.pipeline.as_ref());
+
+						let view_proj = mochi_math::Mat4x4::from_array(spot.view_proj);
+
+						for packet in &self.shadow_queue.packets {
+							let model = mochi_math::Mat4x4::from_array(packet.model_matrix);
+							let mvp = (view_proj * model).to_array();
+
+							let pc = ShadowPushConstants {
+								mvp,
+								vertex_addr: packet.vertex_buffer_addr,
+								joint_addr: packet.joint_buffer_addr,
+							};
+
+							pass.push_constant(rhi::ShaderStage::Vertex, 0, &pc);
+
+							if packet.is_indexed && packet.index_count > 0 {
+								if let Some(index_buf) = packet.mesh.index_buffer() {
+									pass.bind_index_buffer(index_buf, 0, rhi::IndexType::Uint32);
+									pass.draw_indexed(packet.index_count, 1, 0, 0, 0);
+								} else {
+									pass.draw(packet.vertex_count, 1, 0, 0);
+								}
+							} else {
+								pass.draw(packet.vertex_count, 1, 0, 0);
+							}
+						}
+					});
+				}
+			}
 		}
 
 		// Clustered Forward light culling
 		if let Some(cm) = &mut self.cluster_manager {
 			let proj = camera.projection_matrix(aspect);
 			let inv_proj = proj.inverse();
-			cm.update_camera(cmd, inv_proj.to_array(), camera.near, camera.far);
-			cm.cull_lights(cmd, scene_addr, frame);
+			cm.update_camera(cmd.as_mut(), inv_proj.to_array(), camera.near, camera.far);
+			cm.cull_lights(cmd.as_mut(), scene_addr, frame);
 		}
 
 		// Main ForwardLit render pass into the offscreen target
-		cmd.render_pass(target, clear_color, |pass| {
-			Self::record_scene_packets(
-				pass,
-				width,
-				height,
-				&self.render_queue,
-				scene_addr,
-				material_addr,
-			);
+		cmd.record_graphics(target, Some(Vec4::from(clear_color)), |pass| {
+			Self::record_scene_packets(pass, width, height, &self.render_queue, scene_addr, material_addr);
 			if let Some(dr) = &self.debug_renderer {
-				dr.record(
-					pass,
-					width,
-					height,
-					scene_addr,
-					frame,
-					self.debug_draw.draw_grid,
-				);
+				dr.record(pass, width, height, scene_addr, frame, self.debug_draw.draw_grid);
 			}
 		});
 
 		cmd.end();
-		cmdmng.submit(cmd);
-		device.wait_idle();
+		cmdmng.submit_sync(cmd.as_ref());
 		self.debug_draw.clear();
 	}
 
 	fn record_scene_packets(
-		pass: &mut rhi::Command,
+		pass: &mut dyn rhi::RecordGraphics,
 		width: u32,
 		height: u32,
 		render_queue: &RenderQueue,
@@ -1887,7 +1723,7 @@ impl RenderingSystem {
 			if currently_bound_pipeline_id != Some(template_id)
 				&& let Some(pipeline) = template.pipeline(PassKind::ForwardLit)
 			{
-				pass.bind_pipeline(&pipeline);
+				pass.bind_pipeline(pipeline.as_ref());
 				currently_bound_pipeline_id = Some(template_id);
 			}
 

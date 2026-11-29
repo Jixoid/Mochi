@@ -28,12 +28,7 @@ use super::super::viewport::{sync_gizmo_from_selection, update_header_and_status
 use super::rebuild_inspector;
 
 
-pub fn insert_section(
-	tree: &mut UiTree,
-	parent: ObjectID,
-	title: &str,
-	expanded: bool,
-) -> ObjectID {
+pub fn insert_section(tree: &mut UiTree, parent: ObjectID, title: &str, expanded: bool) -> ObjectID {
 	let col_id = tree.insert_child(
 		parent,
 		Collapsible::builder()
@@ -46,13 +41,7 @@ pub fn insert_section(
 	);
 	tree.set_anchor(col_id, Some(Anchor::TopFill));
 
-	let vbox_id = tree.insert_child(
-		col_id,
-		VBox::builder()
-			.spacing(6.0)
-			.color(Color::TRANSPARENT)
-			.build(),
-	);
+	let vbox_id = tree.insert_child(col_id, VBox::builder().spacing(6.0).color(Color::TRANSPARENT).build());
 	tree.set_anchor(vbox_id, Some(Anchor::TopFill));
 	vbox_id
 }
@@ -188,33 +177,32 @@ pub fn insert_vec3_field<F>(
 {
 	insert_label(tree, parent, label);
 
-	let mut edit =
-		Vec3Edit::new(initial)
-			.with_step(step)
-			.with_on_changed(move |args: &[PropertyValue]| {
-				let (Some(x), Some(y), Some(z)) = (
-					args.first().and_then(|v| v.as_f32()),
-					args.get(1).and_then(|v| v.as_f32()),
-					args.get(2).and_then(|v| v.as_f32()),
-				) else {
-					return;
-				};
-				{
-					let mut guard = state.lock().unwrap();
-					if let Some(idx) = guard.selected_index {
-						let vp_ctrl = guard.vp_ctrl.clone();
-						if let Some(entity) = guard.scene.entities.get_mut(idx) {
-							apply(entity, idx, &vp_ctrl, [x, y, z]);
-							guard.dirty = true;
-						}
+	let mut edit = Vec3Edit::new(initial)
+		.with_step(step)
+		.with_on_changed(move |args: &[PropertyValue]| {
+			let (Some(x), Some(y), Some(z)) = (
+				args.first().and_then(|v| v.as_f32()),
+				args.get(1).and_then(|v| v.as_f32()),
+				args.get(2).and_then(|v| v.as_f32()),
+			) else {
+				return;
+			};
+			{
+				let mut guard = state.lock().unwrap();
+				if let Some(idx) = guard.selected_index {
+					let vp_ctrl = guard.vp_ctrl.clone();
+					if let Some(entity) = guard.scene.entities.get_mut(idx) {
+						apply(entity, idx, &vp_ctrl, [x, y, z]);
+						guard.dirty = true;
 					}
 				}
-				let state_inner = Arc::clone(&state);
-				tasks.push_tree(move |tree| {
-					update_header_and_status(tree, &state_inner, None);
-					sync_gizmo_from_selection(tree, &state_inner);
-				});
+			}
+			let state_inner = Arc::clone(&state);
+			tasks.push_tree(move |tree| {
+				update_header_and_status(tree, &state_inner, None);
+				sync_gizmo_from_selection(tree, &state_inner);
 			});
+		});
 	edit.default_values = default_values;
 	edit.min = min;
 	edit.max = max;
@@ -245,33 +233,32 @@ pub fn insert_vec4_field<F>(
 {
 	insert_label(tree, parent, label);
 
-	let mut edit =
-		Vec4Edit::new(initial)
-			.with_step(step)
-			.with_on_changed(move |args: &[PropertyValue]| {
-				let (Some(x), Some(y), Some(z), Some(w)) = (
-					args.first().and_then(|v| v.as_f32()),
-					args.get(1).and_then(|v| v.as_f32()),
-					args.get(2).and_then(|v| v.as_f32()),
-					args.get(3).and_then(|v| v.as_f32()),
-				) else {
-					return;
-				};
-				{
-					let mut guard = state.lock().unwrap();
-					if let Some(idx) = guard.selected_index {
-						let vp_ctrl = guard.vp_ctrl.clone();
-						if let Some(entity) = guard.scene.entities.get_mut(idx) {
-							apply(entity, idx, &vp_ctrl, [x, y, z, w]);
-							guard.dirty = true;
-						}
+	let mut edit = Vec4Edit::new(initial)
+		.with_step(step)
+		.with_on_changed(move |args: &[PropertyValue]| {
+			let (Some(x), Some(y), Some(z), Some(w)) = (
+				args.first().and_then(|v| v.as_f32()),
+				args.get(1).and_then(|v| v.as_f32()),
+				args.get(2).and_then(|v| v.as_f32()),
+				args.get(3).and_then(|v| v.as_f32()),
+			) else {
+				return;
+			};
+			{
+				let mut guard = state.lock().unwrap();
+				if let Some(idx) = guard.selected_index {
+					let vp_ctrl = guard.vp_ctrl.clone();
+					if let Some(entity) = guard.scene.entities.get_mut(idx) {
+						apply(entity, idx, &vp_ctrl, [x, y, z, w]);
+						guard.dirty = true;
 					}
 				}
-				let state_inner = Arc::clone(&state);
-				tasks.push_tree(move |tree| {
-					update_header_and_status(tree, &state_inner, None);
-				});
+			}
+			let state_inner = Arc::clone(&state);
+			tasks.push_tree(move |tree| {
+				update_header_and_status(tree, &state_inner, None);
 			});
+		});
 	edit.default_values = default_values;
 	edit.min = min;
 	edit.max = max;

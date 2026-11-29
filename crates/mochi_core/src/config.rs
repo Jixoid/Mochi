@@ -110,12 +110,10 @@ impl ProjectConfig {
 	pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {
 		let p = path.as_ref();
 		let (target_file, root_dir) = if p.is_file() {
-			let root = Self::find_project_root(p)
-				.ok_or_else(|| format!("cannot find mochi.ron in '{}'", p.display()))?;
+			let root = Self::find_project_root(p).ok_or_else(|| format!("cannot find mochi.ron in '{}'", p.display()))?;
 			(p.to_path_buf(), root)
 		} else {
-			let root = Self::find_project_root(p)
-				.ok_or_else(|| format!("cannot find mochi.ron in '{}'", p.display()))?;
+			let root = Self::find_project_root(p).ok_or_else(|| format!("cannot find mochi.ron in '{}'", p.display()))?;
 			(root.join("mochi.ron"), root)
 		};
 
@@ -123,11 +121,9 @@ impl ProjectConfig {
 			return Err(format!("cannot find mochi.ron in '{}'", root_dir.display()));
 		}
 
-		let content = fs::read_to_string(&target_file)
-			.map_err(|e| format!("cannot read '{}': {e}", target_file.display()))?;
+		let content = fs::read_to_string(&target_file).map_err(|e| format!("cannot read '{}': {e}", target_file.display()))?;
 
-		let mut config = ron::from_str::<Self>(&content)
-			.map_err(|e| format!("cannot parse '{}': {e}", target_file.display()))?;
+		let mut config = ron::from_str::<Self>(&content).map_err(|e| format!("cannot parse '{}': {e}", target_file.display()))?;
 
 		config.root_dir = root_dir;
 		Ok(config)
@@ -145,16 +141,12 @@ impl ProjectConfig {
 
 	pub fn resolve_path(&self, rel_path: impl AsRef<Path>) -> PathBuf {
 		let p = rel_path.as_ref();
-		if p.is_absolute() {
-			p.to_path_buf()
-		} else {
-			self.root_dir.join(p)
-		}
+		if p.is_absolute() { p.to_path_buf() } else { self.root_dir.join(p) }
 	}
 
 	pub fn save_to_file(&self, path: &str) -> Result<(), String> {
-		let ron_str = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
-			.map_err(|e| format!("Failed to serialize config: {e}"))?;
+		let ron_str =
+			ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default()).map_err(|e| format!("Failed to serialize config: {e}"))?;
 		fs::write(path, ron_str).map_err(|e| format!("Failed to write config file: {e}"))
 	}
 }

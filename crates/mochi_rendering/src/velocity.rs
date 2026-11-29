@@ -10,7 +10,11 @@
 */
 
 
-use mochi_rhi as rhi;
+use std::sync::Arc;
+use mochi_rhi::{
+	self as rhi, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
+	Sampler2Builder, ShaderBuilder, ShaderStage, View2Builder, VT,
+};
 
 
 static FULLSCREEN_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen.vert.spv");
@@ -28,60 +32,59 @@ pub struct VelocityPushConstants {
 pub struct VelocityTarget {
 	pub width: u32,
 	pub height: u32,
-	pub image: rhi::Image2,
-	pub view: rhi::ImageView2,
+	pub image: Box<dyn rhi::Image2>,
+	pub view: Box<dyn rhi::View2>,
 	pub descriptor_id: u32,
 }
 
 pub struct VelocityManager {
-	pub pipeline: rhi::Pipeline,
-	pub meta: rhi::PipelineMeta,
-	pub sampler: rhi::Sampler2,
+	pub pipeline: Arc<dyn PipelineGraphics>,
+	pub layout: Arc<dyn PipelineLayout>,
+	pub sampler: Box<dyn rhi::Sampler2>,
 	pub targets: [Option<VelocityTarget>; 2],
 }
 
 impl VelocityManager {
-	pub fn new(device: &rhi::Device) -> Self {
-		let vert = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Vertex,
-			FULLSCREEN_VERT_SPV,
-			"main",
-		);
-		let frag = rhi::Shader::new(device, rhi::ShaderStage::Pixel, VELOCITY_FRAG_SPV, "main");
-		let meta = rhi::PipelineMeta::new_raw(
-			rhi::ShaderStage::Pixel,
-			std::mem::size_of::<VelocityPushConstants>() as u32,
-		);
-		let pipeline = rhi::GraphicsPipelineBuilder::new(device, &meta)
-			.shaders(&[&vert, &frag])
-			.color_format(rhi::Format::V2Float16)
-			.depth_write(false)
-			.build();
+	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Self {
+		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create velocity vertex shader");
+		let frag = ShaderBuilder::new(ShaderStage::Pixel, VELOCITY_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create velocity fragment shader");
+		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
+			stage: ShaderStage::Pixel,
+			types: vec![VT::new(
+				std::mem::size_of::<VelocityPushConstants>() as u64,
+				4,
+				Format::Undefined,
+				1,
+			)],
+		}])
+		.build(pipemng)
+		.expect("Failed to create velocity pipeline layout");
+		let pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert.as_ref(), frag.as_ref()])
+			.color_format(Format::V2Float16)
+			.depth(Format::Undefined, false)
+			.build(pipemng)
+			.expect("Failed to create velocity pipeline");
 
-		let sampler = device
-			.create_sampler(
-				rhi::SamplerFilter::Nearest,
-				rhi::SamplerAddressMode::ClampToEdge,
-			)
-			.expect("Failed to create velocity nearest sampler");
+		let sampler = Sampler2Builder::new(
+			[rhi::SamplerAddressMode::ClampToEdge; 3],
+			rhi::SamplerFilter::Nearest,
+			rhi::SamplerFilter::Nearest,
+		)
+		.build(alloc);
 
 		Self {
 			pipeline,
-			meta,
+			layout,
 			sampler,
 			targets: [None, None],
 		}
 	}
 
-	pub fn ensure_target(
-		&mut self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
-		width: u32,
-		height: u32,
-		frame_idx: usize,
-	) {
+	pub fn ensure_target(&mut self, device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, width: u32, height: u32, frame_idx: usize) {
 		if let Some(target) = &self.targets[frame_idx]
 			&& target.width == width
 			&& target.height == height
@@ -89,13 +92,11 @@ impl VelocityManager {
 			return;
 		}
 
-		let image = rhi::Image2::builder(width, height, rhi::Format::V2Float16)
+		let image = Image2Builder::new(width, height, Format::V2Float16)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
-		let view = device
-			.create_image_view(&image, rhi::Format::V2Float16)
-			.expect("Failed to create velocity image view");
-		let descriptor_id = device.write_texture_descriptor(&view, &self.sampler);
+		let view = View2Builder::new(image.as_ref(), Format::V2Float16).build(alloc);
+		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.sampler.as_ref());
 
 		self.targets[frame_idx] = Some(VelocityTarget {
 			width,

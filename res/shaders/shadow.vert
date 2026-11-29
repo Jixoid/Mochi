@@ -13,7 +13,7 @@
 #version 450
 
 #extension GL_EXT_buffer_reference : require
-#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_scalar_block_layout : require
 
 
@@ -44,8 +44,8 @@ layout(buffer_reference, scalar) readonly buffer JointBuffer {
 
 layout(push_constant, scalar, row_major) uniform ShadowPushConstants {
 	mat4 mvp;
-	uint64_t vertex_addr;
-	uint64_t joint_addr;
+	uvec2 vertex_addr;
+	uvec2 joint_addr;
 } pc;
 
 void main() {
@@ -54,7 +54,7 @@ void main() {
 
 	vec3 local_pos = v.position.xyz;
 
-	if (pc.joint_addr != 0 && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001) {
+	if ((pc.joint_addr.x | pc.joint_addr.y) != 0u && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001) {
 		JointBuffer jbuf = JointBuffer(pc.joint_addr);
 
 		vec4 r0 = v.weights.x * jbuf.joints[v.joints.x].row0 +

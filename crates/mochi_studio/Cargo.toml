@@ -5,10 +5,14 @@ edition = "2024"
 license.workspace = true
 
 [dependencies]
-nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "5f86bcfea6283a8341665ca78e136b05a30e4d5d" }
+nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "5219f945e6042bb93fd8ff249851e2a44cd53fc8" }
 mochi_asset = { path = "../mochi_asset" }
+mochi_core = { path = "../mochi_core" }
+mochi_except = { path = "../mochi_except" }
 mochi_math = { path = "../mochi_math" }
 mochi_rendering = { path = "../mochi_rendering" }
 mochi_rhi = { path = "../mochi_rhi" }
-mochi_rhi_ash = { path = "../mochi_rhi_ash" }
 mochi_scene = { path = "../mochi_scene" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", features = ["android-native-activity"] }

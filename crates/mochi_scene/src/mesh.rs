@@ -11,7 +11,7 @@
 
 
 use std::sync::Arc;
-use mochi_rhi::{self as rhi, BufferUsage};
+use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage};
 use mochi_math::{Vec3, AABB};
 
 
@@ -46,14 +46,7 @@ impl Vertex {
 		}
 	}
 
-	pub fn new_skinned(
-		pos: [f32; 3],
-		normal: [f32; 3],
-		uv: [f32; 2],
-		color: [f32; 4],
-		joints: [u32; 4],
-		weights: [f32; 4],
-	) -> Self {
+	pub fn new_skinned(pos: [f32; 3], normal: [f32; 3], uv: [f32; 2], color: [f32; 4], joints: [u32; 4], weights: [f32; 4]) -> Self {
 		Self {
 			pos: [pos[0], pos[1], pos[2], 1.0],
 			normal: [normal[0], normal[1], normal[2], 0.0],
@@ -68,33 +61,40 @@ impl Vertex {
 }
 
 pub struct Mesh {
-	vertex_buffer: rhi::Buffer,
-	index_buffer: Option<rhi::Buffer>,
+	vertex_buffer: Box<dyn rhi::Buffer>,
+	index_buffer: Option<Box<dyn rhi::Buffer>>,
 	vertex_count: u32,
 	index_count: u32,
 	aabb: AABB<f32>,
 }
 
+fn alloc_slice_buffer<T>(alloc: &dyn rhi::Allocator, usage: BufferUsage, data: &[T]) -> Box<dyn rhi::Buffer> {
+	let byte_len = std::mem::size_of_val(data).max(16) as u64;
+	let mut buf = BufferBuilder::new(byte_len)
+		.usage(usage)
+		.create(AllocationCreate::Mapped)
+		.location(AllocationLocation::Auto)
+		.build(alloc);
+	if !data.is_empty() {
+		let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr() as *const u8, std::mem::size_of_val(data)) };
+		buf.write_bytes(0, bytes).expect("Failed to write slice to mapped buffer");
+	}
+	buf
+}
+
 impl Mesh {
-	pub fn new_with_indices(
-		_device: &rhi::Device,
-		alloc: &rhi::Allocator,
-		vertices: &[Vertex],
-		indices: &[u32],
-	) -> Arc<Self> {
-		let vertex_buffer = rhi::Buffer::from_slice(
+	pub fn new_with_indices(_device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, vertices: &[Vertex], indices: &[u32]) -> Arc<Self> {
+		let vertex_buffer = alloc_slice_buffer(
 			alloc,
 			BufferUsage::DeviceAddress | BufferUsage::StorageBuffer | BufferUsage::VertexBuffer,
 			vertices,
-		)
-		.expect("Failed to create vertex buffer");
+		);
 
-		let index_buffer = rhi::Buffer::from_slice(
+		let index_buffer = alloc_slice_buffer(
 			alloc,
 			BufferUsage::DeviceAddress | BufferUsage::StorageBuffer | BufferUsage::IndexBuffer,
 			indices,
-		)
-		.expect("Failed to create index buffer");
+		);
 
 		let aabb = Self::compute_aabb(vertices);
 
@@ -107,17 +107,12 @@ impl Mesh {
 		})
 	}
 
-	pub fn new_unindexed(
-		_device: &rhi::Device,
-		alloc: &rhi::Allocator,
-		vertices: &[Vertex],
-	) -> Arc<Self> {
-		let vertex_buffer = rhi::Buffer::from_slice(
+	pub fn new_unindexed(_device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, vertices: &[Vertex]) -> Arc<Self> {
+		let vertex_buffer = alloc_slice_buffer(
 			alloc,
 			BufferUsage::DeviceAddress | BufferUsage::StorageBuffer | BufferUsage::VertexBuffer,
 			vertices,
-		)
-		.expect("Failed to create vertex buffer");
+		);
 
 		let aabb = Self::compute_aabb(vertices);
 
@@ -130,12 +125,12 @@ impl Mesh {
 		})
 	}
 
-	pub fn vertex_buffer(&self) -> &rhi::Buffer {
-		&self.vertex_buffer
+	pub fn vertex_buffer(&self) -> &dyn rhi::Buffer {
+		self.vertex_buffer.as_ref()
 	}
 
-	pub fn index_buffer(&self) -> Option<&rhi::Buffer> {
-		self.index_buffer.as_ref()
+	pub fn index_buffer(&self) -> Option<&dyn rhi::Buffer> {
+		self.index_buffer.as_deref()
 	}
 
 	pub fn vertex_address(&self) -> u64 {
@@ -179,31 +174,16 @@ impl Mesh {
 		AABB::new(min, max)
 	}
 
-	pub fn create_triangle(device: &rhi::Device, alloc: &rhi::Allocator) -> Arc<Self> {
+	pub fn create_triangle(device: &dyn rhi::Device, alloc: &dyn rhi::Allocator) -> Arc<Self> {
 		let vertices = [
-			Vertex::new(
-				[0.0, 0.6, 0.0],
-				[0.0, 0.0, 1.0],
-				[0.5, 0.0],
-				[1.0, 0.2, 0.2, 1.0],
-			),
-			Vertex::new(
-				[-0.6, -0.6, 0.0],
-				[0.0, 0.0, 1.0],
-				[0.0, 1.0],
-				[0.2, 1.0, 0.2, 1.0],
-			),
-			Vertex::new(
-				[0.6, -0.6, 0.0],
-				[0.0, 0.0, 1.0],
-				[1.0, 1.0],
-				[0.2, 0.4, 1.0, 1.0],
-			),
+			Vertex::new([0.0, 0.6, 0.0], [0.0, 0.0, 1.0], [0.5, 0.0], [1.0, 0.2, 0.2, 1.0]),
+			Vertex::new([-0.6, -0.6, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0], [0.2, 1.0, 0.2, 1.0]),
+			Vertex::new([0.6, -0.6, 0.0], [0.0, 0.0, 1.0], [1.0, 1.0], [0.2, 0.4, 1.0, 1.0]),
 		];
 		Self::new_unindexed(device, alloc, &vertices)
 	}
 
-	pub fn create_quad(device: &rhi::Device, alloc: &rhi::Allocator, size: f32) -> Arc<Self> {
+	pub fn create_quad(device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, size: f32) -> Arc<Self> {
 		let h = size * 0.5;
 		let white = [1.0, 1.0, 1.0, 1.0];
 		let norm = [0.0, 0.0, 1.0];
@@ -218,7 +198,7 @@ impl Mesh {
 		Self::new_unindexed(device, alloc, &vertices)
 	}
 
-	pub fn create_cube(device: &rhi::Device, alloc: &rhi::Allocator, size: f32) -> Arc<Self> {
+	pub fn create_cube(device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, size: f32) -> Arc<Self> {
 		let h = size * 0.5;
 
 		let red = [0.95, 0.25, 0.25, 1.0];
@@ -329,20 +309,8 @@ mod tests {
 		let p_skinned = mochi_math::Vec3::new(r0.dot(&p_orig), r1.dot(&p_orig), r2.dot(&p_orig));
 
 		// 0.5 * 0.0 + 0.5 * 2.0 = 1.0
-		assert!(
-			(p_skinned.x - 1.0).abs() < 1e-5,
-			"Expected x=1.0, got {}",
-			p_skinned.x
-		);
-		assert!(
-			(p_skinned.y - 0.0).abs() < 1e-5,
-			"Expected y=0.0, got {}",
-			p_skinned.y
-		);
-		assert!(
-			(p_skinned.z - 0.0).abs() < 1e-5,
-			"Expected z=0.0, got {}",
-			p_skinned.z
-		);
+		assert!((p_skinned.x - 1.0).abs() < 1e-5, "Expected x=1.0, got {}", p_skinned.x);
+		assert!((p_skinned.y - 0.0).abs() < 1e-5, "Expected y=0.0, got {}", p_skinned.y);
+		assert!((p_skinned.z - 0.0).abs() < 1e-5, "Expected z=0.0, got {}", p_skinned.z);
 	}
 }

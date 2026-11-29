@@ -38,9 +38,7 @@ impl<T: Number> Mat4x4<T> {
 	};
 
 	pub const fn new(r0: Vec4<T>, r1: Vec4<T>, r2: Vec4<T>, r3: Vec4<T>) -> Self {
-		Self {
-			rows: [r0, r1, r2, r3],
-		}
+		Self { rows: [r0, r1, r2, r3] }
 	}
 
 	pub const fn new_with(r0: Vec4<T>, r1: Vec4<T>, r2: Vec4<T>, r3: Vec4<T>) -> Self {
@@ -137,18 +135,9 @@ impl<T: Float> Mat4x4<T> {
 	pub fn look_at(eye: Vec3<T>, center: Vec3<T>, up: Vec3<T>) -> Self {
 		let f = (center - eye).normalize();
 
-		let s = Vec3::new_with(
-			f.y * up.z - f.z * up.y,
-			f.z * up.x - f.x * up.z,
-			f.x * up.y - f.y * up.x,
-		)
-		.normalize();
+		let s = Vec3::new_with(f.y * up.z - f.z * up.y, f.z * up.x - f.x * up.z, f.x * up.y - f.y * up.x).normalize();
 
-		let u = Vec3::new_with(
-			s.y * f.z - s.z * f.y,
-			s.z * f.x - s.x * f.z,
-			s.x * f.y - s.y * f.x,
-		);
+		let u = Vec3::new_with(s.y * f.z - s.z * f.y, s.z * f.x - s.x * f.z, s.x * f.y - s.y * f.x);
 
 		let mut res = Self::ZERO;
 		res.rows[0] = Vec4::new_with(s.x, s.y, s.z, -(s.x * eye.x + s.y * eye.y + s.z * eye.z));
@@ -161,30 +150,10 @@ impl<T: Float> Mat4x4<T> {
 
 	pub fn inverse(&self) -> Self {
 		let mut a = [
-			[
-				self.rows[0].x,
-				self.rows[0].y,
-				self.rows[0].z,
-				self.rows[0].w,
-			],
-			[
-				self.rows[1].x,
-				self.rows[1].y,
-				self.rows[1].z,
-				self.rows[1].w,
-			],
-			[
-				self.rows[2].x,
-				self.rows[2].y,
-				self.rows[2].z,
-				self.rows[2].w,
-			],
-			[
-				self.rows[3].x,
-				self.rows[3].y,
-				self.rows[3].z,
-				self.rows[3].w,
-			],
+			[self.rows[0].x, self.rows[0].y, self.rows[0].z, self.rows[0].w],
+			[self.rows[1].x, self.rows[1].y, self.rows[1].z, self.rows[1].w],
+			[self.rows[2].x, self.rows[2].y, self.rows[2].z, self.rows[2].w],
+			[self.rows[3].x, self.rows[3].y, self.rows[3].z, self.rows[3].w],
 		];
 		let mut b = [
 			[T::ONE, T::ZERO, T::ZERO, T::ZERO],
@@ -365,33 +334,13 @@ mod tests {
 		// z_cam = -near -> 0.0, z_cam = -far -> 1.0
 
 		let top_left = proj * Vec4::new_with(left, top, -near, 1.0);
-		assert!(
-			(top_left.x - (-1.0)).abs() < 1e-5,
-			"top_left.x was {}",
-			top_left.x
-		);
-		assert!(
-			(top_left.y - (-1.0)).abs() < 1e-5,
-			"top_left.y was {}",
-			top_left.y
-		);
+		assert!((top_left.x - (-1.0)).abs() < 1e-5, "top_left.x was {}", top_left.x);
+		assert!((top_left.y - (-1.0)).abs() < 1e-5, "top_left.y was {}", top_left.y);
 		assert!(top_left.z.abs() < 1e-5, "top_left.z was {}", top_left.z);
 
 		let bottom_right = proj * Vec4::new_with(right, bottom, -far, 1.0);
-		assert!(
-			(bottom_right.x - 1.0).abs() < 1e-5,
-			"bottom_right.x was {}",
-			bottom_right.x
-		);
-		assert!(
-			(bottom_right.y - 1.0).abs() < 1e-5,
-			"bottom_right.y was {}",
-			bottom_right.y
-		);
-		assert!(
-			(bottom_right.z - 1.0).abs() < 1e-5,
-			"bottom_right.z was {}",
-			bottom_right.z
-		);
+		assert!((bottom_right.x - 1.0).abs() < 1e-5, "bottom_right.x was {}", bottom_right.x);
+		assert!((bottom_right.y - 1.0).abs() < 1e-5, "bottom_right.y was {}", bottom_right.y);
+		assert!((bottom_right.z - 1.0).abs() < 1e-5, "bottom_right.z was {}", bottom_right.z);
 	}
 }

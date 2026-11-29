@@ -13,7 +13,7 @@
 #version 450
 
 #extension GL_EXT_buffer_reference : require
-#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_scalar_block_layout : require
 
 
@@ -74,11 +74,11 @@ layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
 	mat4 inv_view_proj;
 	vec4 camera_position;
 	vec4 ambient_color;
-	uint64_t cluster_grid_address;
-	uint64_t point_light_index_list_address;
-	uint64_t spot_light_index_list_address;
-	uint64_t point_lights_address;
-	uint64_t spot_lights_address;
+	uvec2 cluster_grid_address;
+	uvec2 point_light_index_list_address;
+	uvec2 spot_light_index_list_address;
+	uvec2 point_lights_address;
+	uvec2 spot_lights_address;
 	vec2 cluster_screen_size;
 	float z_near;
 	float z_far;
@@ -96,11 +96,11 @@ layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
 };
 
 layout(push_constant, scalar) uniform CullPushConstants {
-	uint64_t scene_address;
-	uint64_t aabb_buffer_address;
-	uint64_t grid_buffer_address;
-	uint64_t point_index_list_address;
-	uint64_t spot_index_list_address;
+	uvec2 scene_address;
+	uvec2 aabb_buffer_address;
+	uvec2 grid_buffer_address;
+	uvec2 point_index_list_address;
+	uvec2 spot_index_list_address;
 	uint max_point_lights;
 	uint max_spot_lights;
 } pc;
@@ -183,7 +183,7 @@ void main() {
 	uint pt_cluster_offset = cluster_idx * pc.max_point_lights;
 	uint pt_visible_count = 0;
 
-	if (scene.point_lights_address != 0 && scene.point_light_count > 0) {
+	if ((scene.point_lights_address.x | scene.point_lights_address.y) != 0u && scene.point_light_count > 0) {
 		PointLightBuffer pl_buf = PointLightBuffer(scene.point_lights_address);
 		LightIndexBuffer pt_idx_buf = LightIndexBuffer(pc.point_index_list_address);
 
@@ -205,7 +205,7 @@ void main() {
 	uint spot_cluster_offset = cluster_idx * pc.max_spot_lights;
 	uint spot_visible_count = 0;
 
-	if (scene.spot_lights_address != 0 && scene.spot_light_count > 0) {
+	if ((scene.spot_lights_address.x | scene.spot_lights_address.y) != 0u && scene.spot_light_count > 0) {
 		SpotLightBuffer sl_buf = SpotLightBuffer(scene.spot_lights_address);
 		LightIndexBuffer spot_idx_buf = LightIndexBuffer(pc.spot_index_list_address);
 		mat3 view_rot = mat3(scene.view);

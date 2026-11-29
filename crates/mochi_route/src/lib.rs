@@ -213,11 +213,7 @@ fn main_cmd(cli: Cli) {
 			mute,
 		}),
 
-		MainCommands::Build {
-			path,
-			force,
-			verbose,
-		} => build::build(build::BuildInfo {
+		MainCommands::Build { path, force, verbose } => build::build(build::BuildInfo {
 			path: &path,
 			force,
 			verbose,
@@ -241,19 +237,13 @@ fn main_cmd(cli: Cli) {
 			force,
 		}),
 
-		MainCommands::Import {
-			input,
-			output,
-			binary,
-		} => import::import(import::ImportInfo {
+		MainCommands::Import { input, output, binary } => import::import(import::ImportInfo {
 			input: &input,
 			output: output.as_deref(),
 			binary,
 		}),
 
-		MainCommands::Studio { scene } => {
-			mochi_studio::run(scene).map_err(|e| Error::Str(e.to_string()))
-		}
+		MainCommands::Studio { scene } => mochi_studio::run(scene).map_err(|e| Error::Str(e.to_string())),
 	};
 
 	if let Err(e) = res {

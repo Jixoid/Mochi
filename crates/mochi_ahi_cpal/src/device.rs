@@ -41,13 +41,7 @@ unsafe impl Send for CpalAudioDevice {}
 unsafe impl Sync for CpalAudioDevice {}
 
 impl CpalAudioDevice {
-	pub fn new(
-		app_name: &str,
-		_major: u16,
-		_minor: u16,
-		_patch: u16,
-		_build: u16,
-	) -> AhiResult<Self> {
+	pub fn new(app_name: &str, _major: u16, _minor: u16, _patch: u16, _build: u16) -> AhiResult<Self> {
 		let host = cpal::default_host();
 		let device = host.default_output_device();
 
@@ -56,7 +50,7 @@ impl CpalAudioDevice {
 				.description()
 				.map(|d| d.name().to_string())
 				.unwrap_or_else(|_| "Default".to_string());
-			mochi_disp!("CPAL audio device initialized for {app_name}: {dev_name}");
+			mochi_log!("CPAL audio device initialized for {app_name}: {dev_name}");
 		} else {
 			mochi_warn!("No audio output device available for {app_name}");
 		}
@@ -221,8 +215,7 @@ impl AhiDevice for CpalAudioDevice {
 	}
 
 	fn decode_file(&self, path: &str) -> AhiResult<AudioData> {
-		let file = File::open(path)
-			.map_err(|e| AhiError::IoError(format!("Failed to open audio file {path}: {e}")))?;
+		let file = File::open(path).map_err(|e| AhiError::IoError(format!("Failed to open audio file {path}: {e}")))?;
 		decode_media_source(file, Some(path))
 	}
 
@@ -240,10 +233,7 @@ impl Drop for CpalAudioDevice {
 }
 
 
-fn decode_media_source<R: MediaSource + 'static>(
-	source: R,
-	hint_path: Option<&str>,
-) -> AhiResult<AudioData> {
+fn decode_media_source<R: MediaSource + 'static>(source: R, hint_path: Option<&str>) -> AhiResult<AudioData> {
 	let mut hint = Hint::new();
 	if let Some(path) = hint_path
 		&& let Some(ext) = Path::new(path).extension().and_then(|e| e.to_str())
@@ -274,9 +264,7 @@ fn decode_media_source<R: MediaSource + 'static>(
 		.codec_params
 		.as_ref()
 		.and_then(|p| p.audio())
-		.ok_or_else(|| {
-			AhiError::DecodeError("Track does not contain audio codec parameters".to_string())
-		})?;
+		.ok_or_else(|| AhiError::DecodeError("Track does not contain audio codec parameters".to_string()))?;
 
 	let mut decoder = symphonia::default::get_codecs()
 		.make_audio_decoder(codec_params, &AudioDecoderOptions::default())

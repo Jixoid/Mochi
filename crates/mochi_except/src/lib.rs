@@ -61,23 +61,43 @@ pub fn get_log_level() -> LogType {
 pub fn resolve_module_tag(module_path: &str) -> &'static str {
 	match () {
 		_ if module_path.starts_with("mochi_rhi") => "RHI",
+		_ if module_path.starts_with("mochi_rhi_vk") => "RHI.VK",
+
 		_ if module_path.starts_with("mochi_ahi") => "AHI",
 
 		_ if module_path.starts_with("mochi_math") => "MATH",
 		_ if module_path.starts_with("mochi_plugin") => "PLUGIN",
 		_ if module_path.starts_with("mochi_except") => "EXCEPT",
 
-		_ if module_path.starts_with("Mochi::render") || module_path.starts_with("mochi::render") => {
+		_ if module_path.starts_with("mochi_rendering")
+			|| module_path.starts_with("Mochi::render")
+			|| module_path.starts_with("mochi::render") =>
+		{
 			"RENDER"
 		}
-		_ if module_path.starts_with("Mochi::audio") || module_path.starts_with("mochi::audio") => {
+
+		_ if module_path.starts_with("mochi_audio") || module_path.starts_with("Mochi::audio") || module_path.starts_with("mochi::audio") => {
 			"AUDIO"
 		}
-		_ if module_path.starts_with("Mochi::display") || module_path.starts_with("mochi::display") => {
+
+		_ if module_path.starts_with("mochi_display")
+			|| module_path.starts_with("Mochi::display")
+			|| module_path.starts_with("mochi::display") =>
+		{
 			"DISPLAY"
 		}
 
-		_ if module_path.starts_with("Mochi::core") || module_path.starts_with("mochi::core") => "CORE",
+		_ if module_path.starts_with("mochi_core") || module_path.starts_with("Mochi::core") || module_path.starts_with("mochi::core") => {
+			"CORE"
+		}
+
+		_ if module_path.starts_with("mochi_studio") => "STUDIO",
+		_ if module_path.starts_with("mochi_asset") => "ASSET",
+		_ if module_path.starts_with("mochi_script") => "SCRIPT",
+		_ if module_path.starts_with("mochi_material") => "MATERIAL",
+		_ if module_path.starts_with("mochi_scene") => "SCENE",
+		_ if module_path.starts_with("mochi_phi") => "PHI",
+		_ if module_path.starts_with("mochi_route") => "ROUTE",
 
 		_ => "MOCHI",
 	}
@@ -97,10 +117,7 @@ pub fn log(typ: LogType, module_path: &'static str, args: std::fmt::Arguments) {
 	let ms = total_ms % 1000;
 
 	let tag = resolve_module_tag(module_path);
-	let file_name = Path::new(loc.file())
-		.file_name()
-		.and_then(|s| s.to_str())
-		.unwrap_or(loc.file());
+	let file_name = Path::new(loc.file()).file_name().and_then(|s| s.to_str()).unwrap_or(loc.file());
 
 	let sym = match typ {
 		LogType::Verbose => 'V',

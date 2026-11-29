@@ -127,12 +127,7 @@ impl<B: PhiBackend> PhysicsWorld<B> {
 		self.inner.body_transform(handle)
 	}
 
-	pub fn set_body_transform(
-		&mut self,
-		handle: BodyHandle,
-		pos: Vec3<f32>,
-		rot: Quat<f32>,
-	) -> PhiResult<()> {
+	pub fn set_body_transform(&mut self, handle: BodyHandle, pos: Vec3<f32>, rot: Quat<f32>) -> PhiResult<()> {
 		self.inner.set_body_transform(handle, pos, rot)
 	}
 
@@ -140,12 +135,7 @@ impl<B: PhiBackend> PhysicsWorld<B> {
 		self.inner.body_velocity(handle)
 	}
 
-	pub fn set_body_velocity(
-		&mut self,
-		handle: BodyHandle,
-		linear: Vec3<f32>,
-		angular: Vec3<f32>,
-	) -> PhiResult<()> {
+	pub fn set_body_velocity(&mut self, handle: BodyHandle, linear: Vec3<f32>, angular: Vec3<f32>) -> PhiResult<()> {
 		self.inner.set_body_velocity(handle, linear, angular)
 	}
 

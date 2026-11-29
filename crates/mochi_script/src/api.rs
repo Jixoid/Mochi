@@ -119,30 +119,16 @@ pub extern "C" fn mochi_set_position(entity_id: u64, in_pos: *const CVec3) {
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_rotate(entity_id: u64, dx: f32, dy: f32, dz: f32) {
 	with_transform_mut(entity_id, |t| {
-		let rx = mochi_math::Quat::from_axis_angle(
-			mochi_math::Vec3::new(1.0, 0.0, 0.0),
-			mochi_math::Rad::new(dx),
-		);
-		let ry = mochi_math::Quat::from_axis_angle(
-			mochi_math::Vec3::new(0.0, 1.0, 0.0),
-			mochi_math::Rad::new(dy),
-		);
-		let rz = mochi_math::Quat::from_axis_angle(
-			mochi_math::Vec3::new(0.0, 0.0, 1.0),
-			mochi_math::Rad::new(dz),
-		);
+		let rx = mochi_math::Quat::from_axis_angle(mochi_math::Vec3::new(1.0, 0.0, 0.0), mochi_math::Rad::new(dx));
+		let ry = mochi_math::Quat::from_axis_angle(mochi_math::Vec3::new(0.0, 1.0, 0.0), mochi_math::Rad::new(dy));
+		let rz = mochi_math::Quat::from_axis_angle(mochi_math::Vec3::new(0.0, 0.0, 1.0), mochi_math::Rad::new(dz));
 		let delta = (ry * rx * rz).normalize();
 		t.rotation = (t.rotation * delta).normalize();
 	});
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn mochi_move_relative(
-	entity_id: u64,
-	forward_delta: f32,
-	right_delta: f32,
-	up_delta: f32,
-) {
+pub extern "C" fn mochi_move_relative(entity_id: u64, forward_delta: f32, right_delta: f32, up_delta: f32) {
 	with_transform_mut(entity_id, |t| {
 		let forward = t.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
 		let right = t.rotation * mochi_math::Vec3::new(1.0, 0.0, 0.0);
@@ -154,14 +140,10 @@ pub extern "C" fn mochi_move_relative(
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_camera_look(entity_id: u64, pitch_delta: f32, yaw_delta: f32) {
 	with_transform_mut(entity_id, |t| {
-		let yaw_rot = mochi_math::Quat::from_axis_angle(
-			mochi_math::Vec3::new(0.0, 1.0, 0.0),
-			mochi_math::Rad::new(yaw_delta),
-		);
+		let yaw_rot = mochi_math::Quat::from_axis_angle(mochi_math::Vec3::new(0.0, 1.0, 0.0), mochi_math::Rad::new(yaw_delta));
 		let r1 = (yaw_rot * t.rotation).normalize();
 		let local_right = r1 * mochi_math::Vec3::new(1.0, 0.0, 0.0);
-		let pitch_rot =
-			mochi_math::Quat::from_axis_angle(local_right, mochi_math::Rad::new(pitch_delta));
+		let pitch_rot = mochi_math::Quat::from_axis_angle(local_right, mochi_math::Rad::new(pitch_delta));
 		t.rotation = (pitch_rot * r1).normalize();
 	});
 }
@@ -257,8 +239,7 @@ pub extern "C" fn mochi_get_mouse_wheel() -> f32 {
 	})
 }
 
-static CAMERA_SPEED_BITS: std::sync::atomic::AtomicU32 =
-	std::sync::atomic::AtomicU32::new(5.5f32.to_bits());
+static CAMERA_SPEED_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(5.5f32.to_bits());
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_camera_speed() -> f32 {
@@ -267,10 +248,7 @@ pub extern "C" fn mochi_get_camera_speed() -> f32 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_camera_speed(speed: f32) {
-	CAMERA_SPEED_BITS.store(
-		speed.clamp(0.2, 100.0).to_bits(),
-		std::sync::atomic::Ordering::Relaxed,
-	);
+	CAMERA_SPEED_BITS.store(speed.clamp(0.2, 100.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
 #[unsafe(no_mangle)]
@@ -283,11 +261,7 @@ static CURRENT_MSAA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32
 
 pub fn take_requested_msaa() -> Option<MsaaSamples> {
 	let val = REQUESTED_MSAA.swap(0, std::sync::atomic::Ordering::Relaxed);
-	if val == 0 {
-		None
-	} else {
-		Some(MsaaSamples::from_u32(val))
-	}
+	if val == 0 { None } else { Some(MsaaSamples::from_u32(val)) }
 }
 
 pub fn set_current_msaa(samples: MsaaSamples) {
@@ -296,10 +270,7 @@ pub fn set_current_msaa(samples: MsaaSamples) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_msaa(samples: i32) {
-	REQUESTED_MSAA.store(
-		(samples.max(1)) as u32,
-		std::sync::atomic::Ordering::Relaxed,
-	);
+	REQUESTED_MSAA.store((samples.max(1)) as u32, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[unsafe(no_mangle)]
@@ -312,11 +283,7 @@ static CURRENT_AA_MODE: std::sync::atomic::AtomicI32 = std::sync::atomic::Atomic
 
 pub fn take_requested_aa_mode() -> Option<AntiAliasingMode> {
 	let val = REQUESTED_AA_MODE.swap(-1, std::sync::atomic::Ordering::Relaxed);
-	if val < 0 {
-		None
-	} else {
-		Some(AntiAliasingMode::from_i32(val))
-	}
+	if val < 0 { None } else { Some(AntiAliasingMode::from_i32(val)) }
 }
 
 pub fn set_current_aa_mode(mode: AntiAliasingMode) {
@@ -347,10 +314,7 @@ pub fn set_current_frame_gen(enabled: bool) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_frame_generation(enabled: bool) {
-	REQUESTED_FRAME_GEN.store(
-		if enabled { 1 } else { 0 },
-		std::sync::atomic::Ordering::Relaxed,
-	);
+	REQUESTED_FRAME_GEN.store(if enabled { 1 } else { 0 }, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[unsafe(no_mangle)]
@@ -358,10 +322,8 @@ pub extern "C" fn mochi_is_frame_generation_enabled() -> bool {
 	CURRENT_FRAME_GEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-static REQUESTED_CURSOR_CAPTURE: std::sync::atomic::AtomicI32 =
-	std::sync::atomic::AtomicI32::new(-1);
-static CURRENT_CURSOR_CAPTURE: std::sync::atomic::AtomicBool =
-	std::sync::atomic::AtomicBool::new(true);
+static REQUESTED_CURSOR_CAPTURE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+static CURRENT_CURSOR_CAPTURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn take_requested_cursor_capture() -> Option<bool> {
 	let val = REQUESTED_CURSOR_CAPTURE.swap(-1, std::sync::atomic::Ordering::Relaxed);
@@ -374,10 +336,7 @@ pub fn set_current_cursor_captured(captured: bool) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_cursor_captured(captured: bool) {
-	REQUESTED_CURSOR_CAPTURE.store(
-		if captured { 1 } else { 0 },
-		std::sync::atomic::Ordering::Relaxed,
-	);
+	REQUESTED_CURSOR_CAPTURE.store(if captured { 1 } else { 0 }, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[unsafe(no_mangle)]
@@ -388,10 +347,18 @@ pub extern "C" fn mochi_is_cursor_captured() -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_toggle_cursor_capture() {
 	let current = CURRENT_CURSOR_CAPTURE.load(std::sync::atomic::Ordering::Relaxed);
-	REQUESTED_CURSOR_CAPTURE.store(
-		if !current { 1 } else { 0 },
-		std::sync::atomic::Ordering::Relaxed,
-	);
+	REQUESTED_CURSOR_CAPTURE.store(if !current { 1 } else { 0 }, std::sync::atomic::Ordering::Relaxed);
+}
+
+static REQUESTED_EXIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn take_requested_exit() -> bool {
+	REQUESTED_EXIT.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_quit() {
+	REQUESTED_EXIT.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 // Spot Light Component API
@@ -479,11 +446,7 @@ pub extern "C" fn mochi_set_spot_light_radius(entity_id: u64, radius: f32) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn mochi_get_spot_light_cone(
-	entity_id: u64,
-	out_inner_deg: *mut f32,
-	out_outer_deg: *mut f32,
-) {
+pub extern "C" fn mochi_get_spot_light_cone(entity_id: u64, out_inner_deg: *mut f32, out_outer_deg: *mut f32) {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
 		None => return,

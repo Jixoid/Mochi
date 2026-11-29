@@ -133,12 +133,7 @@ impl<T: Float> Color<T> {
 			(clamped * T::from_f32(255.0)).to_f32() as u8
 		};
 
-		[
-			clamp_u8(self.r),
-			clamp_u8(self.g),
-			clamp_u8(self.b),
-			clamp_u8(self.a),
-		]
+		[clamp_u8(self.r), clamp_u8(self.g), clamp_u8(self.b), clamp_u8(self.a)]
 	}
 }
 

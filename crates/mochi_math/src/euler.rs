@@ -55,24 +55,14 @@ impl<T: Float> From<Quat<T>> for Euler<T> {
 		let sin_p = -T::TWO * (q.y * q.z - q.w * q.x);
 		let pitch = if sin_p.abs() >= T::ONE {
 			let half_pi = T::PI * T::HALF;
-			if sin_p > T::ZERO {
-				Rad::new(half_pi)
-			} else {
-				Rad::new(-half_pi)
-			}
+			if sin_p > T::ZERO { Rad::new(half_pi) } else { Rad::new(-half_pi) }
 		} else {
 			Rad::asin(sin_p)
 		};
 
-		let yaw = Rad::atan2(
-			T::TWO * (q.x * q.z + q.w * q.y),
-			T::ONE - T::TWO * (q.x * q.x + q.y * q.y),
-		);
+		let yaw = Rad::atan2(T::TWO * (q.x * q.z + q.w * q.y), T::ONE - T::TWO * (q.x * q.x + q.y * q.y));
 
-		let roll = Rad::atan2(
-			T::TWO * (q.x * q.y + q.w * q.z),
-			T::ONE - T::TWO * (q.x * q.x + q.z * q.z),
-		);
+		let roll = Rad::atan2(T::TWO * (q.x * q.y + q.w * q.z), T::ONE - T::TWO * (q.x * q.x + q.z * q.z));
 
 		Self { pitch, yaw, roll }
 	}

@@ -24,9 +24,7 @@ pub struct Scene {
 
 impl Scene {
 	pub fn new() -> Self {
-		Self {
-			world: hecs::World::new(),
-		}
+		Self { world: hecs::World::new() }
 	}
 
 	pub fn world(&self) -> &hecs::World {
@@ -46,11 +44,7 @@ impl Scene {
 	}
 
 	pub fn active_camera(&self) -> Option<(Entity, TransformComponent, CameraComponent)> {
-		for (entity, (transform, camera)) in self
-			.world
-			.query::<(&TransformComponent, &CameraComponent)>()
-			.iter()
-		{
+		for (entity, (transform, camera)) in self.world.query::<(&TransformComponent, &CameraComponent)>().iter() {
 			if camera.is_active {
 				return Some((entity, *transform, *camera));
 			}

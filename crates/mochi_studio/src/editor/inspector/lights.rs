@@ -16,19 +16,10 @@ use mochi_asset::EntityDesc;
 use nimbus::core::{ObjectID, TaskQueue, UiTree};
 
 use super::super::state::EditorState;
-use super::fields::{
-	insert_float_field, insert_remove_component_button, insert_section, insert_switch_field,
-	insert_vec3_field,
-};
+use super::fields::{insert_float_field, insert_remove_component_button, insert_section, insert_switch_field, insert_vec3_field};
 
 
-pub fn build_lights_sections(
-	tree: &mut UiTree,
-	parent: ObjectID,
-	entity: &EntityDesc,
-	state: &Arc<Mutex<EditorState>>,
-	tasks: &TaskQueue,
-) {
+pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &EntityDesc, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	if let Some(light) = &entity.directional_light {
 		let sec = insert_section(tree, parent, "Directional Light", true);
 
@@ -106,15 +97,9 @@ pub fn build_lights_sections(
 			},
 		);
 
-		insert_remove_component_button(
-			tree,
-			sec,
-			"Directional Light",
-			true,
-			Arc::clone(state),
-			tasks.clone(),
-			|e| e.directional_light = None,
-		);
+		insert_remove_component_button(tree, sec, "Directional Light", true, Arc::clone(state), tasks.clone(), |e| {
+			e.directional_light = None
+		});
 	}
 
 	if let Some(light) = &entity.point_light {
@@ -178,15 +163,9 @@ pub fn build_lights_sections(
 			},
 		);
 
-		insert_remove_component_button(
-			tree,
-			sec,
-			"Point Light",
-			true,
-			Arc::clone(state),
-			tasks.clone(),
-			|e| e.point_light = None,
-		);
+		insert_remove_component_button(tree, sec, "Point Light", true, Arc::clone(state), tasks.clone(), |e| {
+			e.point_light = None
+		});
 	}
 
 	if let Some(light) = &entity.spot_light {
@@ -306,14 +285,8 @@ pub fn build_lights_sections(
 			},
 		);
 
-		insert_remove_component_button(
-			tree,
-			sec,
-			"Spot Light",
-			true,
-			Arc::clone(state),
-			tasks.clone(),
-			|e| e.spot_light = None,
-		);
+		insert_remove_component_button(tree, sec, "Spot Light", true, Arc::clone(state), tasks.clone(), |e| {
+			e.spot_light = None
+		});
 	}
 }

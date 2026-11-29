@@ -193,9 +193,7 @@ impl<T: Float> Quat<T> {
 
 impl<T: Float> From<Euler<T>> for Quat<T> {
 	fn from(value: Euler<T>) -> Self {
-		Self::from_rotation_y(value.yaw)
-			* Self::from_rotation_x(value.pitch)
-			* Self::from_rotation_z(value.roll)
+		Self::from_rotation_y(value.yaw) * Self::from_rotation_x(value.pitch) * Self::from_rotation_z(value.roll)
 	}
 }
 

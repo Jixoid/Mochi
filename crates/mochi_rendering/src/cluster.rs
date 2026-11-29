@@ -10,11 +10,14 @@
 */
 
 
-use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferUsage};
+use std::sync::Arc;
+use mochi_rhi::{
+	self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, PipelineCompute, PipelineComputeBuilder, PipelineLayout,
+	PipelineLayoutBuilder, PushConstantSlot, ShaderBuilder, ShaderStage, VT,
+};
 
 
-static CLUSTER_BUILD_COMP_SPV: &[u8] =
-	include_bytes!("../../../res/shaders/cluster_build.comp.spv");
+static CLUSTER_BUILD_COMP_SPV: &[u8] = include_bytes!("../../../res/shaders/cluster_build.comp.spv");
 static CLUSTER_CULL_COMP_SPV: &[u8] = include_bytes!("../../../res/shaders/cluster_cull.comp.spv");
 
 pub const CLUSTER_DIM_X: u32 = 16;
@@ -68,104 +71,81 @@ pub struct CullPushConstants {
 
 
 pub struct ClusterManager {
-	aabb_buffer: rhi::Buffer,
-	grid_buffers: [rhi::Buffer; 2],
-	point_index_list_buffers: [rhi::Buffer; 2],
-	spot_index_list_buffers: [rhi::Buffer; 2],
-	build_pipeline: rhi::Pipeline,
-	_build_meta: rhi::PipelineMeta,
-	cull_pipeline: rhi::Pipeline,
-	_cull_meta: rhi::PipelineMeta,
+	aabb_buffer: Box<dyn rhi::Buffer>,
+	grid_buffers: [Box<dyn rhi::Buffer>; 2],
+	point_index_list_buffers: [Box<dyn rhi::Buffer>; 2],
+	spot_index_list_buffers: [Box<dyn rhi::Buffer>; 2],
+	build_pipeline: Arc<dyn PipelineCompute>,
+	_build_layout: Arc<dyn PipelineLayout>,
+	cull_pipeline: Arc<dyn PipelineCompute>,
+	_cull_layout: Arc<dyn PipelineLayout>,
 	last_proj: [f32; 16],
 	needs_rebuild: bool,
 }
 
 impl ClusterManager {
-	pub fn new(device: &rhi::Device, alloc: &rhi::Allocator) -> Result<Self, String> {
+	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Result<Self, String> {
 		let aabb_size = (TOTAL_CLUSTERS as usize * std::mem::size_of::<GpuClusterAABB>()) as u64;
 		let grid_size = (TOTAL_CLUSTERS as usize * std::mem::size_of::<GpuClusterRecord>()) as u64;
-		let pt_index_size = (TOTAL_CLUSTERS as usize
-			* MAX_POINT_LIGHTS_PER_CLUSTER as usize
-			* std::mem::size_of::<u32>()) as u64;
-		let spot_index_size = (TOTAL_CLUSTERS as usize
-			* MAX_SPOT_LIGHTS_PER_CLUSTER as usize
-			* std::mem::size_of::<u32>()) as u64;
+		let pt_index_size = (TOTAL_CLUSTERS as usize * MAX_POINT_LIGHTS_PER_CLUSTER as usize * std::mem::size_of::<u32>()) as u64;
+		let spot_index_size = (TOTAL_CLUSTERS as usize * MAX_SPOT_LIGHTS_PER_CLUSTER as usize * std::mem::size_of::<u32>()) as u64;
 
 		let buffer_usage = BufferUsage::StorageBuffer | BufferUsage::DeviceAddress;
+		let alloc_buf = |size: u64| {
+			BufferBuilder::new(size)
+				.usage(buffer_usage)
+				.create(AllocationCreate::Dedicated)
+				.location(AllocationLocation::PreferDevice)
+				.build(alloc)
+		};
 
-		let aabb_buffer = alloc.alloc_buffer(
-			aabb_size,
-			buffer_usage,
-			AllocationCreate::Dedicated,
-			AllocationLocation::PreferDevice,
-		);
+		let aabb_buffer = alloc_buf(aabb_size);
+		let grid_buffer_0 = alloc_buf(grid_size);
+		let grid_buffer_1 = alloc_buf(grid_size);
+		let point_index_list_buffer_0 = alloc_buf(pt_index_size);
+		let point_index_list_buffer_1 = alloc_buf(pt_index_size);
+		let spot_index_list_buffer_0 = alloc_buf(spot_index_size);
+		let spot_index_list_buffer_1 = alloc_buf(spot_index_size);
 
-		let grid_buffer_0 = alloc.alloc_buffer(
-			grid_size,
-			buffer_usage,
-			AllocationCreate::Dedicated,
-			AllocationLocation::PreferDevice,
-		);
-		let grid_buffer_1 = alloc.alloc_buffer(
-			grid_size,
-			buffer_usage,
-			AllocationCreate::Dedicated,
-			AllocationLocation::PreferDevice,
-		);
+		let build_shader = ShaderBuilder::new(ShaderStage::Compute, CLUSTER_BUILD_COMP_SPV, "main")
+			.build(pipemng)
+			.map_err(|e| format!("Failed to create cluster build shader: {e}"))?;
 
-		let point_index_list_buffer_0 = alloc.alloc_buffer(
-			pt_index_size,
-			buffer_usage,
-			AllocationCreate::Dedicated,
-			AllocationLocation::PreferDevice,
-		);
-		let point_index_list_buffer_1 = alloc.alloc_buffer(
-			pt_index_size,
-			buffer_usage,
-			AllocationCreate::Dedicated,
-			AllocationLocation::PreferDevice,
-		);
+		let build_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
+			stage: ShaderStage::Compute,
+			types: vec![VT::new(
+				std::mem::size_of::<BuildPushConstants>() as u64,
+				4,
+				rhi::Format::Undefined,
+				1,
+			)],
+		}])
+		.build(pipemng)
+		.map_err(|e| format!("Failed to create cluster build layout: {e}"))?;
 
-		let spot_index_list_buffer_0 = alloc.alloc_buffer(
-			spot_index_size,
-			buffer_usage,
-			AllocationCreate::Dedicated,
-			AllocationLocation::PreferDevice,
-		);
-		let spot_index_list_buffer_1 = alloc.alloc_buffer(
-			spot_index_size,
-			buffer_usage,
-			AllocationCreate::Dedicated,
-			AllocationLocation::PreferDevice,
-		);
+		let build_pipeline = PipelineComputeBuilder::new(build_layout.as_ref(), build_shader.as_ref())
+			.build(pipemng)
+			.map_err(|e| format!("Failed to create cluster build pipeline: {e}"))?;
 
-		let build_shader = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Compute,
-			CLUSTER_BUILD_COMP_SPV,
-			"main",
-		);
+		let cull_shader = ShaderBuilder::new(ShaderStage::Compute, CLUSTER_CULL_COMP_SPV, "main")
+			.build(pipemng)
+			.map_err(|e| format!("Failed to create cluster cull shader: {e}"))?;
 
-		let build_meta = rhi::PipelineMeta::new_raw(
-			rhi::ShaderStage::Compute,
-			std::mem::size_of::<BuildPushConstants>() as u32,
-		);
+		let cull_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
+			stage: ShaderStage::Compute,
+			types: vec![VT::new(
+				std::mem::size_of::<CullPushConstants>() as u64,
+				4,
+				rhi::Format::Undefined,
+				1,
+			)],
+		}])
+		.build(pipemng)
+		.map_err(|e| format!("Failed to create cluster cull layout: {e}"))?;
 
-		let build_pipeline = rhi::Pipeline::new_compute(device, &build_meta, &build_shader);
-
-		let cull_shader = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Compute,
-			CLUSTER_CULL_COMP_SPV,
-			"main",
-		);
-
-		let cull_meta = rhi::PipelineMeta::new_raw(
-			rhi::ShaderStage::Compute,
-			std::mem::size_of::<CullPushConstants>() as u32,
-		);
-
-		let cull_pipeline = rhi::Pipeline::new_compute(device, &cull_meta, &cull_shader);
+		let cull_pipeline = PipelineComputeBuilder::new(cull_layout.as_ref(), cull_shader.as_ref())
+			.build(pipemng)
+			.map_err(|e| format!("Failed to create cluster cull pipeline: {e}"))?;
 
 		Ok(Self {
 			aabb_buffer,
@@ -173,9 +153,9 @@ impl ClusterManager {
 			point_index_list_buffers: [point_index_list_buffer_0, point_index_list_buffer_1],
 			spot_index_list_buffers: [spot_index_list_buffer_0, spot_index_list_buffer_1],
 			build_pipeline,
-			_build_meta: build_meta,
+			_build_layout: build_layout,
 			cull_pipeline,
-			_cull_meta: cull_meta,
+			_cull_layout: cull_layout,
 			last_proj: [0.0; 16],
 			needs_rebuild: true,
 		})
@@ -193,13 +173,7 @@ impl ClusterManager {
 		self.spot_index_list_buffers[frame_idx].address()
 	}
 
-	pub fn update_camera(
-		&mut self,
-		cmd: &mut rhi::Command,
-		inv_proj: [f32; 16],
-		z_near: f32,
-		z_far: f32,
-	) {
+	pub fn update_camera(&mut self, cmd: &mut dyn rhi::Command, inv_proj: [f32; 16], z_near: f32, z_far: f32) {
 		if !self.needs_rebuild && self.last_proj == inv_proj {
 			return;
 		}
@@ -218,13 +192,15 @@ impl ClusterManager {
 			_pad: 0,
 		};
 
-		cmd.bind_pipeline(&self.build_pipeline);
-		cmd.push_constant(rhi::ShaderStage::Compute, 0, &pc);
-		cmd.dispatch(1, 1, CLUSTER_DIM_Z);
-		cmd.compute_barrier();
+		cmd.record_compute(|pass| {
+			pass.bind_pipeline(self.build_pipeline.as_ref());
+			pass.push_constant(rhi::ShaderStage::Compute, 0, &pc);
+			pass.dispatch(1, 1, CLUSTER_DIM_Z);
+			pass.barrier();
+		});
 	}
 
-	pub fn cull_lights(&mut self, cmd: &mut rhi::Command, scene_address: u64, frame_idx: usize) {
+	pub fn cull_lights(&mut self, cmd: &mut dyn rhi::Command, scene_address: u64, frame_idx: usize) {
 		let pc = CullPushConstants {
 			scene_address,
 			aabb_buffer_address: self.aabb_buffer.address(),
@@ -235,10 +211,12 @@ impl ClusterManager {
 			max_spot_lights: MAX_SPOT_LIGHTS_PER_CLUSTER,
 		};
 
-		cmd.bind_pipeline(&self.cull_pipeline);
-		cmd.push_constant(rhi::ShaderStage::Compute, 0, &pc);
-		cmd.dispatch(1, 1, CLUSTER_DIM_Z);
-		cmd.compute_barrier();
+		cmd.record_compute(|pass| {
+			pass.bind_pipeline(self.cull_pipeline.as_ref());
+			pass.push_constant(rhi::ShaderStage::Compute, 0, &pc);
+			pass.dispatch(1, 1, CLUSTER_DIM_Z);
+			pass.barrier();
+		});
 	}
 }
 

@@ -85,10 +85,7 @@ impl AntiAliasingMode {
 	}
 
 	pub fn is_smaa(self) -> bool {
-		matches!(
-			self,
-			Self::Smaa1x | Self::SmaaT2x | Self::SmaaS2x | Self::Smaa4x
-		)
+		matches!(self, Self::Smaa1x | Self::SmaaT2x | Self::SmaaS2x | Self::Smaa4x)
 	}
 
 	pub fn is_taa(self) -> bool {
@@ -98,11 +95,7 @@ impl AntiAliasingMode {
 	pub fn is_fsr(self) -> bool {
 		matches!(
 			self,
-			Self::FsrNativeAa
-				| Self::FsrQuality
-				| Self::FsrBalanced
-				| Self::FsrPerformance
-				| Self::FsrUltraPerformance
+			Self::FsrNativeAa | Self::FsrQuality | Self::FsrBalanced | Self::FsrPerformance | Self::FsrUltraPerformance
 		)
 	}
 
@@ -288,21 +281,9 @@ mod tests {
 		assert_eq!(AntiAliasingMode::FsrPerformance.scale_factor(), 2.0);
 		assert_eq!(AntiAliasingMode::FsrUltraPerformance.scale_factor(), 3.0);
 
-		assert_eq!(
-			AntiAliasingMode::FsrNativeAa.render_extent(1920, 1080),
-			(1920, 1080)
-		);
-		assert_eq!(
-			AntiAliasingMode::FsrQuality.render_extent(1920, 1080),
-			(1280, 720)
-		);
-		assert_eq!(
-			AntiAliasingMode::FsrPerformance.render_extent(1920, 1080),
-			(960, 540)
-		);
-		assert_eq!(
-			AntiAliasingMode::FsrUltraPerformance.render_extent(1920, 1080),
-			(640, 360)
-		);
+		assert_eq!(AntiAliasingMode::FsrNativeAa.render_extent(1920, 1080), (1920, 1080));
+		assert_eq!(AntiAliasingMode::FsrQuality.render_extent(1920, 1080), (1280, 720));
+		assert_eq!(AntiAliasingMode::FsrPerformance.render_extent(1920, 1080), (960, 540));
+		assert_eq!(AntiAliasingMode::FsrUltraPerformance.render_extent(1920, 1080), (640, 360));
 	}
 }

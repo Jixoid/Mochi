@@ -119,9 +119,7 @@ impl<T: Float> Add<Self> for Rad<T> {
 	type Output = Self;
 
 	fn add(self, rhs: Self) -> Self {
-		Self {
-			rad: self.rad + rhs.rad,
-		}
+		Self { rad: self.rad + rhs.rad }
 	}
 }
 
@@ -129,9 +127,7 @@ impl<T: Float> Sub<Self> for Rad<T> {
 	type Output = Self;
 
 	fn sub(self, rhs: Self) -> Self {
-		Self {
-			rad: self.rad - rhs.rad,
-		}
+		Self { rad: self.rad - rhs.rad }
 	}
 }
 
@@ -140,9 +136,7 @@ impl<T: Float> Add<Self> for Deg<T> {
 	type Output = Self;
 
 	fn add(self, rhs: Self) -> Self {
-		Self {
-			deg: self.deg + rhs.deg,
-		}
+		Self { deg: self.deg + rhs.deg }
 	}
 }
 
@@ -150,9 +144,7 @@ impl<T: Float> Sub<Self> for Deg<T> {
 	type Output = Self;
 
 	fn sub(self, rhs: Self) -> Self {
-		Self {
-			deg: self.deg - rhs.deg,
-		}
+		Self { deg: self.deg - rhs.deg }
 	}
 }
 
@@ -161,9 +153,7 @@ impl<T: Float> Mul<T> for Rad<T> {
 	type Output = Self;
 
 	fn mul(self, rhs: T) -> Self {
-		Self {
-			rad: self.rad * rhs,
-		}
+		Self { rad: self.rad * rhs }
 	}
 }
 
@@ -171,9 +161,7 @@ impl<T: Float> Div<T> for Rad<T> {
 	type Output = Self;
 
 	fn div(self, rhs: T) -> Self {
-		Self {
-			rad: self.rad / rhs,
-		}
+		Self { rad: self.rad / rhs }
 	}
 }
 
@@ -190,9 +178,7 @@ impl<T: Float> Mul<T> for Deg<T> {
 	type Output = Self;
 
 	fn mul(self, rhs: T) -> Self {
-		Self {
-			deg: self.deg * rhs,
-		}
+		Self { deg: self.deg * rhs }
 	}
 }
 
@@ -200,9 +186,7 @@ impl<T: Float> Div<T> for Deg<T> {
 	type Output = Self;
 
 	fn div(self, rhs: T) -> Self {
-		Self {
-			deg: self.deg / rhs,
-		}
+		Self { deg: self.deg / rhs }
 	}
 }
 

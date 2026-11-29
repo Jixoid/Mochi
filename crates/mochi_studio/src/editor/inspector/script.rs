@@ -16,18 +16,10 @@ use mochi_asset::EntityDesc;
 use nimbus::core::{ObjectID, TaskQueue, UiTree};
 
 use super::super::state::EditorState;
-use super::fields::{
-	insert_edit_field, insert_remove_component_button, insert_section, insert_switch_field,
-};
+use super::fields::{insert_edit_field, insert_remove_component_button, insert_section, insert_switch_field};
 
 
-pub fn build_script_section(
-	tree: &mut UiTree,
-	parent: ObjectID,
-	entity: &EntityDesc,
-	state: &Arc<Mutex<EditorState>>,
-	tasks: &TaskQueue,
-) {
+pub fn build_script_section(tree: &mut UiTree, parent: ObjectID, entity: &EntityDesc, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let Some(script) = &entity.script else { return };
 	let sec = insert_section(tree, parent, "Script", true);
 
@@ -59,13 +51,5 @@ pub fn build_script_section(
 		},
 	);
 
-	insert_remove_component_button(
-		tree,
-		sec,
-		"Script",
-		false,
-		Arc::clone(state),
-		tasks.clone(),
-		|e| e.script = None,
-	);
+	insert_remove_component_button(tree, sec, "Script", false, Arc::clone(state), tasks.clone(), |e| e.script = None);
 }

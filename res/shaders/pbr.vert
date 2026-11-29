@@ -13,7 +13,7 @@
 #version 450
 
 #extension GL_EXT_buffer_reference : require
-#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_scalar_block_layout : require
 
 
@@ -59,11 +59,11 @@ layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
 	mat4 inv_view_proj;
 	vec4 camera_position;
 	vec4 ambient_color;
-	uint64_t cluster_grid_address;
-	uint64_t point_light_index_list_address;
-	uint64_t spot_light_index_list_address;
-	uint64_t point_lights_address;
-	uint64_t spot_lights_address;
+	uvec2 cluster_grid_address;
+	uvec2 point_light_index_list_address;
+	uvec2 spot_light_index_list_address;
+	uvec2 point_lights_address;
+	uvec2 spot_lights_address;
 	vec2 cluster_screen_size;
 	float z_near;
 	float z_far;
@@ -84,10 +84,10 @@ layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
 
 layout(push_constant, scalar, row_major) uniform PushConstants {
 	mat4 model;
-	uint64_t scene_address;
-	uint64_t vertex_address;
-	uint64_t material_address;
-	uint64_t joint_address;
+	uvec2 scene_address;
+	uvec2 vertex_address;
+	uvec2 material_address;
+	uvec2 joint_address;
 	uint material_id;
 	uint flags;
 	uint _pad0;
@@ -110,7 +110,7 @@ void main() {
 	vec3 local_normal = v.normal.xyz;
 	vec3 local_tangent = v.tangent.xyz;
 
-	if (pc.joint_address != 0 && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001) {
+	if ((pc.joint_address.x | pc.joint_address.y) != 0u && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001) {
 		JointBuffer jbuf = JointBuffer(pc.joint_address);
 
 		vec4 r0 = v.weights.x * jbuf.joints[v.joints.x].row0 +

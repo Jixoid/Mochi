@@ -45,22 +45,12 @@ impl RenderQueue {
 		self.packets.clear();
 	}
 
-	pub fn extract_from_scene(
-		&mut self,
-		scene: &Scene,
-		pass: PassKind,
-		camera_pos: Vec3<f32>,
-		material_storage: &mut MaterialStorage,
-	) {
+	pub fn extract_from_scene(&mut self, scene: &Scene, pass: PassKind, camera_pos: Vec3<f32>, material_storage: &mut MaterialStorage) {
 		self.clear();
 
 		for (_entity, (transform, renderer, skeleton)) in scene
 			.world()
-			.query::<(
-				&TransformComponent,
-				&MeshRendererComponent,
-				Option<&SkeletonComponent>,
-			)>()
+			.query::<(&TransformComponent, &MeshRendererComponent, Option<&SkeletonComponent>)>()
 			.iter()
 		{
 			if !renderer.is_visible {
@@ -70,10 +60,7 @@ impl RenderQueue {
 			let mesh = &renderer.mesh;
 			let material = &renderer.material;
 
-			let is_transparent = matches!(
-				material.blend_mode(),
-				BlendMode::Transparent | BlendMode::Additive
-			);
+			let is_transparent = matches!(material.blend_mode(), BlendMode::Transparent | BlendMode::Additive);
 
 			// Filter by pass requirements
 			match pass {
@@ -129,14 +116,7 @@ impl RenderQueue {
 		self.packets.sort_unstable_by_key(|p| p.sort_key);
 	}
 
-	pub fn build_sort_key(
-		pass: PassKind,
-		render_priority: i32,
-		pipeline_id: u16,
-		material_id: u32,
-		depth: f32,
-		is_transparent: bool,
-	) -> u64 {
+	pub fn build_sort_key(pass: PassKind, render_priority: i32, pipeline_id: u16, material_id: u32, depth: f32, is_transparent: bool) -> u64 {
 		let pass_bits = match pass {
 			PassKind::DepthPrepass => 0u64,
 			PassKind::ShadowCaster => 1u64,

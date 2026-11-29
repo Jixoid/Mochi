@@ -17,8 +17,8 @@ use nimbus::core::{ObjectID, TaskQueue, UiTree};
 
 use super::super::state::EditorState;
 use super::fields::{
-	insert_combo_field, insert_edit_field, insert_float_field, insert_remove_component_button,
-	insert_section, insert_switch_field, insert_vec3_field,
+	insert_combo_field, insert_edit_field, insert_float_field, insert_remove_component_button, insert_section, insert_switch_field,
+	insert_vec3_field,
 };
 
 
@@ -33,10 +33,7 @@ pub fn build_physics_sections(
 		let sec = insert_section(tree, parent, "RigidBody (Fizik)", true);
 
 		let body_types = ["dynamic", "static", "kinematic"];
-		let selected_bt = body_types
-			.iter()
-			.position(|t| t.eq_ignore_ascii_case(&rb.body_type))
-			.unwrap_or(0);
+		let selected_bt = body_types.iter().position(|t| t.eq_ignore_ascii_case(&rb.body_type)).unwrap_or(0);
 		insert_combo_field(
 			tree,
 			sec,
@@ -139,25 +136,16 @@ pub fn build_physics_sections(
 			},
 		);
 
-		insert_remove_component_button(
-			tree,
-			sec,
-			"RigidBody",
-			false,
-			Arc::clone(state),
-			tasks.clone(),
-			|e| e.rigid_body = None,
-		);
+		insert_remove_component_button(tree, sec, "RigidBody", false, Arc::clone(state), tasks.clone(), |e| {
+			e.rigid_body = None
+		});
 	}
 
 	if let Some(col) = &entity.collider {
 		let sec = insert_section(tree, parent, "Collider", true);
 
 		let shapes = ["box", "sphere", "capsule"];
-		let selected_sh = shapes
-			.iter()
-			.position(|s| s.eq_ignore_ascii_case(&col.shape))
-			.unwrap_or(0);
+		let selected_sh = shapes.iter().position(|s| s.eq_ignore_ascii_case(&col.shape)).unwrap_or(0);
 		insert_combo_field(
 			tree,
 			sec,
@@ -288,15 +276,9 @@ pub fn build_physics_sections(
 			},
 		);
 
-		insert_remove_component_button(
-			tree,
-			sec,
-			"Collider",
-			false,
-			Arc::clone(state),
-			tasks.clone(),
-			|e| e.collider = None,
-		);
+		insert_remove_component_button(tree, sec, "Collider", false, Arc::clone(state), tasks.clone(), |e| {
+			e.collider = None
+		});
 	}
 
 	if let Some(sj) = &entity.spring_joint {
@@ -408,14 +390,8 @@ pub fn build_physics_sections(
 			},
 		);
 
-		insert_remove_component_button(
-			tree,
-			sec,
-			"Spring Joint",
-			false,
-			Arc::clone(state),
-			tasks.clone(),
-			|e| e.spring_joint = None,
-		);
+		insert_remove_component_button(tree, sec, "Spring Joint", false, Arc::clone(state), tasks.clone(), |e| {
+			e.spring_joint = None
+		});
 	}
 }

@@ -10,15 +10,17 @@
 */
 
 
-use mochi_rhi as rhi;
+use std::sync::Arc;
+use mochi_rhi::{
+	self as rhi, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
+	Sampler2Builder, ShaderBuilder, ShaderStage, View2Builder, VT,
+};
 use mochi_except::*;
 
 
 static FULLSCREEN_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen.vert.spv");
-static FSR3_FRAME_GEN_FRAG_SPV: &[u8] =
-	include_bytes!("../../../res/shaders/fsr3_frame_gen.frag.spv");
-static FULLSCREEN_BLIT_FRAG_SPV: &[u8] =
-	include_bytes!("../../../res/shaders/fullscreen_blit.frag.spv");
+static FSR3_FRAME_GEN_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/fsr3_frame_gen.frag.spv");
+static FULLSCREEN_BLIT_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen_blit.frag.spv");
 
 pub const DEFAULT_INTERPOLATION_FACTOR: f32 = 0.5;
 pub const DEFAULT_DISOCCLUSION_THRESHOLD: f32 = 0.08;
@@ -49,23 +51,23 @@ pub struct FullscreenBlitPushConstants {
 pub struct FsrFrameGenTargets {
 	pub width: u32,
 	pub height: u32,
-	pub color_images: [rhi::Image2; 2],
-	pub color_views: [rhi::ImageView2; 2],
+	pub color_images: [Box<dyn rhi::Image2>; 2],
+	pub color_views: [Box<dyn rhi::View2>; 2],
 	pub color_descriptor_ids: [u32; 2],
 }
 
 pub struct FsrFrameGenManager {
-	pub linear_sampler: rhi::Sampler2,
+	pub linear_sampler: Box<dyn rhi::Sampler2>,
 
 	// Pipeline: AMD FSR 3.1 Optical Flow Frame Generation
-	pub frame_gen_pipeline: rhi::Pipeline,
-	pub frame_gen_meta: rhi::PipelineMeta,
+	pub frame_gen_pipeline: Arc<dyn PipelineGraphics>,
+	pub frame_gen_layout: Arc<dyn PipelineLayout>,
 
 	// Pipeline: Real Frame direct blit to swapchain
-	pub blit_pipeline: rhi::Pipeline,
-	pub blit_meta: rhi::PipelineMeta,
+	pub blit_pipeline: Arc<dyn PipelineGraphics>,
+	pub blit_layout: Arc<dyn PipelineLayout>,
 
-	pub swapchain_color_format: rhi::Format,
+	pub swapchain_color_format: Format,
 	pub has_history: bool,
 	pub interpolation_factor: f32,
 	pub disocclusion_threshold: f32,
@@ -74,68 +76,70 @@ pub struct FsrFrameGenManager {
 }
 
 impl FsrFrameGenManager {
-	pub fn new(device: &rhi::Device, swapchain_color_format: rhi::Format) -> Self {
-		mochi_disp!("Initializing FidelityFX FSR 3.1 (Frame Generation) subsystem");
+	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator, swapchain_color_format: Format) -> Self {
+		mochi_verb!("Initializing FidelityFX FSR 3.1 (Frame Generation) subsystem");
 
-		let linear_sampler = device
-			.create_sampler(
-				rhi::SamplerFilter::Linear,
-				rhi::SamplerAddressMode::ClampToEdge,
-			)
-			.expect("Failed to create FSR Frame Generation linear sampler");
+		let linear_sampler = Sampler2Builder::new(
+			[rhi::SamplerAddressMode::ClampToEdge; 3],
+			rhi::SamplerFilter::Linear,
+			rhi::SamplerFilter::Linear,
+		)
+		.build(alloc);
 
 		// 1. Frame Generation Pipeline
-		let fg_vert = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Vertex,
-			FULLSCREEN_VERT_SPV,
-			"main",
-		);
-		let fg_frag = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Pixel,
-			FSR3_FRAME_GEN_FRAG_SPV,
-			"main",
-		);
-		let frame_gen_meta = rhi::PipelineMeta::new_raw(
-			rhi::ShaderStage::Pixel,
-			std::mem::size_of::<Fsr3FrameGenPushConstants>() as u32,
-		);
-		let frame_gen_pipeline = rhi::GraphicsPipelineBuilder::new(device, &frame_gen_meta)
-			.shaders(&[&fg_vert, &fg_frag])
+		let fg_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create frame_gen vertex shader");
+		let fg_frag = ShaderBuilder::new(ShaderStage::Pixel, FSR3_FRAME_GEN_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create frame_gen fragment shader");
+		let frame_gen_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
+			stage: ShaderStage::Pixel,
+			types: vec![VT::new(
+				std::mem::size_of::<Fsr3FrameGenPushConstants>() as u64,
+				4,
+				Format::Undefined,
+				1,
+			)],
+		}])
+		.build(pipemng)
+		.expect("Failed to create frame_gen pipeline layout");
+		let frame_gen_pipeline = PipelineGraphicsBuilder::new(frame_gen_layout.as_ref(), vec![fg_vert.as_ref(), fg_frag.as_ref()])
 			.color_format(swapchain_color_format)
-			.depth_write(false)
-			.build();
+			.depth(Format::Undefined, false)
+			.build(pipemng)
+			.expect("Failed to create frame_gen pipeline");
 
 		// 2. Real Frame Blit Pipeline
-		let blit_vert = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Vertex,
-			FULLSCREEN_VERT_SPV,
-			"main",
-		);
-		let blit_frag = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Pixel,
-			FULLSCREEN_BLIT_FRAG_SPV,
-			"main",
-		);
-		let blit_meta = rhi::PipelineMeta::new_raw(
-			rhi::ShaderStage::Pixel,
-			std::mem::size_of::<FullscreenBlitPushConstants>() as u32,
-		);
-		let blit_pipeline = rhi::GraphicsPipelineBuilder::new(device, &blit_meta)
-			.shaders(&[&blit_vert, &blit_frag])
+		let blit_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create blit vertex shader");
+		let blit_frag = ShaderBuilder::new(ShaderStage::Pixel, FULLSCREEN_BLIT_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create blit fragment shader");
+		let blit_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
+			stage: ShaderStage::Pixel,
+			types: vec![VT::new(
+				std::mem::size_of::<FullscreenBlitPushConstants>() as u64,
+				4,
+				Format::Undefined,
+				1,
+			)],
+		}])
+		.build(pipemng)
+		.expect("Failed to create blit pipeline layout");
+		let blit_pipeline = PipelineGraphicsBuilder::new(blit_layout.as_ref(), vec![blit_vert.as_ref(), blit_frag.as_ref()])
 			.color_format(swapchain_color_format)
-			.depth_write(false)
-			.build();
+			.depth(Format::Undefined, false)
+			.build(pipemng)
+			.expect("Failed to create blit pipeline");
 
 		Self {
 			linear_sampler,
 			frame_gen_pipeline,
-			frame_gen_meta,
+			frame_gen_layout,
 			blit_pipeline,
-			blit_meta,
+			blit_layout,
 			swapchain_color_format,
 			has_history: false,
 			interpolation_factor: DEFAULT_INTERPOLATION_FACTOR,
@@ -144,13 +148,7 @@ impl FsrFrameGenManager {
 		}
 	}
 
-	pub fn ensure_targets(
-		&mut self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
-		width: u32,
-		height: u32,
-	) {
+	pub fn ensure_targets(&mut self, device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, width: u32, height: u32) {
 		if let Some(targets) = &self.targets
 			&& targets.width == width
 			&& targets.height == height
@@ -164,7 +162,7 @@ impl FsrFrameGenManager {
 			width,
 			height,
 			self.swapchain_color_format,
-			&self.linear_sampler,
+			self.linear_sampler.as_ref(),
 		);
 
 		self.has_history = false;
@@ -183,37 +181,29 @@ impl FsrFrameGenManager {
 	}
 
 	fn create_history_targets(
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
 		width: u32,
 		height: u32,
-		format: rhi::Format,
-		sampler: &rhi::Sampler2,
-	) -> ([rhi::Image2; 2], [rhi::ImageView2; 2], [u32; 2]) {
-		let img0 = rhi::Image2::builder(width, height, format)
+		format: Format,
+		sampler: &dyn rhi::Sampler2,
+	) -> ([Box<dyn rhi::Image2>; 2], [Box<dyn rhi::View2>; 2], [u32; 2]) {
+		let img0 = Image2Builder::new(width, height, format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
-		let view0 = device
-			.create_image_view(&img0, format)
-			.expect("Failed to create Frame Gen history image view 0");
-		let desc0 = device.write_texture_descriptor(&view0, sampler);
+		let view0 = View2Builder::new(img0.as_ref(), format).build(alloc);
+		let desc0 = device.write_texture_descriptor(view0.as_ref(), sampler);
 
-		let img1 = rhi::Image2::builder(width, height, format)
+		let img1 = Image2Builder::new(width, height, format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
-		let view1 = device
-			.create_image_view(&img1, format)
-			.expect("Failed to create Frame Gen history image view 1");
-		let desc1 = device.write_texture_descriptor(&view1, sampler);
+		let view1 = View2Builder::new(img1.as_ref(), format).build(alloc);
+		let desc1 = device.write_texture_descriptor(view1.as_ref(), sampler);
 
 		([img0, img1], [view0, view1], [desc0, desc1])
 	}
 
-	pub fn update_swapchain_format(
-		&mut self,
-		device: &rhi::Device,
-		swapchain_color_format: rhi::Format,
-	) {
+	pub fn update_swapchain_format(&mut self, pipemng: &dyn rhi::PipelineManager, swapchain_color_format: Format) {
 		if self.swapchain_color_format == swapchain_color_format {
 			return;
 		}
@@ -222,41 +212,29 @@ impl FsrFrameGenManager {
 		self.targets = None;
 		self.has_history = false;
 
-		let fg_vert = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Vertex,
-			FULLSCREEN_VERT_SPV,
-			"main",
-		);
-		let fg_frag = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Pixel,
-			FSR3_FRAME_GEN_FRAG_SPV,
-			"main",
-		);
-		self.frame_gen_pipeline = rhi::GraphicsPipelineBuilder::new(device, &self.frame_gen_meta)
-			.shaders(&[&fg_vert, &fg_frag])
+		let fg_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create frame_gen vertex shader");
+		let fg_frag = ShaderBuilder::new(ShaderStage::Pixel, FSR3_FRAME_GEN_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create frame_gen fragment shader");
+		self.frame_gen_pipeline = PipelineGraphicsBuilder::new(self.frame_gen_layout.as_ref(), vec![fg_vert.as_ref(), fg_frag.as_ref()])
 			.color_format(swapchain_color_format)
-			.depth_write(false)
-			.build();
+			.depth(Format::Undefined, false)
+			.build(pipemng)
+			.expect("Failed to recreate frame_gen pipeline");
 
-		let blit_vert = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Vertex,
-			FULLSCREEN_VERT_SPV,
-			"main",
-		);
-		let blit_frag = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Pixel,
-			FULLSCREEN_BLIT_FRAG_SPV,
-			"main",
-		);
-		self.blit_pipeline = rhi::GraphicsPipelineBuilder::new(device, &self.blit_meta)
-			.shaders(&[&blit_vert, &blit_frag])
+		let blit_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create blit vertex shader");
+		let blit_frag = ShaderBuilder::new(ShaderStage::Pixel, FULLSCREEN_BLIT_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create blit fragment shader");
+		self.blit_pipeline = PipelineGraphicsBuilder::new(self.blit_layout.as_ref(), vec![blit_vert.as_ref(), blit_frag.as_ref()])
 			.color_format(swapchain_color_format)
-			.depth_write(false)
-			.build();
+			.depth(Format::Undefined, false)
+			.build(pipemng)
+			.expect("Failed to recreate blit pipeline");
 	}
 }
 

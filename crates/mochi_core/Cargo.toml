@@ -17,7 +17,8 @@ mochi_scene = { path = "../mochi_scene" }
 mochi_rendering = { path = "../mochi_rendering" }
 mochi_script = { path = "../mochi_script" }
 mochi_asset = { path = "../mochi_asset" }
-mochi_rhi = { path = "../mochi_rhi_ash", package = "mochi_rhi_ash" }
+mochi_rhi = { path = "../mochi_rhi" }
+mochi_rhi_vk = { path = "../mochi_rhi_vk" }
 mochi_phi = { path = "../mochi_phi" }
 mochi_phi_tachyon = { path = "../mochi_phi_tachyon" }
 mochi_except = { path = "../mochi_except" }

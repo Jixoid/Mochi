@@ -1,0 +1,77 @@
+/*
+	This file is part of QAOS
+
+	This file is licensed under the GNU General Public License version 3 (GPL3).
+
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+
+	Copyright (c) 2025-2026 by Kadir Aydın.
+*/
+
+
+use bitflags::bitflags;
+
+
+bitflags! {
+	#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+	pub struct BufferUsage: u32 {
+		const TransferSrc              = 1 << 0;
+		const TransferDst              = 1 << 1;
+		const UniformBuffer            = 1 << 2;
+		const StorageBuffer            = 1 << 3;
+		const IndexBuffer              = 1 << 4;
+		const VertexBuffer             = 1 << 5;
+		const IndirectBuffer           = 1 << 6;
+		const DeviceAddress            = 1 << 7;
+		const SamplerDescriptorBuffer  = 1 << 8;
+		const ResourceDescriptorBuffer = 1 << 9;
+		const DescriptorHeap           = 1 << 10;
+	}
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ImageTiling {
+	Optimal,
+	Linear,
+}
+
+bitflags! {
+	#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+	pub struct ImageUsage: u32 {
+		const TransferSrc                   = 1 << 0;
+		const TransferDst                   = 1 << 1;
+		const Sampled                       = 1 << 2;
+		const Storage                       = 1 << 3;
+		const ColorAttachment               = 1 << 4;
+		const DepthStencilAttachment        = 1 << 5;
+		const TransientAttachment           = 1 << 6;
+		const InputAttachment               = 1 << 7;
+		const HostTransfer                  = 1 << 8;
+		const VideoDecodeDst                = 1 << 9;
+		const VideoDecodeSrc                = 1 << 10;
+		const VideoDecodeDpb                = 1 << 11;
+		const FragmentDensityMap            = 1 << 12;
+		const FragmentShadingRateAttachment = 1 << 13;
+		const VideoEncodeDst                = 1 << 14;
+		const VideoEncodeSrc                = 1 << 15;
+		const VideoEncodeDpb                = 1 << 16;
+		const AttachmentFeedbackLoop        = 1 << 17;
+	}
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum SamplerAddressMode {
+	Repeat,
+	MirroredRepeat,
+	ClampToEdge,
+	ClampToBorder,
+	MirrorClampToEdge,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum SamplerFilter {
+	Nearest,
+	Linear,
+	Cubic,
+}

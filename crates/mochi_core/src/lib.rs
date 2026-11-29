@@ -12,18 +12,19 @@
 
 pub mod config;
 
+use std::sync::Arc;
 use std::time::Instant;
 use mochi_math::Vec3;
 use winit::application::ApplicationHandler;
-use winit::event::{DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::WindowId;
 use mochi_asset::SceneAsset;
 use mochi_audio::AudioSystem;
 use mochi_display::Display;
 use mochi_rendering::RenderingSystem;
-use mochi_rhi as rhi;
+use mochi_rhi::{self as rhi, Allocator, CommandManager, Device, PipelineManager, Uploader};
+use mochi_rhi_vk::VkDevice;
 use mochi_scene::Scene;
 use mochi_script::ScriptSystem;
 use mochi_phi::PhysicsWorld;
@@ -32,6 +33,35 @@ use mochi_except::*;
 
 pub use config::*;
 pub use mochi_input::*;
+
+
+pub struct GpuContext {
+	pub device: Arc<dyn Device>,
+	pub allocator: Arc<dyn Allocator>,
+	pub pipeline_manager: Arc<dyn PipelineManager>,
+	pub command_manager: Arc<dyn CommandManager>,
+	pub uploader: Arc<dyn Uploader>,
+}
+
+impl GpuContext {
+	pub fn new(app_name: &str, validation: bool) -> rhi::RhiResult<Self> {
+		let mut vk_device = VkDevice::new_with_options(app_name, 0, 1, 0, 0, validation)?;
+		let allocator: Arc<dyn Allocator> = Arc::new(vk_device.create_allocator());
+		let pipeline_manager: Arc<dyn PipelineManager> = Arc::new(vk_device.create_pipeline_manager());
+		let command_manager: Arc<dyn CommandManager> = Arc::new(vk_device.create_command_manager()?);
+		let uploader: Arc<dyn Uploader> = Arc::new(vk_device.create_uploader(allocator.clone(), command_manager.clone()));
+		vk_device.init_descriptor_heap(allocator.as_ref());
+		let device: Arc<dyn Device> = Arc::new(vk_device);
+
+		Ok(Self {
+			device,
+			allocator,
+			pipeline_manager,
+			command_manager,
+			uploader,
+		})
+	}
+}
 
 
 pub struct EngineApp {
@@ -48,10 +78,11 @@ pub struct EngineApp {
 	frame_count: u64,
 	idle_cb: Option<Box<dyn FnMut(f32)>>,
 
-	device: Option<rhi::Device>,
-	alloca: Option<rhi::Allocator>,
-	cmdmng: Option<rhi::CommandManager>,
-	syncer: Option<rhi::Synchronizer>,
+	device: Option<Arc<dyn Device>>,
+	alloca: Option<Arc<dyn Allocator>>,
+	pipemng: Option<Arc<dyn PipelineManager>>,
+	cmdmng: Option<Arc<dyn CommandManager>>,
+	uploader: Option<Arc<dyn Uploader>>,
 
 	rendering_system: Option<RenderingSystem>,
 	audio_system: Option<AudioSystem>,
@@ -66,17 +97,18 @@ pub struct EngineApp {
 impl EngineApp {
 	pub fn from_config(config: ProjectConfig) -> Self {
 		// RHI
-		let device =
-			rhi::Device::new_with_options("MochiEngine", 0, 1, 0, 0, config.rendering.validation);
-		let alloca = rhi::Allocator::new(&device);
-		let cmdmng = rhi::CommandManager::new(&device);
-		let syncer = rhi::Synchronizer::new(&device, RenderingSystem::MAX_FRAMES_IN_FLIGHT);
+		let gpu = GpuContext::new("MochiEngine", config.rendering.validation).expect("failed to initialize RHI");
+		let device = gpu.device;
+		let alloca = gpu.allocator;
+		let pipemng = gpu.pipeline_manager;
+		let cmdmng = gpu.command_manager;
+		let uploader = gpu.uploader;
 
 		// Audio
 		let audio_system = AudioSystem::new("Mochi Audio", 0, 1, 0, 0);
 
 		// SYS
-		let rendering_system = RenderingSystem::new(&cmdmng).expect("failed to create RenderingSystem");
+		let rendering_system = RenderingSystem::new(cmdmng.as_ref()).expect("failed to create RenderingSystem");
 		let script_system = ScriptSystem::new();
 		let input = Input::new();
 
@@ -87,8 +119,9 @@ impl EngineApp {
 			start_time: Instant::now(),
 			device: Some(device),
 			alloca: Some(alloca),
+			pipemng: Some(pipemng),
 			cmdmng: Some(cmdmng),
-			syncer: Some(syncer),
+			uploader: Some(uploader),
 
 			rendering_system: Some(rendering_system),
 			audio_system: Some(audio_system),
@@ -121,12 +154,12 @@ impl EngineApp {
 		self.idle_cb = Some(Box::new(cb));
 	}
 
-	pub fn device(&self) -> &rhi::Device {
-		self.device.as_ref().unwrap()
+	pub fn device(&self) -> &dyn rhi::Device {
+		self.device.as_ref().unwrap().as_ref()
 	}
 
-	pub fn alloca(&self) -> &rhi::Allocator {
-		self.alloca.as_ref().unwrap()
+	pub fn alloca(&self) -> &dyn rhi::Allocator {
+		self.alloca.as_ref().unwrap().as_ref()
 	}
 
 	pub fn audio_system(&self) -> Option<&AudioSystem> {
@@ -171,10 +204,11 @@ impl EngineApp {
 		match PhysicsWorld::<TachyonBackend>::new(config) {
 			Ok(mut physics) => {
 				let mut body_count = 0;
-				for (_entity, (transform, rb)) in self.scene.world_mut().query_mut::<(
-					&mochi_scene::TransformComponent,
-					&mut mochi_scene::RigidBodyComponent,
-				)>() {
+				for (_entity, (transform, rb)) in self
+					.scene
+					.world_mut()
+					.query_mut::<(&mochi_scene::TransformComponent, &mut mochi_scene::RigidBodyComponent)>()
+				{
 					rb.def.position = transform.0.translation;
 					rb.def.rotation = transform.0.rotation;
 					if let Ok(handle) = physics.create_body(&rb.def) {
@@ -183,10 +217,11 @@ impl EngineApp {
 					}
 				}
 
-				for (_entity, (rb, col)) in self.scene.world_mut().query_mut::<(
-					&mochi_scene::RigidBodyComponent,
-					&mut mochi_scene::ColliderComponent,
-				)>() {
+				for (_entity, (rb, col)) in self
+					.scene
+					.world_mut()
+					.query_mut::<(&mochi_scene::RigidBodyComponent, &mut mochi_scene::ColliderComponent)>()
+				{
 					if rb.handle.is_valid()
 						&& let Ok(col_handle) = physics.add_collider(rb.handle, &col.def)
 					{
@@ -198,10 +233,7 @@ impl EngineApp {
 				for (_entity, (name, rb)) in self
 					.scene
 					.world()
-					.query::<(
-						&mochi_scene::NameComponent,
-						&mochi_scene::RigidBodyComponent,
-					)>()
+					.query::<(&mochi_scene::NameComponent, &mochi_scene::RigidBodyComponent)>()
 					.iter()
 				{
 					if rb.handle.is_valid() {
@@ -210,10 +242,11 @@ impl EngineApp {
 				}
 
 				let mut spring_count = 0;
-				for (_entity, (rb, springs)) in self.scene.world_mut().query_mut::<(
-					&mochi_scene::RigidBodyComponent,
-					&mut mochi_scene::SpringJointsComponent,
-				)>() {
+				for (_entity, (rb, springs)) in self
+					.scene
+					.world_mut()
+					.query_mut::<(&mochi_scene::RigidBodyComponent, &mut mochi_scene::SpringJointsComponent)>()
+				{
 					if !rb.handle.is_valid() {
 						continue;
 					}
@@ -248,11 +281,9 @@ impl EngineApp {
 				}
 
 				if spring_count > 0 {
-					mochi_disp!(
-						"Initialized physics with {body_count} rigid bodies and {spring_count} spring/suspension constraints"
-					);
+					mochi_log!("Initialized physics with {body_count} rigid bodies and {spring_count} spring/suspension constraints");
 				} else {
-					mochi_disp!("Initialized physics with {body_count} rigid bodies");
+					mochi_log!("Initialized physics with {body_count} rigid bodies");
 				}
 				self.physics_world = Some(physics);
 			}
@@ -280,29 +311,31 @@ impl ApplicationHandler for EngineApp {
 		if self.display.is_none() {
 			match Display::new(
 				event_loop,
-				self.device.as_ref().unwrap(),
+				self.device.as_ref().unwrap().as_ref(),
 				&self.title,
 				self.width,
 				self.height,
 				self.config.window.vsync,
 			) {
 				Ok(mut display) => {
-					if let (Some(rendering), Some(target)) =
-						(&mut self.rendering_system, display.render_target(0))
-					{
-						let device = self.device.as_ref().unwrap();
-						let alloc = self.alloca.as_ref().unwrap();
+					if let (Some(rendering), Some(target)) = (&mut self.rendering_system, display.render_target(0)) {
+						let device = self.device.as_ref().unwrap().as_ref();
+						let alloc = self.alloca.as_ref().unwrap().as_ref();
+						let pipemng = self.pipemng.as_ref().unwrap().as_ref();
+						let uploader = self.uploader.as_ref().unwrap().as_ref();
 
 						rendering.init_pipeline(
 							device,
 							alloc,
+							pipemng,
+							uploader,
 							target.color_format(),
 							target.depth_format(),
 							display.msaa_samples(),
 						);
 
 						if self.config.rendering.frame_generation {
-							rendering.set_frame_generation(device, alloc, &mut display, true);
+							rendering.set_frame_generation(device, alloc, pipemng, &mut display, true);
 							mochi_script::api::set_current_frame_gen(true);
 						}
 
@@ -311,36 +344,24 @@ impl ApplicationHandler for EngineApp {
 						let project_root = &self.config.root_dir;
 						match SceneAsset::load_file(&resolved_scene_path) {
 							Ok(scene_asset) => {
-								mochi_disp!(
-									"Loaded scene asset '{}' from {}",
-									scene_asset.name,
-									resolved_scene_path.display()
-								);
-								if let Err(err) = scene_asset.instantiate(
-									device,
-									alloc,
-									rendering,
-									&mut self.scene,
-									scene_dir,
-									Some(project_root),
-								) {
+								mochi_log!("Loaded scene asset '{}' from {}", scene_asset.name, resolved_scene_path.display());
+								if let Err(err) =
+									scene_asset.instantiate(device, alloc, uploader, rendering, &mut self.scene, scene_dir, Some(project_root))
+								{
 									mochi_error!("Failed to instantiate scene: {err}");
 								}
 							}
 							Err(err) => {
-								mochi_error!(
-									"Could not load scene '{}': {err}",
-									resolved_scene_path.display()
-								);
+								mochi_error!("Could not load scene '{}': {err}", resolved_scene_path.display());
 							}
 						}
 						self.init_physics();
 					}
 					display.request_redraw();
-					self.input.set_cursor_captured(true);
-					mochi_script::api::set_current_cursor_captured(true);
+					self.input.set_cursor_captured(false);
+					mochi_script::api::set_current_cursor_captured(false);
 					self.display = Some(display);
-					mochi_disp!("Display and Swapchain attached successfully");
+					mochi_log!("Display and Swapchain attached successfully");
 				}
 				Err(err) => {
 					mochi_error!("Failed to initialize display: {err}");
@@ -350,21 +371,11 @@ impl ApplicationHandler for EngineApp {
 		}
 	}
 
-	fn device_event(
-		&mut self,
-		_event_loop: &ActiveEventLoop,
-		_device_id: DeviceId,
-		event: DeviceEvent,
-	) {
+	fn device_event(&mut self, _event_loop: &ActiveEventLoop, _device_id: DeviceId, event: DeviceEvent) {
 		self.input.handle_device_event(&event);
 	}
 
-	fn window_event(
-		&mut self,
-		event_loop: &ActiveEventLoop,
-		_window_id: WindowId,
-		event: WindowEvent,
-	) {
+	fn window_event(&mut self, event_loop: &ActiveEventLoop, _window_id: WindowId, event: WindowEvent) {
 		self.input.handle_window_event(&event);
 
 		match event {
@@ -375,91 +386,9 @@ impl ApplicationHandler for EngineApp {
 					mochi_script::api::set_current_cursor_captured(false);
 				}
 			}
-			WindowEvent::MouseInput {
-				state: ElementState::Pressed,
-				button: MouseButton::Left,
-				..
-			} => {
-				if let Some(display) = &self.display
-					&& !display.is_cursor_captured()
-				{
-					display.set_cursor_captured(true);
-					self.input.set_cursor_captured(true);
-					mochi_script::api::set_current_cursor_captured(true);
-				}
-			}
 			WindowEvent::CloseRequested => {
 				mochi_log!("Window close requested, shutting down");
 				event_loop.exit();
-			}
-			WindowEvent::KeyboardInput {
-				event:
-					KeyEvent {
-						physical_key: PhysicalKey::Code(KeyCode::Escape),
-						state: ElementState::Pressed,
-						..
-					},
-				..
-			} => {
-				if let Some(display) = &self.display
-					&& display.is_cursor_captured()
-				{
-					mochi_log!("Escape pressed: releasing cursor capture");
-					display.set_cursor_captured(false);
-					self.input.set_cursor_captured(false);
-					mochi_script::api::set_current_cursor_captured(false);
-					return;
-				}
-				mochi_log!("Escape pressed, shutting down");
-				event_loop.exit();
-			}
-			WindowEvent::KeyboardInput {
-				event:
-					KeyEvent {
-						physical_key: PhysicalKey::Code(KeyCode::KeyR),
-						state: ElementState::Pressed,
-						..
-					},
-				..
-			} => {
-				if let Some(physics) = &mut self.physics_world {
-					for (_entity, (transform, rb)) in self.scene.world_mut().query_mut::<(
-						&mut mochi_scene::TransformComponent,
-						&mochi_scene::RigidBodyComponent,
-					)>() {
-						if rb.handle.is_valid() && rb.def.body_type == mochi_scene::BodyType::Dynamic {
-							transform.0.translation = rb.def.position;
-							transform.0.rotation = rb.def.rotation;
-							let _ = physics.set_body_transform(rb.handle, rb.def.position, rb.def.rotation);
-							let _ = physics.set_body_velocity(rb.handle, Vec3::ZERO, Vec3::ZERO);
-						}
-					}
-					physics.clear_contacts();
-					mochi_disp!("Reset physics bodies to initial positions and cleared contacts");
-				}
-			}
-			WindowEvent::KeyboardInput {
-				event:
-					KeyEvent {
-						physical_key: PhysicalKey::Code(KeyCode::Space) | PhysicalKey::Code(KeyCode::KeyJ),
-						state: ElementState::Pressed,
-						..
-					},
-				..
-			} => {
-				if let Some(physics) = &mut self.physics_world {
-					for (_entity, rb) in self
-						.scene
-						.world()
-						.query::<&mochi_scene::RigidBodyComponent>()
-						.iter()
-					{
-						if rb.handle.is_valid() && rb.def.body_type == mochi_scene::BodyType::Dynamic {
-							let _ = physics.apply_impulse(rb.handle, Vec3::new(0.0, 7.5, 0.0));
-						}
-					}
-					mochi_disp!("Applied upward impulse to all dynamic cubes");
-				}
 			}
 			WindowEvent::Resized(physical_size) => {
 				if let Some(display) = &mut self.display {
@@ -469,16 +398,11 @@ impl ApplicationHandler for EngineApp {
 			}
 			WindowEvent::RedrawRequested => {
 				let now = Instant::now();
-				let dt = self
-					.last_frame_time
-					.map_or(0.016, |t| (now - t).as_secs_f32());
+				let dt = self.last_frame_time.map_or(0.016, |t| (now - t).as_secs_f32());
 				self.last_frame_time = Some(now);
 				let time = self.start_time.elapsed().as_secs_f32();
 
-				let is_fg_present = self
-					.rendering_system
-					.as_ref()
-					.is_some_and(|r| r.is_frame_gen_present_phase());
+				let is_fg_present = self.rendering_system.as_ref().is_some_and(|r| r.is_frame_gen_present_phase());
 
 				if !is_fg_present {
 					if let Some(cb) = &mut self.idle_cb {
@@ -487,10 +411,11 @@ impl ApplicationHandler for EngineApp {
 
 					if let Some(physics) = &mut self.physics_world {
 						physics.step(dt);
-						for (_entity, (transform, rb)) in self.scene.world_mut().query_mut::<(
-							&mut mochi_scene::TransformComponent,
-							&mochi_scene::RigidBodyComponent,
-						)>() {
+						for (_entity, (transform, rb)) in self
+							.scene
+							.world_mut()
+							.query_mut::<(&mut mochi_scene::TransformComponent, &mochi_scene::RigidBodyComponent)>()
+						{
 							if rb.handle.is_valid()
 								&& let Ok((pos, rot)) = physics.body_transform(rb.handle)
 							{
@@ -501,9 +426,7 @@ impl ApplicationHandler for EngineApp {
 					}
 
 					// Execute QW scripts on active entities
-					self
-						.script_system
-						.update(&mut self.scene, &self.input, dt, time);
+					self.script_system.update(&mut self.scene, &self.input, dt, time);
 				}
 
 				if let Some(req_captured) = mochi_script::api::take_requested_cursor_capture()
@@ -514,40 +437,49 @@ impl ApplicationHandler for EngineApp {
 					mochi_script::api::set_current_cursor_captured(req_captured);
 				}
 
+				if mochi_script::api::take_requested_exit() {
+					mochi_log!("Exit requested by script, shutting down");
+					event_loop.exit();
+					return;
+				}
+
 				let mut title_dirty = false;
 
 				if let Some(req_aa) = mochi_script::api::take_requested_aa_mode() {
-					if let (Some(display), Some(rendering), Some(device), Some(alloc)) = (
+					if let (Some(display), Some(rendering), Some(device), Some(alloc), Some(pipemng)) = (
 						&mut self.display,
 						&mut self.rendering_system,
 						&self.device,
 						&self.alloca,
+						&self.pipemng,
 					) {
-						rendering.set_aa_mode(device, alloc, display, req_aa);
+						rendering.set_aa_mode(device.as_ref(), alloc.as_ref(), pipemng.as_ref(), display, req_aa);
 						mochi_script::api::set_current_aa_mode(req_aa);
 						mochi_script::api::set_current_msaa(req_aa.msaa_samples());
 						title_dirty = true;
 					}
 				} else if let Some(req_msaa) = mochi_script::api::take_requested_msaa()
-					&& let (Some(display), Some(rendering), Some(device), Some(alloc)) = (
+					&& let (Some(display), Some(rendering), Some(device), Some(alloc), Some(pipemng)) = (
 						&mut self.display,
 						&mut self.rendering_system,
 						&self.device,
 						&self.alloca,
+						&self.pipemng,
 					) {
-					rendering.set_msaa(device, alloc, display, req_msaa);
+					rendering.set_msaa(device.as_ref(), alloc.as_ref(), pipemng.as_ref(), display, req_msaa);
 					mochi_script::api::set_current_msaa(req_msaa);
 					title_dirty = true;
 				}
 
 				if let Some(req_fg) = mochi_script::api::take_requested_frame_gen()
-					&& let (Some(display), Some(rendering), Some(device), Some(alloc)) = (
+					&& let (Some(display), Some(rendering), Some(device), Some(alloc), Some(pipemng)) = (
 						&mut self.display,
 						&mut self.rendering_system,
 						&self.device,
 						&self.alloca,
+						&self.pipemng,
 					) {
-					rendering.set_frame_generation(device, alloc, display, req_fg);
+					rendering.set_frame_generation(device.as_ref(), alloc.as_ref(), pipemng.as_ref(), display, req_fg);
 					mochi_script::api::set_current_frame_gen(req_fg);
 					title_dirty = true;
 				}
@@ -566,9 +498,7 @@ impl ApplicationHandler for EngineApp {
 					title_dirty = true;
 				}
 
-				if title_dirty
-					&& let (Some(display), Some(rendering)) = (&self.display, &self.rendering_system)
-				{
+				if title_dirty && let (Some(display), Some(rendering)) = (&self.display, &self.rendering_system) {
 					let title = if rendering.frame_gen_enabled() {
 						format!(
 							"{} - [{}/{} FPS] Frame: {} (FG: ON) | AA: {}",
@@ -594,22 +524,26 @@ impl ApplicationHandler for EngineApp {
 					audio.update();
 				}
 
-				if let (
-					Some(display),
-					Some(rendering),
-					Some(sync),
-					Some(cmdmng),
-					Some(device),
-					Some(alloc),
-				) = (
+				if let (Some(display), Some(rendering), Some(cmdmng), Some(device), Some(alloc), Some(pipemng), Some(uploader)) = (
 					&mut self.display,
 					&mut self.rendering_system,
-					&mut self.syncer,
 					&self.cmdmng,
 					&self.device,
 					&self.alloca,
+					&self.pipemng,
+					&self.uploader,
 				) {
-					rendering.render(sync, cmdmng, display, device, alloc, &self.scene, time, dt);
+					rendering.render(
+						cmdmng.as_ref(),
+						display,
+						device.as_ref(),
+						alloc.as_ref(),
+						pipemng.as_ref(),
+						uploader.as_ref(),
+						&self.scene,
+						time,
+						dt,
+					);
 
 					if !is_fg_present {
 						self.frame_count += 1;
@@ -647,12 +581,13 @@ impl ApplicationHandler for EngineApp {
 		self.rendering_system = None;
 		self.display = None;
 
-		self.syncer = None;
+		self.uploader = None;
 		self.cmdmng = None;
+		self.pipemng = None;
 		self.alloca = None;
 		self.device = None;
 
-		mochi_disp!("Cleanup completed cleanly");
+		mochi_log!("Cleanup completed cleanly");
 	}
 }
 

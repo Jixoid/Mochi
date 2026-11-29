@@ -88,11 +88,7 @@ fn scene_entry_from_path(scene_path: PathBuf, fallback_root: &std::path::Path) -
 		.unwrap_or(fallback_root)
 		.to_path_buf();
 
-	let title = scene_path
-		.file_name()
-		.and_then(|s| s.to_str())
-		.unwrap_or("Sahne")
-		.to_string();
+	let title = scene_path.file_name().and_then(|s| s.to_str()).unwrap_or("Sahne").to_string();
 
 	let display_path = scene_path.to_string_lossy().replace('\\', "/");
 	SceneEntry {
@@ -105,10 +101,15 @@ fn scene_entry_from_path(scene_path: PathBuf, fallback_root: &std::path::Path) -
 
 
 #[cfg(target_os = "android")]
-pub fn run_android(
-	android_app: winit::platform::android::activity::AndroidApp,
-) -> Result<(), Box<dyn std::error::Error>> {
+pub fn run_android(android_app: winit::platform::android::activity::AndroidApp) -> Result<(), Box<dyn std::error::Error>> {
 	nimbus::except::start();
+	{
+		use winit::platform::android::activity::WindowManagerFlags;
+		android_app.set_window_flags(
+			WindowManagerFlags::FULLSCREEN | WindowManagerFlags::LAYOUT_IN_SCREEN,
+			WindowManagerFlags::empty(),
+		);
+	}
 	register_studio_widgets();
 	let theme = default_studio_theme();
 
@@ -130,29 +131,20 @@ pub fn run_android(
 	let app_tasks = app.task_queue();
 
 	let window_handle = app.create_window(Window::new("Mochi Studio", 960, 620));
-	let main_window = app
-		.window_mut(window_handle)
-		.ok_or("Failed to get Android Studio window")?;
+	let main_window = app.window_mut(window_handle).ok_or("Failed to get Android Studio window")?;
 
 	let tasks = main_window.task_queue();
 	let (mut vp_bridge, vp_ctrl) = StudioViewportBridge::spawn(tasks.clone());
 	let launch_options = Arc::new(Mutex::new(LaunchOptions::default()));
 
-	mount_android_hub(
-		main_window.tree_mut(),
-		data_dir,
-		theme,
-		tasks,
-		app_tasks,
-		vp_ctrl,
-		launch_options,
-	)?;
+	mount_android_hub(main_window.tree_mut(), data_dir, theme, tasks, app_tasks, vp_ctrl, launch_options)?;
 
 	app.set_on_pre_render(move |device, cmd_manager, window| {
 		vp_bridge.poll(device, cmd_manager, window);
 	});
 
-	app.run_android(android_app)
+	app
+		.run_android(android_app)
 		.map_err(|e| format!("Android application error: {e}"))?;
 	Ok(())
 }
@@ -198,16 +190,7 @@ fn mount_android_hub(
 				});
 			});
 
-			editor::open_editor(
-				tree,
-				entry,
-				opts_ed,
-				vp_ed,
-				theme,
-				tasks_ed,
-				app_tasks_ed,
-				on_back,
-			);
+			editor::open_editor(tree, entry, opts_ed, vp_ed, theme, tasks_ed, app_tasks_ed, on_back);
 		});
 	});
 
@@ -220,9 +203,7 @@ fn run_welcome_window(theme: Theme) -> Result<(), Box<dyn std::error::Error>> {
 	let theme = app.theme;
 
 	let window_handle = app.create_window(Window::new("Mochi Studio — Hub", 960, 620));
-	let main_window = app
-		.window_mut(window_handle)
-		.ok_or("Failed to get welcome window")?;
+	let main_window = app.window_mut(window_handle).ok_or("Failed to get welcome window")?;
 
 	let tasks = main_window.task_queue();
 	let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -250,9 +231,7 @@ fn run_editor_window(scene_path: PathBuf, theme: Theme) -> Result<(), Box<dyn st
 	let app_tasks = app.task_queue();
 
 	let window_handle = app.create_window(Window::new(window_title, 1360, 820));
-	let main_window = app
-		.window_mut(window_handle)
-		.ok_or("Failed to get editor window")?;
+	let main_window = app.window_mut(window_handle).ok_or("Failed to get editor window")?;
 
 	let tasks = main_window.task_queue();
 	let (mut vp_bridge, vp_ctrl) = StudioViewportBridge::spawn(tasks.clone());
@@ -321,16 +300,7 @@ mod tests {
 		let opts = Arc::new(Mutex::new(LaunchOptions::default()));
 		let vp_ctrl = ViewportController::new_dummy();
 
-		editor::open_editor(
-			&mut tree,
-			entry,
-			opts,
-			vp_ctrl,
-			theme,
-			tasks,
-			app_tasks,
-			Arc::new(|| {}),
-		);
+		editor::open_editor(&mut tree, entry, opts, vp_ctrl, theme, tasks, app_tasks, Arc::new(|| {}));
 
 		assert!(!tree.roots.is_empty(), "Editor root should be mounted");
 	}

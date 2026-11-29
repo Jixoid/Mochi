@@ -38,11 +38,9 @@ pub fn check(info: CheckInfo) -> Result<(), Error> {
 		return Err(Error::New | format!("cannot find mochi.ron in {}", project_dir.display()));
 	}
 
-	let content = fs::read_to_string(&config_path)
-		.map_err(|e| Error::New | format!("cannot read {}: {e}", config_path.display()))?;
+	let content = fs::read_to_string(&config_path).map_err(|e| Error::New | format!("cannot read {}: {e}", config_path.display()))?;
 
-	let cfg = ron::from_str::<ProjectConfig>(&content)
-		.map_err(|e| Error::New | format!("cannot parse {}: {e}", config_path.display()))?;
+	let cfg = ron::from_str::<ProjectConfig>(&content).map_err(|e| Error::New | format!("cannot parse {}: {e}", config_path.display()))?;
 
 	// Check start scene
 	let scene_path = mochi_asset::resolve_relative(&cfg.scene.start_scene, None, Some(&project_dir));
@@ -80,10 +78,7 @@ pub fn check(info: CheckInfo) -> Result<(), Error> {
 	}
 
 	// Check QW compiler
-	match std::process::Command::new("qw.debug")
-		.arg("--version")
-		.output()
-	{
+	match std::process::Command::new("qw.debug").arg("--version").output() {
 		Ok(out) if out.status.success() => (),
 		_ => {
 			eprintln!(
@@ -94,12 +89,7 @@ pub fn check(info: CheckInfo) -> Result<(), Error> {
 		}
 	}
 
-	eprintln!(
-		"{:>12} project '{}' v{}",
-		"Finished".green().bold(),
-		cfg.name,
-		cfg.version
-	);
+	eprintln!("{:>12} project '{}' v{}", "Finished".green().bold(), cfg.name, cfg.version);
 
 	Ok(())
 }

@@ -103,11 +103,7 @@ pub fn run(info: RunInfo) -> Result<(), Error> {
 	}
 
 	// QW style execution message
-	eprintln!(
-		"{:>12} {}",
-		"Running".green().bold(),
-		config.scene.start_scene
-	);
+	eprintln!("{:>12} {}", "Running".green().bold(), config.scene.start_scene);
 
 	let mut engine = Engine::with_config(config);
 

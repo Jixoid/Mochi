@@ -10,7 +10,7 @@
 */
 
 
-pub use mochi_rhi_ash as rhi;
+pub use mochi_rhi as rhi;
 pub use mochi_ahi_cpal as ahi;
 pub use mochi_input as input;
 pub use mochi_display as display;

@@ -10,69 +10,62 @@
 */
 
 
-use std::sync::Arc;
+use std::debug_assert_matches;
 
-use crate::manager::device::Device;
-use crate::traits::RhiBackend;
-use crate::{Buffer, Image2};
+use crate::{Buffer, Image2, TransferTime};
 
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum TransferTime {
-	Now = 0,
-	Lazy = 1,
+pub trait Uploader: Send + Sync {
+	fn upload_buffer(&self, desc: UploadBufferBuilder);
+	fn upload_image2(&self, desc: UploadImage2Builder);
 }
 
 
-#[derive(Clone)]
-pub struct Uploader<B: RhiBackend> {
-	device: Arc<B::Device>,
+/// Upload Buffer Builder
+pub struct UploadBufferBuilder<'a> {
+	pub dest: &'a mut dyn Buffer,
+	pub time: Option<TransferTime>,
+	pub src: &'a [u8],
 }
 
-unsafe impl<B: RhiBackend> Send for Uploader<B> {}
-unsafe impl<B: RhiBackend> Sync for Uploader<B> {}
-
-impl<B: RhiBackend> Uploader<B> {
-	pub fn new(device: &Device<B>) -> Self {
-		Self {
-			device: device.raw_arc().clone(),
-		}
+impl<'a> UploadBufferBuilder<'a> {
+	pub fn new(dest: &'a mut dyn Buffer, src: &'a [u8]) -> Self {
+		Self { dest, time: None, src }
 	}
 
-	pub fn device(&self) -> &B::Device {
-		&self.device
+	pub fn upload(self, uploader: &dyn Uploader) {
+		uploader.upload_buffer(self);
 	}
 
-	pub fn copy_memory_to_buffer(&self, _time: TransferTime, src: &[u8], dst: &mut Buffer<B>) {
-		assert!(
-			(src.len() as u64) <= dst.size(),
-			"Uploader: Source slice ({} bytes) exceeds destination buffer capacity ({} bytes)",
-			src.len(),
-			dst.size()
-		);
-		dst
-			.write_bytes(0, src)
-			.expect("Failed to write memory to buffer in Uploader");
+
+	pub fn time(mut self, time: TransferTime) -> Self {
+		debug_assert_matches!(self.time, None);
+		self.time = Some(time);
+		self
+	}
+}
+
+
+/// Upload Image2 Builder
+pub struct UploadImage2Builder<'a> {
+	pub dest: &'a mut dyn Image2,
+	pub time: Option<TransferTime>,
+	pub src: &'a [u8],
+}
+
+impl<'a> UploadImage2Builder<'a> {
+	pub fn new(dest: &'a mut dyn Image2, src: &'a [u8]) -> Self {
+		Self { dest, time: None, src }
 	}
 
-	pub fn copy_memory_to_image(&self, _time: TransferTime, src: &[u8], dst: &mut Image2<B>) {
-		assert!(
-			!src.is_empty(),
-			"Uploader: Cannot copy empty slice to Image2"
-		);
-		assert!(
-			dst.width() > 0 && dst.height() > 0,
-			"Uploader: Cannot copy to 0-sized Image2 (extent: ({},{}))",
-			dst.width(),
-			dst.height()
-		);
-		assert!(
-			(src.len() as u64) >= (dst.width() as u64 * dst.height() as u64),
-			"Uploader: Source slice ({} bytes) is smaller than image dimension pixels ({}x{})",
-			src.len(),
-			dst.width(),
-			dst.height(),
-		);
+	pub fn upload(self, uploader: &dyn Uploader) {
+		uploader.upload_image2(self);
+	}
+
+
+	pub fn time(mut self, time: TransferTime) -> Self {
+		debug_assert_matches!(self.time, None);
+		self.time = Some(time);
+		self
 	}
 }

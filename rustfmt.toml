@@ -8,3 +8,4 @@ newline_style = "Unix"
 blank_lines_upper_bound = 2
 group_imports = "Preserve"
 reorder_imports = false
+max_width = 140

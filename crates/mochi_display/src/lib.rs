@@ -11,17 +11,18 @@
 
 
 use std::sync::Arc;
+use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::dpi::PhysicalSize;
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{CursorGrabMode, Window, WindowAttributes};
 
-use mochi_rhi::{self as rhi, Device, Surface, Swapchain};
+use mochi_rhi::{self as rhi, Command, Device, RenderTarget, RhiResult, Surface, Swapchain};
 use mochi_except::*;
 
 
 pub struct Display {
-	swapchain: Swapchain,
-	surface: Surface,
+	swapchain: Box<dyn Swapchain>,
+	surface: Box<dyn Surface>,
 	window: Arc<Window>,
 	width: u32,
 	height: u32,
@@ -29,14 +30,7 @@ pub struct Display {
 }
 
 impl Display {
-	pub fn new(
-		event_loop: &ActiveEventLoop,
-		device: &Device,
-		title: &str,
-		width: u32,
-		height: u32,
-		vsync: bool,
-	) -> Result<Self, String> {
+	pub fn new(event_loop: &ActiveEventLoop, device: &dyn Device, title: &str, width: u32, height: u32, vsync: bool) -> Result<Self, String> {
 		let attributes = WindowAttributes::default()
 			.with_title(title)
 			.with_inner_size(PhysicalSize::new(width, height));
@@ -47,10 +41,17 @@ impl Display {
 				.map_err(|e| format!("Failed to create window: {e}"))?,
 		);
 
-		let surface = device.create_surface(&*window)?;
-		let swapchain = Swapchain::new(device, &surface, width, height, vsync);
+		let win_handle = window.window_handle().map_err(|e| format!("Failed to get window handle: {e}"))?;
+		let disp_handle = window.display_handle().map_err(|e| format!("Failed to get display handle: {e}"))?;
 
-		mochi_disp!(
+		let surface = device
+			.create_surface(win_handle, disp_handle)
+			.map_err(|e| format!("Failed to create surface: {e}"))?;
+		let swapchain = device
+			.create_swapchain(surface.as_ref(), width, height, vsync)
+			.map_err(|e| format!("Failed to create swapchain: {e}"))?;
+
+		mochi_log!(
 			"Native window created ({}x{}) with swapchain ({} images)",
 			width,
 			height,
@@ -66,15 +67,11 @@ impl Display {
 			cursor_captured: std::sync::atomic::AtomicBool::new(false),
 		};
 
-		display.set_cursor_captured(true);
-
 		Ok(display)
 	}
 
 	pub fn is_cursor_captured(&self) -> bool {
-		self
-			.cursor_captured
-			.load(std::sync::atomic::Ordering::Relaxed)
+		self.cursor_captured.load(std::sync::atomic::Ordering::Relaxed)
 	}
 
 	pub fn set_cursor_captured(&self, captured: bool) {
@@ -91,9 +88,7 @@ impl Display {
 			let _ = self.window.set_cursor_grab(CursorGrabMode::None);
 			self.window.set_cursor_visible(true);
 		}
-		self
-			.cursor_captured
-			.store(captured, std::sync::atomic::Ordering::Relaxed);
+		self.cursor_captured.store(captured, std::sync::atomic::Ordering::Relaxed);
 	}
 
 
@@ -111,23 +106,19 @@ impl Display {
 		self.swapchain.acquire_next_image()
 	}
 
-	pub fn acquire_next_image_with_semaphore(&mut self, signal_semaphore: &rhi::Semaphore) -> u32 {
-		self
-			.swapchain
-			.acquire_next_image_with_semaphore(Some(signal_semaphore))
+	pub fn try_acquire_next_image(&mut self) -> RhiResult<u32> {
+		self.swapchain.try_acquire_next_image()
 	}
 
-	pub fn present(&mut self, image_index: u32) {
-		self.swapchain.present(image_index);
+	pub fn present(&mut self, cmd: &dyn Command, image_index: u32) {
+		self.swapchain.present(cmd, image_index);
 	}
 
-	pub fn present_with_semaphore(&mut self, image_index: u32, wait_semaphore: &rhi::Semaphore) {
-		self
-			.swapchain
-			.present_with_semaphore(image_index, Some(wait_semaphore));
+	pub fn try_present(&mut self, cmd: &dyn Command, image_index: u32) -> RhiResult<()> {
+		self.swapchain.try_present(cmd, image_index)
 	}
 
-	pub fn render_target(&self, index: u32) -> Option<rhi::RenderTarget<'_>> {
+	pub fn render_target(&self, index: u32) -> Option<&dyn RenderTarget> {
 		self.swapchain.render_target(index)
 	}
 
@@ -137,10 +128,6 @@ impl Display {
 
 	pub fn msaa_samples(&self) -> rhi::MsaaSamples {
 		self.swapchain.msaa_samples()
-	}
-
-	pub fn render_finished_semaphore(&self, index: u32) -> rhi::Semaphore {
-		self.swapchain.render_finished_semaphore(index)
 	}
 
 	pub fn vsync(&self) -> bool {
@@ -164,11 +151,11 @@ impl Display {
 		self.height
 	}
 
-	pub fn swapchain(&self) -> &Swapchain {
-		&self.swapchain
+	pub fn swapchain(&self) -> &dyn Swapchain {
+		self.swapchain.as_ref()
 	}
 
-	pub fn surface(&self) -> &Surface {
-		&self.surface
+	pub fn surface(&self) -> &dyn Surface {
+		self.surface.as_ref()
 	}
 }

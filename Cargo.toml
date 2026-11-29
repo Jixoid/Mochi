@@ -23,7 +23,6 @@ mochi_rendering = { path = "crates/mochi_rendering" }
 mochi_script = { path = "crates/mochi_script" }
 mochi_asset = { path = "crates/mochi_asset" }
 mochi_rhi = { path = "crates/mochi_rhi" }
-mochi_rhi_ash = { path = "crates/mochi_rhi_ash" }
 mochi_ahi = { path = "crates/mochi_ahi" }
 mochi_ahi_cpal = { path = "crates/mochi_ahi_cpal" }
 mochi_math = { path = "crates/mochi_math" }

@@ -118,3 +118,6 @@ pub fun mochi_is_cursor_captured() -> bool;
 
 ![C, import]
 pub fun mochi_toggle_cursor_capture();
+
+![C, import]
+pub fun mochi_quit();

@@ -13,7 +13,7 @@
 #version 450
 
 #extension GL_EXT_buffer_reference : require
-#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_scalar_block_layout : require
 
 
@@ -39,8 +39,8 @@ layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
 };
 
 layout(push_constant, scalar) uniform PushConstants {
-	uint64_t scene_address;
-	uint64_t data_address;
+	uvec2 scene_address;
+	uvec2 data_address;
 } pc;
 
 layout(location = 0) out vec2 out_uv;

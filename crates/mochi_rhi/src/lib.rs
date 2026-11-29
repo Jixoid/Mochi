@@ -10,33 +10,23 @@
 */
 
 
-pub mod buffer;
 pub mod command;
 pub mod error;
+pub mod external;
 pub mod format;
-pub mod guard;
-pub mod image;
 pub mod manager;
+pub mod object;
 pub mod pipeline;
 pub mod render_target;
-pub mod sampler;
-pub mod shader;
-pub mod sync;
-pub mod traits;
 pub mod types;
 
 
-pub use buffer::*;
+pub use object::*;
+pub use pipeline::*;
 pub use command::*;
 pub use error::*;
+pub use external::*;
 pub use format::*;
-pub use guard::*;
-pub use image::*;
 pub use manager::*;
-pub use pipeline::*;
 pub use render_target::*;
-pub use sampler::*;
-pub use shader::*;
-pub use sync::*;
-pub use traits::*;
 pub use types::*;

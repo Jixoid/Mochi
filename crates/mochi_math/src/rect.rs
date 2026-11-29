@@ -81,10 +81,7 @@ impl<T: Number> Rect<T> {
 	}
 
 	pub fn intersects(&self, other: &Self) -> bool {
-		self.min.x <= other.max.x
-			&& self.max.x >= other.min.x
-			&& self.min.y <= other.max.y
-			&& self.max.y >= other.min.y
+		self.min.x <= other.max.x && self.max.x >= other.min.x && self.min.y <= other.max.y && self.max.y >= other.min.y
 	}
 
 	pub fn intersection(&self, other: &Self) -> Option<Self> {
@@ -93,27 +90,15 @@ impl<T: Number> Rect<T> {
 		}
 
 		Some(Self {
-			min: Vec2::new(
-				T::max(self.min.x, other.min.x),
-				T::max(self.min.y, other.min.y),
-			),
-			max: Vec2::new(
-				T::min(self.max.x, other.max.x),
-				T::min(self.max.y, other.max.y),
-			),
+			min: Vec2::new(T::max(self.min.x, other.min.x), T::max(self.min.y, other.min.y)),
+			max: Vec2::new(T::min(self.max.x, other.max.x), T::min(self.max.y, other.max.y)),
 		})
 	}
 
 	pub fn union(&self, other: &Self) -> Self {
 		Self {
-			min: Vec2::new(
-				T::min(self.min.x, other.min.x),
-				T::min(self.min.y, other.min.y),
-			),
-			max: Vec2::new(
-				T::max(self.max.x, other.max.x),
-				T::max(self.max.y, other.max.y),
-			),
+			min: Vec2::new(T::min(self.min.x, other.min.x), T::min(self.min.y, other.min.y)),
+			max: Vec2::new(T::max(self.max.x, other.max.x), T::max(self.max.y, other.max.y)),
 		}
 	}
 }

@@ -22,14 +22,8 @@ pub struct Vec2<T: Number = f32> {
 }
 
 impl<T: Number> Vec2<T> {
-	pub const ZERO: Self = Self {
-		x: T::ZERO,
-		y: T::ZERO,
-	};
-	pub const ONE: Self = Self {
-		x: T::ONE,
-		y: T::ONE,
-	};
+	pub const ZERO: Self = Self { x: T::ZERO, y: T::ZERO };
+	pub const ONE: Self = Self { x: T::ONE, y: T::ONE };
 
 	pub const fn new(x: T, y: T) -> Self {
 		Self { x, y }
@@ -170,10 +164,7 @@ impl<T: Number + Neg<Output = T>> Neg for Vec2<T> {
 	type Output = Self;
 
 	fn neg(self) -> Self::Output {
-		Self {
-			x: -self.x,
-			y: -self.y,
-		}
+		Self { x: -self.x, y: -self.y }
 	}
 }
 

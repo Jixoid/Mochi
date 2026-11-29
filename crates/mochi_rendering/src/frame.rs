@@ -12,11 +12,8 @@
 
 use crate::cluster::{CLUSTER_DIM_X, CLUSTER_DIM_Y, CLUSTER_DIM_Z, MAX_POINT_LIGHTS_PER_CLUSTER};
 use crate::shadow::MAX_SHADOW_CASTING_SPOT_LIGHTS;
-use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferUsage, TransferTime};
-use mochi_scene::{
-	CameraComponent, DirectionalLightComponent, PointLightComponent, Scene, SpotLightComponent,
-	TransformComponent,
-};
+use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, TransferTime, UploadBufferBuilder};
+use mochi_scene::{CameraComponent, DirectionalLightComponent, PointLightComponent, Scene, SpotLightComponent, TransformComponent};
 
 
 pub const MAX_DIRECTIONAL_LIGHTS: usize = 4;
@@ -104,9 +101,7 @@ const _: () = {
 
 impl Default for SceneFrameData {
 	fn default() -> Self {
-		let identity_mat = [
-			1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-		];
+		let identity_mat = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
 		Self {
 			view: identity_mat,
 			proj: identity_mat,
@@ -122,12 +117,7 @@ impl Default for SceneFrameData {
 			cluster_screen_size: [1.0, 1.0],
 			z_near: 0.1,
 			z_far: 1000.0,
-			cluster_dims: [
-				CLUSTER_DIM_X,
-				CLUSTER_DIM_Y,
-				CLUSTER_DIM_Z,
-				MAX_POINT_LIGHTS_PER_CLUSTER,
-			],
+			cluster_dims: [CLUSTER_DIM_X, CLUSTER_DIM_Y, CLUSTER_DIM_Z, MAX_POINT_LIGHTS_PER_CLUSTER],
 			dir_light_count: 0,
 			point_light_count: 0,
 			spot_light_count: 0,
@@ -144,10 +134,10 @@ impl Default for SceneFrameData {
 }
 
 pub struct SceneFrameBuffer {
-	gpu_buffer: Option<rhi::Buffer>,
-	point_light_buffer: Option<rhi::Buffer>,
+	gpu_buffer: Option<Box<dyn rhi::Buffer>>,
+	point_light_buffer: Option<Box<dyn rhi::Buffer>>,
 	point_light_capacity: usize,
-	spot_light_buffer: Option<rhi::Buffer>,
+	spot_light_buffer: Option<Box<dyn rhi::Buffer>>,
 	spot_light_capacity: usize,
 	point_light_count: u32,
 	spot_light_count: u32,
@@ -171,8 +161,8 @@ impl SceneFrameBuffer {
 	#[allow(clippy::too_many_arguments)]
 	pub fn update(
 		&mut self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
 		scene: &Scene,
 		camera_transform: &TransformComponent,
 		camera: &CameraComponent,
@@ -225,11 +215,7 @@ impl SceneFrameBuffer {
 		// 1. Query Directional Lights
 		let mut dir_lights = [DirectionalLightGpuData::default(); MAX_DIRECTIONAL_LIGHTS];
 		let mut dir_idx = 0;
-		for (_e, (t, light)) in scene
-			.world()
-			.query::<(&TransformComponent, &DirectionalLightComponent)>()
-			.iter()
-		{
+		for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &DirectionalLightComponent)>().iter() {
 			if dir_idx >= MAX_DIRECTIONAL_LIGHTS {
 				break;
 			}
@@ -238,12 +224,7 @@ impl SceneFrameBuffer {
 				self.primary_sun_dir = dir;
 			}
 			dir_lights[dir_idx] = DirectionalLightGpuData {
-				direction: [
-					dir.x,
-					dir.y,
-					dir.z,
-					if light.cast_shadows { 1.0 } else { 0.0 },
-				],
+				direction: [dir.x, dir.y, dir.z, if light.cast_shadows { 1.0 } else { 0.0 }],
 				color: [light.color.x, light.color.y, light.color.z, light.intensity],
 			};
 			dir_idx += 1;
@@ -251,11 +232,7 @@ impl SceneFrameBuffer {
 
 		// 2. Query Dynamic Point Lights
 		let mut point_lights_vec = Vec::new();
-		for (_e, (t, light)) in scene
-			.world()
-			.query::<(&TransformComponent, &PointLightComponent)>()
-			.iter()
-		{
+		for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &PointLightComponent)>().iter() {
 			let pos = t.translation;
 			point_lights_vec.push(PointLightGpuData {
 				position: [pos.x, pos.y, pos.z, light.radius],
@@ -268,52 +245,47 @@ impl SceneFrameBuffer {
 			let required_cap = point_lights_vec.len().max(64).next_power_of_two();
 			if self.point_light_buffer.is_none() || self.point_light_capacity < point_lights_vec.len() {
 				let buf_size = (required_cap * std::mem::size_of::<PointLightGpuData>()) as u64;
-				self.point_light_buffer = Some(rhi::Buffer::new(
-					alloc,
-					buf_size,
-					BufferUsage::StorageBuffer | BufferUsage::DeviceAddress,
-					AllocationCreate::Mapped,
-					AllocationLocation::Auto,
-				));
+				self.point_light_buffer = Some(
+					BufferBuilder::new(buf_size)
+						.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
+						.create(AllocationCreate::Mapped)
+						.location(AllocationLocation::Auto)
+						.build(alloc),
+				);
 				self.point_light_capacity = required_cap;
 			}
 
 			if let Some(buf) = &mut self.point_light_buffer {
-				let uploader = rhi::Uploader::new(device);
 				let bytes = unsafe {
 					std::slice::from_raw_parts(
 						point_lights_vec.as_ptr() as *const u8,
 						point_lights_vec.len() * std::mem::size_of::<PointLightGpuData>(),
 					)
 				};
-				uploader.copy_memory_to_buffer(TransferTime::Now, bytes, buf);
+				UploadBufferBuilder::new(buf.as_mut(), bytes)
+					.time(TransferTime::Now)
+					.upload(uploader);
 			}
 		}
 
 		// 3. Query Dynamic Spot Lights
 		let mut spot_lights_vec = Vec::new();
 		let mut shadow_slot = 0;
-		for (_e, (t, light)) in scene
-			.world()
-			.query::<(&TransformComponent, &SpotLightComponent)>()
-			.iter()
-		{
+		for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &SpotLightComponent)>().iter() {
 			let pos = t.translation;
 			let dir = t.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
 			let inner_cos = (light.inner_cone_angle_deg.to_radians() * 0.5).cos();
 			let outer_cos = (light.outer_cone_angle_deg.to_radians() * 0.5).cos();
 
-			let (cast_flag, shadow_desc_bits, shadow_vp) = if light.cast_shadows
-				&& shadow_slot < MAX_SHADOW_CASTING_SPOT_LIGHTS
-				&& spot_shadow_ids[shadow_slot] != 0
-			{
-				let id = spot_shadow_ids[shadow_slot];
-				let vp = spot_shadow_view_proj[shadow_slot];
-				shadow_slot += 1;
-				(1.0, f32::from_bits(id), vp)
-			} else {
-				(0.0, 0.0, mochi_math::Mat4x4::IDENTITY.to_array())
-			};
+			let (cast_flag, shadow_desc_bits, shadow_vp) =
+				if light.cast_shadows && shadow_slot < MAX_SHADOW_CASTING_SPOT_LIGHTS && spot_shadow_ids[shadow_slot] != 0 {
+					let id = spot_shadow_ids[shadow_slot];
+					let vp = spot_shadow_view_proj[shadow_slot];
+					shadow_slot += 1;
+					(1.0, f32::from_bits(id), vp)
+				} else {
+					(0.0, 0.0, mochi_math::Mat4x4::IDENTITY.to_array())
+				};
 
 			spot_lights_vec.push(SpotLightGpuData {
 				position_radius: [pos.x, pos.y, pos.z, light.radius],
@@ -329,25 +301,26 @@ impl SceneFrameBuffer {
 			let required_cap = spot_lights_vec.len().max(32).next_power_of_two();
 			if self.spot_light_buffer.is_none() || self.spot_light_capacity < spot_lights_vec.len() {
 				let buf_size = (required_cap * std::mem::size_of::<SpotLightGpuData>()) as u64;
-				self.spot_light_buffer = Some(rhi::Buffer::new(
-					alloc,
-					buf_size,
-					BufferUsage::StorageBuffer | BufferUsage::DeviceAddress,
-					AllocationCreate::Mapped,
-					AllocationLocation::Auto,
-				));
+				self.spot_light_buffer = Some(
+					BufferBuilder::new(buf_size)
+						.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
+						.create(AllocationCreate::Mapped)
+						.location(AllocationLocation::Auto)
+						.build(alloc),
+				);
 				self.spot_light_capacity = required_cap;
 			}
 
 			if let Some(buf) = &mut self.spot_light_buffer {
-				let uploader = rhi::Uploader::new(device);
 				let bytes = unsafe {
 					std::slice::from_raw_parts(
 						spot_lights_vec.as_ptr() as *const u8,
 						spot_lights_vec.len() * std::mem::size_of::<SpotLightGpuData>(),
 					)
 				};
-				uploader.copy_memory_to_buffer(TransferTime::Now, bytes, buf);
+				UploadBufferBuilder::new(buf.as_mut(), bytes)
+					.time(TransferTime::Now)
+					.upload(uploader);
 			}
 		}
 
@@ -369,12 +342,7 @@ impl SceneFrameBuffer {
 			cluster_screen_size: [screen_width as f32, screen_height as f32],
 			z_near: camera.near,
 			z_far: camera.far,
-			cluster_dims: [
-				CLUSTER_DIM_X,
-				CLUSTER_DIM_Y,
-				CLUSTER_DIM_Z,
-				MAX_POINT_LIGHTS_PER_CLUSTER,
-			],
+			cluster_dims: [CLUSTER_DIM_X, CLUSTER_DIM_Y, CLUSTER_DIM_Z, MAX_POINT_LIGHTS_PER_CLUSTER],
 			dir_light_count: dir_idx as u32,
 			point_light_count: self.point_light_count,
 			spot_light_count: self.spot_light_count,
@@ -391,25 +359,19 @@ impl SceneFrameBuffer {
 		let buffer_size = std::mem::size_of::<SceneFrameData>() as u64;
 
 		if self.gpu_buffer.is_none() {
-			let buffer = rhi::Buffer::new(
-				alloc,
-				buffer_size,
-				BufferUsage::StorageBuffer | BufferUsage::UniformBuffer | BufferUsage::DeviceAddress,
-				AllocationCreate::Mapped,
-				AllocationLocation::Auto,
-			);
+			let buffer = BufferBuilder::new(buffer_size)
+				.usage(BufferUsage::StorageBuffer | BufferUsage::UniformBuffer | BufferUsage::DeviceAddress)
+				.create(AllocationCreate::Mapped)
+				.location(AllocationLocation::Auto)
+				.build(alloc);
 			self.gpu_buffer = Some(buffer);
 		}
 
 		if let Some(buffer) = &mut self.gpu_buffer {
-			let uploader = rhi::Uploader::new(device);
-			let bytes = unsafe {
-				std::slice::from_raw_parts(
-					&frame_data as *const SceneFrameData as *const u8,
-					buffer_size as usize,
-				)
-			};
-			uploader.copy_memory_to_buffer(TransferTime::Now, bytes, buffer);
+			let bytes = unsafe { std::slice::from_raw_parts(&frame_data as *const SceneFrameData as *const u8, buffer_size as usize) };
+			UploadBufferBuilder::new(buffer.as_mut(), bytes)
+				.time(TransferTime::Now)
+				.upload(uploader);
 		}
 
 		(view_proj.to_array(), [jitter_ndc_x, jitter_ndc_y])

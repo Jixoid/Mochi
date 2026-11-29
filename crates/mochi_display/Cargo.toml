@@ -6,5 +6,5 @@ license.workspace = true
 
 [dependencies]
 winit = "0.30"
-mochi_rhi = { path = "../mochi_rhi_ash", package = "mochi_rhi_ash" }
+mochi_rhi = { path = "../mochi_rhi" }
 mochi_except = { path = "../mochi_except" }

@@ -13,8 +13,8 @@
 use mochi_math::{Quat, Vec3};
 use mochi_rendering::{DebugDraw, DebugIconKind};
 use mochi_scene::{
-	CameraComponent, ColliderComponent, ColliderShape, DirectionalLightComponent, Entity,
-	PointLightComponent, Scene, SpotLightComponent, TransformComponent,
+	CameraComponent, ColliderComponent, ColliderShape, DirectionalLightComponent, Entity, PointLightComponent, Scene, SpotLightComponent,
+	TransformComponent,
 };
 
 
@@ -36,61 +36,31 @@ impl Default for ViewportOverlayOptions {
 }
 
 
-pub fn populate_scene_overlays(
-	scene: &Scene,
-	selected_entities: &[Entity],
-	options: ViewportOverlayOptions,
-	debug: &mut DebugDraw,
-) {
+pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], options: ViewportOverlayOptions, debug: &mut DebugDraw) {
 	debug.draw_grid = options.show_grid;
 
 	let is_selected = |e: Entity| selected_entities.contains(&e);
 
 	if options.show_gizmos {
 		// Cameras
-		for (entity, (tf, cam)) in scene
-			.world()
-			.query::<(&TransformComponent, &CameraComponent)>()
-			.iter()
-		{
+		for (entity, (tf, cam)) in scene.world().query::<(&TransformComponent, &CameraComponent)>().iter() {
 			let sel = is_selected(entity);
-			let color = if sel {
-				[0.80, 0.62, 1.0, 1.0]
-			} else {
-				[0.73, 0.53, 0.98, 0.85]
-			};
+			let color = if sel { [0.80, 0.62, 1.0, 1.0] } else { [0.73, 0.53, 0.98, 0.85] };
 			debug.billboard(tf.translation, if sel { 1.15 } else { 0.95 }, color, DebugIconKind::Camera);
 
 			let mut preview_cam = *cam;
-			preview_cam.far = if sel {
-				cam.far.min(24.0)
-			} else {
-				cam.far.min(3.2)
-			};
+			preview_cam.far = if sel { cam.far.min(24.0) } else { cam.far.min(3.2) };
 			let vp = preview_cam.projection_matrix(16.0 / 9.0) * preview_cam.view_matrix(&tf.0);
 			let inv_vp = vp.inverse();
-			let frustum_col = if sel {
-				[0.80, 0.62, 1.0, 0.95]
-			} else {
-				[0.73, 0.53, 0.98, 0.32]
-			};
+			let frustum_col = if sel { [0.80, 0.62, 1.0, 0.95] } else { [0.73, 0.53, 0.98, 0.32] };
 			debug.wire_frustum(inv_vp, frustum_col);
 		}
 
 		// Directional Lights
-		for (entity, (tf, light)) in scene
-			.world()
-			.query::<(&TransformComponent, &DirectionalLightComponent)>()
-			.iter()
-		{
+		for (entity, (tf, light)) in scene.world().query::<(&TransformComponent, &DirectionalLightComponent)>().iter() {
 			let sel = is_selected(entity);
 			let tint = light_tint(light.color, if sel { 1.0 } else { 0.9 });
-			debug.billboard(
-				tf.translation,
-				if sel { 1.18 } else { 0.98 },
-				tint,
-				DebugIconKind::DirectionalLight,
-			);
+			debug.billboard(tf.translation, if sel { 1.18 } else { 0.98 }, tint, DebugIconKind::DirectionalLight);
 
 			let dir = tf.rotation * light.direction;
 			let ray_col = light_tint(light.color, if sel { 0.95 } else { 0.45 });
@@ -99,31 +69,16 @@ pub fn populate_scene_overlays(
 			if sel {
 				let (u, v) = ortho_basis(dir);
 				for offset in [u * 0.6, -u * 0.6, v * 0.6, -v * 0.6] {
-					debug.arrow(
-						tf.translation + offset,
-						dir,
-						1.8,
-						0.25,
-						light_tint(light.color, 0.65),
-					);
+					debug.arrow(tf.translation + offset, dir, 1.8, 0.25, light_tint(light.color, 0.65));
 				}
 			}
 		}
 
 		// Point Lights
-		for (entity, (tf, light)) in scene
-			.world()
-			.query::<(&TransformComponent, &PointLightComponent)>()
-			.iter()
-		{
+		for (entity, (tf, light)) in scene.world().query::<(&TransformComponent, &PointLightComponent)>().iter() {
 			let sel = is_selected(entity);
 			let tint = light_tint(light.color, if sel { 1.0 } else { 0.9 });
-			debug.billboard(
-				tf.translation,
-				if sel { 1.15 } else { 0.95 },
-				tint,
-				DebugIconKind::PointLight,
-			);
+			debug.billboard(tf.translation, if sel { 1.15 } else { 0.95 }, tint, DebugIconKind::PointLight);
 
 			if sel {
 				debug.wire_sphere(tf.translation, light.radius, light_tint(light.color, 0.80));
@@ -131,19 +86,10 @@ pub fn populate_scene_overlays(
 		}
 
 		// Spot Lights
-		for (entity, (tf, light)) in scene
-			.world()
-			.query::<(&TransformComponent, &SpotLightComponent)>()
-			.iter()
-		{
+		for (entity, (tf, light)) in scene.world().query::<(&TransformComponent, &SpotLightComponent)>().iter() {
 			let sel = is_selected(entity);
 			let tint = light_tint(light.color, if sel { 1.0 } else { 0.9 });
-			debug.billboard(
-				tf.translation,
-				if sel { 1.15 } else { 0.95 },
-				tint,
-				DebugIconKind::SpotLight,
-			);
+			debug.billboard(tf.translation, if sel { 1.15 } else { 0.95 }, tint, DebugIconKind::SpotLight);
 
 			let dir = tf.rotation * Vec3::new(0.0, 0.0, -1.0);
 			if sel {
@@ -171,21 +117,13 @@ pub fn populate_scene_overlays(
 	}
 
 	// Physics Colliders
-	for (entity, (tf, col)) in scene
-		.world()
-		.query::<(&TransformComponent, &ColliderComponent)>()
-		.iter()
-	{
+	for (entity, (tf, col)) in scene.world().query::<(&TransformComponent, &ColliderComponent)>().iter() {
 		let sel = is_selected(entity);
 		if !options.show_colliders && !sel {
 			continue;
 		}
 
-		let color = if sel {
-			[0.32, 0.88, 0.48, 0.95]
-		} else {
-			[0.32, 0.82, 0.45, 0.42]
-		};
+		let color = if sel { [0.32, 0.88, 0.48, 0.95] } else { [0.32, 0.82, 0.45, 0.42] };
 		let world_center = tf.translation + tf.rotation * col.def.offset_position;
 		let world_rot = normalize_quat(tf.rotation * col.def.offset_rotation);
 		let max_scale = tf.scale.x.abs().max(tf.scale.y.abs()).max(tf.scale.z.abs()).max(0.01);

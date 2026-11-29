@@ -92,13 +92,8 @@ pub fn mount_welcome(
 	let methods = build_method_table(Arc::clone(&state), tasks.clone());
 
 	clear_tree_roots(tree);
-	let qdl_scene = nimbus::qdl::load_into_tree(
-		include_str!("../../design/welcome.qdl"),
-		tree,
-		&theme,
-		&methods,
-	)
-	.map_err(|e| format!("Failed to parse welcome.qdl: {e}"))?;
+	let qdl_scene = nimbus::qdl::load_into_tree(include_str!("../../design/welcome.qdl"), tree, &theme, &methods)
+		.map_err(|e| format!("Failed to parse welcome.qdl: {e}"))?;
 
 	let ids = extract_welcome_ids(&qdl_scene)?;
 	state.lock().unwrap().ids = Some(ids);
@@ -169,9 +164,8 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 					.scene_cards
 					.iter()
 					.map(|(id, entry)| {
-						let visible = needle.is_empty()
-							|| entry.title.to_lowercase().contains(&needle)
-							|| entry.display_path.to_lowercase().contains(&needle);
+						let visible =
+							needle.is_empty() || entry.title.to_lowercase().contains(&needle) || entry.display_path.to_lowercase().contains(&needle);
 						(*id, visible)
 					})
 					.collect()
@@ -213,9 +207,10 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
 		methods.register("CreateProject", move || {
-			let (path, name, desc, no_git, ids) = {
+			let (cwd, path, name, desc, no_git, ids) = {
 				let guard = state.lock().unwrap();
 				(
+					guard.cwd.clone(),
 					guard.project_path.clone(),
 					guard.project_name.clone(),
 					guard.project_desc.clone(),
@@ -224,7 +219,7 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 				)
 			};
 
-			let result = projects::create_project(&path, &name, &desc, no_git);
+			let result = projects::create_project(&cwd, &path, &name, &desc, no_git);
 			let state_clone = Arc::clone(&state);
 			let tasks_inner = tasks.clone();
 
@@ -238,20 +233,10 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 							DColor::from(MonetRole::Primary),
 							true,
 						),
-						Err(err_msg) => (
-							"Proje Hatası",
-							ToastKind::Error,
-							err_msg,
-							DColor::from(MonetRole::Error),
-							false,
-						),
+						Err(err_msg) => ("Proje Hatası", ToastKind::Error, err_msg, DColor::from(MonetRole::Error), false),
 					};
 
-					Toast::builder()
-						.title(toast_title)
-						.message(msg.clone())
-						.kind(toast_kind)
-						.show(tree);
+					Toast::builder().title(toast_title).message(msg.clone()).kind(toast_kind).show(tree);
 
 					if let Some(status_text) = tree.get_widget_mut::<Text>(ids.create_status) {
 						status_text.text = msg;
@@ -277,13 +262,7 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 	{
 		let state = Arc::clone(&state);
 		methods.register("OnValidationChanged", move |checked: bool| {
-			state
-				.lock()
-				.unwrap()
-				.launch_options
-				.lock()
-				.unwrap()
-				.validation = checked;
+			state.lock().unwrap().launch_options.lock().unwrap().validation = checked;
 		});
 	}
 	{
@@ -295,13 +274,7 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 	{
 		let state = Arc::clone(&state);
 		methods.register("OnFgChanged", move |checked: bool| {
-			state
-				.lock()
-				.unwrap()
-				.launch_options
-				.lock()
-				.unwrap()
-				.frame_gen = checked;
+			state.lock().unwrap().launch_options.lock().unwrap().frame_gen = checked;
 		});
 	}
 
@@ -312,11 +285,7 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 pub(crate) fn switch_tab(tree: &mut UiTree, ids: WelcomeIds, active: WelcomeTab) {
 	let tabs = [
 		(WelcomeTab::Projects, ids.nav_projects, ids.page_projects),
-		(
-			WelcomeTab::NewProject,
-			ids.nav_new_scene,
-			ids.page_new_scene,
-		),
+		(WelcomeTab::NewProject, ids.nav_new_scene, ids.page_new_scene),
 		(WelcomeTab::Settings, ids.nav_settings, ids.page_settings),
 	];
 
@@ -324,11 +293,7 @@ pub(crate) fn switch_tab(tree: &mut UiTree, ids: WelcomeIds, active: WelcomeTab)
 		let is_active = tab == active;
 		tree.set_visible(page_id, is_active);
 		if let Some(btn) = tree.get_widget_mut::<Button>(nav_id) {
-			btn.variant = if is_active {
-				ButtonVariant::Tonal
-			} else {
-				ButtonVariant::Outlined
-			};
+			btn.variant = if is_active { ButtonVariant::Tonal } else { ButtonVariant::Outlined };
 		}
 	}
 
@@ -338,30 +303,18 @@ pub(crate) fn switch_tab(tree: &mut UiTree, ids: WelcomeIds, active: WelcomeTab)
 
 
 fn clear_children(tree: &mut UiTree, parent_id: ObjectID) {
-	let children = tree
-		.nodes
-		.get(parent_id)
-		.map(|n| n.children.clone())
-		.unwrap_or_default();
+	let children = tree.nodes.get(parent_id).map(|n| n.children.clone()).unwrap_or_default();
 	for child_id in children {
 		tree.remove(child_id);
 	}
 }
 
 
-pub(crate) fn reload_scene_lists(
-	tree: &mut UiTree,
-	state: &Arc<Mutex<HubState>>,
-	tasks: &TaskQueue,
-) {
+pub(crate) fn reload_scene_lists(tree: &mut UiTree, state: &Arc<Mutex<HubState>>, tasks: &TaskQueue) {
 	let (ids, cwd, needle) = {
 		let guard = state.lock().unwrap();
 		match guard.ids {
-			Some(ids) => (
-				ids,
-				guard.cwd.clone(),
-				guard.search_query.trim().to_lowercase(),
-			),
+			Some(ids) => (ids, guard.cwd.clone(), guard.search_query.trim().to_lowercase()),
 			None => return,
 		}
 	};
@@ -372,9 +325,7 @@ pub(crate) fn reload_scene_lists(
 	let created_cards = populate_scene_cards(tree, ids.scene_list, &discovered, state, tasks);
 
 	for (card_id, entry) in &created_cards {
-		let visible = needle.is_empty()
-			|| entry.title.to_lowercase().contains(&needle)
-			|| entry.display_path.to_lowercase().contains(&needle);
+		let visible = needle.is_empty() || entry.title.to_lowercase().contains(&needle) || entry.display_path.to_lowercase().contains(&needle);
 		tree.set_visible(*card_id, visible);
 	}
 
@@ -404,13 +355,7 @@ fn populate_scene_cards(
 		);
 		tree.set_anchor(card_id, Some(Anchor::TopFill));
 
-		let vbox_id = tree.insert_child(
-			card_id,
-			VBox::builder()
-				.spacing(6.0)
-				.color(Color::TRANSPARENT)
-				.build(),
-		);
+		let vbox_id = tree.insert_child(card_id, VBox::builder().spacing(6.0).color(Color::TRANSPARENT).build());
 
 		tree.insert_child(
 			vbox_id,
@@ -442,13 +387,7 @@ fn populate_scene_cards(
 		);
 		tree.set_anchor(card_id, Some(Anchor::TopFill));
 
-		let vbox_id = tree.insert_child(
-			card_id,
-			VBox::builder()
-				.spacing(6.0)
-				.color(Color::TRANSPARENT)
-				.build(),
-		);
+		let vbox_id = tree.insert_child(card_id, VBox::builder().spacing(6.0).color(Color::TRANSPARENT).build());
 		tree.set_anchor(vbox_id, Some(Anchor::TopFill));
 
 		tree.insert_child(
@@ -469,13 +408,7 @@ fn populate_scene_cards(
 				.build(),
 		);
 
-		let actions_row = tree.insert_child(
-			vbox_id,
-			HBox::builder()
-				.spacing(8.0)
-				.color(Color::TRANSPARENT)
-				.build(),
-		);
+		let actions_row = tree.insert_child(vbox_id, HBox::builder().spacing(8.0).color(Color::TRANSPARENT).build());
 		tree.set_anchor(actions_row, Some(Anchor::TopFill));
 
 		let spacer_id = tree.insert_child(actions_row, Spacer::default());
@@ -489,13 +422,7 @@ fn populate_scene_cards(
 				.text("Çalıştır")
 				.variant(ButtonVariant::Outlined)
 				.on_click(move || {
-					let opts = run_state
-						.lock()
-						.unwrap()
-						.launch_options
-						.lock()
-						.unwrap()
-						.clone();
+					let opts = run_state.lock().unwrap().launch_options.lock().unwrap().clone();
 					projects::launch_scene(&run_entry, &opts);
 				})
 				.build(),
@@ -548,23 +475,12 @@ mod tests {
 		let mut tree = UiTree::new();
 		let tasks = tree.task_queue();
 		let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-		let workspace_root = manifest_dir
-			.parent()
-			.unwrap()
-			.parent()
-			.unwrap()
-			.to_path_buf();
+		let workspace_root = manifest_dir.parent().unwrap().parent().unwrap().to_path_buf();
 		let state = Arc::new(Mutex::new(HubState::new(workspace_root, Arc::new(|_| {}))));
 		let methods = build_method_table(Arc::clone(&state), tasks.clone());
 
-		let scene = nimbus::qdl::load_into_tree_with_registry(
-			include_str!("../../design/welcome.qdl"),
-			&mut tree,
-			&theme,
-			&methods,
-			&registry,
-		)
-		.expect("welcome.qdl should parse and load");
+		let scene = nimbus::qdl::load_into_tree_with_registry(include_str!("../../design/welcome.qdl"), &mut tree, &theme, &methods, &registry)
+			.expect("welcome.qdl should parse and load");
 
 		let ids = extract_welcome_ids(&scene).expect("all named nodes should exist");
 		state.lock().unwrap().ids = Some(ids);
@@ -575,10 +491,7 @@ mod tests {
 		switch_tab(&mut tree, ids, WelcomeTab::Settings);
 		assert!(!tree.is_visible(ids.page_projects));
 		assert!(tree.is_visible(ids.page_settings));
-		assert_eq!(
-			tree.get_widget::<Button>(ids.nav_settings).unwrap().variant,
-			ButtonVariant::Tonal
-		);
+		assert_eq!(tree.get_widget::<Button>(ids.nav_settings).unwrap().variant, ButtonVariant::Tonal);
 		assert_eq!(
 			tree.get_widget::<Button>(ids.nav_projects).unwrap().variant,
 			ButtonVariant::Outlined

@@ -19,21 +19,23 @@ use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
 use mochi_asset::{DirectionalLightDesc, PointLightDesc, SceneAsset, SpotLightDesc, TransformDesc};
+use mochi_core::GpuContext;
+use mochi_except::{mochi_error, mochi_verb};
 use mochi_math::{Quat, Rad, Transform, Vec3, Vec4};
 use mochi_rendering::RenderingSystem;
-use mochi_rhi::{Format as MochiFormat, ImageUsage, MsaaSamples, RenderTarget};
-use mochi_rhi_ash::{
-	Allocator as MochiAllocator, CommandManager as MochiCommandManager, Device as MochiDevice,
-	ExportableImage, Image2 as MochiImage2, ImageView2 as MochiImageView2,
+use mochi_rhi::{
+	Allocator as MochiAllocator, CommandManager as MochiCommandManager, Device as MochiDevice, ExportableTarget,
+	ExternalMemoryHandle as MochiExternalMemoryHandle, Format as MochiFormat, Image2Builder, ImageUsage, MsaaSamples,
+	Uploader as MochiUploader, View2Builder,
 };
 use mochi_scene::{
-	CameraComponent, DirectionalLightComponent, Entity, MeshRendererComponent, PointLightComponent,
-	Scene, SpotLightComponent, TransformComponent,
+	CameraComponent, DirectionalLightComponent, Entity, MeshRendererComponent, PointLightComponent, Scene, SpotLightComponent,
+	TransformComponent,
 };
 use nimbus::core::{ObjectID, TaskQueue, Window};
-use nimbus::rhi_ash::{
-	CommandManager as NimbusCommandManager, Device as NimbusDevice, Format as NimbusFormat,
-	ImportedExternalTexture,
+use nimbus::rhi::{
+	CommandManager as NimbusCommandManager, Device as NimbusDevice, ExternalMemoryHandle as NimbusExternalMemoryHandle,
+	Format as NimbusFormat, ImportedTexture,
 };
 use nimbus::ui::Viewport;
 
@@ -103,6 +105,8 @@ enum RenderEvent {
 }
 
 
+type TickCallback = Box<dyn FnMut(&mut nimbus::core::UiTree, f32) + Send>;
+
 /// Non-blocking handle used by the UI thread (`editor.rs`) to send scene, camera,
 /// and incremental ECS delta commands to Mochi's dedicated background render thread.
 #[derive(Clone)]
@@ -110,6 +114,7 @@ pub struct ViewportController {
 	cmd_tx: Sender<RenderCommand>,
 	viewport_node_id: Arc<Mutex<Option<ObjectID>>>,
 	loading_node_id: Arc<Mutex<Option<ObjectID>>>,
+	tick_cb: Arc<Mutex<Option<TickCallback>>>,
 }
 
 impl ViewportController {
@@ -120,7 +125,15 @@ impl ViewportController {
 			cmd_tx,
 			viewport_node_id: Arc::new(Mutex::new(None)),
 			loading_node_id: Arc::new(Mutex::new(None)),
+			tick_cb: Arc::new(Mutex::new(None)),
 		}
+	}
+
+	pub fn set_tick_callback<F>(&self, cb: F)
+	where
+		F: FnMut(&mut nimbus::core::UiTree, f32) + Send + 'static,
+	{
+		*self.tick_cb.lock().unwrap() = Some(Box::new(cb));
 	}
 
 	pub fn set_viewport_node(&self, id: Option<ObjectID>) {
@@ -137,12 +150,7 @@ impl ViewportController {
 		}
 	}
 
-	pub fn load_scene(
-		&self,
-		asset: SceneAsset,
-		scene_dir: Option<PathBuf>,
-		project_root: Option<PathBuf>,
-	) {
+	pub fn load_scene(&self, asset: SceneAsset, scene_dir: Option<PathBuf>, project_root: Option<PathBuf>) {
 		let _ = self.cmd_tx.send(RenderCommand::LoadScene {
 			asset,
 			scene_dir,
@@ -160,27 +168,19 @@ impl ViewportController {
 	}
 
 	pub fn update_transform(&self, index: usize, transform: TransformDesc) {
-		let _ = self
-			.cmd_tx
-			.send(RenderCommand::UpdateTransform { index, transform });
+		let _ = self.cmd_tx.send(RenderCommand::UpdateTransform { index, transform });
 	}
 
 	pub fn update_directional_light(&self, index: usize, desc: DirectionalLightDesc) {
-		let _ = self
-			.cmd_tx
-			.send(RenderCommand::UpdateDirectionalLight { index, desc });
+		let _ = self.cmd_tx.send(RenderCommand::UpdateDirectionalLight { index, desc });
 	}
 
 	pub fn update_point_light(&self, index: usize, desc: PointLightDesc) {
-		let _ = self
-			.cmd_tx
-			.send(RenderCommand::UpdatePointLight { index, desc });
+		let _ = self.cmd_tx.send(RenderCommand::UpdatePointLight { index, desc });
 	}
 
 	pub fn update_spot_light(&self, index: usize, desc: SpotLightDesc) {
-		let _ = self
-			.cmd_tx
-			.send(RenderCommand::UpdateSpotLight { index, desc });
+		let _ = self.cmd_tx.send(RenderCommand::UpdateSpotLight { index, desc });
 	}
 
 	pub fn update_mesh_flags(&self, index: usize, is_visible: bool, cast_shadows: bool) {
@@ -210,6 +210,7 @@ impl ViewportController {
 	pub fn deactivate(&self) {
 		*self.viewport_node_id.lock().unwrap() = None;
 		*self.loading_node_id.lock().unwrap() = None;
+		*self.tick_cb.lock().unwrap() = None;
 		let _ = self.cmd_tx.send(RenderCommand::Deactivate);
 	}
 }
@@ -217,15 +218,16 @@ impl ViewportController {
 
 // Fields are ordered so child GPU resources drop BEFORE `cmdmng`, `alloc`, and `device`.
 struct MochiGpuContext {
-	depth_view: Option<MochiImageView2>,
-	depth_image: Option<MochiImage2>,
-	export_image: Option<ExportableImage>,
+	depth_view: Option<Box<dyn mochi_rhi::View2>>,
+	depth_image: Option<Box<dyn mochi_rhi::Image2>>,
+	export_image: Option<Box<dyn ExportableTarget>>,
 	entity_map: Vec<Vec<Entity>>,
 	scene: Scene,
 	rendering: RenderingSystem,
-	cmdmng: MochiCommandManager,
-	alloc: MochiAllocator,
-	device: MochiDevice,
+	uploader: Arc<dyn MochiUploader>,
+	cmdmng: Arc<dyn MochiCommandManager>,
+	alloc: Arc<dyn MochiAllocator>,
+	device: Arc<dyn MochiDevice>,
 }
 
 impl Drop for MochiGpuContext {
@@ -236,15 +238,14 @@ impl Drop for MochiGpuContext {
 
 impl MochiGpuContext {
 	fn new() -> Result<Self, String> {
-		let mut device = MochiDevice::new_with_options("Mochi Studio Viewport", 0, 1, 0, 0, true);
-		let alloc = MochiAllocator::new(&device);
-		device.init_descriptor_heap(&alloc);
-		let cmdmng = MochiCommandManager::new(&device);
+		let gpu = GpuContext::new("Mochi Studio Viewport", true).map_err(|e| format!("{e}"))?;
 
-		let mut rendering = RenderingSystem::new(&cmdmng)?;
+		let mut rendering = RenderingSystem::new(gpu.command_manager.as_ref())?;
 		rendering.init_pipeline(
-			&device,
-			&alloc,
+			gpu.device.as_ref(),
+			gpu.allocator.as_ref(),
+			gpu.pipeline_manager.as_ref(),
+			gpu.uploader.as_ref(),
 			MochiFormat::V4Norm8U,
 			MochiFormat::Depth32f,
 			MsaaSamples::Off,
@@ -257,9 +258,10 @@ impl MochiGpuContext {
 			entity_map: Vec::new(),
 			scene: Scene::new(),
 			rendering,
-			cmdmng,
-			alloc,
-			device,
+			uploader: gpu.uploader,
+			cmdmng: gpu.command_manager,
+			alloc: gpu.allocator,
+			device: gpu.device,
 		})
 	}
 
@@ -270,19 +272,19 @@ impl MochiGpuContext {
 		self.depth_view = None;
 		self.depth_image = None;
 
-		let export_img = ExportableImage::new(self.device.raw(), width, height, MochiFormat::V4Norm8U)
-			.map_err(|e| format!("{e}"))?;
-
-		let depth_img = MochiImage2::builder(width, height, MochiFormat::Depth32f)
-			.usage(ImageUsage::DepthStencilAttachment | ImageUsage::Sampled)
-			.build(&self.alloc);
-		let depth_view = self
+		let export_img = self
 			.device
-			.create_image_view(&depth_img, MochiFormat::Depth32f)?;
-
-		let fd = export_img
-			.export_fd(self.device.raw())
+			.create_exportable_target(width, height, MochiFormat::V4Norm8U)
 			.map_err(|e| format!("{e}"))?;
+
+		let depth_img = Image2Builder::new(width, height, MochiFormat::Depth32f)
+			.usage(ImageUsage::DepthStencilAttachment | ImageUsage::Sampled)
+			.build(self.alloc.as_ref());
+		let depth_view = View2Builder::new(depth_img.as_ref(), MochiFormat::Depth32f).build(self.alloc.as_ref());
+
+		let fd = match export_img.export_handle().map_err(|e| format!("{e}"))? {
+			MochiExternalMemoryHandle::OpaqueFd(fd) => fd,
+		};
 		let alloc_size = export_img.allocation_size();
 
 		self.export_image = Some(export_img);
@@ -296,9 +298,11 @@ impl MochiGpuContext {
 
 /// UI-thread side of the external-memory bridge. Never blocks on 3D rendering or asset loading.
 pub struct StudioViewportBridge {
-	imported: Option<ImportedExternalTexture>,
+	imported: Option<Box<dyn ImportedTexture>>,
 	viewport_node_id: Arc<Mutex<Option<ObjectID>>>,
 	loading_node_id: Arc<Mutex<Option<ObjectID>>>,
+	tick_cb: Arc<Mutex<Option<TickCallback>>>,
+	last_tick: Instant,
 	event_rx: Receiver<RenderEvent>,
 	cmd_tx: Sender<RenderCommand>,
 	worker: Option<JoinHandle<()>>,
@@ -310,6 +314,7 @@ impl StudioViewportBridge {
 		let (event_tx, event_rx) = mpsc::channel::<RenderEvent>();
 		let viewport_node_id = Arc::new(Mutex::new(None));
 		let loading_node_id = Arc::new(Mutex::new(None));
+		let tick_cb = Arc::new(Mutex::new(None));
 
 		let worker = thread::Builder::new()
 			.name("mochi-viewport-render".to_string())
@@ -322,12 +327,15 @@ impl StudioViewportBridge {
 			cmd_tx: cmd_tx.clone(),
 			viewport_node_id: Arc::clone(&viewport_node_id),
 			loading_node_id: Arc::clone(&loading_node_id),
+			tick_cb: Arc::clone(&tick_cb),
 		};
 
 		let bridge = Self {
 			imported: None,
 			viewport_node_id,
 			loading_node_id,
+			tick_cb,
+			last_tick: Instant::now(),
 			event_rx,
 			cmd_tx,
 			worker: Some(worker),
@@ -337,12 +345,13 @@ impl StudioViewportBridge {
 	}
 
 	/// Non-blocking poll called on Nimbus's `on_pre_render` hook.
-	pub fn poll(
-		&mut self,
-		nimbus_device: &NimbusDevice,
-		nimbus_cmdmng: &NimbusCommandManager,
-		window: &mut Window,
-	) {
+	pub fn poll(&mut self, nimbus_device: &dyn NimbusDevice, nimbus_cmdmng: &dyn NimbusCommandManager, window: &mut Window) {
+		let now = Instant::now();
+		let dt = now.duration_since(self.last_tick).as_secs_f32().clamp(0.0, 0.05);
+		self.last_tick = now;
+		if let Some(cb) = &mut *self.tick_cb.lock().unwrap() {
+			cb(window.tree_mut(), dt);
+		}
 		#[cfg(unix)]
 		let mut latest_target: Option<(RawFd, u64, u32, u32)> = None;
 		let mut frame_ready = false;
@@ -357,9 +366,7 @@ impl StudioViewportBridge {
 					height,
 				} => {
 					// If multiple resizes arrived before UI polled, close superseded fd to prevent leaks
-					if let Some((old_fd, _, _, _)) =
-						latest_target.replace((fd, allocation_size, width, height))
-					{
+					if let Some((old_fd, _, _, _)) = latest_target.replace((fd, allocation_size, width, height)) {
 						close_raw_fd(old_fd);
 					}
 				}
@@ -377,9 +384,8 @@ impl StudioViewportBridge {
 			let existing_tex_id = self.imported.as_ref().map(|t| t.texture_id());
 			self.imported = None;
 
-			match ImportedExternalTexture::import_opaque_fd(
-				nimbus_device.raw(),
-				fd,
+			match nimbus_device.import_external_texture(
+				NimbusExternalMemoryHandle::OpaqueFd(fd),
 				alloc_size,
 				width,
 				height,
@@ -387,10 +393,11 @@ impl StudioViewportBridge {
 				existing_tex_id,
 			) {
 				Ok(imported) => {
-					if let Err(e) = imported.transition_to_shader_read(nimbus_cmdmng.raw()) {
-						eprintln!("[Mochi Studio] Imported image transition failed: {e}");
+					if let Err(e) = imported.transition_to_shader_read(nimbus_cmdmng) {
+						mochi_error!("Imported image transition failed: {e}");
 					}
 					let tex_id = imported.texture_id();
+					mochi_verb!("External viewport texture imported ({width}x{height}, tex_id={tex_id})");
 					self.imported = Some(imported);
 
 					if let Some(vp_id) = viewport_id
@@ -401,7 +408,7 @@ impl StudioViewportBridge {
 					window.tree_mut().needs_redraw = true;
 				}
 				Err(e) => {
-					eprintln!("[Mochi Studio] External memory import failed: {e}");
+					mochi_error!("External memory import failed: {e}");
 				}
 			}
 		}
@@ -439,11 +446,7 @@ fn close_raw_fd(fd: RawFd) {
 }
 
 
-fn mochi_render_thread_main(
-	cmd_rx: Receiver<RenderCommand>,
-	event_tx: Sender<RenderEvent>,
-	ui_tasks: TaskQueue,
-) {
+fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<RenderEvent>, ui_tasks: TaskQueue) {
 	let mut mochi: Option<MochiGpuContext> = None;
 	let mut current_size: (u32, u32) = (0, 0);
 	let mut yaw_deg: f32 = 25.0;
@@ -533,7 +536,7 @@ fn mochi_render_thread_main(
 					mochi = Some(ctx);
 				}
 				Err(e) => {
-					eprintln!("[Mochi Studio] Mochi GPU context başlatılamadı: {e}");
+					mochi_error!("Mochi GPU context başlatılamadı: {e}");
 					continue;
 				}
 			}
@@ -563,7 +566,7 @@ fn mochi_render_thread_main(
 					needs_render = true;
 				}
 				Err(e) => {
-					eprintln!("[Mochi Studio] ExportableImage oluşturulamadı: {e}");
+					mochi_error!("ExportableImage oluşturulamadı: {e}");
 					continue;
 				}
 			}
@@ -575,8 +578,9 @@ fn mochi_render_thread_main(
 			ctx.scene = Scene::new();
 			ctx.entity_map.clear();
 			match asset.instantiate_tracked(
-				&ctx.device,
-				&ctx.alloc,
+				ctx.device.as_ref(),
+				ctx.alloc.as_ref(),
+				ctx.uploader.as_ref(),
 				&mut ctx.rendering,
 				&mut ctx.scene,
 				scene_dir.as_deref(),
@@ -587,7 +591,7 @@ fn mochi_render_thread_main(
 					needs_render = true;
 				}
 				Err(e) => {
-					eprintln!("[Mochi Studio] 3D sahne yüklenemedi: {e}");
+					mochi_error!("3D sahne yüklenemedi: {e}");
 				}
 			}
 		}
@@ -616,11 +620,7 @@ fn mochi_render_thread_main(
 							Vec3::new(0.0, -1.0, 0.0)
 						};
 						for &entity in entities {
-							if let Ok(mut dl) = ctx
-								.scene
-								.world_mut()
-								.get::<&mut DirectionalLightComponent>(entity)
-							{
+							if let Ok(mut dl) = ctx.scene.world_mut().get::<&mut DirectionalLightComponent>(entity) {
 								dl.color = Vec3::new(desc.color[0], desc.color[1], desc.color[2]);
 								dl.intensity = desc.intensity;
 								dl.direction = dir_norm;
@@ -633,11 +633,7 @@ fn mochi_render_thread_main(
 				RenderCommand::UpdatePointLight { index, desc } => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
-							if let Ok(mut pl) = ctx
-								.scene
-								.world_mut()
-								.get::<&mut PointLightComponent>(entity)
-							{
+							if let Ok(mut pl) = ctx.scene.world_mut().get::<&mut PointLightComponent>(entity) {
 								pl.color = Vec3::new(desc.color[0], desc.color[1], desc.color[2]);
 								pl.intensity = desc.intensity;
 								pl.radius = desc.radius;
@@ -668,11 +664,7 @@ fn mochi_render_thread_main(
 				} => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
-							if let Ok(mut mr) = ctx
-								.scene
-								.world_mut()
-								.get::<&mut MeshRendererComponent>(entity)
-							{
+							if let Ok(mut mr) = ctx.scene.world_mut().get::<&mut MeshRendererComponent>(entity) {
 								mr.is_visible = is_visible;
 								mr.cast_shadows = cast_shadows;
 							}
@@ -681,9 +673,7 @@ fn mochi_render_thread_main(
 					}
 				}
 				RenderCommand::AddEntity { transform } => {
-					let entity = ctx
-						.scene
-						.spawn((TransformComponent(transform.to_transform()),));
+					let entity = ctx.scene.spawn((TransformComponent(transform.to_transform()),));
 					ctx.entity_map.push(vec![entity]);
 					needs_render = true;
 				}
@@ -702,9 +692,7 @@ fn mochi_render_thread_main(
 			continue;
 		}
 
-		let (Some(export_img), Some(depth_img), Some(depth_view)) =
-			(&ctx.export_image, &ctx.depth_image, &ctx.depth_view)
-		else {
+		let (Some(export_img), Some(depth_img), Some(depth_view)) = (&ctx.export_image, &ctx.depth_image, &ctx.depth_view) else {
 			continue;
 		};
 
@@ -713,16 +701,12 @@ fn mochi_render_thread_main(
 		let dt = (now - last_frame_time).as_secs_f32().clamp(0.001, 0.1);
 		last_frame_time = now;
 
-		let yaw = Rad {
-			rad: yaw_deg.to_radians(),
-		};
+		let yaw = Rad { rad: yaw_deg.to_radians() };
 		let pitch = Rad {
 			rad: -pitch_deg.to_radians(),
 		};
-		let rotation = Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), yaw)
-			* Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), pitch);
-		let position = Vec3::new(target[0], target[1], target[2])
-			+ rotation * Vec3::new(0.0, 0.0, distance.max(0.5));
+		let rotation = Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), yaw) * Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), pitch);
+		let position = Vec3::new(target[0], target[1], target[2]) + rotation * Vec3::new(0.0, 0.0, distance.max(0.5));
 		let cam_transform = TransformComponent(Transform {
 			translation: position,
 			rotation,
@@ -736,29 +720,26 @@ fn mochi_render_thread_main(
 			clear_color: Vec4::new(0.07, 0.08, 0.11, 1.0),
 		};
 
-		let ash_rt = export_img.as_render_target(
-			depth_img.raw().handle(),
-			depth_view.raw().handle(),
-			MochiFormat::Depth32f,
-		);
-		let render_target = RenderTarget::from_raw(ash_rt);
+		let render_target = match export_img.as_render_target(depth_img.as_ref(), depth_view.as_ref(), MochiFormat::Depth32f) {
+			Ok(rt) => rt,
+			Err(e) => {
+				mochi_error!("Render target oluşturulamadı: {e}");
+				continue;
+			}
+		};
 
 		let selected_entities = selected_index
 			.and_then(|i| ctx.entity_map.get(i))
 			.map(|v| v.as_slice())
 			.unwrap_or(&[]);
-		populate_scene_overlays(
-			&ctx.scene,
-			selected_entities,
-			overlays,
-			ctx.rendering.debug_draw_mut(),
-		);
+		populate_scene_overlays(&ctx.scene, selected_entities, overlays, ctx.rendering.debug_draw_mut());
 
 		ctx.rendering.render_to_target(
-			&ctx.cmdmng,
-			&ctx.device,
-			&ctx.alloc,
-			&render_target,
+			ctx.cmdmng.as_ref(),
+			ctx.device.as_ref(),
+			ctx.alloc.as_ref(),
+			ctx.uploader.as_ref(),
+			render_target.as_ref(),
 			current_size.0,
 			current_size.1,
 			&ctx.scene,

@@ -15,18 +15,13 @@ use std::sync::{Arc, Mutex};
 use nimbus::core::UiTree;
 use nimbus::ui::Text;
 use nimbus::ext::gizmo::{
-	GizmoCamera, OrientationGizmo, Quat as GizmoQuat, Rad as GizmoRad, Transform as GizmoTransform,
-	TransformGizmo, Vec3 as GizmoVec3,
+	GizmoCamera, OrientationGizmo, Quat as GizmoQuat, Rad as GizmoRad, Transform as GizmoTransform, TransformGizmo, Vec3 as GizmoVec3,
 };
 
-use super::state::EditorState;
+use super::state::{CameraDragMode, EditorState};
 
 
-pub fn update_header_and_status(
-	tree: &mut UiTree,
-	state: &Arc<Mutex<EditorState>>,
-	status_override: Option<String>,
-) {
+pub fn update_header_and_status(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, status_override: Option<String>) {
 	let (ids, title_text) = {
 		let guard = state.lock().unwrap();
 		let Some(ids) = guard.ids else { return };
@@ -63,11 +58,7 @@ pub fn sync_gizmo_camera(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, ani
 		)
 	};
 
-	let aspect = if h > 0 {
-		w as f32 / h as f32
-	} else {
-		16.0 / 9.0
-	};
+	let aspect = if h > 0 { w as f32 / h as f32 } else { 16.0 / 9.0 };
 	let cam = GizmoCamera::from_orbit(
 		GizmoVec3::new(target[0], target[1], target[2]),
 		dist,
@@ -112,12 +103,7 @@ pub fn sync_gizmo_from_selection(tree: &mut UiTree, state: &Arc<Mutex<EditorStat
 			if let Some(tg) = tree.get_widget_mut::<TransformGizmo>(ids.transform_gizmo) {
 				tg.transform = GizmoTransform {
 					translation: GizmoVec3::new(tf.translation[0], tf.translation[1], tf.translation[2]),
-					rotation: GizmoQuat::new(
-						tf.rotation[0],
-						tf.rotation[1],
-						tf.rotation[2],
-						tf.rotation[3],
-					),
+					rotation: GizmoQuat::new(tf.rotation[0], tf.rotation[1], tf.rotation[2], tf.rotation[3]),
 					scale: GizmoVec3::new(tf.scale[0], tf.scale[1], tf.scale[2]),
 				};
 			}
@@ -131,7 +117,7 @@ pub fn sync_gizmo_from_selection(tree: &mut UiTree, state: &Arc<Mutex<EditorStat
 
 
 pub fn update_viewport_hud(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
-	let (ids, w, h, count, yaw, pitch, dist) = {
+	let (ids, w, h, count, yaw, pitch, dist, drag_mode, fly_speed) = {
 		let guard = state.lock().unwrap();
 		let Some(ids) = guard.ids else { return };
 		(
@@ -142,6 +128,8 @@ pub fn update_viewport_hud(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 			guard.camera.yaw_deg,
 			guard.camera.pitch_deg,
 			guard.camera.distance,
+			guard.camera.drag_mode,
+			guard.camera.fly_speed,
 		)
 	};
 
@@ -149,7 +137,12 @@ pub fn update_viewport_hud(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 		hud.text = format!("Viewport • {w}x{h} • {count} nesne");
 	}
 	if let Some(cam_hud) = tree.get_widget_mut::<Text>(ids.viewport_camera_hud) {
-		cam_hud.text = format!("Orbit: Yaw {yaw:.1}°  Pitch {pitch:.1}°  Zoom {dist:.1}");
+		let mode_label = match drag_mode {
+			CameraDragMode::Freelook => format!("Fly ({fly_speed:.1} m/s)"),
+			CameraDragMode::Pan => "Pan".to_string(),
+			CameraDragMode::Orbit | CameraDragMode::None => "Orbit".to_string(),
+		};
+		cam_hud.text = format!("{mode_label}: Yaw {yaw:.1}°  Pitch {pitch:.1}°  Zoom {dist:.1}");
 	}
 	if let Some(size_txt) = tree.get_widget_mut::<Text>(ids.viewport_size_text) {
 		size_txt.text = format!("Viewport: {w}x{h}");
@@ -185,9 +178,6 @@ pub fn focus_selected_entity(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>)
 	update_header_and_status(
 		tree,
 		state,
-		Some(format!(
-			"Odaklanıldı: ({:.1}, {:.1}, {:.1})",
-			focused[0], focused[1], focused[2]
-		)),
+		Some(format!("Odaklanıldı: ({:.1}, {:.1}, {:.1})", focused[0], focused[1], focused[2])),
 	);
 }

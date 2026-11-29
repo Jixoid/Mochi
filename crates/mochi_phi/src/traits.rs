@@ -39,21 +39,11 @@ pub trait PhiWorld: Send + Sync + 'static {
 
 	fn body_transform(&self, handle: BodyHandle) -> PhiResult<(Vec3<f32>, Quat<f32>)>;
 
-	fn set_body_transform(
-		&mut self,
-		handle: BodyHandle,
-		pos: Vec3<f32>,
-		rot: Quat<f32>,
-	) -> PhiResult<()>;
+	fn set_body_transform(&mut self, handle: BodyHandle, pos: Vec3<f32>, rot: Quat<f32>) -> PhiResult<()>;
 
 	fn body_velocity(&self, handle: BodyHandle) -> PhiResult<(Vec3<f32>, Vec3<f32>)>;
 
-	fn set_body_velocity(
-		&mut self,
-		handle: BodyHandle,
-		linear: Vec3<f32>,
-		angular: Vec3<f32>,
-	) -> PhiResult<()>;
+	fn set_body_velocity(&mut self, handle: BodyHandle, linear: Vec3<f32>, angular: Vec3<f32>) -> PhiResult<()>;
 
 	fn apply_force(&mut self, handle: BodyHandle, force: Vec3<f32>) -> PhiResult<()>;
 
@@ -61,19 +51,9 @@ pub trait PhiWorld: Send + Sync + 'static {
 
 	fn apply_torque(&mut self, handle: BodyHandle, torque: Vec3<f32>) -> PhiResult<()>;
 
-	fn apply_force_at_point(
-		&mut self,
-		handle: BodyHandle,
-		force: Vec3<f32>,
-		point: Vec3<f32>,
-	) -> PhiResult<()>;
+	fn apply_force_at_point(&mut self, handle: BodyHandle, force: Vec3<f32>, point: Vec3<f32>) -> PhiResult<()>;
 
-	fn apply_impulse_at_point(
-		&mut self,
-		handle: BodyHandle,
-		impulse: Vec3<f32>,
-		point: Vec3<f32>,
-	) -> PhiResult<()>;
+	fn apply_impulse_at_point(&mut self, handle: BodyHandle, impulse: Vec3<f32>, point: Vec3<f32>) -> PhiResult<()>;
 
 	fn add_collider(&mut self, body: BodyHandle, def: &ColliderDef) -> PhiResult<ColliderHandle>;
 

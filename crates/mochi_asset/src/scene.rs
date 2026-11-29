@@ -17,8 +17,8 @@ use crate::model::ModelAsset;
 use mochi_rendering::RenderingSystem;
 use mochi_rhi as rhi;
 use mochi_scene::{
-	CameraComponent, DirectionalLightComponent, MeshRendererComponent, PointLightComponent, Scene,
-	SkeletonComponent, SpotLightComponent, TransformComponent,
+	CameraComponent, DirectionalLightComponent, MeshRendererComponent, PointLightComponent, Scene, SkeletonComponent, SpotLightComponent,
+	TransformComponent,
 };
 use mochi_script::ScriptComponent;
 use mochi_except::*;
@@ -58,17 +58,8 @@ impl Default for TransformDesc {
 impl TransformDesc {
 	pub fn to_transform(&self) -> Transform<f32> {
 		Transform {
-			translation: Vec3::new(
-				self.translation[0],
-				self.translation[1],
-				self.translation[2],
-			),
-			rotation: Quat::new(
-				self.rotation[0],
-				self.rotation[1],
-				self.rotation[2],
-				self.rotation[3],
-			),
+			translation: Vec3::new(self.translation[0], self.translation[1], self.translation[2]),
+			rotation: Quat::new(self.rotation[0], self.rotation[1], self.rotation[2], self.rotation[3]),
 			scale: Vec3::new(self.scale[0], self.scale[1], self.scale[2]),
 		}
 	}
@@ -224,11 +215,7 @@ impl RigidBodyDesc {
 		};
 		let def = mochi_scene::BodyDef {
 			body_type: b_type,
-			mass: if b_type == mochi_scene::BodyType::Static {
-				0.0
-			} else {
-				self.mass
-			},
+			mass: if b_type == mochi_scene::BodyType::Static { 0.0 } else { self.mass },
 			linear_damping: self.linear_damping,
 			angular_damping: self.angular_damping,
 			gravity_scale: self.gravity_scale,
@@ -380,15 +367,11 @@ impl SceneAsset {
 	pub fn load_file(path: &std::path::Path) -> Result<Self, String> {
 		let path_str = path.to_string_lossy();
 		if path_str.ends_with(".mscene") || path_str.ends_with(".mscene.bin") {
-			let bytes = fs::read(path)
-				.map_err(|e| format!("Failed to read binary scene {}: {e}", path.display()))?;
-			postcard::from_bytes::<Self>(&bytes)
-				.map_err(|e| format!("Failed to deserialize binary scene {}: {e}", path.display()))
+			let bytes = fs::read(path).map_err(|e| format!("Failed to read binary scene {}: {e}", path.display()))?;
+			postcard::from_bytes::<Self>(&bytes).map_err(|e| format!("Failed to deserialize binary scene {}: {e}", path.display()))
 		} else {
-			let content = fs::read_to_string(path)
-				.map_err(|e| format!("Failed to read scene {}: {e}", path.display()))?;
-			ron::from_str::<Self>(&content)
-				.map_err(|e| format!("Failed to deserialize scene {}: {e}", path.display()))
+			let content = fs::read_to_string(path).map_err(|e| format!("Failed to read scene {}: {e}", path.display()))?;
+			ron::from_str::<Self>(&content).map_err(|e| format!("Failed to deserialize scene {}: {e}", path.display()))
 		}
 	}
 
@@ -397,14 +380,12 @@ impl SceneAsset {
 	}
 
 	pub fn save_ron(&self, path: &str) -> Result<(), String> {
-		let s = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
-			.map_err(|e| format!("Failed to serialize scene: {e}"))?;
+		let s = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default()).map_err(|e| format!("Failed to serialize scene: {e}"))?;
 		fs::write(path, s).map_err(|e| format!("Failed to write file {path}: {e}"))
 	}
 
 	pub fn save_binary(&self, path: &str) -> Result<(), String> {
-		let bytes =
-			postcard::to_stdvec(self).map_err(|e| format!("Failed to serialize scene to binary: {e}"))?;
+		let bytes = postcard::to_stdvec(self).map_err(|e| format!("Failed to serialize scene to binary: {e}"))?;
 		fs::write(path, bytes).map_err(|e| format!("Failed to write binary scene {path}: {e}"))
 	}
 }
@@ -416,9 +397,7 @@ fn attach_common_entity_components(
 	transform: &mochi_scene::TransformComponent,
 ) {
 	if let Some(name) = &entity_desc.name {
-		let _ = scene
-			.world_mut()
-			.insert_one(entity, mochi_scene::NameComponent::new(name.clone()));
+		let _ = scene.world_mut().insert_one(entity, mochi_scene::NameComponent::new(name.clone()));
 	}
 	if let Some(rb_desc) = &entity_desc.rigid_body {
 		let rb_comp = rb_desc.to_component(&transform.0);
@@ -431,45 +410,17 @@ fn attach_common_entity_components(
 	let mut joints = Vec::new();
 	if let Some(sj) = &entity_desc.spring_joint {
 		joints.push(
-			mochi_scene::SpringJointComponent::new(
-				sj.target_entity.clone(),
-				sj.rest_length,
-				sj.stiffness,
-				sj.damping,
-			)
-			.with_anchors(
-				Vec3::new(
-					sj.local_anchor_a[0],
-					sj.local_anchor_a[1],
-					sj.local_anchor_a[2],
-				),
-				Vec3::new(
-					sj.local_anchor_b[0],
-					sj.local_anchor_b[1],
-					sj.local_anchor_b[2],
-				),
+			mochi_scene::SpringJointComponent::new(sj.target_entity.clone(), sj.rest_length, sj.stiffness, sj.damping).with_anchors(
+				Vec3::new(sj.local_anchor_a[0], sj.local_anchor_a[1], sj.local_anchor_a[2]),
+				Vec3::new(sj.local_anchor_b[0], sj.local_anchor_b[1], sj.local_anchor_b[2]),
 			),
 		);
 	}
 	for sj in &entity_desc.spring_joints {
 		joints.push(
-			mochi_scene::SpringJointComponent::new(
-				sj.target_entity.clone(),
-				sj.rest_length,
-				sj.stiffness,
-				sj.damping,
-			)
-			.with_anchors(
-				Vec3::new(
-					sj.local_anchor_a[0],
-					sj.local_anchor_a[1],
-					sj.local_anchor_a[2],
-				),
-				Vec3::new(
-					sj.local_anchor_b[0],
-					sj.local_anchor_b[1],
-					sj.local_anchor_b[2],
-				),
+			mochi_scene::SpringJointComponent::new(sj.target_entity.clone(), sj.rest_length, sj.stiffness, sj.damping).with_anchors(
+				Vec3::new(sj.local_anchor_a[0], sj.local_anchor_a[1], sj.local_anchor_a[2]),
+				Vec3::new(sj.local_anchor_b[0], sj.local_anchor_b[1], sj.local_anchor_b[2]),
 			),
 		);
 	}
@@ -483,23 +434,26 @@ fn attach_common_entity_components(
 impl SceneAsset {
 	pub fn instantiate(
 		&self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
 		rendering: &mut RenderingSystem,
 		scene: &mut Scene,
 		scene_dir: Option<&std::path::Path>,
 		project_root: Option<&std::path::Path>,
 	) -> Result<(), String> {
 		self
-			.instantiate_tracked(device, alloc, rendering, scene, scene_dir, project_root)
+			.instantiate_tracked(device, alloc, uploader, rendering, scene, scene_dir, project_root)
 			.map(|_| ())
 	}
 
 	/// Instantiates the scene and returns the spawned ECS `Entity` handles grouped per `EntityDesc` index.
+	#[allow(clippy::too_many_arguments)]
 	pub fn instantiate_tracked(
 		&self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
 		rendering: &mut RenderingSystem,
 		scene: &mut Scene,
 		scene_dir: Option<&std::path::Path>,
@@ -512,10 +466,7 @@ impl SceneAsset {
 			.transparent_template()
 			.ok_or_else(|| "Transparent MaterialTemplate not available in RenderingSystem".to_string())?;
 
-		type LoadedMeshInstances = Vec<(
-			std::sync::Arc<mochi_scene::Mesh>,
-			std::sync::Arc<mochi_material::MaterialInstance>,
-		)>;
+		type LoadedMeshInstances = Vec<(std::sync::Arc<mochi_scene::Mesh>, std::sync::Arc<mochi_material::MaterialInstance>)>;
 
 		#[derive(Clone)]
 		struct LoadedModelData {
@@ -543,11 +494,10 @@ impl SceneAsset {
 				} else {
 					match ModelAsset::load_file(&resolved_model_path, project_root) {
 						Ok(model) => {
-							let cmdmng = rendering.cmdmng().clone();
 							let built = model.build_runtime(
 								device,
 								alloc,
-								&cmdmng,
+								uploader,
 								rendering.texture_manager_mut(),
 								&template,
 								&transparent_template,
@@ -563,10 +513,7 @@ impl SceneAsset {
 							(built, jc)
 						}
 						Err(err) => {
-							mochi_error!(
-								"Failed to load model asset '{}': {err}",
-								resolved_model_path.display()
-							);
+							mochi_error!("Failed to load model asset '{}': {err}", resolved_model_path.display());
 							(Vec::new(), None)
 						}
 					}
@@ -608,12 +555,7 @@ impl SceneAsset {
 				if let Some(cam) = &entity_desc.camera {
 					let mut camera_comp = CameraComponent::new(cam.fov_deg, cam.near, cam.far);
 					camera_comp.is_active = cam.is_active;
-					camera_comp.clear_color = Vec4::new_with(
-						cam.clear_color[0],
-						cam.clear_color[1],
-						cam.clear_color[2],
-						cam.clear_color[3],
-					);
+					camera_comp.clear_color = Vec4::new_with(cam.clear_color[0], cam.clear_color[1], cam.clear_color[2], cam.clear_color[3]);
 					let _ = scene.world_mut().insert_one(entity, camera_comp);
 				}
 
@@ -677,10 +619,7 @@ mod tests {
 		}
 
 		let scene_asset = SceneAsset::load(path).expect("Failed to deserialize main.mscene.ron");
-		let has_cesium_man = scene_asset
-			.entities
-			.iter()
-			.any(|e| e.name.as_deref() == Some("CesiumMan"));
+		let has_cesium_man = scene_asset.entities.iter().any(|e| e.name.as_deref() == Some("CesiumMan"));
 		assert!(has_cesium_man, "Scene should contain CesiumMan entity");
 	}
 
@@ -691,8 +630,7 @@ mod tests {
 			return;
 		}
 
-		let scene_asset =
-			SceneAsset::load(path).expect("Failed to deserialize physics_cubes.mscene.ron");
+		let scene_asset = SceneAsset::load(path).expect("Failed to deserialize physics_cubes.mscene.ron");
 		assert_eq!(scene_asset.name, "PhysicsCubesScene");
 		let cube_count = scene_asset
 			.entities
@@ -712,17 +650,13 @@ mod tests {
 			return;
 		}
 
-		let scene_asset =
-			SceneAsset::load(path).expect("Failed to deserialize physics_heavy_cubes.mscene.ron");
+		let scene_asset = SceneAsset::load(path).expect("Failed to deserialize physics_heavy_cubes.mscene.ron");
 		assert_eq!(scene_asset.name, "PhysicsHeavyCubesScene");
 		let body_count = scene_asset
 			.entities
 			.iter()
 			.filter(|e| e.rigid_body.is_some() && e.collider.is_some())
 			.count();
-		assert!(
-			body_count >= 1000,
-			"Expected at least 1000 physics entities, got {body_count}"
-		);
+		assert!(body_count >= 1000, "Expected at least 1000 physics entities, got {body_count}");
 	}
 }

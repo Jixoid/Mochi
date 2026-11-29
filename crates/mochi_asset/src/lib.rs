@@ -20,11 +20,7 @@ pub use scene::*;
 
 
 /// Resolves a path relative to an optional referencing file's directory and project root.
-pub fn resolve_relative(
-	rel: impl AsRef<Path>,
-	file_dir: Option<&Path>,
-	project_root: Option<&Path>,
-) -> PathBuf {
+pub fn resolve_relative(rel: impl AsRef<Path>, file_dir: Option<&Path>, project_root: Option<&Path>) -> PathBuf {
 	let p = rel.as_ref();
 	if p.is_absolute() {
 		return p.to_path_buf();

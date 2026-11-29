@@ -1,0 +1,56 @@
+/*
+	This file is part of QAOS
+
+	This file is licensed under the GNU General Public License version 3 (GPL3).
+
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+
+	Copyright (c) 2025-2026 by Kadir Aydın.
+*/
+
+
+use crate::{Buffer, IndexType, PipelineGraphics, ShaderStage};
+
+
+pub trait RecordGraphics {
+	// Viewport & Scissor
+	fn set_viewport(&mut self, x: f32, y: f32, width: f32, height: f32, min_depth: f32, max_depth: f32);
+	fn set_scissor(&mut self, x: i32, y: i32, width: u32, height: u32);
+
+	fn set_viewport_and_scissor(&mut self, width: u32, height: u32) {
+		self.set_viewport(0.0, 0.0, width as f32, height as f32, 0.0, 1.0);
+		self.set_scissor(0, 0, width, height);
+	}
+
+	// Pipeline
+	fn bind_pipeline(&mut self, pipeline: &dyn PipelineGraphics);
+
+	// Descriptor Heap
+	fn bind_descriptor_heap(
+		&mut self,
+		resource_heap: Option<&dyn Buffer>,
+		sampler_heap: Option<&dyn Buffer>,
+		resource_size: u64,
+		sampler_size: u64,
+	);
+
+	// Push Constant
+	fn push_constant_bytes(&mut self, stage: ShaderStage, offset: u32, bytes: &[u8]);
+
+	// Index Buffer
+	fn bind_index_buffer(&mut self, buffer: &dyn Buffer, offset: u64, index_type: IndexType);
+
+	// Draw
+	fn draw(&mut self, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32);
+	fn draw_indexed(&mut self, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32);
+}
+
+impl dyn RecordGraphics + '_ {
+	pub fn push_constant<T: Copy>(&mut self, stage: ShaderStage, offset: u32, value: &T) {
+		let size = std::mem::size_of::<T>();
+		let ptr = value as *const T as *const u8;
+		let slice = unsafe { std::slice::from_raw_parts(ptr, size) };
+		self.push_constant_bytes(stage, offset, slice);
+	}
+}

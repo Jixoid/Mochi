@@ -13,7 +13,7 @@
 #version 450
 
 #extension GL_EXT_buffer_reference : require
-#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_nonuniform_qualifier : require
 
@@ -69,11 +69,11 @@ layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
 	mat4 inv_view_proj;
 	vec4 camera_position;
 	vec4 ambient_color;
-	uint64_t cluster_grid_address;
-	uint64_t point_light_index_list_address;
-	uint64_t spot_light_index_list_address;
-	uint64_t point_lights_address;
-	uint64_t spot_lights_address;
+	uvec2 cluster_grid_address;
+	uvec2 point_light_index_list_address;
+	uvec2 spot_light_index_list_address;
+	uvec2 point_lights_address;
+	uvec2 spot_lights_address;
 	vec2 cluster_screen_size;
 	float z_near;
 	float z_far;
@@ -115,10 +115,10 @@ layout(buffer_reference, scalar) readonly buffer MaterialDataBuffer {
 
 layout(push_constant, scalar, row_major) uniform PushConstants {
 	mat4 model;
-	uint64_t scene_address;
-	uint64_t vertex_address;
-	uint64_t material_address;
-	uint64_t joint_address;
+	uvec2 scene_address;
+	uvec2 vertex_address;
+	uvec2 material_address;
+	uvec2 joint_address;
 	uint material_id;
 	uint flags;
 	uint _pad0;
@@ -175,8 +175,7 @@ vec3 linear_to_srgb(vec3 color) {
 	return pow(color, vec3(1.0 / 2.2));
 }
 
-float sample_shadow_bilinear(uint tex_id, vec2 uv, float current_depth, float bias) {
-	vec2 tex_size = vec2(2048.0);
+float sample_shadow_bilinear(uint tex_id, vec2 uv, float current_depth, float bias, vec2 tex_size) {
 	vec2 texel_pos = uv * tex_size - 0.5;
 	vec2 base_coord = floor(texel_pos);
 	vec2 f = fract(texel_pos);
@@ -200,7 +199,8 @@ float sample_shadow_bilinear(uint tex_id, vec2 uv, float current_depth, float bi
 	return mix(mix(s00, s10, f.x), mix(s01, s11, f.x), f.y);
 }
 
-float sample_single_cascade_shadow(SceneFrameData scene, uint light_idx, int cascade_idx, vec3 world_pos, vec3 N) {
+float sample_single_cascade_shadow(uvec2 scene_address, uint light_idx, int cascade_idx, vec3 world_pos, vec3 N) {
+	SceneFrameData scene = SceneFrameData(scene_address);
 	uint shadow_tex_id = scene.cascade_shadow_ids[light_idx][cascade_idx];
 	if (shadow_tex_id == 0u) {
 		return 1.0;
@@ -228,15 +228,16 @@ float sample_single_cascade_shadow(SceneFrameData scene, uint light_idx, int cas
 
 	// 4-tap bilinear PCF filter (equivalent to continuous 16-tap filtered shadow)
 	float shadow = 0.0;
-	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2(-0.75, -0.75) * inv_size, current_depth, bias);
-	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2( 0.75, -0.75) * inv_size, current_depth, bias);
-	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2(-0.75,  0.75) * inv_size, current_depth, bias);
-	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2( 0.75,  0.75) * inv_size, current_depth, bias);
+	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2(-0.75, -0.75) * inv_size, current_depth, bias, vec2(2048.0));
+	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2( 0.75, -0.75) * inv_size, current_depth, bias, vec2(2048.0));
+	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2(-0.75,  0.75) * inv_size, current_depth, bias, vec2(2048.0));
+	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2( 0.75,  0.75) * inv_size, current_depth, bias, vec2(2048.0));
 
 	return shadow * 0.25;
 }
 
-float evaluate_csm_shadow(SceneFrameData scene, uint light_idx, vec3 world_pos, vec3 N, float view_z) {
+float evaluate_csm_shadow(uvec2 scene_address, uint light_idx, vec3 world_pos, vec3 N, float view_z) {
+	SceneFrameData scene = SceneFrameData(scene_address);
 	int cascade_idx = -1;
 	for (int c = 0; c < 4; ++c) {
 		if (view_z < scene.cascade_split_depths[c]) {
@@ -248,14 +249,14 @@ float evaluate_csm_shadow(SceneFrameData scene, uint light_idx, vec3 world_pos, 
 		return 1.0;
 	}
 
-	float shadow = sample_single_cascade_shadow(scene, light_idx, cascade_idx, world_pos, N);
+	float shadow = sample_single_cascade_shadow(scene_address, light_idx, cascade_idx, world_pos, N);
 
 	// Smooth blend across cascade boundaries (last 15% of the cascade range) to eliminate popping
 	float split_val = scene.cascade_split_depths[cascade_idx];
 	float blend_start = split_val * 0.85;
 	if (cascade_idx < 3 && view_z > blend_start) {
 		float blend_factor = clamp((view_z - blend_start) / (split_val - blend_start), 0.0, 1.0);
-		float next_shadow = sample_single_cascade_shadow(scene, light_idx, cascade_idx + 1, world_pos, N);
+		float next_shadow = sample_single_cascade_shadow(scene_address, light_idx, cascade_idx + 1, world_pos, N);
 		shadow = mix(shadow, next_shadow, blend_factor);
 	}
 
@@ -294,10 +295,10 @@ float evaluate_spot_shadow(SpotLight spot, vec3 world_pos, vec3 N) {
 
 	// 4-tap bilinear PCF filter (equivalent to continuous 16-tap filtered shadow)
 	float shadow = 0.0;
-	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2(-0.75, -0.75) * inv_size, current_depth, bias);
-	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2( 0.75, -0.75) * inv_size, current_depth, bias);
-	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2(-0.75,  0.75) * inv_size, current_depth, bias);
-	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2( 0.75,  0.75) * inv_size, current_depth, bias);
+	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2(-0.75, -0.75) * inv_size, current_depth, bias, vec2(1024.0));
+	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2( 0.75, -0.75) * inv_size, current_depth, bias, vec2(1024.0));
+	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2(-0.75,  0.75) * inv_size, current_depth, bias, vec2(1024.0));
+	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2( 0.75,  0.75) * inv_size, current_depth, bias, vec2(1024.0));
 
 	return shadow * 0.25;
 }
@@ -377,14 +378,14 @@ void main() {
 
 		float shadow_factor = 1.0;
 		if (scene.dir_lights[i].direction.w > 0.5) {
-			shadow_factor = evaluate_csm_shadow(scene, i, in_world_pos, N, view_z);
+			shadow_factor = evaluate_csm_shadow(pc.scene_address, i, in_world_pos, N, view_z);
 		}
 
 		Lo += (kD_eff * albedo.rgb / PI + specular) * radiance * NdotL * shadow_factor;
 	}
 
 	// 2. Evaluate Clustered Point & Spot Lights
-	if (scene.cluster_grid_address != 0) {
+	if ((scene.cluster_grid_address.x | scene.cluster_grid_address.y) != 0u) {
 		ClusterGridBuffer cluster_grid = ClusterGridBuffer(scene.cluster_grid_address);
 
 		// Calculate tile X and Y
@@ -405,7 +406,9 @@ void main() {
 		ClusterRecord record = cluster_grid.records[cluster_idx];
 
 		// A. Clustered Point Lights
-		if (scene.point_lights_address != 0 && scene.point_light_index_list_address != 0 && record.point_count > 0) {
+		if ((scene.point_lights_address.x | scene.point_lights_address.y) != 0u
+			&& (scene.point_light_index_list_address.x | scene.point_light_index_list_address.y) != 0u
+			&& record.point_count > 0) {
 			PointLightBuffer pt_buf = PointLightBuffer(scene.point_lights_address);
 			LightIndexBuffer pt_idx_list = LightIndexBuffer(scene.point_light_index_list_address);
 			uint pt_count = min(record.point_count, scene.cluster_dims.w);
@@ -448,7 +451,9 @@ void main() {
 		}
 
 		// B. Clustered Spot Lights
-		if (scene.spot_lights_address != 0 && scene.spot_light_index_list_address != 0 && record.spot_count > 0) {
+		if ((scene.spot_lights_address.x | scene.spot_lights_address.y) != 0u
+			&& (scene.spot_light_index_list_address.x | scene.spot_light_index_list_address.y) != 0u
+			&& record.spot_count > 0) {
 			SpotLightBuffer spot_buf = SpotLightBuffer(scene.spot_lights_address);
 			LightIndexBuffer spot_idx_list = LightIndexBuffer(scene.spot_light_index_list_address);
 			uint spot_count = min(record.spot_count, 64u);

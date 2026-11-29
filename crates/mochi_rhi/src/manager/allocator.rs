@@ -10,118 +10,45 @@
 */
 
 
-use std::sync::Arc;
-use bitflags::bitflags;
-
-use crate::manager::device::Device;
-use crate::traits::{RhiAllocator, RhiBackend};
-use crate::{Buffer, BufferUsage, Image2, Image2Desc, Sampler2, SamplerAddressMode, SamplerFilter};
+use crate::{Buffer, BufferBuilder, Image2, Image2Builder, RhiResult, Sampler2, Sampler2Builder, View2, View2Builder};
 
 
-bitflags! {
-	#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-	pub struct AllocationCreate: u32 {
-		const Dedicated           = 0x00000001;
-		const Mapped              = 0x00000004;
-		const HostSequentialWrite = 0x00000400;
-		const HostRandomAccess    = 0x00000800;
-		const HostTransfer        = 0x00001000;
+/// GPU Allocator
+pub trait Allocator: Send + Sync {
+	fn try_alloc_buffer(&self, desc: BufferBuilder) -> RhiResult<Box<dyn Buffer>>;
+	fn try_alloc_image2(&self, desc: Image2Builder) -> RhiResult<Box<dyn Image2>>;
+	fn try_alloc_sampler2(&self, desc: Sampler2Builder) -> RhiResult<Box<dyn Sampler2>>;
+	fn try_alloc_view2(&self, desc: View2Builder) -> RhiResult<Box<dyn View2>>;
+
+	#[track_caller]
+	fn alloc_buffer(&self, desc: BufferBuilder) -> Box<dyn Buffer> {
+		self.try_alloc_buffer(desc).expect("RHI: failed to allocate buffer")
 	}
+
+	#[track_caller]
+	fn alloc_image2(&self, desc: Image2Builder) -> Box<dyn Image2> {
+		self.try_alloc_image2(desc).expect("RHI: failed to allocate image2")
+	}
+
+	#[track_caller]
+	fn alloc_sampler2(&self, desc: Sampler2Builder) -> Box<dyn Sampler2> {
+		self.try_alloc_sampler2(desc).expect("RHI: failed to allocate sampler2")
+	}
+
+	#[track_caller]
+	fn alloc_view2(&self, desc: View2Builder) -> Box<dyn View2> {
+		self.try_alloc_view2(desc).expect("RHI: failed to allocate view2")
+	}
+
+
+	// Statics
+	fn get_statistics(&self) -> Option<AllocatorStatisticsHelper>;
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum AllocationLocation {
-	Auto = 7,
-	PreferDevice = 8,
-	PreferHost = 9,
-}
 
-
-#[derive(Clone)]
-pub struct Allocator<B: RhiBackend> {
-	inner: Arc<B::Allocator>,
-}
-
-unsafe impl<B: RhiBackend> Send for Allocator<B> {}
-unsafe impl<B: RhiBackend> Sync for Allocator<B> {}
-
-impl<B: RhiBackend> Allocator<B> {
-	pub fn new(device: &Device<B>) -> Self {
-		let alloc = B::create_allocator(device.raw()).expect("Failed to initialize RHI allocator");
-		Self {
-			inner: Arc::new(alloc),
-		}
-	}
-
-	pub fn raw(&self) -> &B::Allocator {
-		&self.inner
-	}
-
-	pub fn alloc_buffer(
-		&self,
-		size: u64,
-		usage: BufferUsage,
-		create: AllocationCreate,
-		location: AllocationLocation,
-	) -> Buffer<B> {
-		let buf = self
-			.inner
-			.alloc_buffer(size, usage, create, location)
-			.expect("Buffer allocation failed");
-		Buffer::from_raw(buf)
-	}
-
-	pub fn alloc_image2(&self, desc: &Image2Desc) -> Image2<B> {
-		let img = self
-			.inner
-			.alloc_image2(
-				desc.width,
-				desc.height,
-				desc.format,
-				desc.usage,
-				desc.tiling,
-				desc.create,
-				desc.location,
-				desc.samples,
-			)
-			.expect("Image allocation failed");
-		Image2::from_raw(img, desc.width, desc.height)
-	}
-
-	pub fn alloc_sampler2(
-		&self,
-		address_mode: [SamplerAddressMode; 3],
-		mag_filter: SamplerFilter,
-		min_filter: SamplerFilter,
-	) -> Sampler2<B> {
-		let samp = self
-			.inner
-			.alloc_sampler(address_mode, mag_filter, min_filter)
-			.expect("Sampler allocation failed");
-		Sampler2::from_raw(samp)
-	}
-
-	pub fn support_statistics(&self) -> bool {
-		true
-	}
-
-	pub fn stat_total_vram(&self) -> u64 {
-		0
-	}
-
-	pub fn stat_cache_vram(&self) -> u64 {
-		0
-	}
-
-	pub fn stat_used_vram(&self) -> u64 {
-		0
-	}
-
-	pub fn stat_live_buffer(&self) -> u64 {
-		0
-	}
-
-	pub fn stat_live_image2(&self) -> u64 {
-		0
-	}
+pub struct AllocatorStatisticsHelper {
+	pub total_vram: u64,
+	pub used_vram: u64,
+	pub live_buffer_size: u64,
+	pub live_image2_size: u64,
 }

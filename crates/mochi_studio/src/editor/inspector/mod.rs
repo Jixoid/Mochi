@@ -21,8 +21,8 @@ mod transform;
 use std::sync::{Arc, Mutex};
 
 use mochi_asset::{
-	CameraDesc, ColliderDesc, DirectionalLightDesc, EntityDesc, MeshRendererDesc, PointLightDesc,
-	RigidBodyDesc, ScriptDesc, SpotLightDesc, SpringJointDesc,
+	CameraDesc, ColliderDesc, DirectionalLightDesc, EntityDesc, MeshRendererDesc, PointLightDesc, RigidBodyDesc, ScriptDesc, SpotLightDesc,
+	SpringJointDesc,
 };
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::theme::{DColor, MonetRole};
@@ -237,10 +237,7 @@ fn build_add_component_section(
 	state: &Arc<Mutex<EditorState>>,
 	tasks: &TaskQueue,
 ) {
-	let missing: Vec<AddableComponent> = AddableComponent::ALL
-		.into_iter()
-		.filter(|c| !c.is_present(entity))
-		.collect();
+	let missing: Vec<AddableComponent> = AddableComponent::ALL.into_iter().filter(|c| !c.is_present(entity)).collect();
 
 	if missing.is_empty() {
 		return;

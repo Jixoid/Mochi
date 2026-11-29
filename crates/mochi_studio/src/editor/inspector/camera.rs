@@ -16,19 +16,10 @@ use mochi_asset::EntityDesc;
 use nimbus::core::{ObjectID, TaskQueue, UiTree};
 
 use super::super::state::EditorState;
-use super::fields::{
-	insert_float_field, insert_remove_component_button, insert_section, insert_switch_field,
-	insert_vec4_field,
-};
+use super::fields::{insert_float_field, insert_remove_component_button, insert_section, insert_switch_field, insert_vec4_field};
 
 
-pub fn build_camera_section(
-	tree: &mut UiTree,
-	parent: ObjectID,
-	entity: &EntityDesc,
-	state: &Arc<Mutex<EditorState>>,
-	tasks: &TaskQueue,
-) {
+pub fn build_camera_section(tree: &mut UiTree, parent: ObjectID, entity: &EntityDesc, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let Some(cam) = &entity.camera else { return };
 	let sec = insert_section(tree, parent, "Kamera", true);
 
@@ -118,13 +109,5 @@ pub fn build_camera_section(
 		},
 	);
 
-	insert_remove_component_button(
-		tree,
-		sec,
-		"Kamera",
-		false,
-		Arc::clone(state),
-		tasks.clone(),
-		|e| e.camera = None,
-	);
+	insert_remove_component_button(tree, sec, "Kamera", false, Arc::clone(state), tasks.clone(), |e| e.camera = None);
 }

@@ -10,18 +10,19 @@
 */
 
 
+use std::sync::Arc;
+use mochi_except::*;
 use mochi_math::{Mat4x4, Quat, Vec3};
 use mochi_rhi::{
-	self as rhi, AllocationCreate, AllocationLocation, BufferUsage, TransferTime,
+	self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, Format, PipelineGraphics, PipelineGraphicsBuilder,
+	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, ShaderBuilder, TransferTime, UploadBufferBuilder, VT,
 };
 
 
 static DEBUG_LINE_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/debug_line.vert.spv");
 static DEBUG_LINE_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/debug_line.frag.spv");
-static DEBUG_BILLBOARD_VERT_SPV: &[u8] =
-	include_bytes!("../../../res/shaders/debug_billboard.vert.spv");
-static DEBUG_BILLBOARD_FRAG_SPV: &[u8] =
-	include_bytes!("../../../res/shaders/debug_billboard.frag.spv");
+static DEBUG_BILLBOARD_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/debug_billboard.vert.spv");
+static DEBUG_BILLBOARD_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/debug_billboard.frag.spv");
 static DEBUG_GRID_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/debug_grid.vert.spv");
 static DEBUG_GRID_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/debug_grid.frag.spv");
 
@@ -111,14 +112,7 @@ impl DebugDraw {
 		self.line(origin, origin + d * length, color);
 	}
 
-	pub fn arrow(
-		&mut self,
-		origin: Vec3<f32>,
-		dir: Vec3<f32>,
-		length: f32,
-		head_size: f32,
-		color: [f32; 4],
-	) {
+	pub fn arrow(&mut self, origin: Vec3<f32>, dir: Vec3<f32>, length: f32, head_size: f32, color: [f32; 4]) {
 		let d = safe_normalize(dir, Vec3::new(0.0, -1.0, 0.0));
 		let tip = origin + d * length;
 		self.line(origin, tip, color);
@@ -132,15 +126,7 @@ impl DebugDraw {
 		self.line(tip, back - v * wing, color);
 	}
 
-	pub fn wire_circle(
-		&mut self,
-		center: Vec3<f32>,
-		axis_u: Vec3<f32>,
-		axis_v: Vec3<f32>,
-		radius: f32,
-		segments: usize,
-		color: [f32; 4],
-	) {
+	pub fn wire_circle(&mut self, center: Vec3<f32>, axis_u: Vec3<f32>, axis_v: Vec3<f32>, radius: f32, segments: usize, color: [f32; 4]) {
 		let segs = segments.max(6);
 		let step = std::f32::consts::TAU / segs as f32;
 		for i in 0..segs {
@@ -162,13 +148,7 @@ impl DebugDraw {
 		self.wire_circle(center, uy, uz, r, 24, color);
 	}
 
-	pub fn wire_box(
-		&mut self,
-		center: Vec3<f32>,
-		half_extents: Vec3<f32>,
-		rotation: Quat<f32>,
-		color: [f32; 4],
-	) {
+	pub fn wire_box(&mut self, center: Vec3<f32>, half_extents: Vec3<f32>, rotation: Quat<f32>, color: [f32; 4]) {
 		let corners = [
 			Vec3::new(-half_extents.x, -half_extents.y, -half_extents.z),
 			Vec3::new(half_extents.x, -half_extents.y, -half_extents.z),
@@ -200,14 +180,7 @@ impl DebugDraw {
 		}
 	}
 
-	pub fn wire_cylinder(
-		&mut self,
-		center: Vec3<f32>,
-		radius: f32,
-		height: f32,
-		rotation: Quat<f32>,
-		color: [f32; 4],
-	) {
+	pub fn wire_cylinder(&mut self, center: Vec3<f32>, radius: f32, height: f32, rotation: Quat<f32>, color: [f32; 4]) {
 		let r = radius.max(0.001);
 		let hh = height.max(0.001) * 0.5;
 		let ux = rotation * Vec3::new(1.0, 0.0, 0.0);
@@ -223,14 +196,7 @@ impl DebugDraw {
 		}
 	}
 
-	pub fn wire_capsule(
-		&mut self,
-		center: Vec3<f32>,
-		radius: f32,
-		height: f32,
-		rotation: Quat<f32>,
-		color: [f32; 4],
-	) {
+	pub fn wire_capsule(&mut self, center: Vec3<f32>, radius: f32, height: f32, rotation: Quat<f32>, color: [f32; 4]) {
 		let r = radius.max(0.001);
 		let hh = height.max(0.0) * 0.5;
 		let ux = rotation * Vec3::new(1.0, 0.0, 0.0);
@@ -263,15 +229,7 @@ impl DebugDraw {
 		}
 	}
 
-	pub fn wire_cone(
-		&mut self,
-		origin: Vec3<f32>,
-		dir: Vec3<f32>,
-		length: f32,
-		half_angle_deg: f32,
-		segments: usize,
-		color: [f32; 4],
-	) {
+	pub fn wire_cone(&mut self, origin: Vec3<f32>, dir: Vec3<f32>, length: f32, half_angle_deg: f32, segments: usize, color: [f32; 4]) {
 		let d = safe_normalize(dir, Vec3::new(0.0, 0.0, -1.0));
 		let (u, v) = ortho_basis(d);
 		let rad = half_angle_deg.clamp(0.5, 89.0).to_radians();
@@ -317,13 +275,7 @@ impl DebugDraw {
 		}
 	}
 
-	pub fn billboard(
-		&mut self,
-		position: Vec3<f32>,
-		size: f32,
-		color: [f32; 4],
-		icon: DebugIconKind,
-	) {
+	pub fn billboard(&mut self, position: Vec3<f32>, size: f32, color: [f32; 4], icon: DebugIconKind) {
 		self.billboards.push(DebugBillboard {
 			position_size: [position.x, position.y, position.z, size],
 			color,
@@ -335,75 +287,101 @@ impl DebugDraw {
 
 
 pub struct DebugDrawRenderer {
-	_meta: rhi::PipelineMeta,
-	line_pipeline: rhi::Pipeline,
-	billboard_pipeline: rhi::Pipeline,
-	grid_pipeline: rhi::Pipeline,
-	line_buffers: [Option<rhi::Buffer>; 2],
+	_vert_layout: Arc<dyn PipelineLayout>,
+	_frag_layout: Arc<dyn PipelineLayout>,
+	line_pipeline: Option<Arc<dyn PipelineGraphics>>,
+	billboard_pipeline: Option<Arc<dyn PipelineGraphics>>,
+	grid_pipeline: Option<Arc<dyn PipelineGraphics>>,
+	line_buffers: [Option<Box<dyn rhi::Buffer>>; 2],
 	line_capacities: [usize; 2],
 	line_counts: [u32; 2],
-	billboard_buffers: [Option<rhi::Buffer>; 2],
+	billboard_buffers: [Option<Box<dyn rhi::Buffer>>; 2],
 	billboard_capacities: [usize; 2],
 	billboard_counts: [u32; 2],
 }
 
 impl DebugDrawRenderer {
-	pub fn new(
-		device: &rhi::Device,
-		color_format: rhi::Format,
-		depth_format: rhi::Format,
-		samples: rhi::MsaaSamples,
-	) -> Self {
-		let meta = rhi::PipelineMeta::new_raw(
-			rhi::ShaderStage::Vertex | rhi::ShaderStage::Pixel,
-			std::mem::size_of::<DebugPushConstants>() as u32,
-		);
+	pub fn new(pipemng: &dyn rhi::PipelineManager, color_format: Format, depth_format: Format, samples: rhi::MsaaSamples) -> Self {
+		let pc_type = vec![VT::new(std::mem::size_of::<DebugPushConstants>() as u64, 4, Format::Undefined, 1)];
+		let vert_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
+			stage: rhi::ShaderStage::Vertex,
+			types: pc_type.clone(),
+		}])
+		.build(pipemng)
+		.expect("Failed to create debug vert layout");
+		let frag_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
+			stage: rhi::ShaderStage::Pixel,
+			types: pc_type,
+		}])
+		.build(pipemng)
+		.expect("Failed to create debug frag layout");
 
-		let line_vert = rhi::Shader::new(device, rhi::ShaderStage::Vertex, DEBUG_LINE_VERT_SPV, "main");
-		let line_frag = rhi::Shader::new(device, rhi::ShaderStage::Pixel, DEBUG_LINE_FRAG_SPV, "main");
-		let line_pipeline = rhi::GraphicsPipelineBuilder::new(device, &meta)
-			.shaders(&[&line_vert, &line_frag])
+		let line_vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, DEBUG_LINE_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create debug line vert shader");
+		let line_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_LINE_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create debug line frag shader");
+		let line_pipeline = match PipelineGraphicsBuilder::new(vert_layout.as_ref(), vec![line_vert.as_ref(), line_frag.as_ref()])
 			.topology(rhi::PrimitiveTopology::LineList)
 			.color_format(color_format)
 			.depth(depth_format, false)
 			.blend(true)
 			.samples(samples)
-			.build();
+			.build(pipemng)
+		{
+			Ok(p) => Some(p),
+			Err(e) => {
+				mochi_warn!("DebugDraw: line pipeline skipped: {e}");
+				None
+			}
+		};
 
-		let bb_vert = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Vertex,
-			DEBUG_BILLBOARD_VERT_SPV,
-			"main",
-		);
-		let bb_frag = rhi::Shader::new(
-			device,
-			rhi::ShaderStage::Pixel,
-			DEBUG_BILLBOARD_FRAG_SPV,
-			"main",
-		);
-		let billboard_pipeline = rhi::GraphicsPipelineBuilder::new(device, &meta)
-			.shaders(&[&bb_vert, &bb_frag])
+		let bb_vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, DEBUG_BILLBOARD_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create debug billboard vert shader");
+		let bb_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_BILLBOARD_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create debug billboard frag shader");
+		let billboard_pipeline = match PipelineGraphicsBuilder::new(vert_layout.as_ref(), vec![bb_vert.as_ref(), bb_frag.as_ref()])
 			.topology(rhi::PrimitiveTopology::TriangleList)
 			.color_format(color_format)
 			.depth(depth_format, false)
 			.blend(true)
 			.samples(samples)
-			.build();
+			.build(pipemng)
+		{
+			Ok(p) => Some(p),
+			Err(e) => {
+				mochi_warn!("DebugDraw: billboard pipeline skipped: {e}");
+				None
+			}
+		};
 
-		let grid_vert = rhi::Shader::new(device, rhi::ShaderStage::Vertex, DEBUG_GRID_VERT_SPV, "main");
-		let grid_frag = rhi::Shader::new(device, rhi::ShaderStage::Pixel, DEBUG_GRID_FRAG_SPV, "main");
-		let grid_pipeline = rhi::GraphicsPipelineBuilder::new(device, &meta)
-			.shaders(&[&grid_vert, &grid_frag])
+		let grid_vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, DEBUG_GRID_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create debug grid vert shader");
+		let grid_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_GRID_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create debug grid frag shader");
+		let grid_pipeline = match PipelineGraphicsBuilder::new(frag_layout.as_ref(), vec![grid_vert.as_ref(), grid_frag.as_ref()])
 			.topology(rhi::PrimitiveTopology::TriangleList)
 			.color_format(color_format)
 			.depth(depth_format, false)
 			.blend(true)
 			.samples(samples)
-			.build();
+			.build(pipemng)
+		{
+			Ok(p) => Some(p),
+			Err(e) => {
+				mochi_warn!("DebugDraw: grid pipeline skipped: {e}");
+				None
+			}
+		};
 
 		Self {
-			_meta: meta,
+			_vert_layout: vert_layout,
+			_frag_layout: frag_layout,
 			line_pipeline,
 			billboard_pipeline,
 			grid_pipeline,
@@ -416,18 +394,12 @@ impl DebugDrawRenderer {
 		}
 	}
 
-	pub fn upload(
-		&mut self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
-		frame: usize,
-		draw: &DebugDraw,
-	) {
+	pub fn upload(&mut self, alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader, frame: usize, draw: &DebugDraw) {
 		self.line_counts[frame] = draw.lines.len() as u32;
 		if !draw.lines.is_empty() {
 			Self::ensure_and_upload(
-				device,
 				alloc,
+				uploader,
 				&mut self.line_buffers[frame],
 				&mut self.line_capacities[frame],
 				&draw.lines,
@@ -437,8 +409,8 @@ impl DebugDrawRenderer {
 		self.billboard_counts[frame] = draw.billboards.len() as u32;
 		if !draw.billboards.is_empty() {
 			Self::ensure_and_upload(
-				device,
 				alloc,
+				uploader,
 				&mut self.billboard_buffers[frame],
 				&mut self.billboard_capacities[frame],
 				&draw.billboards,
@@ -447,9 +419,9 @@ impl DebugDrawRenderer {
 	}
 
 	fn ensure_and_upload<T: Copy>(
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
-		buffer: &mut Option<rhi::Buffer>,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		buffer: &mut Option<Box<dyn rhi::Buffer>>,
 		capacity: &mut usize,
 		items: &[T],
 	) {
@@ -457,34 +429,25 @@ impl DebugDrawRenderer {
 		if buffer.is_none() || *capacity < items.len() {
 			let new_cap = items.len().max(64).next_power_of_two();
 			let buf_size = (new_cap * elem_size) as u64;
-			*buffer = Some(rhi::Buffer::new(
-				alloc,
-				buf_size,
-				BufferUsage::StorageBuffer | BufferUsage::DeviceAddress,
-				AllocationCreate::Mapped,
-				AllocationLocation::Auto,
-			));
+			*buffer = Some(
+				BufferBuilder::new(buf_size)
+					.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
+					.create(AllocationCreate::Mapped)
+					.location(AllocationLocation::Auto)
+					.build(alloc),
+			);
 			*capacity = new_cap;
 		}
 
 		if let Some(buf) = buffer.as_mut() {
-			let uploader = rhi::Uploader::new(device);
-			let bytes = unsafe {
-				std::slice::from_raw_parts(items.as_ptr() as *const u8, std::mem::size_of_val(items))
-			};
-			uploader.copy_memory_to_buffer(TransferTime::Now, bytes, buf);
+			let bytes = unsafe { std::slice::from_raw_parts(items.as_ptr() as *const u8, std::mem::size_of_val(items)) };
+			UploadBufferBuilder::new(buf.as_mut(), bytes)
+				.time(TransferTime::Now)
+				.upload(uploader);
 		}
 	}
 
-	pub fn record(
-		&self,
-		pass: &mut rhi::Command,
-		width: u32,
-		height: u32,
-		scene_addr: u64,
-		frame: usize,
-		draw_grid: bool,
-	) {
+	pub fn record(&self, pass: &mut dyn rhi::RecordGraphics, width: u32, height: u32, scene_addr: u64, frame: usize, draw_grid: bool) {
 		let line_count = self.line_counts[frame];
 		let billboard_count = self.billboard_counts[frame];
 		if !draw_grid && line_count == 0 && billboard_count == 0 {
@@ -493,37 +456,39 @@ impl DebugDrawRenderer {
 
 		pass.set_viewport_and_scissor(width, height);
 
-		if draw_grid {
-			pass.bind_pipeline(&self.grid_pipeline);
+		if draw_grid && let Some(pipe) = &self.grid_pipeline {
+			pass.bind_pipeline(pipe.as_ref());
 			let pc = DebugPushConstants {
 				scene_address: scene_addr,
 				data_address: 0,
 			};
-			pass.push_constant(rhi::ShaderStage::Vertex | rhi::ShaderStage::Pixel, 0, &pc);
+			pass.push_constant(rhi::ShaderStage::Pixel, 0, &pc);
 			pass.draw(3, 1, 0, 0);
 		}
 
 		if line_count > 0
+			&& let Some(pipe) = &self.line_pipeline
 			&& let Some(buf) = &self.line_buffers[frame]
 		{
-			pass.bind_pipeline(&self.line_pipeline);
+			pass.bind_pipeline(pipe.as_ref());
 			let pc = DebugPushConstants {
 				scene_address: scene_addr,
 				data_address: buf.address(),
 			};
-			pass.push_constant(rhi::ShaderStage::Vertex | rhi::ShaderStage::Pixel, 0, &pc);
+			pass.push_constant(rhi::ShaderStage::Vertex, 0, &pc);
 			pass.draw(line_count, 1, 0, 0);
 		}
 
 		if billboard_count > 0
+			&& let Some(pipe) = &self.billboard_pipeline
 			&& let Some(buf) = &self.billboard_buffers[frame]
 		{
-			pass.bind_pipeline(&self.billboard_pipeline);
+			pass.bind_pipeline(pipe.as_ref());
 			let pc = DebugPushConstants {
 				scene_address: scene_addr,
 				data_address: buf.address(),
 			};
-			pass.push_constant(rhi::ShaderStage::Vertex | rhi::ShaderStage::Pixel, 0, &pc);
+			pass.push_constant(rhi::ShaderStage::Vertex, 0, &pc);
 			pass.draw(billboard_count * 6, 1, 0, 0);
 		}
 	}
@@ -532,11 +497,7 @@ impl DebugDrawRenderer {
 
 fn safe_normalize(v: Vec3<f32>, fallback: Vec3<f32>) -> Vec3<f32> {
 	let len_sq = v.x * v.x + v.y * v.y + v.z * v.z;
-	if len_sq > 1e-8 {
-		v / len_sq.sqrt()
-	} else {
-		fallback
-	}
+	if len_sq > 1e-8 { v / len_sq.sqrt() } else { fallback }
 }
 
 fn ortho_basis(dir: Vec3<f32>) -> (Vec3<f32>, Vec3<f32>) {
@@ -551,9 +512,7 @@ fn ortho_basis(dir: Vec3<f32>) -> (Vec3<f32>, Vec3<f32>) {
 }
 
 fn transform_point_proj(m: &Mat4x4<f32>, p: [f32; 4]) -> Vec3<f32> {
-	let dot = |r: usize| {
-		m.rows[r].x * p[0] + m.rows[r].y * p[1] + m.rows[r].z * p[2] + m.rows[r].w * p[3]
-	};
+	let dot = |r: usize| m.rows[r].x * p[0] + m.rows[r].y * p[1] + m.rows[r].z * p[2] + m.rows[r].w * p[3];
 	let x = dot(0);
 	let y = dot(1);
 	let z = dot(2);
@@ -572,12 +531,7 @@ mod tests {
 		let mut dd = DebugDraw::new();
 		dd.draw_grid = true;
 
-		dd.wire_box(
-			Vec3::ZERO,
-			Vec3::new(0.5, 0.5, 0.5),
-			Quat::IDENTITY,
-			[0.0, 1.0, 0.0, 1.0],
-		);
+		dd.wire_box(Vec3::ZERO, Vec3::new(0.5, 0.5, 0.5), Quat::IDENTITY, [0.0, 1.0, 0.0, 1.0]);
 		assert_eq!(dd.lines.len(), 24, "wire_box has 12 edges = 24 vertices");
 
 		dd.wire_frustum(Mat4x4::IDENTITY, [1.0, 0.0, 1.0, 1.0]);
@@ -586,14 +540,7 @@ mod tests {
 		dd.wire_sphere(Vec3::ZERO, 2.0, [1.0, 1.0, 0.0, 1.0]);
 		assert_eq!(dd.lines.len(), 48 + 3 * 24 * 2);
 
-		dd.wire_cone(
-			Vec3::ZERO,
-			Vec3::new(0.0, 0.0, -1.0),
-			5.0,
-			30.0,
-			16,
-			[1.0, 0.8, 0.2, 1.0],
-		);
+		dd.wire_cone(Vec3::ZERO, Vec3::new(0.0, 0.0, -1.0), 5.0, 30.0, 16, [1.0, 0.8, 0.2, 1.0]);
 		assert_eq!(dd.lines.len() % 2, 0);
 
 		dd.billboard(Vec3::new(0.0, 2.0, 0.0), 1.0, [1.0; 4], DebugIconKind::Camera);

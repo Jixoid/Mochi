@@ -153,12 +153,7 @@ impl Default for MaterialAsset {
 impl MaterialAsset {
 	pub fn to_pbr_properties(&self) -> PbrProperties {
 		PbrProperties {
-			base_color: Vec4::new_with(
-				self.base_color[0],
-				self.base_color[1],
-				self.base_color[2],
-				self.base_color[3],
-			),
+			base_color: Vec4::new_with(self.base_color[0], self.base_color[1], self.base_color[2], self.base_color[3]),
 			emissive: Vec3::new(self.emissive[0], self.emissive[1], self.emissive[2]),
 			emissive_intensity: self.emissive_intensity,
 			metallic: self.metallic,
@@ -199,15 +194,11 @@ impl ModelAsset {
 		}
 
 		if path_str.ends_with(".masset") || path_str.ends_with(".masset.bin") {
-			let bytes = fs::read(path)
-				.map_err(|e| format!("Failed to read binary asset {}: {e}", path.display()))?;
-			postcard::from_bytes::<Self>(&bytes)
-				.map_err(|e| format!("Failed to deserialize binary asset {}: {e}", path.display()))
+			let bytes = fs::read(path).map_err(|e| format!("Failed to read binary asset {}: {e}", path.display()))?;
+			postcard::from_bytes::<Self>(&bytes).map_err(|e| format!("Failed to deserialize binary asset {}: {e}", path.display()))
 		} else {
-			let content = fs::read_to_string(path)
-				.map_err(|e| format!("Failed to read asset {}: {e}", path.display()))?;
-			let desc = ron::from_str::<Self>(&content)
-				.map_err(|e| format!("Failed to deserialize asset {}: {e}", path.display()))?;
+			let content = fs::read_to_string(path).map_err(|e| format!("Failed to read asset {}: {e}", path.display()))?;
+			let desc = ron::from_str::<Self>(&content).map_err(|e| format!("Failed to deserialize asset {}: {e}", path.display()))?;
 
 			if let Some(src) = &desc.source {
 				let resolved_source = crate::resolve_relative(src, path.parent(), project_root);
@@ -219,12 +210,9 @@ impl ModelAsset {
 					imported.materials = desc.materials;
 				}
 				if !desc.exclude_meshes.is_empty() {
-					imported.submeshes.retain(|s| {
-						!desc
-							.exclude_meshes
-							.iter()
-							.any(|exc| s.name.starts_with(exc))
-					});
+					imported
+						.submeshes
+						.retain(|s| !desc.exclude_meshes.iter().any(|exc| s.name.starts_with(exc)));
 					imported.exclude_meshes = desc.exclude_meshes;
 				}
 				Ok(imported)
@@ -241,14 +229,12 @@ impl ModelAsset {
 	pub fn load_gltf(path: impl AsRef<Path>) -> Result<Self, String> {
 		let path_ref = path.as_ref();
 		let base = path_ref.parent().unwrap_or_else(|| Path::new("./"));
-		let file = fs::File::open(path_ref)
-			.map_err(|e| format!("Failed to open glTF {}: {e}", path_ref.display()))?;
+		let file = fs::File::open(path_ref).map_err(|e| format!("Failed to open glTF {}: {e}", path_ref.display()))?;
 		let reader = std::io::BufReader::new(file);
-		let gltf = gltf::Gltf::from_reader(reader)
-			.map_err(|e| format!("Failed to parse glTF {}: {e}", path_ref.display()))?;
+		let gltf = gltf::Gltf::from_reader(reader).map_err(|e| format!("Failed to parse glTF {}: {e}", path_ref.display()))?;
 		let (document, blob) = (gltf.document, gltf.blob);
-		let buffers = gltf::import_buffers(&document, Some(base), blob)
-			.map_err(|e| format!("Failed to import buffers for {}: {e}", path_ref.display()))?;
+		let buffers =
+			gltf::import_buffers(&document, Some(base), blob).map_err(|e| format!("Failed to import buffers for {}: {e}", path_ref.display()))?;
 
 		let mut materials = Vec::new();
 
@@ -340,12 +326,8 @@ impl ModelAsset {
 				let joints: Vec<[u32; 4]> = reader
 					.read_joints(0)
 					.map(|iter| match iter {
-						gltf::mesh::util::ReadJoints::U8(i) => i
-							.map(|j| [j[0] as u32, j[1] as u32, j[2] as u32, j[3] as u32])
-							.collect(),
-						gltf::mesh::util::ReadJoints::U16(i) => i
-							.map(|j| [j[0] as u32, j[1] as u32, j[2] as u32, j[3] as u32])
-							.collect(),
+						gltf::mesh::util::ReadJoints::U8(i) => i.map(|j| [j[0] as u32, j[1] as u32, j[2] as u32, j[3] as u32]).collect(),
+						gltf::mesh::util::ReadJoints::U16(i) => i.map(|j| [j[0] as u32, j[1] as u32, j[2] as u32, j[3] as u32]).collect(),
 					})
 					.unwrap_or_else(|| vec![[0, 0, 0, 0]; positions.len()]);
 
@@ -413,16 +395,7 @@ impl ModelAsset {
 						})
 						.collect()
 				})
-				.unwrap_or_else(|| {
-					vec![
-						[
-							[1.0, 0.0, 0.0, 0.0],
-							[0.0, 1.0, 0.0, 0.0],
-							[0.0, 0.0, 1.0, 0.0],
-						];
-						joint_node_indices.len()
-					]
-				});
+				.unwrap_or_else(|| vec![[[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0],]; joint_node_indices.len()]);
 
 			skins.push(SkinAsset {
 				name: skin_name,
@@ -466,16 +439,9 @@ impl ModelAsset {
 				};
 
 				let keyframe_data: Vec<f32> = match reader.read_outputs() {
-					Some(gltf::animation::util::ReadOutputs::Translations(t)) => {
-						t.flat_map(|v| [v[0], v[1], v[2]]).collect()
-					}
-					Some(gltf::animation::util::ReadOutputs::Rotations(r)) => r
-						.into_f32()
-						.flat_map(|q| [q[0], q[1], q[2], q[3]])
-						.collect(),
-					Some(gltf::animation::util::ReadOutputs::Scales(s)) => {
-						s.flat_map(|v| [v[0], v[1], v[2]]).collect()
-					}
+					Some(gltf::animation::util::ReadOutputs::Translations(t)) => t.flat_map(|v| [v[0], v[1], v[2]]).collect(),
+					Some(gltf::animation::util::ReadOutputs::Rotations(r)) => r.into_f32().flat_map(|q| [q[0], q[1], q[2], q[3]]).collect(),
+					Some(gltf::animation::util::ReadOutputs::Scales(s)) => s.flat_map(|v| [v[0], v[1], v[2]]).collect(),
 					_ => continue,
 				};
 
@@ -495,11 +461,7 @@ impl ModelAsset {
 			});
 		}
 
-		let model_name = path_ref
-			.file_stem()
-			.and_then(|s| s.to_str())
-			.unwrap_or("GltfModel")
-			.to_string();
+		let model_name = path_ref.file_stem().and_then(|s| s.to_str()).unwrap_or("GltfModel").to_string();
 
 		Ok(Self {
 			name: model_name,
@@ -513,14 +475,13 @@ impl ModelAsset {
 	}
 
 	pub fn save_ron(&self, path: &str) -> Result<(), String> {
-		let s = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
-			.map_err(|e| format!("Failed to serialize model to RON: {e}"))?;
+		let s =
+			ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default()).map_err(|e| format!("Failed to serialize model to RON: {e}"))?;
 		fs::write(path, s).map_err(|e| format!("Failed to write RON file {path}: {e}"))
 	}
 
 	pub fn save_binary(&self, path: &str) -> Result<(), String> {
-		let bytes =
-			postcard::to_stdvec(self).map_err(|e| format!("Failed to serialize model to binary: {e}"))?;
+		let bytes = postcard::to_stdvec(self).map_err(|e| format!("Failed to serialize model to binary: {e}"))?;
 		fs::write(path, bytes).map_err(|e| format!("Failed to write binary file {path}: {e}"))
 	}
 
@@ -535,9 +496,9 @@ impl ModelAsset {
 
 	pub fn build_runtime(
 		&self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
-		cmdmng: &rhi::CommandManager,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
 		mut texture_manager: Option<&mut TextureManager>,
 		default_template: &Arc<MaterialTemplate>,
 		transparent_template: &Arc<MaterialTemplate>,
@@ -572,31 +533,20 @@ impl ModelAsset {
 
 			let mut uploaded_textures: HashMap<(usize, mochi_rhi::Format), u32> = HashMap::new();
 
-			let get_or_upload = |uploaded: &mut HashMap<(usize, mochi_rhi::Format), u32>,
-			                     tm: &mut TextureManager,
-			                     img_idx: usize,
-			                     fmt: mochi_rhi::Format|
-			 -> u32 {
-				if let Some(&id) = uploaded.get(&(img_idx, fmt)) {
-					return id;
-				}
-				if let Some(img_data) = images.get(img_idx) {
-					let rgba = decode_image_rgba8(img_data);
-					let id = tm.load_raw_rgba8(
-						device,
-						alloc,
-						cmdmng,
-						img_data.width,
-						img_data.height,
-						fmt,
-						&rgba,
-					);
-					uploaded.insert((img_idx, fmt), id);
-					id
-				} else {
-					0
-				}
-			};
+			let get_or_upload =
+				|uploaded: &mut HashMap<(usize, mochi_rhi::Format), u32>, tm: &mut TextureManager, img_idx: usize, fmt: mochi_rhi::Format| -> u32 {
+					if let Some(&id) = uploaded.get(&(img_idx, fmt)) {
+						return id;
+					}
+					if let Some(img_data) = images.get(img_idx) {
+						let rgba = decode_image_rgba8(img_data);
+						let id = tm.load_raw_rgba8(device, alloc, uploader, img_data.width, img_data.height, fmt, &rgba);
+						uploaded.insert((img_idx, fmt), id);
+						id
+					} else {
+						0
+					}
+				};
 
 			for (mat_idx, doc_mat) in document.materials().enumerate() {
 				let pbr = doc_mat.pbr_metallic_roughness();
@@ -622,24 +572,19 @@ impl ModelAsset {
 				let mr_tex = pbr.metallic_roughness_texture();
 				let occ_tex = doc_mat.occlusion_texture();
 				let orm_id = match (occ_tex, mr_tex) {
-					(Some(occ), Some(mr))
-						if occ.texture().source().index() == mr.texture().source().index() =>
-					{
-						Some(get_or_upload(
-							&mut uploaded_textures,
-							tm,
-							occ.texture().source().index(),
-							mochi_rhi::Format::RGBA8_UNORM,
-						))
-					}
+					(Some(occ), Some(mr)) if occ.texture().source().index() == mr.texture().source().index() => Some(get_or_upload(
+						&mut uploaded_textures,
+						tm,
+						occ.texture().source().index(),
+						mochi_rhi::Format::RGBA8_UNORM,
+					)),
 					(Some(occ), Some(mr)) => {
 						let occ_idx = occ.texture().source().index();
 						let mr_idx = mr.texture().source().index();
 						let key = (usize::MAX - 1 - mat_idx, mochi_rhi::Format::RGBA8_UNORM);
 						if let Some(&id) = uploaded_textures.get(&key) {
 							Some(id)
-						} else if let (Some(occ_img), Some(mr_img)) = (images.get(occ_idx), images.get(mr_idx))
-						{
+						} else if let (Some(occ_img), Some(mr_img)) = (images.get(occ_idx), images.get(mr_idx)) {
 							let occ_rgba = decode_image_rgba8(occ_img);
 							let mr_rgba = decode_image_rgba8(mr_img);
 							let w = mr_img.width;
@@ -652,15 +597,7 @@ impl ModelAsset {
 								let b = mr_rgba.get(i * 4 + 2).copied().unwrap_or(255);
 								combined.extend_from_slice(&[r, g, b, 255]);
 							}
-							let id = tm.load_raw_rgba8(
-								device,
-								alloc,
-								cmdmng,
-								w,
-								h,
-								mochi_rhi::Format::RGBA8_UNORM,
-								&combined,
-							);
+							let id = tm.load_raw_rgba8(device, alloc, uploader, w, h, mochi_rhi::Format::RGBA8_UNORM, &combined);
 							uploaded_textures.insert(key, id);
 							Some(id)
 						} else {
@@ -691,17 +628,13 @@ impl ModelAsset {
 					)
 				});
 
-				let mut props = self
-					.materials
-					.get(mat_idx)
-					.map(|m| m.to_pbr_properties())
-					.unwrap_or_default();
+				let mut props = self.materials.get(mat_idx).map(|m| m.to_pbr_properties()).unwrap_or_default();
 				props.albedo_texture_id = albedo_id;
 				props.normal_texture_id = normal_id;
 				props.orm_texture_id = orm_id;
 				props.emissive_texture_id = emissive_id;
 
-				mochi_disp!(
+				mochi_verb!(
 					"Model '{}': Material '{}' bound textures: albedo={:?}, normal={:?}, orm={:?}, emissive={:?}",
 					self.name,
 					doc_mat.name().unwrap_or("Material"),
@@ -731,15 +664,7 @@ impl ModelAsset {
 					{
 						let rgba = img.to_rgba8();
 						let (w, h) = rgba.dimensions();
-						let id = tm.load_raw_rgba8(
-							device,
-							alloc,
-							cmdmng,
-							w,
-							h,
-							mochi_rhi::Format::RGBA8_SRGB,
-							&rgba,
-						);
+						let id = tm.load_raw_rgba8(device, alloc, uploader, w, h, mochi_rhi::Format::RGBA8_SRGB, &rgba);
 						props.albedo_texture_id = Some(id);
 					}
 					if let Some(ref path_str) = m.normal_texture
@@ -747,15 +672,7 @@ impl ModelAsset {
 					{
 						let rgba = img.to_rgba8();
 						let (w, h) = rgba.dimensions();
-						let id = tm.load_raw_rgba8(
-							device,
-							alloc,
-							cmdmng,
-							w,
-							h,
-							mochi_rhi::Format::RGBA8_UNORM,
-							&rgba,
-						);
+						let id = tm.load_raw_rgba8(device, alloc, uploader, w, h, mochi_rhi::Format::RGBA8_UNORM, &rgba);
 						props.normal_texture_id = Some(id);
 					}
 					if let Some(ref path_str) = m.orm_texture
@@ -763,15 +680,7 @@ impl ModelAsset {
 					{
 						let rgba = img.to_rgba8();
 						let (w, h) = rgba.dimensions();
-						let id = tm.load_raw_rgba8(
-							device,
-							alloc,
-							cmdmng,
-							w,
-							h,
-							mochi_rhi::Format::RGBA8_UNORM,
-							&rgba,
-						);
+						let id = tm.load_raw_rgba8(device, alloc, uploader, w, h, mochi_rhi::Format::RGBA8_UNORM, &rgba);
 						props.orm_texture_id = Some(id);
 					}
 					if let Some(ref path_str) = m.emissive_texture
@@ -779,15 +688,7 @@ impl ModelAsset {
 					{
 						let rgba = img.to_rgba8();
 						let (w, h) = rgba.dimensions();
-						let id = tm.load_raw_rgba8(
-							device,
-							alloc,
-							cmdmng,
-							w,
-							h,
-							mochi_rhi::Format::RGBA8_SRGB,
-							&rgba,
-						);
+						let id = tm.load_raw_rgba8(device, alloc, uploader, w, h, mochi_rhi::Format::RGBA8_SRGB, &rgba);
 						props.emissive_texture_id = Some(id);
 					}
 				}
@@ -838,18 +739,9 @@ mod tests {
 
 		let model = ModelAsset::load_gltf(path).expect("Failed to load CesiumMan.glb");
 		assert_eq!(model.skins.len(), 1, "CesiumMan should have 1 skin");
-		assert!(
-			model.skins[0].joint_node_indices.len() > 10,
-			"Should have joints"
-		);
-		assert_eq!(
-			model.skins[0].inverse_bind_matrices.len(),
-			model.skins[0].joint_node_indices.len()
-		);
-		assert!(
-			!model.animations.is_empty(),
-			"CesiumMan should have animation"
-		);
+		assert!(model.skins[0].joint_node_indices.len() > 10, "Should have joints");
+		assert_eq!(model.skins[0].inverse_bind_matrices.len(), model.skins[0].joint_node_indices.len());
+		assert!(!model.animations.is_empty(), "CesiumMan should have animation");
 
 		// Verify vertices have joint weights
 		let has_skinned_vertices = model.submeshes.iter().any(|sm| {
@@ -857,9 +749,6 @@ mod tests {
 				.iter()
 				.any(|v| (v.weights[0] + v.weights[1] + v.weights[2] + v.weights[3]) > 0.0)
 		});
-		assert!(
-			has_skinned_vertices,
-			"Model should have vertices with skinning weights"
-		);
+		assert!(has_skinned_vertices, "Model should have vertices with skinning weights");
 	}
 }

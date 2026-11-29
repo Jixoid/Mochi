@@ -13,9 +13,8 @@
 use std::collections::HashMap;
 use mochi_math::{Quat, Vec3};
 use mochi_phi::{
-	BodyDef, BodyHandle, ColliderDef, ColliderHandle, ContactManifold, DistanceJointDef, JointHandle,
-	PhiBackend, PhiError, PhiResult, PhiWorld, PhysicsConfig, Ray, RaycastHit, RevoluteJointDef,
-	SpringJointDef,
+	BodyDef, BodyHandle, ColliderDef, ColliderHandle, ContactManifold, DistanceJointDef, JointHandle, PhiBackend, PhiError, PhiResult,
+	PhiWorld, PhysicsConfig, Ray, RaycastHit, RevoluteJointDef, SpringJointDef,
 };
 
 
@@ -103,12 +102,7 @@ impl PhiWorld for TachyonWorld {
 			.ok_or(PhiError::BodyNotFound(handle))
 	}
 
-	fn set_body_transform(
-		&mut self,
-		handle: BodyHandle,
-		pos: Vec3<f32>,
-		rot: Quat<f32>,
-	) -> PhiResult<()> {
+	fn set_body_transform(&mut self, handle: BodyHandle, pos: Vec3<f32>, rot: Quat<f32>) -> PhiResult<()> {
 		if let Some(entry) = self.bodies.get_mut(&handle) {
 			entry.position = pos;
 			entry.rotation = rot;
@@ -126,12 +120,7 @@ impl PhiWorld for TachyonWorld {
 			.ok_or(PhiError::BodyNotFound(handle))
 	}
 
-	fn set_body_velocity(
-		&mut self,
-		handle: BodyHandle,
-		linear: Vec3<f32>,
-		angular: Vec3<f32>,
-	) -> PhiResult<()> {
+	fn set_body_velocity(&mut self, handle: BodyHandle, linear: Vec3<f32>, angular: Vec3<f32>) -> PhiResult<()> {
 		if let Some(entry) = self.bodies.get_mut(&handle) {
 			entry.linear_velocity = linear;
 			entry.angular_velocity = angular;
@@ -153,21 +142,11 @@ impl PhiWorld for TachyonWorld {
 		Ok(())
 	}
 
-	fn apply_force_at_point(
-		&mut self,
-		_handle: BodyHandle,
-		_force: Vec3<f32>,
-		_point: Vec3<f32>,
-	) -> PhiResult<()> {
+	fn apply_force_at_point(&mut self, _handle: BodyHandle, _force: Vec3<f32>, _point: Vec3<f32>) -> PhiResult<()> {
 		Ok(())
 	}
 
-	fn apply_impulse_at_point(
-		&mut self,
-		_handle: BodyHandle,
-		_impulse: Vec3<f32>,
-		_point: Vec3<f32>,
-	) -> PhiResult<()> {
+	fn apply_impulse_at_point(&mut self, _handle: BodyHandle, _impulse: Vec3<f32>, _point: Vec3<f32>) -> PhiResult<()> {
 		Ok(())
 	}
 
@@ -219,9 +198,7 @@ impl PhiWorld for TachyonWorld {
 				let center = body.position + collider_def.offset_position;
 				let radius = match &collider_def.shape {
 					mochi_phi::ColliderShape::Sphere { radius } => *radius,
-					mochi_phi::ColliderShape::Box { half_extents } => {
-						half_extents.x.max(half_extents.y).max(half_extents.z)
-					}
+					mochi_phi::ColliderShape::Box { half_extents } => half_extents.x.max(half_extents.y).max(half_extents.z),
 					mochi_phi::ColliderShape::Capsule { radius, height } => radius + height * 0.5,
 					_ => 1.0,
 				};
@@ -232,8 +209,7 @@ impl PhiWorld for TachyonWorld {
 
 				if discriminant > 0.0 {
 					let t = -b - discriminant.sqrt();
-					if t > 0.0 && t < ray.max_distance && closest_hit.as_ref().is_none_or(|h| t < h.distance)
-					{
+					if t > 0.0 && t < ray.max_distance && closest_hit.as_ref().is_none_or(|h| t < h.distance) {
 						closest_hit = Some(RaycastHit {
 							body: *body_h,
 							collider: collider_h,
@@ -271,8 +247,7 @@ mod tests {
 	#[test]
 	fn test_tachyon_backend_body_lifecycle() {
 		let config = PhysicsConfig::default();
-		let mut world =
-			PhysicsWorld::<TachyonBackend>::new(config).expect("failed to init Tachyon world");
+		let mut world = PhysicsWorld::<TachyonBackend>::new(config).expect("failed to init Tachyon world");
 
 		let body_def = BodyDef::dynamic().with_position(Vec3::new(1.0, 2.0, 3.0));
 		let body = world.create_body(&body_def).expect("failed to create body");
@@ -283,9 +258,7 @@ mod tests {
 		assert_eq!(rot, Quat::IDENTITY);
 
 		world.step_direct(1.0);
-		let (new_pos, _) = world
-			.body_transform(body)
-			.expect("get transform after step");
+		let (new_pos, _) = world.body_transform(body).expect("get transform after step");
 		assert_eq!(new_pos, Vec3::new(1.0, 2.0, 3.0));
 
 		world.destroy_body(body).expect("destroy body");
@@ -295,16 +268,13 @@ mod tests {
 	#[test]
 	fn test_tachyon_collider_and_raycast_query() {
 		let config = PhysicsConfig::default();
-		let mut world =
-			PhysicsWorld::<TachyonBackend>::new(config).expect("failed to init Tachyon world");
+		let mut world = PhysicsWorld::<TachyonBackend>::new(config).expect("failed to init Tachyon world");
 
 		let body_def = BodyDef::static_body().with_position(Vec3::new(0.0, 2.0, 5.0));
 		let body = world.create_body(&body_def).expect("failed to create body");
 
 		let collider_def = ColliderDef::new(ColliderShape::sphere(1.0));
-		let collider = world
-			.add_collider(body, &collider_def)
-			.expect("failed to add collider");
+		let collider = world.add_collider(body, &collider_def).expect("failed to add collider");
 		assert!(collider.is_valid());
 
 		// Raycast directed straight at the body
@@ -326,17 +296,14 @@ mod tests {
 			max_substeps: 4,
 			..Default::default()
 		};
-		let mut world =
-			PhysicsWorld::<TachyonBackend>::new(config).expect("failed to init Tachyon world");
+		let mut world = PhysicsWorld::<TachyonBackend>::new(config).expect("failed to init Tachyon world");
 
 		let body = world
 			.create_body(&BodyDef::dynamic().with_position(Vec3::new(0.0, 5.0, 0.0)))
 			.expect("failed to create body");
 
 		world.step_interpolated(0.034);
-		let (pos, _) = world
-			.body_transform(body)
-			.expect("failed to read transform");
+		let (pos, _) = world.body_transform(body).expect("failed to read transform");
 		assert_eq!(pos, Vec3::new(0.0, 5.0, 0.0));
 	}
 }

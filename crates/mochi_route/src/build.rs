@@ -28,8 +28,7 @@ pub fn build(info: BuildInfo) -> Result<(), Error> {
 	let start_time = Instant::now();
 
 	// 1. Ensure QW engine unit
-	let _mochi_unit = mochi_script::qw::ensure_engine_unit()
-		.map_err(|e| Error::New | format!("cannot prepare engine unit: {e}"))?;
+	let _mochi_unit = mochi_script::qw::ensure_engine_unit().map_err(|e| Error::New | format!("cannot prepare engine unit: {e}"))?;
 
 	let mut scripts = Vec::new();
 	collect_qw_files(info.path, &mut scripts);
@@ -60,20 +59,12 @@ pub fn build(info: BuildInfo) -> Result<(), Error> {
 	let mut compiled_count = 0;
 
 	for script in &scripts {
-		let stem = script
-			.file_stem()
-			.and_then(|s| s.to_str())
-			.unwrap_or("script");
+		let stem = script.file_stem().and_then(|s| s.to_str()).unwrap_or("script");
 		let out_so = cache_dir.join(format!("{stem}.so"));
 
 		let needs_compile = info.force || !out_so.exists() || {
 			if let (Ok(src_meta), Ok(out_meta)) = (fs::metadata(script), fs::metadata(&out_so)) {
-				src_meta
-					.modified()
-					.unwrap_or(std::time::SystemTime::UNIX_EPOCH)
-					> out_meta
-						.modified()
-						.unwrap_or(std::time::SystemTime::UNIX_EPOCH)
+				src_meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH) > out_meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH)
 			} else {
 				true
 			}

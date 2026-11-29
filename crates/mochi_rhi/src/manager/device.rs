@@ -10,16 +10,13 @@
 */
 
 
-use std::marker::PhantomData;
-use std::sync::Arc;
-use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use raw_window_handle::{DisplayHandle, WindowHandle};
 
-use crate::format::Format;
-use crate::manager::allocator::Allocator;
-use crate::manager::swapchain::Surface;
-use crate::sampler::{SamplerAddressMode, SamplerFilter};
-use crate::traits::{RhiBackend, RhiDevice};
-use crate::{Buffer, Image2, ImageView2, Sampler2};
+use crate::{
+	Allocator, AsAny, ExportableTarget, ExternalMemoryHandle, Format, ImportedTexture, RenderTarget, RenderTargetBuilder, RhiResult,
+	Sampler2, Surface, Swapchain, View2,
+};
+use crate::Buffer;
 
 
 #[derive(Clone, Debug)]
@@ -72,160 +69,41 @@ impl QueueGroup {
 	}
 
 	pub fn bests(&self) -> &[Queue] {
-		if !self.primary.is_empty() {
-			&self.primary
-		} else {
-			&self.secondary
-		}
+		if !self.primary.is_empty() { &self.primary } else { &self.secondary }
 	}
 }
 
 
-#[derive(Clone)]
-pub struct Device<B: RhiBackend> {
-	inner: Arc<B::Device>,
-	main_q: Queue,
-	graphics_q: QueueGroup,
-	compute_q: QueueGroup,
-	transfer_q: QueueGroup,
-	_marker: PhantomData<B>,
-}
+/// Device
+pub trait Device: AsAny + Send + Sync {
+	fn wait_idle(&self);
 
-unsafe impl<B: RhiBackend> Send for Device<B> {}
-unsafe impl<B: RhiBackend> Sync for Device<B> {}
+	fn main_q(&self) -> &Queue;
+	fn graphic_q(&self) -> &QueueGroup;
+	fn compute_q(&self) -> &QueueGroup;
+	fn transfer_q(&self) -> &QueueGroup;
 
-impl<B: RhiBackend> Device<B> {
-	pub fn new(app_name: &str, major: u16, minor: u16, patch: u16, build: u16) -> Self {
-		Self::new_with_options(app_name, major, minor, patch, build, false)
-	}
+	fn descriptor_heap(&self) -> Option<&dyn Buffer>;
+	fn init_descriptor_heap(&mut self, alloc: &dyn Allocator);
+	fn fini_descriptor_heap(&mut self);
 
-	pub fn new_with_options(
-		app_name: &str,
-		major: u16,
-		minor: u16,
-		patch: u16,
-		build: u16,
-		validation: bool,
-	) -> Self {
-		let dev = B::create_device_with_options(app_name, major, minor, patch, build, validation)
-			.expect("Failed to initialize RHI device");
-		let q_family = dev.main_queue_family();
-		let main_q = Queue::new(q_family);
+	fn create_render_target(&self, desc: RenderTargetBuilder) -> Box<dyn RenderTarget>;
 
-		let mut graphics_q = QueueGroup::new();
-		graphics_q.add_primary(Queue::new(q_family));
+	fn create_surface(&self, window: WindowHandle<'_>, display: DisplayHandle<'_>) -> RhiResult<Box<dyn Surface>>;
+	fn create_swapchain(&self, surface: &dyn Surface, width: u32, height: u32, vsync: bool) -> RhiResult<Box<dyn Swapchain>>;
 
-		Self {
-			inner: Arc::new(dev),
-			main_q,
-			graphics_q,
-			compute_q: QueueGroup::new(),
-			transfer_q: QueueGroup::new(),
-			_marker: PhantomData,
-		}
-	}
+	fn write_texture_descriptor(&self, view: &dyn View2, sampler: &dyn Sampler2) -> u32;
+	fn update_texture_descriptor(&self, id: u32, view: &dyn View2, sampler: &dyn Sampler2);
 
-	pub fn raw(&self) -> &B::Device {
-		&self.inner
-	}
+	fn create_exportable_target(&self, width: u32, height: u32, format: Format) -> RhiResult<Box<dyn ExportableTarget>>;
 
-	pub fn raw_arc(&self) -> &Arc<B::Device> {
-		&self.inner
-	}
-
-	pub fn wait_idle(&self) {
-		let _ = self.inner.wait_idle();
-	}
-
-	pub fn main_q(&self) -> &Queue {
-		&self.main_q
-	}
-
-	pub fn graphics_q(&self) -> &QueueGroup {
-		&self.graphics_q
-	}
-
-	pub fn compute_q(&self) -> &QueueGroup {
-		&self.compute_q
-	}
-
-	pub fn transfer_q(&self) -> &QueueGroup {
-		&self.transfer_q
-	}
-
-	pub fn init_descriptor_heap(&mut self, alloc: &Allocator<B>) {
-		let _ = self.inner.init_descriptor_heap(alloc.raw());
-	}
-
-	pub fn fini_descriptor_heap(&mut self) {
-		self.inner.fini_descriptor_heap();
-	}
-
-	pub fn write_texture_descriptor(&self, view: &ImageView2<B>, sampler: &Sampler2<B>) -> u32 {
-		self
-			.inner
-			.write_texture_descriptor(view.raw(), sampler.raw())
-	}
-
-	pub fn create_image_view(
+	fn import_external_texture(
 		&self,
-		image: &Image2<B>,
-		format: Format,
-	) -> Result<ImageView2<B>, String> {
-		let view = self
-			.inner
-			.create_image_view(image.raw(), format)
-			.map_err(|e| format!("Failed to create image view: {e}"))?;
-		Ok(ImageView2::from_raw(view))
-	}
-
-	pub fn create_sampler(
-		&self,
-		filter: SamplerFilter,
-		address_mode: SamplerAddressMode,
-	) -> Result<Sampler2<B>, String> {
-		let sampler = self
-			.inner
-			.create_sampler(filter, address_mode)
-			.map_err(|e| format!("Failed to create sampler: {e}"))?;
-		Ok(Sampler2::from_raw(sampler))
-	}
-
-	pub fn upload_image_data(
-		&self,
-		alloc: &Allocator<B>,
-		queue: &B::CommandQueue,
-		image: &Image2<B>,
+		handle: ExternalMemoryHandle,
+		allocation_size: u64,
 		width: u32,
 		height: u32,
-		data: &[u8],
-	) -> Result<(), String> {
-		self
-			.inner
-			.upload_image_data(alloc.raw(), queue, image.raw(), width, height, data)
-			.map_err(|e| format!("Failed to upload image data: {e}"))
-	}
-
-	pub fn descriptor_heap(&self) -> Option<Buffer<B>> {
-		self.inner.descriptor_heap().map(Buffer::from_raw)
-	}
-
-	pub fn create_semaphore(&self) -> Result<B::Semaphore, String> {
-		self.inner.create_semaphore().map_err(|e| format!("{e}"))
-	}
-
-	pub fn sampler_heap(&self) -> Option<Buffer<B>> {
-		self.inner.sampler_heap().map(Buffer::from_raw)
-	}
-
-	pub fn create_surface<W: HasWindowHandle + HasDisplayHandle>(
-		&self,
-		window: &W,
-	) -> Result<Surface<B>, String> {
-		let handle = self
-			.inner
-			.create_surface(window)
-			.map_err(|e| format!("Failed to create surface: {e}"))?;
-		Ok(Surface::new(self.inner.clone(), handle))
-	}
+		format: Format,
+		existing_texture_id: Option<u32>,
+	) -> RhiResult<Box<dyn ImportedTexture>>;
 }

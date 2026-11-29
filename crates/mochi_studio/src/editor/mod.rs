@@ -27,22 +27,19 @@ use nimbus::theme::{Monet, RadiusTokens, Theme};
 use nimbus::ui::{Toast, ToastKind, TreeView};
 use nimbus::ext::gizmo::{CameraViewPreset, GizmoMode, GizmoSpace, TransformGizmo};
 
-use crate::projects::{self, LaunchOptions, SceneEntry};
+#[cfg(not(target_os = "android"))]
+use crate::projects;
+use crate::projects::{LaunchOptions, SceneEntry};
 use crate::scene_overlays::ViewportOverlayOptions;
 use crate::viewport_renderer::ViewportController;
 
 use asset_browser::populate_asset_browser;
-use commands::{
-	add_entity_preset, delete_selected_entity, duplicate_selected_entity, redo, save_scene, undo,
-};
+use commands::{add_entity_preset, delete_selected_entity, duplicate_selected_entity, redo, save_scene, undo};
 use console::push_console_log;
 use hierarchy::rebuild_hierarchy;
 use inspector::rebuild_inspector;
-use state::{EditorIds, EditorState, EntityPreset, HistoryStack, OrbitCameraState};
-use viewport::{
-	focus_selected_entity, sync_gizmo_camera, sync_gizmo_from_selection, update_header_and_status,
-	update_viewport_hud,
-};
+use state::{CameraDragMode, EditorIds, EditorState, EntityPreset, HistoryStack, OrbitCameraState};
+use viewport::{focus_selected_entity, sync_gizmo_camera, sync_gizmo_from_selection, update_header_and_status, update_viewport_hud};
 
 
 #[allow(clippy::too_many_arguments)]
@@ -58,11 +55,7 @@ pub fn open_editor(
 ) {
 	let (scene, initial_status) = match SceneAsset::load_file(&entry.scene_path) {
 		Ok(asset) => {
-			let msg = format!(
-				"Yüklendi: {} ({} nesne)",
-				entry.display_path,
-				asset.entities.len()
-			);
+			let msg = format!("Yüklendi: {} ({} nesne)", entry.display_path, asset.entities.len());
 			(asset, msg)
 		}
 		Err(err) => {
@@ -74,11 +67,7 @@ pub fn open_editor(
 		}
 	};
 
-	let initial_selection = if scene.entities.is_empty() {
-		None
-	} else {
-		Some(0)
-	};
+	let initial_selection = if scene.entities.is_empty() { None } else { Some(0) };
 
 	let state = Arc::new(Mutex::new(EditorState {
 		ids: None,
@@ -99,12 +88,7 @@ pub fn open_editor(
 	let methods = build_editor_methods(Arc::clone(&state), tasks.clone(), app_tasks, on_back);
 
 	clear_tree_roots(tree);
-	let qdl_scene = match nimbus::qdl::load_into_tree(
-		include_str!("../../design/editor.qdl"),
-		tree,
-		&theme,
-		&methods,
-	) {
+	let qdl_scene = match nimbus::qdl::load_into_tree(include_str!("../../design/editor.qdl"), tree, &theme, &methods) {
 		Ok(scene) => scene,
 		Err(e) => {
 			eprintln!("[Mochi Studio] editor.qdl yüklenemedi: {e}");
@@ -135,6 +119,32 @@ pub fn open_editor(
 			guard.camera.target,
 		);
 		guard.reload_viewport_scene();
+	}
+
+	{
+		let state_tick = Arc::clone(&state);
+		vp_ctrl.set_tick_callback(move |tree, dt| {
+			let cam_update = {
+				let mut guard = state_tick.lock().unwrap();
+				if guard.camera.step_fly(dt) {
+					let (yaw, pitch, dist, target) = (
+						guard.camera.yaw_deg,
+						guard.camera.pitch_deg,
+						guard.camera.distance,
+						guard.camera.target,
+					);
+					guard.vp_ctrl.update_camera(yaw, pitch, dist, target);
+					true
+				} else {
+					false
+				}
+			};
+			if cam_update {
+				sync_gizmo_camera(tree, &state_tick, false);
+				update_viewport_hud(tree, &state_tick);
+				tree.needs_redraw = true;
+			}
+		});
 	}
 
 	update_header_and_status(tree, &state, Some(initial_status.clone()));
@@ -269,135 +279,127 @@ fn build_editor_methods(
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
 		let app_tasks = app_tasks.clone();
-		methods.register(
-			"OnMenuAction",
-			move |action: String, _menu: String| match action.as_str() {
-				"FileSave" => save_scene(&state, &tasks),
-				"FileBackToHub" => do_back(),
-				"EditUndo" => undo(&state, &tasks),
-				"EditRedo" => redo(&state, &tasks),
-				"EditAddEntity" | "CreateEmpty" => {
-					add_entity_preset(&state, &tasks, EntityPreset::Empty);
-				}
-				"CreateDirLight" => {
-					add_entity_preset(&state, &tasks, EntityPreset::DirectionalLight);
-				}
-				"CreatePointLight" => {
-					add_entity_preset(&state, &tasks, EntityPreset::PointLight);
-				}
-				"CreateSpotLight" => {
-					add_entity_preset(&state, &tasks, EntityPreset::SpotLight);
-				}
-				"CreateCamera" => {
-					add_entity_preset(&state, &tasks, EntityPreset::Camera);
-				}
-				"CreatePhysicsCube" => {
-					add_entity_preset(&state, &tasks, EntityPreset::PhysicsCube);
-				}
-				"EditDuplicateEntity" => duplicate_selected_entity(&state, &tasks),
-				"EditDeleteEntity" => delete_selected_entity(&state, &tasks),
-				"ViewFocusSelected" => {
-					let state_inner = Arc::clone(&state);
-					tasks.push_tree(move |tree| {
-						focus_selected_entity(tree, &state_inner);
-					});
-				}
-				"ViewToggleGrid" => {
-					let enabled = {
-						let mut guard = state.lock().unwrap();
-						guard.overlays.show_grid = !guard.overlays.show_grid;
-						let opts = guard.overlays;
-						guard.vp_ctrl.set_overlays(opts);
-						opts.show_grid
-					};
-					let state_log = Arc::clone(&state);
-					tasks.push_tree(move |tree| {
-						let msg = if enabled { "Izgara açıldı" } else { "Izgara gizlendi" };
-						push_console_log(tree, &state_log, "UI", msg);
-					});
-				}
-				"ViewToggleGizmos" => {
-					let enabled = {
-						let mut guard = state.lock().unwrap();
-						guard.overlays.show_gizmos = !guard.overlays.show_gizmos;
-						let opts = guard.overlays;
-						guard.vp_ctrl.set_overlays(opts);
-						opts.show_gizmos
-					};
-					let state_log = Arc::clone(&state);
-					tasks.push_tree(move |tree| {
-						let msg = if enabled {
-							"Işık & kamera çizimleri açıldı"
-						} else {
-							"Işık & kamera çizimleri gizlendi"
-						};
-						push_console_log(tree, &state_log, "UI", msg);
-					});
-				}
-				"ViewToggleColliders" => {
-					let enabled = {
-						let mut guard = state.lock().unwrap();
-						guard.overlays.show_colliders = !guard.overlays.show_colliders;
-						let opts = guard.overlays;
-						guard.vp_ctrl.set_overlays(opts);
-						opts.show_colliders
-					};
-					let state_log = Arc::clone(&state);
-					tasks.push_tree(move |tree| {
-						let msg = if enabled {
-							"Tüm collider çizimleri açıldı"
-						} else {
-							"Yalnızca seçili collider çiziliyor"
-						};
-						push_console_log(tree, &state_log, "UI", msg);
-					});
-				}
-				"ScenePlay" => do_play(),
-				"ViewThemeDark" | "ViewThemeLight" => {
-					let dark = action == "ViewThemeDark";
-					let monet = Monet::new(
-						Color::from_oklch(0.675, 0.138, 65.0),
-						Color::from_oklch(0.563, 0.038, 65.0),
-						Color::from_oklch(0.517, 0.052, 300.0),
-						dark,
-					);
-					state.lock().unwrap().theme.monet = monet;
-					app_tasks.push_theme(move |theme| {
-						theme.monet = monet;
-					});
-					let state_log = Arc::clone(&state);
-					tasks.push_tree(move |tree| {
-						let label = if dark { "Koyu" } else { "Açık" };
-						push_console_log(
-							tree,
-							&state_log,
-							"UI",
-							&format!("Tema değiştirildi: {label}"),
-						);
-					});
-				}
-				"ViewRadiusCompact" | "ViewRadiusRounded" => {
-					let radius = if action == "ViewRadiusCompact" {
-						RadiusTokens {
-							none: 0.0,
-							xsmall: 2.0,
-							small: 4.0,
-							medium: 6.0,
-							large: 8.0,
-							xlarge: 12.0,
-							full: f32::MAX,
-						}
+		methods.register("OnMenuAction", move |action: String, _menu: String| match action.as_str() {
+			"FileSave" => save_scene(&state, &tasks),
+			"FileBackToHub" => do_back(),
+			"EditUndo" => undo(&state, &tasks),
+			"EditRedo" => redo(&state, &tasks),
+			"EditAddEntity" | "CreateEmpty" => {
+				add_entity_preset(&state, &tasks, EntityPreset::Empty);
+			}
+			"CreateDirLight" => {
+				add_entity_preset(&state, &tasks, EntityPreset::DirectionalLight);
+			}
+			"CreatePointLight" => {
+				add_entity_preset(&state, &tasks, EntityPreset::PointLight);
+			}
+			"CreateSpotLight" => {
+				add_entity_preset(&state, &tasks, EntityPreset::SpotLight);
+			}
+			"CreateCamera" => {
+				add_entity_preset(&state, &tasks, EntityPreset::Camera);
+			}
+			"CreatePhysicsCube" => {
+				add_entity_preset(&state, &tasks, EntityPreset::PhysicsCube);
+			}
+			"EditDuplicateEntity" => duplicate_selected_entity(&state, &tasks),
+			"EditDeleteEntity" => delete_selected_entity(&state, &tasks),
+			"ViewFocusSelected" => {
+				let state_inner = Arc::clone(&state);
+				tasks.push_tree(move |tree| {
+					focus_selected_entity(tree, &state_inner);
+				});
+			}
+			"ViewToggleGrid" => {
+				let enabled = {
+					let mut guard = state.lock().unwrap();
+					guard.overlays.show_grid = !guard.overlays.show_grid;
+					let opts = guard.overlays;
+					guard.vp_ctrl.set_overlays(opts);
+					opts.show_grid
+				};
+				let state_log = Arc::clone(&state);
+				tasks.push_tree(move |tree| {
+					let msg = if enabled { "Izgara açıldı" } else { "Izgara gizlendi" };
+					push_console_log(tree, &state_log, "UI", msg);
+				});
+			}
+			"ViewToggleGizmos" => {
+				let enabled = {
+					let mut guard = state.lock().unwrap();
+					guard.overlays.show_gizmos = !guard.overlays.show_gizmos;
+					let opts = guard.overlays;
+					guard.vp_ctrl.set_overlays(opts);
+					opts.show_gizmos
+				};
+				let state_log = Arc::clone(&state);
+				tasks.push_tree(move |tree| {
+					let msg = if enabled {
+						"Işık & kamera çizimleri açıldı"
 					} else {
-						RadiusTokens::default()
+						"Işık & kamera çizimleri gizlendi"
 					};
-					state.lock().unwrap().theme.radius = radius;
-					app_tasks.push_theme(move |theme| {
-						theme.radius = radius;
-					});
-				}
-				_ => {}
-			},
-		);
+					push_console_log(tree, &state_log, "UI", msg);
+				});
+			}
+			"ViewToggleColliders" => {
+				let enabled = {
+					let mut guard = state.lock().unwrap();
+					guard.overlays.show_colliders = !guard.overlays.show_colliders;
+					let opts = guard.overlays;
+					guard.vp_ctrl.set_overlays(opts);
+					opts.show_colliders
+				};
+				let state_log = Arc::clone(&state);
+				tasks.push_tree(move |tree| {
+					let msg = if enabled {
+						"Tüm collider çizimleri açıldı"
+					} else {
+						"Yalnızca seçili collider çiziliyor"
+					};
+					push_console_log(tree, &state_log, "UI", msg);
+				});
+			}
+			"ScenePlay" => do_play(),
+			"ViewThemeDark" | "ViewThemeLight" => {
+				let dark = action == "ViewThemeDark";
+				let monet = Monet::new(
+					Color::from_oklch(0.675, 0.138, 65.0),
+					Color::from_oklch(0.563, 0.038, 65.0),
+					Color::from_oklch(0.517, 0.052, 300.0),
+					dark,
+				);
+				state.lock().unwrap().theme.monet = monet;
+				app_tasks.push_theme(move |theme| {
+					theme.monet = monet;
+				});
+				let state_log = Arc::clone(&state);
+				tasks.push_tree(move |tree| {
+					let label = if dark { "Koyu" } else { "Açık" };
+					push_console_log(tree, &state_log, "UI", &format!("Tema değiştirildi: {label}"));
+				});
+			}
+			"ViewRadiusCompact" | "ViewRadiusRounded" => {
+				let radius = if action == "ViewRadiusCompact" {
+					RadiusTokens {
+						none: 0.0,
+						xsmall: 2.0,
+						small: 4.0,
+						medium: 6.0,
+						large: 8.0,
+						xlarge: 12.0,
+						full: f32::MAX,
+					}
+				} else {
+					RadiusTokens::default()
+				};
+				state.lock().unwrap().theme.radius = radius;
+				app_tasks.push_theme(move |theme| {
+					theme.radius = radius;
+				});
+			}
+			_ => {}
+		});
 	}
 
 	// Dock pane closed feedback
@@ -476,32 +478,76 @@ fn build_editor_methods(
 	}
 	{
 		let state = Arc::clone(&state);
-		methods.register("ViewportPointerDown", move |x: f32, y: f32| {
-			let mut guard = state.lock().unwrap();
-			guard.camera.dragging = true;
-			guard.camera.last_x = x;
-			guard.camera.last_y = y;
-		});
-	}
-	{
-		let state = Arc::clone(&state);
-		methods.register("ViewportPointerUp", move |_x: f32, _y: f32| {
-			state.lock().unwrap().camera.dragging = false;
+		let tasks = tasks.clone();
+		methods.register("ViewportMouseDown", move |args: &[nimbus::core::PropertyValue]| {
+			let x = args.first().and_then(|v| v.as_f32()).unwrap_or(0.0);
+			let y = args.get(1).and_then(|v| v.as_f32()).unwrap_or(0.0);
+			let button = args.get(2).and_then(|v| v.as_f64()).map(|n| n as i64).unwrap_or(-1);
+			{
+				let mut guard = state.lock().unwrap();
+				guard.camera.drag_mode = match button {
+					2 => {
+						if guard.camera.key_shift {
+							CameraDragMode::Pan
+						} else {
+							CameraDragMode::Orbit
+						}
+					}
+					1 => CameraDragMode::Freelook,
+					0 => {
+						#[cfg(target_os = "android")]
+						{
+							CameraDragMode::Orbit
+						}
+						#[cfg(not(target_os = "android"))]
+						{
+							if guard.camera.key_alt {
+								CameraDragMode::Orbit
+							} else {
+								CameraDragMode::None
+							}
+						}
+					}
+					_ => CameraDragMode::None,
+				};
+				guard.camera.last_x = x;
+				guard.camera.last_y = y;
+			}
+			let state = Arc::clone(&state);
+			tasks.push_tree(move |tree| {
+				update_viewport_hud(tree, &state);
+			});
 		});
 	}
 	{
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
-		methods.register("ViewportPointerMove", move |x: f32, y: f32| {
+		methods.register("ViewportMouseUp", move |_args: &[nimbus::core::PropertyValue]| {
+			state.lock().unwrap().camera.drag_mode = CameraDragMode::None;
+			let state = Arc::clone(&state);
+			tasks.push_tree(move |tree| {
+				update_viewport_hud(tree, &state);
+			});
+		});
+	}
+	{
+		let state = Arc::clone(&state);
+		let tasks = tasks.clone();
+		methods.register("ViewportMouseMove", move |x: f32, y: f32| {
 			let updated = {
 				let mut guard = state.lock().unwrap();
-				if guard.camera.dragging {
+				let mode = guard.camera.drag_mode;
+				if mode != CameraDragMode::None {
 					let dx = x - guard.camera.last_x;
 					let dy = y - guard.camera.last_y;
 					guard.camera.last_x = x;
 					guard.camera.last_y = y;
-					guard.camera.yaw_deg = (guard.camera.yaw_deg + dx * 0.35) % 360.0;
-					guard.camera.pitch_deg = (guard.camera.pitch_deg + dy * 0.35).clamp(-89.0, 89.0);
+					match mode {
+						CameraDragMode::Orbit => guard.camera.orbit(dx, dy),
+						CameraDragMode::Pan => guard.camera.pan(dx, dy),
+						CameraDragMode::Freelook => guard.camera.freelook(dx, dy),
+						CameraDragMode::None => {}
+					}
 					let (yaw, pitch, dist, target) = (
 						guard.camera.yaw_deg,
 						guard.camera.pitch_deg,
@@ -527,20 +573,111 @@ fn build_editor_methods(
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
 		methods.register("ViewportScroll", move |_dx: f32, dy: f32| {
-			{
+			let update_cam = {
 				let mut guard = state.lock().unwrap();
-				guard.camera.distance = (guard.camera.distance - dy * 0.5).clamp(1.0, 200.0);
-				let (yaw, pitch, dist, target) = (
-					guard.camera.yaw_deg,
-					guard.camera.pitch_deg,
-					guard.camera.distance,
-					guard.camera.target,
-				);
-				guard.vp_ctrl.update_camera(yaw, pitch, dist, target);
-			}
+				guard.camera.zoom(dy);
+				if guard.camera.drag_mode != CameraDragMode::Freelook {
+					let (yaw, pitch, dist, target) = (
+						guard.camera.yaw_deg,
+						guard.camera.pitch_deg,
+						guard.camera.distance,
+						guard.camera.target,
+					);
+					guard.vp_ctrl.update_camera(yaw, pitch, dist, target);
+					true
+				} else {
+					false
+				}
+			};
 			let state = Arc::clone(&state);
 			tasks.push_tree(move |tree| {
-				sync_gizmo_camera(tree, &state, false);
+				if update_cam {
+					sync_gizmo_camera(tree, &state, false);
+				}
+				update_viewport_hud(tree, &state);
+			});
+		});
+	}
+	{
+		let state = Arc::clone(&state);
+		let tasks = tasks.clone();
+		methods.register("ViewportKey", move |key: String, pressed: bool| {
+			enum KeyAction {
+				None,
+				Focus,
+				GizmoMode(GizmoMode),
+				RedrawFly,
+			}
+
+			let action = {
+				let mut guard = state.lock().unwrap();
+				let cam = &mut guard.camera;
+				match key.as_str() {
+					"Shift" | "ShiftLeft" | "ShiftRight" => cam.key_shift = pressed,
+					"Alt" | "AltLeft" | "AltRight" => cam.key_alt = pressed,
+					"Control" | "ControlLeft" | "ControlRight" => cam.key_ctrl = pressed,
+					"w" | "W" => cam.key_w = pressed,
+					"a" | "A" => cam.key_a = pressed,
+					"s" | "S" => cam.key_s = pressed,
+					"d" | "D" => cam.key_d = pressed,
+					"q" | "Q" => cam.key_q = pressed,
+					"e" | "E" => cam.key_e = pressed,
+					_ => {}
+				}
+
+				if cam.drag_mode == CameraDragMode::Freelook {
+					if pressed && matches!(key.as_str(), "w" | "W" | "a" | "A" | "s" | "S" | "d" | "D" | "q" | "Q" | "e" | "E") {
+						KeyAction::RedrawFly
+					} else {
+						KeyAction::None
+					}
+				} else if pressed {
+					match key.as_str() {
+						"f" | "F" => KeyAction::Focus,
+						"w" | "W" => KeyAction::GizmoMode(GizmoMode::Translate),
+						"e" | "E" => KeyAction::GizmoMode(GizmoMode::Rotate),
+						"r" | "R" => KeyAction::GizmoMode(GizmoMode::Scale),
+						_ => KeyAction::None,
+					}
+				} else {
+					KeyAction::None
+				}
+			};
+
+			match action {
+				KeyAction::Focus => {
+					let state_inner = Arc::clone(&state);
+					tasks.push_tree(move |tree| {
+						focus_selected_entity(tree, &state_inner);
+					});
+				}
+				KeyAction::GizmoMode(mode) => {
+					let tg_id = state.lock().unwrap().ids.map(|i| i.transform_gizmo);
+					tasks.push_tree(move |tree| {
+						if let Some(id) = tg_id
+							&& let Some(gizmo) = tree.get_widget_mut::<TransformGizmo>(id)
+						{
+							gizmo.mode = mode;
+							tree.needs_redraw = true;
+						}
+					});
+				}
+				KeyAction::RedrawFly => {
+					tasks.push_tree(move |tree| {
+						tree.needs_redraw = true;
+					});
+				}
+				KeyAction::None => {}
+			}
+		});
+	}
+	{
+		let state = Arc::clone(&state);
+		let tasks = tasks.clone();
+		methods.register("ViewportFocusLost", move || {
+			state.lock().unwrap().camera.clear_inputs();
+			let state = Arc::clone(&state);
+			tasks.push_tree(move |tree| {
 				update_viewport_hud(tree, &state);
 			});
 		});
@@ -607,25 +744,13 @@ fn build_editor_methods(
 			let state_inner = Arc::clone(&state);
 			tasks.push_tree(move |tree| {
 				let tg_id = state_inner.lock().unwrap().ids.map(|i| i.transform_gizmo);
-				let Some(new_gtf) = tg_id
-					.and_then(|id| tree.get_widget::<TransformGizmo>(id))
-					.map(|g| g.transform)
-				else {
+				let Some(new_gtf) = tg_id.and_then(|id| tree.get_widget::<TransformGizmo>(id)).map(|g| g.transform) else {
 					return;
 				};
 
 				let new_tf = TransformDesc {
-					translation: [
-						new_gtf.translation.x,
-						new_gtf.translation.y,
-						new_gtf.translation.z,
-					],
-					rotation: [
-						new_gtf.rotation.x,
-						new_gtf.rotation.y,
-						new_gtf.rotation.z,
-						new_gtf.rotation.w,
-					],
+					translation: [new_gtf.translation.x, new_gtf.translation.y, new_gtf.translation.z],
+					rotation: [new_gtf.rotation.x, new_gtf.rotation.y, new_gtf.rotation.z, new_gtf.rotation.w],
 					scale: [new_gtf.scale.x, new_gtf.scale.y, new_gtf.scale.z],
 				};
 

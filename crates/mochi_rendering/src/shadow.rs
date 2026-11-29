@@ -10,12 +10,13 @@
 */
 
 
+use std::sync::Arc;
 use mochi_math::{Mat4x4, Vec3, Vec4};
 
 use crate::frame::MAX_DIRECTIONAL_LIGHTS;
 use mochi_rhi::{
-	self as rhi, Format, ImageUsage, PipelineMeta, SamplerAddressMode, SamplerFilter, Shader,
-	ShaderStage,
+	self as rhi, Format, Image2Builder, ImageUsage, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
+	PushConstantSlot, Sampler2Builder, SamplerAddressMode, SamplerFilter, ShaderBuilder, ShaderStage, View2Builder, VT,
 };
 use mochi_scene::{CameraComponent, TransformComponent};
 
@@ -37,8 +38,8 @@ pub struct ShadowPushConstants {
 }
 
 pub struct CascadeData {
-	pub image: rhi::Image2,
-	pub view: rhi::ImageView2,
+	pub image: Box<dyn rhi::Image2>,
+	pub view: Box<dyn rhi::View2>,
 	pub descriptor_id: u32,
 	pub view_proj: [f32; 16],
 }
@@ -48,8 +49,8 @@ pub struct CascadeSet {
 }
 
 pub struct SpotShadowData {
-	pub image: rhi::Image2,
-	pub view: rhi::ImageView2,
+	pub image: Box<dyn rhi::Image2>,
+	pub view: Box<dyn rhi::View2>,
 	pub descriptor_id: u32,
 	pub view_proj: [f32; 16],
 }
@@ -58,29 +59,31 @@ pub struct ShadowManager {
 	pub cascade_sets: [[Option<CascadeSet>; MAX_DIRECTIONAL_LIGHTS]; 2],
 	pub spot_shadow_sets: [[Option<SpotShadowData>; MAX_SHADOW_CASTING_SPOT_LIGHTS]; 2],
 	pub active_spot_counts: [usize; 2],
-	pub sampler: rhi::Sampler2,
-	pub pipeline: rhi::Pipeline,
-	pub meta: rhi::PipelineMeta,
+	pub sampler: Box<dyn rhi::Sampler2>,
+	pub pipeline: Arc<dyn PipelineGraphics>,
+	pub layout: Arc<dyn PipelineLayout>,
 	pub split_depths: [f32; CASCADE_COUNT],
 }
 
 impl ShadowManager {
-	pub fn new(device: &rhi::Device, _alloc: &rhi::Allocator) -> Result<Self, String> {
-		let sampler = device
-			.create_sampler(SamplerFilter::Linear, SamplerAddressMode::ClampToBorder)
-			.map_err(|e| format!("Failed to create shadow comparison sampler: {e}"))?;
+	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Result<Self, String> {
+		let sampler = Sampler2Builder::new([SamplerAddressMode::ClampToBorder; 3], SamplerFilter::Linear, SamplerFilter::Linear).build(alloc);
 
-		let shadow_vert = Shader::new(device, ShaderStage::Vertex, SHADOW_VERT_SPV, "main");
+		let shadow_vert = ShaderBuilder::new(ShaderStage::Vertex, SHADOW_VERT_SPV, "main")
+			.build(pipemng)
+			.map_err(|e| format!("Failed to create shadow shader: {e}"))?;
 
-		let meta = PipelineMeta::new_raw(
-			ShaderStage::Vertex,
-			std::mem::size_of::<ShadowPushConstants>() as u32,
-		);
+		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
+			stage: ShaderStage::Vertex,
+			types: vec![VT::new(std::mem::size_of::<ShadowPushConstants>() as u64, 4, Format::Undefined, 1)],
+		}])
+		.build(pipemng)
+		.map_err(|e| format!("Failed to create shadow pipeline layout: {e}"))?;
 
-		let pipeline = rhi::GraphicsPipelineBuilder::new(device, &meta)
-			.shader(&shadow_vert)
-			.depth_format(Format::Depth32f)
-			.build();
+		let pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![shadow_vert.as_ref()])
+			.depth(Format::Depth32f, true)
+			.build(pipemng)
+			.map_err(|e| format!("Failed to create shadow pipeline: {e}"))?;
 
 		Ok(Self {
 			cascade_sets: [[None, None, None, None], [None, None, None, None]],
@@ -88,22 +91,20 @@ impl ShadowManager {
 			active_spot_counts: [0, 0],
 			sampler,
 			pipeline,
-			meta,
+			layout,
 			split_depths: CASCADE_SPLITS,
 		})
 	}
 
 	pub fn ensure_cascade_set(
 		&mut self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
 		frame_idx: usize,
 		light_idx: usize,
 	) -> Result<(), String> {
 		if light_idx >= MAX_DIRECTIONAL_LIGHTS {
-			return Err(format!(
-				"Light index {light_idx} exceeds MAX_DIRECTIONAL_LIGHTS"
-			));
+			return Err(format!("Light index {light_idx} exceeds MAX_DIRECTIONAL_LIGHTS"));
 		}
 
 		if self.cascade_sets[frame_idx][light_idx].is_some() {
@@ -113,15 +114,13 @@ impl ShadowManager {
 		let mut cascade_list = Vec::with_capacity(CASCADE_COUNT);
 
 		for _i in 0..CASCADE_COUNT {
-			let image = rhi::Image2::builder(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, Format::Depth32f)
+			let image = Image2Builder::new(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, Format::Depth32f)
 				.usage(ImageUsage::DepthStencilAttachment | ImageUsage::Sampled)
 				.build(alloc);
 
-			let view = device
-				.create_image_view(&image, Format::Depth32f)
-				.map_err(|e| format!("Failed to create cascade depth image view: {e}"))?;
+			let view = View2Builder::new(image.as_ref(), Format::Depth32f).build(alloc);
 
-			let descriptor_id = device.write_texture_descriptor(&view, &self.sampler);
+			let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.sampler.as_ref());
 
 			cascade_list.push(CascadeData {
 				image,
@@ -131,9 +130,7 @@ impl ShadowManager {
 			});
 		}
 
-		let cascades: [CascadeData; CASCADE_COUNT] = cascade_list
-			.try_into()
-			.map_err(|_| "Failed to collect 4 cascades".to_string())?;
+		let cascades: [CascadeData; CASCADE_COUNT] = cascade_list.try_into().map_err(|_| "Failed to collect 4 cascades".to_string())?;
 
 		self.cascade_sets[frame_idx][light_idx] = Some(CascadeSet { cascades });
 		Ok(())
@@ -177,11 +174,7 @@ impl ShadowManager {
 		let cam_forward = cam_rot * Vec3::new(0.0, 0.0, -1.0);
 
 		for c in 0..CASCADE_COUNT {
-			let z_near = if c == 0 {
-				camera.near
-			} else {
-				CASCADE_SPLITS[c - 1]
-			};
+			let z_near = if c == 0 { camera.near } else { CASCADE_SPLITS[c - 1] };
 			let z_far = CASCADE_SPLITS[c].min(camera.far);
 
 			// Frustum slice dimensions at near and far split depths
@@ -217,10 +210,8 @@ impl ShadowManager {
 			let texel_origin_x = shadow_origin.x * half_size;
 			let texel_origin_y = shadow_origin.y * half_size;
 
-			let round_offset_x =
-				(texel_origin_x.round() - texel_origin_x) * (2.0 / SHADOW_MAP_SIZE as f32);
-			let round_offset_y =
-				(texel_origin_y.round() - texel_origin_y) * (2.0 / SHADOW_MAP_SIZE as f32);
+			let round_offset_x = (texel_origin_x.round() - texel_origin_x) * (2.0 / SHADOW_MAP_SIZE as f32);
+			let round_offset_y = (texel_origin_y.round() - texel_origin_y) * (2.0 / SHADOW_MAP_SIZE as f32);
 
 			light_proj.rows[0].w += round_offset_x;
 			light_proj.rows[1].w += round_offset_y;
@@ -230,11 +221,7 @@ impl ShadowManager {
 		}
 	}
 
-	pub fn cascade_view_proj(
-		&self,
-		frame_idx: usize,
-		light_idx: usize,
-	) -> [[f32; 16]; CASCADE_COUNT] {
+	pub fn cascade_view_proj(&self, frame_idx: usize, light_idx: usize) -> [[f32; 16]; CASCADE_COUNT] {
 		if light_idx < MAX_DIRECTIONAL_LIGHTS
 			&& let Some(set) = &self.cascade_sets[frame_idx][light_idx]
 		{
@@ -268,30 +255,26 @@ impl ShadowManager {
 
 	pub fn ensure_spot_shadow_set(
 		&mut self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
 		frame_idx: usize,
 		slot: usize,
 	) -> Result<(), String> {
 		if slot >= MAX_SHADOW_CASTING_SPOT_LIGHTS {
-			return Err(format!(
-				"Spot shadow slot {slot} exceeds MAX_SHADOW_CASTING_SPOT_LIGHTS"
-			));
+			return Err(format!("Spot shadow slot {slot} exceeds MAX_SHADOW_CASTING_SPOT_LIGHTS"));
 		}
 
 		if self.spot_shadow_sets[frame_idx][slot].is_some() {
 			return Ok(());
 		}
 
-		let image = rhi::Image2::builder(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, Format::Depth32f)
+		let image = Image2Builder::new(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, Format::Depth32f)
 			.usage(ImageUsage::DepthStencilAttachment | ImageUsage::Sampled)
 			.build(alloc);
 
-		let view = device
-			.create_image_view(&image, Format::Depth32f)
-			.map_err(|e| format!("Failed to create spot shadow depth image view: {e}"))?;
+		let view = View2Builder::new(image.as_ref(), Format::Depth32f).build(alloc);
 
-		let descriptor_id = device.write_texture_descriptor(&view, &self.sampler);
+		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.sampler.as_ref());
 
 		self.spot_shadow_sets[frame_idx][slot] = Some(SpotShadowData {
 			image,
@@ -404,26 +387,15 @@ mod tests {
 
 		// Verify that in all directions (+/- X, +/- Y, +/- Z), sub-texel phase error is strictly 0
 		for step in -10..=10 {
-			let center =
-				base_center + Vec3::new(step as f32 * 0.03, step as f32 * -0.02, step as f32 * 0.05);
+			let center = base_center + Vec3::new(step as f32 * 0.03, step as f32 * -0.02, step as f32 * 0.05);
 			let vp = valient_vp(center);
 			let clip = vp * p_world;
 			let uv = (clip.x * 0.5 + 0.5, clip.y * 0.5 + 0.5);
 			let tex = (uv.0 * shadow_map_size, uv.1 * shadow_map_size);
 			let frac_x = (tex.0 - tex.0.round()).abs();
 			let frac_y = (tex.1 - tex.1.round()).abs();
-			assert!(
-				frac_x < 1e-4,
-				"Subtexel phase error on X for step {}: {}",
-				step,
-				frac_x
-			);
-			assert!(
-				frac_y < 1e-4,
-				"Subtexel phase error on Y for step {}: {}",
-				step,
-				frac_y
-			);
+			assert!(frac_x < 1e-4, "Subtexel phase error on X for step {}: {}", step, frac_x);
+			assert!(frac_y < 1e-4, "Subtexel phase error on Y for step {}: {}", step, frac_y);
 		}
 	}
 
@@ -444,41 +416,25 @@ mod tests {
 		let p_near = Vec4::new_with(0.0, 5.0 - near_z, 0.0, 1.0);
 		let clip_near = vp * p_near;
 		let z_near_ndc = clip_near.z / clip_near.w;
-		assert!(
-			(z_near_ndc - 0.0).abs() < 1e-3,
-			"Near depth should be ~0.0, got {z_near_ndc}"
-		);
+		assert!((z_near_ndc - 0.0).abs() < 1e-3, "Near depth should be ~0.0, got {z_near_ndc}");
 
 		// 2. Center point at far_z (radius): (0, 5 - 10, 0) -> clip z/w should be near 1.0
 		let p_far = Vec4::new_with(0.0, 5.0 - radius, 0.0, 1.0);
 		let clip_far = vp * p_far;
 		let z_far_ndc = clip_far.z / clip_far.w;
-		assert!(
-			(z_far_ndc - 1.0).abs() < 1e-3,
-			"Far depth should be ~1.0, got {z_far_ndc}"
-		);
+		assert!((z_far_ndc - 1.0).abs() < 1e-3, "Far depth should be ~1.0, got {z_far_ndc}");
 
 		// 3. Center point in middle: UV should be center (0.5, 0.5)
 		let p_mid = Vec4::new_with(0.0, 2.0, 0.0, 1.0);
 		let clip_mid = vp * p_mid;
 		let uv_x = (clip_mid.x / clip_mid.w) * 0.5 + 0.5;
 		let uv_y = (clip_mid.y / clip_mid.w) * 0.5 + 0.5;
-		assert!(
-			(uv_x - 0.5).abs() < 1e-4,
-			"Center point UV X should be 0.5, got {uv_x}"
-		);
-		assert!(
-			(uv_y - 0.5).abs() < 1e-4,
-			"Center point UV Y should be 0.5, got {uv_y}"
-		);
+		assert!((uv_x - 0.5).abs() < 1e-4, "Center point UV X should be 0.5, got {uv_x}");
+		assert!((uv_y - 0.5).abs() < 1e-4, "Center point UV Y should be 0.5, got {uv_y}");
 
 		// 4. Point behind light: w should be negative or <= 0
 		let p_behind = Vec4::new_with(0.0, 10.0, 0.0, 1.0);
 		let clip_behind = vp * p_behind;
-		assert!(
-			clip_behind.w < 0.0,
-			"Point behind light must have w < 0, got {}",
-			clip_behind.w
-		);
+		assert!(clip_behind.w < 0.0, "Point behind light must have w < 0, got {}", clip_behind.w);
 	}
 }

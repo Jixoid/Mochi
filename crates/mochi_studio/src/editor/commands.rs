@@ -40,11 +40,7 @@ pub fn save_scene(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 			Ok(m) => ("Sahne Kaydedildi", m, ToastKind::Success, "OK"),
 			Err(m) => ("Kaydetme Hatası", m, ToastKind::Error, "ERR"),
 		};
-		Toast::builder()
-			.title(title)
-			.message(msg.clone())
-			.kind(kind)
-			.show(tree);
+		Toast::builder().title(title).message(msg.clone()).kind(kind).show(tree);
 		push_console_log(tree, &state, level, &msg);
 		update_header_and_status(tree, &state, Some(msg));
 	});

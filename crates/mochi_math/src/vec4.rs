@@ -47,12 +47,7 @@ impl<T: Number> Vec4<T> {
 	}
 
 	pub const fn new_cast(v: T) -> Self {
-		Self {
-			x: v,
-			y: v,
-			z: v,
-			w: v,
-		}
+		Self { x: v, y: v, z: v, w: v }
 	}
 
 

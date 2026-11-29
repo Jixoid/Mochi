@@ -10,14 +10,16 @@
 */
 
 
-use mochi_rhi::{self as rhi, Format, SamplerAddressMode, SamplerFilter};
+use mochi_rhi::{
+	self as rhi, Format, Image2Builder, Sampler2Builder, SamplerAddressMode, SamplerFilter, TransferTime, UploadImage2Builder, View2Builder,
+};
 use mochi_except::*;
 
 
 pub struct Texture {
-	pub image: rhi::Image2,
-	pub view: rhi::ImageView2,
-	pub sampler: rhi::Sampler2,
+	pub image: Box<dyn rhi::Image2>,
+	pub view: Box<dyn rhi::View2>,
+	pub sampler: Box<dyn rhi::Sampler2>,
 	pub descriptor_id: u32,
 	pub width: u32,
 	pub height: u32,
@@ -27,65 +29,25 @@ pub struct Texture {
 
 pub struct TextureManager {
 	textures: Vec<Texture>,
-	default_sampler: Option<rhi::Sampler2>,
 }
 
 impl TextureManager {
-	pub fn new(device: &rhi::Device, alloc: &rhi::Allocator, cmdmng: &rhi::CommandManager) -> Self {
-		let sampler = device
-			.create_sampler(SamplerFilter::Linear, SamplerAddressMode::Repeat)
-			.expect("Failed to create default texture sampler");
-
-		let mut manager = Self {
-			textures: Vec::new(),
-			default_sampler: Some(sampler),
-		};
+	pub fn new(device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader) -> Self {
+		let mut manager = Self { textures: Vec::new() };
 
 		// Slot 0: Fallback White (Albedo / AO)
-		let white_id = manager.load_raw_rgba8(
-			device,
-			alloc,
-			cmdmng,
-			1,
-			1,
-			Format::RGBA8_SRGB,
-			&[255, 255, 255, 255],
-		);
+		let white_id = manager.load_raw_rgba8(device, alloc, uploader, 1, 1, Format::RGBA8_SRGB, &[255, 255, 255, 255]);
 
 		// Slot 1: Fallback Normal (+Z flat normal map)
-		let normal_id = manager.load_raw_rgba8(
-			device,
-			alloc,
-			cmdmng,
-			1,
-			1,
-			Format::RGBA8_UNORM,
-			&[128, 128, 255, 255],
-		);
+		let normal_id = manager.load_raw_rgba8(device, alloc, uploader, 1, 1, Format::RGBA8_UNORM, &[128, 128, 255, 255]);
 
 		// Slot 2: Fallback Neutral ORM (Occlusion=1.0, Roughness=1.0, Metallic=0.0)
-		let orm_id = manager.load_raw_rgba8(
-			device,
-			alloc,
-			cmdmng,
-			1,
-			1,
-			Format::RGBA8_UNORM,
-			&[255, 255, 0, 255],
-		);
+		let orm_id = manager.load_raw_rgba8(device, alloc, uploader, 1, 1, Format::RGBA8_UNORM, &[255, 255, 0, 255]);
 
 		// Slot 3: Fallback Black (Emissive=0.0)
-		let emissive_id = manager.load_raw_rgba8(
-			device,
-			alloc,
-			cmdmng,
-			1,
-			1,
-			Format::RGBA8_SRGB,
-			&[0, 0, 0, 255],
-		);
+		let emissive_id = manager.load_raw_rgba8(device, alloc, uploader, 1, 1, Format::RGBA8_SRGB, &[0, 0, 0, 255]);
 
-		mochi_disp!(
+		mochi_verb!(
 			"TextureManager initialized with fallback slots: White={white_id}, Normal={normal_id}, ORM={orm_id}, Emissive={emissive_id}"
 		);
 
@@ -95,28 +57,27 @@ impl TextureManager {
 	#[allow(clippy::too_many_arguments)]
 	pub fn load_raw_rgba8(
 		&mut self,
-		device: &rhi::Device,
-		alloc: &rhi::Allocator,
-		cmdmng: &rhi::CommandManager,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
 		width: u32,
 		height: u32,
 		format: Format,
 		data: &[u8],
 	) -> u32 {
-		let image = rhi::Image2::builder(width, height, format)
-			.usage(mochi_rhi::ImageUsage::Sampled | mochi_rhi::ImageUsage::TransferDst)
+		let mut image = Image2Builder::new(width, height, format)
+			.usage(rhi::ImageUsage::Sampled | rhi::ImageUsage::TransferDst)
 			.build(alloc);
 
-		device
-			.upload_image_data(alloc, cmdmng.raw(), &image, width, height, data)
-			.expect("Failed to upload image data to GPU");
+		UploadImage2Builder::new(image.as_mut(), data)
+			.time(TransferTime::Now)
+			.upload(uploader);
 
-		let view = device
-			.create_image_view(&image, format)
-			.expect("Failed to create image view");
+		let view = View2Builder::new(image.as_ref(), format).build(alloc);
 
-		let sampler = self.default_sampler.as_ref().unwrap().clone();
-		let descriptor_id = device.write_texture_descriptor(&view, &sampler);
+		let sampler = Sampler2Builder::new([SamplerAddressMode::Repeat; 3], SamplerFilter::Linear, SamplerFilter::Linear).build(alloc);
+
+		let descriptor_id = device.write_texture_descriptor(view.as_ref(), sampler.as_ref());
 
 		self.textures.push(Texture {
 			image,

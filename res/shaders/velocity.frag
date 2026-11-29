@@ -2,7 +2,7 @@
 #extension GL_EXT_nonuniform_qualifier : enable
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
-#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec2 out_velocity;
@@ -21,11 +21,11 @@ layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
 	mat4 inv_view_proj;
 	vec4 camera_position;
 	vec4 ambient_color;
-	uint64_t cluster_grid_address;
-	uint64_t point_light_index_list_address;
-	uint64_t spot_light_index_list_address;
-	uint64_t point_lights_address;
-	uint64_t spot_lights_address;
+	uvec2 cluster_grid_address;
+	uvec2 point_light_index_list_address;
+	uvec2 spot_light_index_list_address;
+	uvec2 point_lights_address;
+	uvec2 spot_lights_address;
 	vec2 cluster_screen_size;
 	float z_near;
 	float z_far;
@@ -45,7 +45,7 @@ layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
 };
 
 layout(push_constant) uniform VelocityPushConstants {
-	uint64_t scene_addr;
+	uvec2 scene_addr;
 	uint depth_tex_id;
 	uint _pad;
 } pc;

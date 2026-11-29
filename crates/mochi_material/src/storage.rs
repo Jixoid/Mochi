@@ -14,13 +14,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use crate::instance::MaterialInstance;
 use crate::types::PbrMaterialGpuData;
-use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferUsage, TransferTime};
+use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, TransferTime, UploadBufferBuilder};
 
 
 pub struct MaterialStorage {
 	materials: HashMap<u32, (Arc<MaterialInstance>, usize)>,
 	gpu_data: Vec<PbrMaterialGpuData>,
-	gpu_buffer: Option<rhi::Buffer>,
+	gpu_buffer: Option<Box<dyn rhi::Buffer>>,
 	is_dirty: bool,
 }
 
@@ -51,7 +51,7 @@ impl MaterialStorage {
 		self.materials.get(&id).map(|(_, slot)| *slot as u32)
 	}
 
-	pub fn update_gpu(&mut self, device: &rhi::Device, alloc: &rhi::Allocator) {
+	pub fn update_gpu(&mut self, alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader) {
 		// Update data from registered material instances
 		for (mat, slot) in self.materials.values() {
 			let current = mat.to_gpu_data();
@@ -65,36 +65,26 @@ impl MaterialStorage {
 			return;
 		}
 
-		let required_size =
-			(std::mem::size_of::<PbrMaterialGpuData>() * self.gpu_data.len().max(16)) as u64;
+		let required_size = (std::mem::size_of::<PbrMaterialGpuData>() * self.gpu_data.len().max(16)) as u64;
 
-		let needs_realloc = self
-			.gpu_buffer
-			.as_ref()
-			.is_none_or(|b| b.size() < required_size);
+		let needs_realloc = self.gpu_buffer.as_ref().is_none_or(|b| b.size() < required_size);
 
 		if needs_realloc {
-			let new_buffer = rhi::Buffer::new(
-				alloc,
-				required_size,
-				BufferUsage::StorageBuffer | BufferUsage::DeviceAddress,
-				AllocationCreate::Mapped,
-				AllocationLocation::Auto,
-			);
+			let new_buffer = BufferBuilder::new(required_size)
+				.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
+				.create(AllocationCreate::Mapped)
+				.location(AllocationLocation::Auto)
+				.build(alloc);
 			self.gpu_buffer = Some(new_buffer);
 			self.is_dirty = true;
 		}
 
 		if self.is_dirty {
 			if let Some(buffer) = &mut self.gpu_buffer {
-				let uploader = rhi::Uploader::new(device);
-				let bytes = unsafe {
-					std::slice::from_raw_parts(
-						self.gpu_data.as_ptr() as *const u8,
-						std::mem::size_of_val(&self.gpu_data[..]),
-					)
-				};
-				uploader.copy_memory_to_buffer(TransferTime::Now, bytes, buffer);
+				let bytes = unsafe { std::slice::from_raw_parts(self.gpu_data.as_ptr() as *const u8, std::mem::size_of_val(&self.gpu_data[..])) };
+				UploadBufferBuilder::new(buffer.as_mut(), bytes)
+					.time(TransferTime::Now)
+					.upload(uploader);
 			}
 			self.is_dirty = false;
 		}

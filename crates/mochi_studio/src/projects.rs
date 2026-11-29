@@ -14,6 +14,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use mochi_except::{mochi_error, mochi_log};
+
 
 #[derive(Clone, Debug)]
 pub struct LaunchOptions {
@@ -178,22 +180,15 @@ pub fn launch_scene(entry: &SceneEntry, options: &LaunchOptions) {
 	let exe = match std::env::current_exe() {
 		Ok(path) => path,
 		Err(e) => {
-			eprintln!("[Mochi Studio] Çalıştırılabilir dosya bulunamadı: {e}");
+			mochi_error!("Çalıştırılabilir dosya bulunamadı: {e}");
 			return;
 		}
 	};
 
-	println!(
-		"[Mochi Studio] Başlatılıyor: {} ({})",
-		entry.title, entry.display_path
-	);
+	mochi_log!("Başlatılıyor: {} ({})", entry.title, entry.display_path);
 
 	let mut cmd = Command::new(exe);
-	cmd
-		.arg("run")
-		.arg(&entry.project_dir)
-		.arg("--scene")
-		.arg(&entry.scene_path);
+	cmd.arg("run").arg(&entry.project_dir).arg("--scene").arg(&entry.scene_path);
 
 	if options.vsync {
 		cmd.arg("--vsync");
@@ -211,7 +206,7 @@ pub fn launch_scene(entry: &SceneEntry, options: &LaunchOptions) {
 	}
 
 	if let Err(e) = cmd.spawn() {
-		eprintln!("[Mochi Studio] Sahne başlatılamadı: {e}");
+		mochi_error!("Sahne başlatılamadı: {e}");
 	}
 }
 
@@ -220,7 +215,7 @@ pub fn launch_editor(scene_path: &Path) {
 	let exe = match std::env::current_exe() {
 		Ok(path) => path,
 		Err(e) => {
-			eprintln!("[Mochi Studio] Çalıştırılabilir dosya bulunamadı: {e}");
+			mochi_error!("Çalıştırılabilir dosya bulunamadı: {e}");
 			return;
 		}
 	};
@@ -229,7 +224,7 @@ pub fn launch_editor(scene_path: &Path) {
 	cmd.arg("studio").arg("--scene").arg(scene_path);
 
 	if let Err(e) = cmd.spawn() {
-		eprintln!("[Mochi Studio] Editör penceresi başlatılamadı: {e}");
+		mochi_error!("Editör penceresi başlatılamadı: {e}");
 	}
 }
 
@@ -238,7 +233,7 @@ pub fn launch_hub() {
 	let exe = match std::env::current_exe() {
 		Ok(path) => path,
 		Err(e) => {
-			eprintln!("[Mochi Studio] Çalıştırılabilir dosya bulunamadı: {e}");
+			mochi_error!("Çalıştırılabilir dosya bulunamadı: {e}");
 			return;
 		}
 	};
@@ -247,54 +242,159 @@ pub fn launch_hub() {
 	cmd.arg("studio");
 
 	if let Err(e) = cmd.spawn() {
-		eprintln!("[Mochi Studio] Hub penceresi başlatılamadı: {e}");
+		mochi_error!("Hub penceresi başlatılamadı: {e}");
 	}
 }
 
 
-pub fn create_project(
+pub fn init_project(
+	base_dir: &Path,
 	target_path: &str,
 	name: &str,
-	desc: &str,
+	_desc: &str,
 	no_git: bool,
-) -> Result<String, String> {
+	force: bool,
+) -> Result<(String, PathBuf), String> {
+	let trimmed_path = target_path.trim();
+	let path = if trimmed_path.is_empty() {
+		base_dir.to_path_buf()
+	} else {
+		let raw = PathBuf::from(trimmed_path);
+		if raw.is_absolute() { raw } else { base_dir.join(raw) }
+	};
+
+	if !path.exists() {
+		fs::create_dir_all(&path).map_err(|e| format!("Hedef dizin oluşturulamadı ({}): {e}", path.display()))?;
+	}
+	if !path.is_dir() {
+		return Err(format!("Hedef yol bir dizin değil: {}", path.display()));
+	}
+
+	let is_not_empty = fs::read_dir(&path)
+		.map_err(|e| format!("Hedef dizin okunamadı: {e}"))?
+		.next()
+		.is_some();
+	if is_not_empty && !force {
+		return Err("Hedef dizin boş değil.".to_string());
+	}
+
+	let trimmed_name = name.trim();
+	let proj_name = if trimmed_name.is_empty() {
+		path
+			.canonicalize()
+			.ok()
+			.and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+			.unwrap_or_else(|| "MyGame".to_string())
+	} else {
+		trimmed_name.to_string()
+	};
+
+	// 1. Write mochi.ron
+	let mochi_conf = format!(
+		r#"ProjectConfig(
+	name: "{proj_name}",
+	version: "0.1.0",
+	window: WindowConfig(
+		title: "{proj_name}",
+		width: 1280,
+		height: 720,
+		vsync: true,
+	),
+	rendering: RenderingConfig(
+		clear_color: (0.1, 0.15, 0.25, 1.0),
+	),
+	scene: SceneConfig(
+		start_scene: "scenes/main.mscene.ron",
+	),
+)
+"#
+	);
+	fs::write(path.join("mochi.ron"), mochi_conf).map_err(|e| format!("mochi.ron yazılamadı: {e}"))?;
+
+	// 2. Create scenes/ directory with minimal template scene
+	let scenes_dir = path.join("scenes");
+	fs::create_dir_all(&scenes_dir).map_err(|e| format!("scenes dizini oluşturulamadı: {e}"))?;
+
+	let main_scene = r#"SceneAsset(
+	name: "MainScene",
+	entities: [
+		EntityDesc(
+			name: Some("MainCamera"),
+			transform: Some(TransformDesc(
+				translation: (0.0, 1.5, 4.0),
+			)),
+			camera: Some(CameraDesc(
+				fov_deg: 60.0,
+				near: 0.1,
+				far: 1000.0,
+				is_active: true,
+				clear_color: (0.04, 0.05, 0.08, 1.0),
+			)),
+			script: Some(ScriptDesc(
+				path: "scripts/main.qw",
+				is_active: true,
+			)),
+		),
+		EntityDesc(
+			name: Some("DirectionalLight"),
+			transform: Some(TransformDesc(
+				translation: (0.0, 10.0, 0.0),
+			)),
+			directional_light: Some(DirectionalLightDesc(
+				color: (1.0, 0.95, 0.9),
+				intensity: 1.0,
+				direction: (0.5, -1.0, 0.3),
+				cast_shadows: true,
+			)),
+		),
+	],
+)
+"#;
+	fs::write(scenes_dir.join("main.mscene.ron"), main_scene).map_err(|e| format!("main.mscene.ron yazılamadı: {e}"))?;
+
+	// 3. Create scripts/ directory with main.qw
+	let scripts_dir = path.join("scripts");
+	fs::create_dir_all(&scripts_dir).map_err(|e| format!("scripts dizini oluşturulamadı: {e}"))?;
+
+	let main_qw = r#"use mochi::*;
+
+![C, export]
+pub fun on_start(entity: u64) {
+	// Called once when entity is initialized
+}
+
+![C, export]
+pub fun on_update(entity: u64, dt: f32) {
+	// Called every frame
+}
+"#;
+	fs::write(scripts_dir.join("main.qw"), main_qw).map_err(|e| format!("main.qw yazılamadı: {e}"))?;
+
+	// 4. Git init (silently skipped if git is not installed)
+	if !no_git {
+		let _ = fs::write(path.join(".gitignore"), "/target\n*.so\n");
+		match Command::new("git").arg("-C").arg(&path).args(["init", "-q"]).status() {
+			Ok(status) if !status.success() => {
+				return Err("git deposu başlatılamadı.".to_string());
+			}
+			Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+			Err(e) => return Err(format!("git başlatılamadı: {e}")),
+			Ok(_) => {}
+		}
+	}
+
+	Ok((proj_name, path))
+}
+
+
+pub fn create_project(base_dir: &Path, target_path: &str, name: &str, desc: &str, no_git: bool) -> Result<String, String> {
 	let trimmed_path = target_path.trim();
 	if trimmed_path.is_empty() {
 		return Err("Hedef dizin boş olamaz.".to_string());
 	}
 
-	let exe =
-		std::env::current_exe().map_err(|e| format!("Çalıştırılabilir dosya bulunamadı: {e}"))?;
-	let mut cmd = Command::new(exe);
-	cmd.arg("init").arg(trimmed_path);
-
-	if !name.trim().is_empty() {
-		cmd.arg("--name").arg(name.trim());
-	}
-	if !desc.trim().is_empty() {
-		cmd.arg("--desc").arg(desc.trim());
-	}
-	if no_git {
-		cmd.arg("--no-git");
-	}
-
-	let output = cmd
-		.output()
-		.map_err(|e| format!("'mochi init' çalıştırılamadı: {e}"))?;
-
-	if output.status.success() {
-		Ok(format!("Proje oluşturuldu: {trimmed_path}"))
-	} else {
-		let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-		if stderr.is_empty() {
-			Err(format!(
-				"Proje oluşturulamadı (kod: {:?})",
-				output.status.code()
-			))
-		} else {
-			Err(stderr)
-		}
-	}
+	let (_, created_path) = init_project(base_dir, trimmed_path, name, desc, no_git, false)?;
+	Ok(format!("Proje oluşturuldu: {}", created_path.display()))
 }
 
 
@@ -308,10 +408,30 @@ mod tests {
 		let workspace_root = manifest_dir.parent().unwrap().parent().unwrap();
 		let scenes = discover_scenes(workspace_root);
 		assert!(
-			scenes
-				.iter()
-				.any(|s| s.display_path.ends_with("physics_cubes.mscene.ron")),
+			scenes.iter().any(|s| s.display_path.ends_with("physics_cubes.mscene.ron")),
 			"Expected to discover physics_cubes.mscene.ron, found: {scenes:?}"
 		);
+	}
+
+	#[test]
+	fn test_create_project_in_process() {
+		let unique = format!(
+			"mochi_studio_proj_test_{}_{}",
+			std::process::id(),
+			std::time::SystemTime::now()
+				.duration_since(std::time::UNIX_EPOCH)
+				.unwrap()
+				.as_nanos()
+		);
+		let base = std::env::temp_dir().join(unique);
+		fs::create_dir_all(&base).unwrap();
+
+		let res = create_project(&base, "my_game", "MyGame", "", true);
+		assert!(res.is_ok(), "Expected create_project to succeed, got: {res:?}");
+		assert!(base.join("my_game/mochi.ron").is_file());
+		assert!(base.join("my_game/scenes/main.mscene.ron").is_file());
+		assert!(base.join("my_game/scripts/main.qw").is_file());
+
+		let _ = fs::remove_dir_all(&base);
 	}
 }
