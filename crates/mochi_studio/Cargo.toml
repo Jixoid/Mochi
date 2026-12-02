@@ -4,15 +4,32 @@ version = "0.1.0"
 edition = "2024"
 license.workspace = true
 
+[lib]
+name = "mochi_studio"
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "5219f945e6042bb93fd8ff249851e2a44cd53fc8" }
-mochi_asset = { path = "../mochi_asset" }
-mochi_core = { path = "../mochi_core" }
-mochi_except = { path = "../mochi_except" }
-mochi_math = { path = "../mochi_math" }
-mochi_rendering = { path = "../mochi_rendering" }
-mochi_rhi = { path = "../mochi_rhi" }
-mochi_scene = { path = "../mochi_scene" }
+ron = "0.8"
+mochi = { path = "../.." }
+mochi_cli = { path = "../mochi_cli" }
+mochi_files = { path = "../mochi_files", features = ["raw"] }
+mochi_rhi_vk = { path = "../mochi_rhi_vk" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "0.30", features = ["android-native-activity"] }
+
+[package.metadata.android]
+package = "org.qaos.mochi.studio"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 29
+target_sdk_version = 36
+
+[package.metadata.android.application]
+label = "Mochi Studio"
+
+[[package.metadata.android.uses_feature]]
+name = "android.hardware.vulkan.version"
+required = true

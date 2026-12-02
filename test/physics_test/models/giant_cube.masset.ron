@@ -1,0 +1,12 @@
+RawAsset(
+	name: "GiantCube",
+	source: Primitive(Box(size: (1.2, 1.2, 1.2))),
+	materials: [
+		RawMaterial(
+			name: "GiantCubeMaterial",
+			base_color: (0.90, 0.14, 0.18, 1.0),
+			roughness: 0.25,
+			metallic: 0.35,
+		),
+	],
+)

@@ -20,7 +20,7 @@ pub mod viewport;
 
 use std::sync::{Arc, Mutex};
 
-use mochi_asset::{SceneAsset, TransformDesc};
+use mochi_files::mscene_raw::{RawScene, RawTransform};
 use nimbus::core::{MethodTable, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{Monet, RadiusTokens, Theme};
@@ -53,15 +53,18 @@ pub fn open_editor(
 	app_tasks: TaskQueue,
 	on_back: Arc<dyn Fn() + Send + Sync>,
 ) {
-	let (scene, initial_status) = match SceneAsset::load_file(&entry.scene_path) {
+	let (scene, initial_status) = match std::fs::read_to_string(&entry.scene_path)
+		.map_err(|e| format!("{e}"))
+		.and_then(|s| ron::from_str::<RawScene>(&s).map_err(|e| format!("{e}")))
+	{
 		Ok(asset) => {
 			let msg = format!("Yüklendi: {} ({} nesne)", entry.display_path, asset.entities.len());
 			(asset, msg)
 		}
 		Err(err) => {
-			let fallback = SceneAsset {
+			let fallback = RawScene {
 				name: entry.title.clone(),
-				entities: Vec::new(),
+				..Default::default()
 			};
 			(fallback, format!("Sahne yükleme hatası: {err}"))
 		}
@@ -748,7 +751,7 @@ fn build_editor_methods(
 					return;
 				};
 
-				let new_tf = TransformDesc {
+				let new_tf = RawTransform {
 					translation: [new_gtf.translation.x, new_gtf.translation.y, new_gtf.translation.z],
 					rotation: [new_gtf.rotation.x, new_gtf.rotation.y, new_gtf.rotation.z, new_gtf.rotation.w],
 					scale: [new_gtf.scale.x, new_gtf.scale.y, new_gtf.scale.z],
@@ -758,7 +761,7 @@ fn build_editor_methods(
 					let mut guard = state_inner.lock().unwrap();
 					if let Some(idx) = guard.selected_index {
 						if let Some(entity) = guard.scene.entities.get_mut(idx) {
-							entity.transform = Some(new_tf.clone());
+							entity.transform = new_tf.clone();
 							guard.dirty = true;
 						}
 						guard.vp_ctrl.update_transform(idx, new_tf);

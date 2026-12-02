@@ -7,9 +7,6 @@ ProjectConfig(
 		height: 720,
 		vsync: true,
 	),
-	rendering: RenderingConfig(
-		clear_color: (0.04, 0.05, 0.08, 1.0),
-	),
 	scene: SceneConfig(
 		start_scene: "scenes/physics_cubes.mscene.ron",
 	),

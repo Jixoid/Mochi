@@ -10,7 +10,26 @@
 */
 
 
+use bitflags::bitflags;
 use mochi_math::{Quat, Vec3};
+
+
+bitflags! {
+	#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default)]
+	pub struct LockAxis: u8 {
+		const TranslationX = 1 << 0;
+		const TranslationY = 1 << 1;
+		const TranslationZ = 1 << 2;
+		const RotationX    = 1 << 3;
+		const RotationY    = 1 << 4;
+		const RotationZ    = 1 << 5;
+	}
+}
+
+impl LockAxis {
+	pub const ALL_TRANSLATION: Self = Self::TranslationX.union(Self::TranslationY).union(Self::TranslationZ);
+	pub const ALL_ROTATION: Self = Self::RotationX.union(Self::RotationY).union(Self::RotationZ);
+}
 
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -52,6 +71,7 @@ pub struct BodyDef {
 	pub gravity_scale: f32,
 	pub can_sleep: bool,
 	pub use_ccd: bool,
+	pub lock_axes: LockAxis,
 	pub position: Vec3<f32>,
 	pub rotation: Quat<f32>,
 	pub linear_velocity: Vec3<f32>,
@@ -69,6 +89,7 @@ impl Default for BodyDef {
 			gravity_scale: 1.0,
 			can_sleep: true,
 			use_ccd: false,
+			lock_axes: LockAxis::empty(),
 			position: Vec3::ZERO,
 			rotation: Quat::IDENTITY,
 			linear_velocity: Vec3::ZERO,
@@ -120,6 +141,11 @@ impl BodyDef {
 
 	pub fn with_ccd(mut self, use_ccd: bool) -> Self {
 		self.use_ccd = use_ccd;
+		self
+	}
+
+	pub fn with_lock_axes(mut self, lock_axes: LockAxis) -> Self {
+		self.lock_axes = lock_axes;
 		self
 	}
 }

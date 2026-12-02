@@ -1,4 +1,0 @@
-ModelAsset(
-	name: "DamagedHelmet",
-	source: Some("damaged_helmet.glb"),
-)

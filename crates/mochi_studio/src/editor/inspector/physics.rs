@@ -12,7 +12,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use mochi_asset::EntityDesc;
+use mochi_files::mscene::{BodyType, ColliderShape, JointKind};
+use mochi_files::mscene_raw::{RawComponent, RawEntity};
 use nimbus::core::{ObjectID, TaskQueue, UiTree};
 
 use super::super::state::EditorState;
@@ -25,15 +26,31 @@ use super::fields::{
 pub fn build_physics_sections(
 	tree: &mut UiTree,
 	parent: ObjectID,
-	entity: &EntityDesc,
+	entity: &RawEntity,
 	state: &Arc<Mutex<EditorState>>,
 	tasks: &TaskQueue,
 ) {
-	if let Some(rb) = &entity.rigid_body {
+	if let Some((body_type, mass, linear_damping, angular_damping, gravity_scale, use_ccd)) =
+		entity.components.iter().find_map(|c| match *c {
+			RawComponent::RigidBody {
+				body_type,
+				mass,
+				linear_damping,
+				angular_damping,
+				gravity_scale,
+				use_ccd,
+			} => Some((body_type, mass, linear_damping, angular_damping, gravity_scale, use_ccd)),
+			_ => None,
+		})
+	{
 		let sec = insert_section(tree, parent, "RigidBody (Fizik)", true);
 
-		let body_types = ["dynamic", "static", "kinematic"];
-		let selected_bt = body_types.iter().position(|t| t.eq_ignore_ascii_case(&rb.body_type)).unwrap_or(0);
+		let body_types = ["Dynamic", "Static", "Kinematic"];
+		let selected_bt = match body_type {
+			BodyType::Dynamic => 0,
+			BodyType::Static => 1,
+			BodyType::Kinematic => 2,
+		};
 		insert_combo_field(
 			tree,
 			sec,
@@ -44,8 +61,15 @@ pub fn build_physics_sections(
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, label| {
-				if let Some(r) = &mut e.rigid_body {
-					r.body_type = label;
+				let bt = match label.to_lowercase().as_str() {
+					"static" => BodyType::Static,
+					"kinematic" => BodyType::Kinematic,
+					_ => BodyType::Dynamic,
+				};
+				for c in &mut e.components {
+					if let RawComponent::RigidBody { body_type, .. } = c {
+						*body_type = bt;
+					}
 				}
 			},
 		);
@@ -54,7 +78,7 @@ pub fn build_physics_sections(
 			tree,
 			sec,
 			"Kütle",
-			rb.mass,
+			mass,
 			0.0,
 			10_000.0,
 			0.5,
@@ -62,8 +86,10 @@ pub fn build_physics_sections(
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, val| {
-				if let Some(r) = &mut e.rigid_body {
-					r.mass = val.max(0.0);
+				for c in &mut e.components {
+					if let RawComponent::RigidBody { mass, .. } = c {
+						*mass = val.max(0.0);
+					}
 				}
 			},
 		);
@@ -72,7 +98,7 @@ pub fn build_physics_sections(
 			tree,
 			sec,
 			"Linear Damping",
-			rb.linear_damping,
+			linear_damping,
 			0.0,
 			10.0,
 			0.02,
@@ -80,8 +106,10 @@ pub fn build_physics_sections(
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, val| {
-				if let Some(r) = &mut e.rigid_body {
-					r.linear_damping = val.max(0.0);
+				for c in &mut e.components {
+					if let RawComponent::RigidBody { linear_damping, .. } = c {
+						*linear_damping = val.max(0.0);
+					}
 				}
 			},
 		);
@@ -90,7 +118,7 @@ pub fn build_physics_sections(
 			tree,
 			sec,
 			"Angular Damping",
-			rb.angular_damping,
+			angular_damping,
 			0.0,
 			10.0,
 			0.02,
@@ -98,8 +126,10 @@ pub fn build_physics_sections(
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, val| {
-				if let Some(r) = &mut e.rigid_body {
-					r.angular_damping = val.max(0.0);
+				for c in &mut e.components {
+					if let RawComponent::RigidBody { angular_damping, .. } = c {
+						*angular_damping = val.max(0.0);
+					}
 				}
 			},
 		);
@@ -108,7 +138,7 @@ pub fn build_physics_sections(
 			tree,
 			sec,
 			"Yerçekimi Çarpanı",
-			rb.gravity_scale,
+			gravity_scale,
 			-10.0,
 			10.0,
 			0.1,
@@ -116,8 +146,10 @@ pub fn build_physics_sections(
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, val| {
-				if let Some(r) = &mut e.rigid_body {
-					r.gravity_scale = val;
+				for c in &mut e.components {
+					if let RawComponent::RigidBody { gravity_scale, .. } = c {
+						*gravity_scale = val;
+					}
 				}
 			},
 		);
@@ -126,26 +158,40 @@ pub fn build_physics_sections(
 			tree,
 			sec,
 			"Sürekli Çarpışma (CCD)",
-			rb.use_ccd,
+			use_ccd,
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, checked| {
-				if let Some(r) = &mut e.rigid_body {
-					r.use_ccd = checked;
+				for c in &mut e.components {
+					if let RawComponent::RigidBody { use_ccd, .. } = c {
+						*use_ccd = checked;
+					}
 				}
 			},
 		);
 
 		insert_remove_component_button(tree, sec, "RigidBody", false, Arc::clone(state), tasks.clone(), |e| {
-			e.rigid_body = None
+			e.components.retain(|c| !matches!(c, RawComponent::RigidBody { .. }));
 		});
 	}
 
-	if let Some(col) = &entity.collider {
+	if let Some((shape, friction, restitution)) = entity.components.iter().find_map(|c| match *c {
+		RawComponent::Collider {
+			shape,
+			friction,
+			restitution,
+			..
+		} => Some((shape, friction, restitution)),
+		_ => None,
+	}) {
 		let sec = insert_section(tree, parent, "Collider", true);
 
-		let shapes = ["box", "sphere", "capsule"];
-		let selected_sh = shapes.iter().position(|s| s.eq_ignore_ascii_case(&col.shape)).unwrap_or(0);
+		let shapes = ["Box", "Sphere", "Capsule"];
+		let selected_sh = match shape {
+			ColliderShape::Box { .. } => 0,
+			ColliderShape::Sphere { .. } => 1,
+			ColliderShape::Capsule { .. } => 2,
+		};
 		insert_combo_field(
 			tree,
 			sec,
@@ -156,19 +202,31 @@ pub fn build_physics_sections(
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, label| {
-				if let Some(c) = &mut e.collider {
-					c.shape = label;
+				let next = match label.to_lowercase().as_str() {
+					"sphere" => ColliderShape::Sphere { radius: 0.5 },
+					"capsule" => ColliderShape::Capsule {
+						radius: 0.5,
+						height: 1.0,
+					},
+					_ => ColliderShape::Box {
+						half_extents: [0.5, 0.5, 0.5],
+					},
+				};
+				for c in &mut e.components {
+					if let RawComponent::Collider { shape, .. } = c {
+						*shape = next;
+					}
 				}
 			},
 		);
 
-		match col.shape.to_lowercase().as_str() {
-			"sphere" => {
+		match shape {
+			ColliderShape::Sphere { radius } => {
 				insert_float_field(
 					tree,
 					sec,
 					"Yarıçap",
-					col.radius.unwrap_or(0.5),
+					radius,
 					0.01,
 					1000.0,
 					0.05,
@@ -176,18 +234,24 @@ pub fn build_physics_sections(
 					Arc::clone(state),
 					tasks.clone(),
 					|e, _idx, _vp, val| {
-						if let Some(c) = &mut e.collider {
-							c.radius = Some(val.max(0.01));
+						for c in &mut e.components {
+							if let RawComponent::Collider {
+								shape: ColliderShape::Sphere { radius },
+								..
+							} = c
+							{
+								*radius = val.max(0.01);
+							}
 						}
 					},
 				);
 			}
-			"capsule" => {
+			ColliderShape::Capsule { radius, height } => {
 				insert_float_field(
 					tree,
 					sec,
 					"Yarıçap",
-					col.radius.unwrap_or(0.5),
+					radius,
 					0.01,
 					1000.0,
 					0.05,
@@ -195,8 +259,14 @@ pub fn build_physics_sections(
 					Arc::clone(state),
 					tasks.clone(),
 					|e, _idx, _vp, val| {
-						if let Some(c) = &mut e.collider {
-							c.radius = Some(val.max(0.01));
+						for c in &mut e.components {
+							if let RawComponent::Collider {
+								shape: ColliderShape::Capsule { radius, .. },
+								..
+							} = c
+							{
+								*radius = val.max(0.01);
+							}
 						}
 					},
 				);
@@ -204,7 +274,7 @@ pub fn build_physics_sections(
 					tree,
 					sec,
 					"Yükseklik",
-					col.height.unwrap_or(1.0),
+					height,
 					0.01,
 					1000.0,
 					0.05,
@@ -212,18 +282,24 @@ pub fn build_physics_sections(
 					Arc::clone(state),
 					tasks.clone(),
 					|e, _idx, _vp, val| {
-						if let Some(c) = &mut e.collider {
-							c.height = Some(val.max(0.01));
+						for c in &mut e.components {
+							if let RawComponent::Collider {
+								shape: ColliderShape::Capsule { height, .. },
+								..
+							} = c
+							{
+								*height = val.max(0.01);
+							}
 						}
 					},
 				);
 			}
-			_ => {
+			ColliderShape::Box { half_extents } => {
 				insert_vec3_field(
 					tree,
 					sec,
 					"Yarı Boyutlar (Half Extents)",
-					col.half_extents.unwrap_or([0.5, 0.5, 0.5]),
+					half_extents,
 					[0.5, 0.5, 0.5],
 					0.05,
 					Some(0.01),
@@ -232,8 +308,14 @@ pub fn build_physics_sections(
 					Arc::clone(state),
 					tasks.clone(),
 					|e, _idx, _vp, val| {
-						if let Some(c) = &mut e.collider {
-							c.half_extents = Some([val[0].max(0.01), val[1].max(0.01), val[2].max(0.01)]);
+						for c in &mut e.components {
+							if let RawComponent::Collider {
+								shape: ColliderShape::Box { half_extents },
+								..
+							} = c
+							{
+								*half_extents = [val[0].max(0.01), val[1].max(0.01), val[2].max(0.01)];
+							}
 						}
 					},
 				);
@@ -244,7 +326,7 @@ pub fn build_physics_sections(
 			tree,
 			sec,
 			"Sürtünme",
-			col.friction,
+			friction,
 			0.0,
 			2.0,
 			0.05,
@@ -252,8 +334,10 @@ pub fn build_physics_sections(
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, val| {
-				if let Some(c) = &mut e.collider {
-					c.friction = val.clamp(0.0, 2.0);
+				for c in &mut e.components {
+					if let RawComponent::Collider { friction, .. } = c {
+						*friction = val.clamp(0.0, 2.0);
+					}
 				}
 			},
 		);
@@ -262,7 +346,7 @@ pub fn build_physics_sections(
 			tree,
 			sec,
 			"Sekme (Restitution)",
-			col.restitution,
+			restitution,
 			0.0,
 			1.0,
 			0.05,
@@ -270,30 +354,60 @@ pub fn build_physics_sections(
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, val| {
-				if let Some(c) = &mut e.collider {
-					c.restitution = val.clamp(0.0, 1.0);
+				for c in &mut e.components {
+					if let RawComponent::Collider { restitution, .. } = c {
+						*restitution = val.clamp(0.0, 1.0);
+					}
 				}
 			},
 		);
 
 		insert_remove_component_button(tree, sec, "Collider", false, Arc::clone(state), tasks.clone(), |e| {
-			e.collider = None
+			e.components.retain(|c| !matches!(c, RawComponent::Collider { .. }));
 		});
 	}
 
-	if let Some(sj) = &entity.spring_joint {
+	if let Some((target_entity, local_anchor_a, local_anchor_b, rest_length, stiffness, damping)) =
+		entity.components.iter().find_map(|c| match c {
+			RawComponent::Joint {
+				target_entity,
+				local_anchor_a,
+				local_anchor_b,
+				kind: JointKind::Spring {
+					rest_length,
+					stiffness,
+					damping,
+				},
+			} => Some((
+				target_entity.clone(),
+				*local_anchor_a,
+				*local_anchor_b,
+				*rest_length,
+				*stiffness,
+				*damping,
+			)),
+			_ => None,
+		})
+	{
 		let sec = insert_section(tree, parent, "Spring Joint", true);
 
 		insert_edit_field(
 			tree,
 			sec,
 			"Hedef Entity",
-			sj.target_entity.clone(),
+			target_entity,
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, val| {
-				if let Some(j) = &mut e.spring_joint {
-					j.target_entity = val;
+				for c in &mut e.components {
+					if let RawComponent::Joint {
+						target_entity,
+						kind: JointKind::Spring { .. },
+						..
+					} = c
+					{
+						*target_entity = val.clone();
+					}
 				}
 			},
 		);
@@ -302,7 +416,7 @@ pub fn build_physics_sections(
 			tree,
 			sec,
 			"Local Anchor A",
-			sj.local_anchor_a,
+			local_anchor_a,
 			[0.0, 0.0, 0.0],
 			0.05,
 			None,
@@ -311,8 +425,15 @@ pub fn build_physics_sections(
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, val| {
-				if let Some(j) = &mut e.spring_joint {
-					j.local_anchor_a = val;
+				for c in &mut e.components {
+					if let RawComponent::Joint {
+						local_anchor_a,
+						kind: JointKind::Spring { .. },
+						..
+					} = c
+					{
+						*local_anchor_a = val;
+					}
 				}
 			},
 		);
@@ -321,7 +442,7 @@ pub fn build_physics_sections(
 			tree,
 			sec,
 			"Local Anchor B",
-			sj.local_anchor_b,
+			local_anchor_b,
 			[0.0, 0.0, 0.0],
 			0.05,
 			None,
@@ -330,8 +451,15 @@ pub fn build_physics_sections(
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, val| {
-				if let Some(j) = &mut e.spring_joint {
-					j.local_anchor_b = val;
+				for c in &mut e.components {
+					if let RawComponent::Joint {
+						local_anchor_b,
+						kind: JointKind::Spring { .. },
+						..
+					} = c
+					{
+						*local_anchor_b = val;
+					}
 				}
 			},
 		);
@@ -340,7 +468,7 @@ pub fn build_physics_sections(
 			tree,
 			sec,
 			"Dinlenme Uzunluğu",
-			sj.rest_length,
+			rest_length,
 			0.0,
 			1000.0,
 			0.1,
@@ -348,8 +476,14 @@ pub fn build_physics_sections(
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, val| {
-				if let Some(j) = &mut e.spring_joint {
-					j.rest_length = val.max(0.0);
+				for c in &mut e.components {
+					if let RawComponent::Joint {
+						kind: JointKind::Spring { rest_length, .. },
+						..
+					} = c
+					{
+						*rest_length = val.max(0.0);
+					}
 				}
 			},
 		);
@@ -358,7 +492,7 @@ pub fn build_physics_sections(
 			tree,
 			sec,
 			"Sertlik (Stiffness)",
-			sj.stiffness,
+			stiffness,
 			0.0,
 			100_000.0,
 			5.0,
@@ -366,8 +500,14 @@ pub fn build_physics_sections(
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, val| {
-				if let Some(j) = &mut e.spring_joint {
-					j.stiffness = val.max(0.0);
+				for c in &mut e.components {
+					if let RawComponent::Joint {
+						kind: JointKind::Spring { stiffness, .. },
+						..
+					} = c
+					{
+						*stiffness = val.max(0.0);
+					}
 				}
 			},
 		);
@@ -376,7 +516,7 @@ pub fn build_physics_sections(
 			tree,
 			sec,
 			"Sönümleme (Damping)",
-			sj.damping,
+			damping,
 			0.0,
 			10_000.0,
 			0.5,
@@ -384,14 +524,21 @@ pub fn build_physics_sections(
 			Arc::clone(state),
 			tasks.clone(),
 			|e, _idx, _vp, val| {
-				if let Some(j) = &mut e.spring_joint {
-					j.damping = val.max(0.0);
+				for c in &mut e.components {
+					if let RawComponent::Joint {
+						kind: JointKind::Spring { damping, .. },
+						..
+					} = c
+					{
+						*damping = val.max(0.0);
+					}
 				}
 			},
 		);
 
 		insert_remove_component_button(tree, sec, "Spring Joint", false, Arc::clone(state), tasks.clone(), |e| {
-			e.spring_joint = None
+			e.components
+				.retain(|c| !matches!(c, RawComponent::Joint { kind: JointKind::Spring { .. }, .. }));
 		});
 	}
 }

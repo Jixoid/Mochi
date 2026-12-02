@@ -10,51 +10,22 @@
 */
 
 
-use crate::data::AudioData;
-use crate::error::AhiResult;
-use crate::traits::{AhiBackend, AhiDevice};
+use crate::{AsAny, AudioCallback, error::AhiResult};
 
 
-/// Safe generic audio device wrapper parameterized by an AHI backend
-pub struct Device<B: AhiBackend> {
-	inner: B::Device,
+pub trait Device: AsAny + Send + Sync {
+	fn start(&mut self) -> bool;
+	fn stop(&mut self);
+	fn is_playing(&self) -> bool;
+
+	fn set_callback(&mut self, callback: AudioCallback);
+
+	fn sample_rate(&self) -> u32;
+	fn channels(&self) -> u16;
 }
 
-impl<B: AhiBackend> Device<B> {
-	pub fn new(app_name: &str, major: u16, minor: u16, patch: u16, build: u16) -> AhiResult<Self> {
-		let inner = B::create_device(app_name, major, minor, patch, build)?;
-		Ok(Self { inner })
-	}
 
-	pub fn sample_rate(&self) -> u32 {
-		self.inner.sample_rate()
-	}
-
-	pub fn channels(&self) -> u16 {
-		self.inner.channels()
-	}
-
-	pub fn set_callback<F: FnMut(&mut [f32], u32) + Send + 'static>(&mut self, callback: F) {
-		self.inner.set_callback(Box::new(callback));
-	}
-
-	pub fn start(&mut self) -> bool {
-		self.inner.start()
-	}
-
-	pub fn stop(&mut self) {
-		self.inner.stop();
-	}
-
-	pub fn is_playing(&self) -> bool {
-		self.inner.is_playing()
-	}
-
-	pub fn decode_file(&self, path: &str) -> AhiResult<AudioData> {
-		self.inner.decode_file(path)
-	}
-
-	pub fn decode_memory(&self, bytes: &[u8]) -> AhiResult<AudioData> {
-		self.inner.decode_memory(bytes)
-	}
+pub trait DeviceBuilder: AsAny + Send + Sync {
+	fn name(&self) -> &'static str;
+	fn new(&self, app_name: &str, major: u16, minor: u16, patch: u16) -> AhiResult<Box<dyn Device>>;
 }

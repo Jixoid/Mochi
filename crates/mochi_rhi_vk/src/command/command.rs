@@ -542,7 +542,9 @@ impl Command for VkCommand {
 			size,
 		};
 		unsafe {
-			self.device.cmd_copy_buffer(self.handle, src_vk.handle(), dst_vk.handle(), &[region]);
+			self
+				.device
+				.cmd_copy_buffer(self.handle, src_vk.handle(), dst_vk.handle(), &[region]);
 		}
 	}
 
@@ -777,7 +779,9 @@ impl RecordGraphics for VkCommand {
 	fn draw_indirect(&mut self, buffer: &dyn Buffer, offset: u64, draw_count: u32, stride: u32) {
 		let vk_buf = buffer.as_any().downcast_ref::<VkBuffer>().expect("Invalid Buffer backend type");
 		unsafe {
-			self.device.cmd_draw_indirect(self.handle, vk_buf.handle(), offset, draw_count, stride);
+			self
+				.device
+				.cmd_draw_indirect(self.handle, vk_buf.handle(), offset, draw_count, stride);
 		}
 	}
 

@@ -93,7 +93,7 @@ pub fn sync_gizmo_from_selection(tree: &mut UiTree, state: &Arc<Mutex<EditorStat
 		let tf_opt = guard
 			.selected_index
 			.and_then(|idx| guard.scene.entities.get(idx))
-			.map(|e| e.transform.clone().unwrap_or_default());
+			.map(|e| e.transform.clone());
 		(ids, tf_opt)
 	};
 
@@ -159,8 +159,7 @@ pub fn focus_selected_entity(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>)
 		let target_pos = guard
 			.selected_index
 			.and_then(|i| guard.scene.entities.get(i))
-			.and_then(|e| e.transform.as_ref())
-			.map(|tf| tf.translation)
+			.map(|e| e.transform.translation)
 			.unwrap_or([0.0, 0.0, 0.0]);
 		guard.camera.target = target_pos;
 		guard.camera.distance = guard.camera.distance.clamp(3.5, 8.0);

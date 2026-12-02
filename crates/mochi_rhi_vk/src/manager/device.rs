@@ -18,8 +18,9 @@ use raw_window_handle::{DisplayHandle, WindowHandle};
 
 use mochi_except::*;
 use mochi_rhi::{
-	Allocator, Buffer, CommandManager, Device, ExportableTarget, ExternalMemoryHandle, Format, ImportedTexture, QueryPool, Queue, QueueGroup,
-	RenderTarget, RenderTargetBuilder, RhiError, RhiResult, Sampler2, Surface, Swapchain, View2,
+	Allocator, Buffer, CommandManager, Device, DeviceBuilder, ExportableTarget, ExternalMemoryHandle, Format, ImportedTexture,
+	PipelineManager, QueryPool, Queue, QueueGroup, RenderTarget, RenderTargetBuilder, RhiError, RhiResult, Sampler2, Surface, Swapchain,
+	View2,
 };
 
 #[cfg(any(unix, windows))]
@@ -189,10 +190,6 @@ unsafe impl Send for VkDevice {}
 unsafe impl Sync for VkDevice {}
 
 impl VkDevice {
-	pub fn new(app_name: &str, major: u16, minor: u16, patch: u16, build: u16) -> RhiResult<Self> {
-		Self::new_with_options(app_name, major, minor, patch, build, false)
-	}
-
 	pub fn new_with_options(app_name: &str, major: u16, minor: u16, patch: u16, _build: u16, validation: bool) -> RhiResult<Self> {
 		let entry = unsafe { ash::Entry::load().map_err(|e| RhiError::InitializationFailed(format!("{e}")))? };
 
@@ -716,22 +713,6 @@ impl VkDevice {
 		Ok(Self { inner: Arc::new(inner) })
 	}
 
-	pub fn capabilities(&self) -> DeviceCapabilities {
-		self.inner.compat.caps
-	}
-
-	pub fn compat(&self) -> &Arc<DeviceCompat> {
-		&self.inner.compat
-	}
-
-	pub fn bindless_layout(&self) -> Option<vk::DescriptorSetLayout> {
-		self.inner.bindless_layout()
-	}
-
-	pub fn bindless_set(&self) -> Option<vk::DescriptorSet> {
-		self.inner.bindless_set()
-	}
-
 	pub fn device(&self) -> &ash::Device {
 		self.inner.device()
 	}
@@ -744,25 +725,6 @@ impl VkDevice {
 		self.inner.physical_device
 	}
 
-	pub fn queue(&self) -> vk::Queue {
-		self.inner.queue
-	}
-
-	pub fn main_queue_family(&self) -> u32 {
-		self.inner.queue_family
-	}
-
-	pub fn allocator(&self) -> &Arc<Mutex<GpuAllocator>> {
-		self.inner.allocator()
-	}
-
-	pub fn entry(&self) -> &ash::Entry {
-		&self.inner.entry
-	}
-
-	pub fn surface_loader(&self) -> &ash::khr::surface::Instance {
-		self.inner.surface_loader()
-	}
 
 	pub fn create_allocator(&self) -> VkAllocator {
 		VkAllocator::new(self.inner.device(), self.inner.allocator().clone(), self.inner.compat.clone())
@@ -789,6 +751,7 @@ impl VkDevice {
 	pub fn create_uploader(&self, allocator: Arc<dyn Allocator>, command_manager: Arc<dyn CommandManager>) -> VkUploader {
 		VkUploader::new(self.inner.device(), self.inner.compat.clone(), allocator, command_manager)
 	}
+
 
 	pub fn create_swapchain(&self, surface: &dyn Surface, width: u32, height: u32, vsync: bool) -> RhiResult<VkSwapchain> {
 		let vk_surface = surface
@@ -880,9 +843,27 @@ impl Device for VkDevice {
 		None
 	}
 
-	fn init_descriptor_heap(&mut self, _alloc: &dyn Allocator) {}
 
-	fn fini_descriptor_heap(&mut self) {}
+	fn init_descriptor_heap(&self, _alloc: &dyn Allocator) {}
+	fn fini_descriptor_heap(&self) {}
+
+
+	fn create_allocator(&self) -> RhiResult<Box<dyn Allocator>> {
+		Ok(Box::new(self.create_allocator()))
+	}
+
+	fn create_pipeline_manager(&self) -> RhiResult<Box<dyn PipelineManager>> {
+		Ok(Box::new(self.create_pipeline_manager()))
+	}
+
+	fn create_command_manager(&self) -> RhiResult<Box<dyn CommandManager>> {
+		self.create_command_manager().map(|it| -> Box<dyn CommandManager> { Box::new(it) })
+	}
+
+	fn create_uploader(&self, alloca: Arc<dyn Allocator>, cmd_mng: Arc<dyn CommandManager>) -> RhiResult<Box<dyn mochi_rhi::Uploader>> {
+		Ok(Box::new(self.create_uploader(alloca, cmd_mng)))
+	}
+
 
 	fn create_render_target(&self, desc: RenderTargetBuilder) -> Box<dyn RenderTarget> {
 		Box::new(VkRenderTarget::new_from_builder(desc))
@@ -961,5 +942,18 @@ impl Device for VkDevice {
 				"External memory import is not supported on this platform".into(),
 			))
 		}
+	}
+}
+
+
+pub struct VkDeviceBuilder {}
+
+impl DeviceBuilder for VkDeviceBuilder {
+	fn name(&self) -> &'static str {
+		"vulkan"
+	}
+
+	fn new(&self, app_name: &str, major: u16, minor: u16, patch: u16, options: mochi_rhi::DeviceOptions) -> RhiResult<Box<dyn Device>> {
+		VkDevice::new_with_options(app_name, major, minor, patch, 0, options.validation).map(|it| -> Box<dyn Device> { Box::new(it) })
 	}
 }

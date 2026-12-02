@@ -10,22 +10,21 @@
 */
 
 
-pub mod command;
-pub mod convert;
-pub mod external;
-pub mod manager;
-pub mod object;
-pub mod pipeline;
-pub mod render_pass_cache;
-pub mod sync;
+mod command;
+mod convert;
+mod external;
+mod manager;
+mod object;
+mod pipeline;
+mod render_pass_cache;
+mod sync;
 
-pub use command::*;
-pub use convert::*;
-pub use external::*;
-pub use manager::*;
-pub use object::*;
-pub use pipeline::*;
-pub use render_pass_cache::*;
-pub use sync::*;
+pub(crate) use command::*;
+pub(crate) use convert::*;
+pub(crate) use manager::*;
+pub(crate) use object::*;
+pub(crate) use pipeline::*;
+pub(crate) use render_pass_cache::*;
+pub(crate) use sync::*;
 
-pub use mochi_rhi::*;
+pub use manager::VkDeviceBuilder;

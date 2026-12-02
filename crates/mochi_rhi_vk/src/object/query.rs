@@ -80,7 +80,8 @@ impl QueryPool for VkQueryPool {
 
 		let mut data = vec![0u64; count as usize];
 		unsafe {
-			self.device
+			self
+				.device
 				.get_query_pool_results(
 					self.handle,
 					first,

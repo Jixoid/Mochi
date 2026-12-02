@@ -46,10 +46,6 @@ impl VkAllocator {
 			compat,
 		}
 	}
-
-	pub fn allocator(&self) -> &Arc<Mutex<GpuAllocator>> {
-		&self.allocator
-	}
 }
 
 impl Allocator for VkAllocator {

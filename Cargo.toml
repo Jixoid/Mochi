@@ -13,20 +13,22 @@ members = [
 ]
 
 [dependencies]
-mochi_core = { path = "crates/mochi_core" }
-mochi_input = { path = "crates/mochi_input" }
-mochi_display = { path = "crates/mochi_display" }
-mochi_material = { path = "crates/mochi_material" }
-mochi_audio = { path = "crates/mochi_audio" }
-mochi_scene = { path = "crates/mochi_scene" }
-mochi_rendering = { path = "crates/mochi_rendering" }
-mochi_script = { path = "crates/mochi_script" }
-mochi_asset = { path = "crates/mochi_asset" }
 mochi_rhi = { path = "crates/mochi_rhi" }
 mochi_ahi = { path = "crates/mochi_ahi" }
-mochi_ahi_cpal = { path = "crates/mochi_ahi_cpal" }
-mochi_math = { path = "crates/mochi_math" }
 mochi_phi = { path = "crates/mochi_phi" }
+
+mochi_math = { path = "crates/mochi_math" }
+mochi_core = { path = "crates/mochi_core" }
 mochi_except = { path = "crates/mochi_except" }
-mochi_route = { path = "crates/mochi_route" }
-mochi_studio = { path = "crates/mochi_studio" }
+
+mochi_rendering = { path = "crates/mochi_rendering" }
+mochi_audio = { path = "crates/mochi_audio" }
+mochi_script = { path = "crates/mochi_script" }
+
+mochi_asset = { path = "crates/mochi_asset" }
+mochi_scene = { path = "crates/mochi_scene" }
+
+#mochi_input = { path = "crates/mochi_input" }
+#mochi_display = { path = "crates/mochi_display" }
+#mochi_material = { path = "crates/mochi_material" }
+#mochi_route = { path = "crates/mochi_route" }

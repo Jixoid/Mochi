@@ -11,8 +11,8 @@
 
 
 use crate::{
-	AsAny, Buffer, CommandState, Image2, ImageBarrier, ImageBlitRegion, ImageCopyRegion, MemoryBarrier, PipelineStage, QueryPool, RecordCompute,
-	RecordGraphics, RenderTarget, SamplerFilter,
+	AsAny, Buffer, CommandState, Image2, ImageBarrier, ImageBlitRegion, ImageCopyRegion, MemoryBarrier, PipelineStage, QueryPool,
+	RecordCompute, RecordGraphics, RenderTarget, SamplerFilter,
 };
 
 

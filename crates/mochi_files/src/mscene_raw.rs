@@ -1,0 +1,559 @@
+/*
+	This file is part of QAOS
+
+	This file is licensed under the GNU General Public License version 3 (GPL3).
+
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+
+	Copyright (c) 2025-2026 by Kadir Aydın.
+*/
+
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Component as PathComponent, Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::mscene::{BodyType, ColliderShape, Component, EntityRecord, JointKind, MSceneWriter, SceneSettings, Transform};
+
+
+fn default_true() -> bool {
+	true
+}
+
+fn default_fov() -> f32 {
+	60.0
+}
+
+fn default_near() -> f32 {
+	0.1
+}
+
+fn default_far() -> f32 {
+	1000.0
+}
+
+fn default_clear_color() -> [f32; 4] {
+	[0.04, 0.05, 0.08, 1.0]
+}
+
+fn default_mass() -> f32 {
+	1.0
+}
+
+fn default_linear_damping() -> f32 {
+	0.05
+}
+
+fn default_angular_damping() -> f32 {
+	0.1
+}
+
+fn default_one() -> f32 {
+	1.0
+}
+
+fn default_friction() -> f32 {
+	0.4
+}
+
+fn default_translation() -> [f32; 3] {
+	[0.0, 0.0, 0.0]
+}
+
+fn default_rotation() -> [f32; 4] {
+	[0.0, 0.0, 0.0, 1.0]
+}
+
+fn default_scale() -> [f32; 3] {
+	[1.0, 1.0, 1.0]
+}
+
+fn default_gravity() -> [f32; 3] {
+	[0.0, -9.81, 0.0]
+}
+
+fn default_ambient() -> [f32; 4] {
+	[0.03, 0.03, 0.03, 1.0]
+}
+
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct RawTransform {
+	#[serde(default = "default_translation")]
+	pub translation: [f32; 3],
+	#[serde(default = "default_rotation")]
+	pub rotation: [f32; 4],
+	#[serde(default = "default_scale")]
+	pub scale: [f32; 3],
+}
+
+impl Default for RawTransform {
+	fn default() -> Self {
+		Self {
+			translation: default_translation(),
+			rotation: default_rotation(),
+			scale: default_scale(),
+		}
+	}
+}
+
+impl From<&RawTransform> for Transform {
+	fn from(t: &RawTransform) -> Self {
+		Self {
+			translation: t.translation,
+			rotation: t.rotation,
+			scale: t.scale,
+		}
+	}
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct RawSceneSettings {
+	#[serde(default = "default_gravity")]
+	pub gravity: [f32; 3],
+	#[serde(default = "default_ambient")]
+	pub ambient_color: [f32; 4],
+}
+
+impl Default for RawSceneSettings {
+	fn default() -> Self {
+		Self {
+			gravity: default_gravity(),
+			ambient_color: default_ambient(),
+		}
+	}
+}
+
+impl From<&RawSceneSettings> for SceneSettings {
+	fn from(s: &RawSceneSettings) -> Self {
+		Self {
+			gravity: s.gravity,
+			ambient_color: s.ambient_color,
+		}
+	}
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub enum RawComponent {
+	Camera {
+		#[serde(default = "default_fov")]
+		fov_deg: f32,
+		#[serde(default = "default_near")]
+		near: f32,
+		#[serde(default = "default_far")]
+		far: f32,
+		#[serde(default = "default_true")]
+		is_active: bool,
+		#[serde(default = "default_clear_color")]
+		clear_color: [f32; 4],
+	},
+	DirectionalLight {
+		color: [f32; 3],
+		intensity: f32,
+		direction: [f32; 3],
+		#[serde(default = "default_true")]
+		cast_shadows: bool,
+	},
+	PointLight {
+		color: [f32; 3],
+		intensity: f32,
+		radius: f32,
+	},
+	SpotLight {
+		color: [f32; 3],
+		intensity: f32,
+		radius: f32,
+		inner_cone_angle_deg: f32,
+		outer_cone_angle_deg: f32,
+		#[serde(default = "default_true")]
+		cast_shadows: bool,
+	},
+	Mesh {
+		asset: String,
+		#[serde(default = "default_true")]
+		is_visible: bool,
+		#[serde(default = "default_true")]
+		cast_shadows: bool,
+	},
+	Script {
+		path: String,
+		#[serde(default = "default_true")]
+		is_active: bool,
+	},
+	RigidBody {
+		#[serde(default)]
+		body_type: BodyType,
+		#[serde(default = "default_mass")]
+		mass: f32,
+		#[serde(default = "default_linear_damping")]
+		linear_damping: f32,
+		#[serde(default = "default_angular_damping")]
+		angular_damping: f32,
+		#[serde(default = "default_one")]
+		gravity_scale: f32,
+		#[serde(default)]
+		use_ccd: bool,
+	},
+	Collider {
+		shape: ColliderShape,
+		#[serde(default = "default_friction")]
+		friction: f32,
+		#[serde(default)]
+		restitution: f32,
+		#[serde(default)]
+		is_trigger: bool,
+	},
+	Joint {
+		target_entity: String,
+		#[serde(default)]
+		local_anchor_a: [f32; 3],
+		#[serde(default)]
+		local_anchor_b: [f32; 3],
+		kind: JointKind,
+	},
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+pub struct RawEntity {
+	#[serde(default)]
+	pub name: String,
+	#[serde(default)]
+	pub transform: RawTransform,
+	#[serde(default)]
+	pub components: Vec<RawComponent>,
+	#[serde(default)]
+	pub children: Vec<RawEntity>,
+}
+
+/// İnsan tarafından yazılan `.mscene.ron` sahne tanımı.
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+pub struct RawScene {
+	pub name: String,
+	#[serde(default)]
+	pub settings: RawSceneSettings,
+	#[serde(default)]
+	pub entities: Vec<RawEntity>,
+}
+
+
+#[derive(Debug)]
+pub enum RawSceneError {
+	PathOutsideProject(String),
+	NotFound(String),
+	UnknownTargetEntity(String),
+	Io(std::io::Error),
+	Ron(ron::error::SpannedError),
+}
+
+impl std::fmt::Display for RawSceneError {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		match self {
+			Self::PathOutsideProject(p) => write!(f, "scene path escapes project directory: '{p}'"),
+			Self::NotFound(p) => write!(f, "scene file not found: '{p}'"),
+			Self::UnknownTargetEntity(name) => write!(f, "joint references unknown entity: '{name}'"),
+			Self::Io(e) => write!(f, "scene IO error: {e}"),
+			Self::Ron(e) => write!(f, "invalid .mscene.ron: {e}"),
+		}
+	}
+}
+
+impl std::error::Error for RawSceneError {}
+
+impl From<std::io::Error> for RawSceneError {
+	fn from(e: std::io::Error) -> Self {
+		Self::Io(e)
+	}
+}
+
+
+impl RawScene {
+	pub fn compile_file(project_dir: impl AsRef<Path>, ron_path: impl AsRef<Path>) -> Result<Vec<u8>, RawSceneError> {
+		let canon_root = canonicalize_project_dir(project_dir.as_ref())?;
+		let ron_path = ron_path.as_ref();
+
+		let resolved_ron = if ron_path.is_absolute() {
+			let canon = fs::canonicalize(ron_path)?;
+			if !canon.starts_with(&canon_root) {
+				return Err(RawSceneError::PathOutsideProject(ron_path.display().to_string()));
+			}
+			canon
+		} else {
+			resolve_existing_in_project(&canon_root, &canon_root, &ron_path.to_string_lossy())?
+		};
+
+		let base_dir = resolved_ron.parent().unwrap_or(&canon_root);
+		let ron_src = fs::read_to_string(&resolved_ron)?;
+		compile_str_with_root(&canon_root, base_dir, &ron_src)
+	}
+
+	pub fn compile_str(project_dir: impl AsRef<Path>, base_dir: impl AsRef<Path>, ron_src: &str) -> Result<Vec<u8>, RawSceneError> {
+		let canon_root = canonicalize_project_dir(project_dir.as_ref())?;
+		let canon_base = fs::canonicalize(base_dir.as_ref())?;
+		if !canon_base.starts_with(&canon_root) {
+			return Err(RawSceneError::PathOutsideProject(base_dir.as_ref().display().to_string()));
+		}
+		compile_str_with_root(&canon_root, &canon_base, ron_src)
+	}
+
+	pub fn compile(&self, project_dir: impl AsRef<Path>, base_dir: impl AsRef<Path>) -> Result<Vec<u8>, RawSceneError> {
+		let canon_root = canonicalize_project_dir(project_dir.as_ref())?;
+		let canon_base = fs::canonicalize(base_dir.as_ref())?;
+		if !canon_base.starts_with(&canon_root) {
+			return Err(RawSceneError::PathOutsideProject(base_dir.as_ref().display().to_string()));
+		}
+		compile_raw_with_root(&canon_root, &canon_base, self)
+	}
+}
+
+
+fn compile_str_with_root(canon_root: &Path, canon_base: &Path, ron_src: &str) -> Result<Vec<u8>, RawSceneError> {
+	let raw: RawScene = ron::from_str(ron_src).map_err(RawSceneError::Ron)?;
+	compile_raw_with_root(canon_root, canon_base, &raw)
+}
+
+fn compile_raw_with_root(canon_root: &Path, canon_base: &Path, raw: &RawScene) -> Result<Vec<u8>, RawSceneError> {
+	// Children ağacını düzleştir ve entity isim -> indeks haritası oluştur
+	let mut flat: Vec<(Option<u32>, &RawEntity)> = Vec::new();
+	let mut name_to_id: HashMap<&str, u32> = HashMap::new();
+
+	fn flatten<'a>(
+		nodes: &'a [RawEntity],
+		parent: Option<u32>,
+		flat: &mut Vec<(Option<u32>, &'a RawEntity)>,
+		name_to_id: &mut HashMap<&'a str, u32>,
+	) {
+		for node in nodes {
+			let id = flat.len() as u32;
+			flat.push((parent, node));
+			if !node.name.is_empty() {
+				name_to_id.entry(node.name.as_str()).or_insert(id);
+			}
+			flatten(&node.children, Some(id), flat, name_to_id);
+		}
+	}
+
+	flatten(&raw.entities, None, &mut flat, &mut name_to_id);
+
+	// Bileşenleri çöz, yolları proje içine doğrula ve MSceneWriter'a yaz
+	let mut writer = MSceneWriter::new(&raw.name);
+	writer.set_settings(SceneSettings::from(&raw.settings));
+
+	for (parent, raw_entity) in flat {
+		let mut components = Vec::with_capacity(raw_entity.components.len());
+		for raw_comp in &raw_entity.components {
+			let comp = match raw_comp {
+				RawComponent::Camera {
+					fov_deg,
+					near,
+					far,
+					is_active,
+					clear_color,
+				} => Component::Camera {
+					fov_deg: *fov_deg,
+					near: *near,
+					far: *far,
+					is_active: *is_active,
+					clear_color: *clear_color,
+				},
+				RawComponent::DirectionalLight {
+					color,
+					intensity,
+					direction,
+					cast_shadows,
+				} => Component::DirectionalLight {
+					color: *color,
+					intensity: *intensity,
+					direction: *direction,
+					cast_shadows: *cast_shadows,
+				},
+				RawComponent::PointLight { color, intensity, radius } => Component::PointLight {
+					color: *color,
+					intensity: *intensity,
+					radius: *radius,
+				},
+				RawComponent::SpotLight {
+					color,
+					intensity,
+					radius,
+					inner_cone_angle_deg,
+					outer_cone_angle_deg,
+					cast_shadows,
+				} => Component::SpotLight {
+					color: *color,
+					intensity: *intensity,
+					radius: *radius,
+					inner_cone_angle_deg: *inner_cone_angle_deg,
+					outer_cone_angle_deg: *outer_cone_angle_deg,
+					cast_shadows: *cast_shadows,
+				},
+				RawComponent::Mesh {
+					asset,
+					is_visible,
+					cast_shadows,
+				} => {
+					let normalized = normalize_project_ref(canon_root, canon_base, asset)?;
+					let cooked_path = normalized
+						.strip_suffix(".masset.ron")
+						.map(|stem| format!("{stem}.masset"))
+						.unwrap_or(normalized);
+					let asset_id = writer.intern_asset(cooked_path);
+					Component::MeshRenderer {
+						asset_id,
+						is_visible: *is_visible,
+						cast_shadows: *cast_shadows,
+					}
+				}
+				RawComponent::Script { path, is_active } => {
+					let normalized = normalize_project_ref(canon_root, canon_base, path)?;
+					let script_id = writer.intern_script(normalized);
+					Component::Script {
+						script_id,
+						is_active: *is_active,
+					}
+				}
+				RawComponent::RigidBody {
+					body_type,
+					mass,
+					linear_damping,
+					angular_damping,
+					gravity_scale,
+					use_ccd,
+				} => Component::RigidBody {
+					body_type: *body_type,
+					mass: *mass,
+					linear_damping: *linear_damping,
+					angular_damping: *angular_damping,
+					gravity_scale: *gravity_scale,
+					use_ccd: *use_ccd,
+				},
+				RawComponent::Collider {
+					shape,
+					friction,
+					restitution,
+					is_trigger,
+				} => Component::Collider {
+					shape: *shape,
+					friction: *friction,
+					restitution: *restitution,
+					is_trigger: *is_trigger,
+				},
+				RawComponent::Joint {
+					target_entity,
+					local_anchor_a,
+					local_anchor_b,
+					kind,
+				} => {
+					let target_id = *name_to_id
+						.get(target_entity.as_str())
+						.ok_or_else(|| RawSceneError::UnknownTargetEntity(target_entity.clone()))?;
+					Component::Joint {
+						target_entity: target_id,
+						local_anchor_a: *local_anchor_a,
+						local_anchor_b: *local_anchor_b,
+						kind: *kind,
+					}
+				}
+			};
+			components.push(comp);
+		}
+
+		writer.add_entity(EntityRecord {
+			name: raw_entity.name.clone(),
+			parent,
+			transform: Transform::from(&raw_entity.transform),
+			components,
+		});
+	}
+
+	Ok(writer.save())
+}
+
+
+// Internal
+
+fn canonicalize_project_dir(project_dir: &Path) -> Result<PathBuf, RawSceneError> {
+	fs::canonicalize(project_dir).map_err(|_| RawSceneError::NotFound(project_dir.display().to_string()))
+}
+
+fn ensure_relative_path(rel: &str) -> Result<&Path, RawSceneError> {
+	let p = Path::new(rel);
+	if p.is_absolute() || p.components().any(|c| matches!(c, PathComponent::Prefix(_) | PathComponent::RootDir)) {
+		return Err(RawSceneError::PathOutsideProject(rel.to_string()));
+	}
+	Ok(p)
+}
+
+fn resolve_existing_in_project(canon_root: &Path, base_dir: &Path, rel: &str) -> Result<PathBuf, RawSceneError> {
+	let rel_path = ensure_relative_path(rel)?;
+	let candidates = [base_dir.join(rel_path), canon_root.join(rel_path)];
+	let mut escaped = false;
+
+	for cand in &candidates {
+		if let Ok(canon) = fs::canonicalize(cand) {
+			if canon.starts_with(canon_root) {
+				return Ok(canon);
+			}
+			escaped = true;
+		}
+	}
+
+	if escaped || normalize_lexical(canon_root, base_dir, rel_path).is_none() {
+		return Err(RawSceneError::PathOutsideProject(rel.to_string()));
+	}
+	Err(RawSceneError::NotFound(rel.to_string()))
+}
+
+fn normalize_project_ref(canon_root: &Path, base_dir: &Path, rel: &str) -> Result<String, RawSceneError> {
+	let rel_path = ensure_relative_path(rel)?;
+
+	// Önce proje kökü, sonra sahne klasörü bazlı fiziksel dosya kontrolü
+	for cand in [canon_root.join(rel_path), base_dir.join(rel_path)] {
+		if let Ok(canon) = fs::canonicalize(&cand) {
+			if !canon.starts_with(canon_root) {
+				return Err(RawSceneError::PathOutsideProject(rel.to_string()));
+			}
+			let stripped = canon
+				.strip_prefix(canon_root)
+				.map_err(|_| RawSceneError::PathOutsideProject(rel.to_string()))?;
+			return Ok(to_posix(stripped));
+		}
+	}
+
+	// Dosya henüz diskte üretilmemiş olabilir mantıksal sınır kontrolü yap
+	let normalized = normalize_lexical(canon_root, canon_root, rel_path)
+		.ok_or_else(|| RawSceneError::PathOutsideProject(rel.to_string()))?;
+	let stripped = normalized
+		.strip_prefix(canon_root)
+		.map_err(|_| RawSceneError::PathOutsideProject(rel.to_string()))?;
+	Ok(to_posix(stripped))
+}
+
+fn normalize_lexical(canon_root: &Path, base_dir: &Path, rel_path: &Path) -> Option<PathBuf> {
+	let mut acc = base_dir.to_path_buf();
+	for comp in rel_path.components() {
+		match comp {
+			PathComponent::CurDir => {}
+			PathComponent::ParentDir => {
+				if !acc.pop() {
+					return None;
+				}
+			}
+			PathComponent::Normal(seg) => acc.push(seg),
+			PathComponent::RootDir | PathComponent::Prefix(_) => return None,
+		}
+	}
+	if acc.starts_with(canon_root) { Some(acc) } else { None }
+}
+
+fn to_posix(path: &Path) -> String {
+	path.components()
+		.filter_map(|c| match c {
+			PathComponent::Normal(s) => Some(s.to_string_lossy().into_owned()),
+			_ => None,
+		})
+		.collect::<Vec<_>>()
+		.join("/")
+}

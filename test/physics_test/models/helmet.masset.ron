@@ -1,0 +1,4 @@
+RawAsset(
+	name: "DamagedHelmet",
+	source: File("damaged_helmet.glb"),
+)

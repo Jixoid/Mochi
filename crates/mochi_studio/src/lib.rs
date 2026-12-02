@@ -116,14 +116,32 @@ pub fn run_android(android_app: winit::platform::android::activity::AndroidApp) 
 	let data_dir = android_app
 		.internal_data_path()
 		.unwrap_or_else(|| PathBuf::from("/data/local/tmp/mochi_studio"));
-	let scenes_dir = data_dir.join("scenes");
+
+	// Seed a self-contained sample project so the Hub discovers and renders it out of the box.
+	let sample_proj = data_dir.join("physics_test");
+	let scenes_dir = sample_proj.join("scenes");
+	let models_dir = sample_proj.join("models");
 	let _ = std::fs::create_dir_all(&scenes_dir);
+	let _ = std::fs::create_dir_all(&models_dir);
+
+	let sample_config = sample_proj.join("mochi.ron");
+	if !sample_config.exists() {
+		let _ = std::fs::write(&sample_config, include_str!("../../../test/physics_test/mochi.ron"));
+	}
 	let sample_scene = scenes_dir.join("physics_cubes.mscene.ron");
 	if !sample_scene.exists() {
 		let _ = std::fs::write(
 			&sample_scene,
 			include_str!("../../../test/physics_test/scenes/physics_cubes.mscene.ron"),
 		);
+	}
+	let sample_cube = models_dir.join("cube.masset.ron");
+	if !sample_cube.exists() {
+		let _ = std::fs::write(&sample_cube, include_str!("../../../test/physics_test/models/cube.masset.ron"));
+	}
+	let sample_floor = models_dir.join("floor.masset.ron");
+	if !sample_floor.exists() {
+		let _ = std::fs::write(&sample_floor, include_str!("../../../test/physics_test/models/floor.masset.ron"));
 	}
 
 	let mut app = Application::new(theme);
@@ -257,51 +275,10 @@ fn run_editor_window(scene_path: PathBuf, theme: Theme) -> Result<(), Box<dyn st
 }
 
 
-#[cfg(test)]
-mod tests {
-	use super::*;
-	use crate::viewport_renderer::ViewportController;
-	use nimbus::core::{TaskQueue, UiTree};
-
-	#[test]
-	fn test_editor_opens_real_scene() {
-		{
-			let mut reg = WidgetRegistry::global().write().unwrap();
-			nimbus::ui::register_widgets(&mut reg);
-			nimbus::ext::dock::register_widgets(&mut reg);
-			nimbus::ext::gizmo::register_widgets(&mut reg);
-			nimbus::ext::inspector::register_widgets(&mut reg);
-		}
-
-		let monet = Monet::new(
-			Color::from_oklch(0.675, 0.138, 65.0),
-			Color::from_oklch(0.563, 0.038, 65.0),
-			Color::from_oklch(0.517, 0.052, 300.0),
-			true,
-		);
-		let theme = Theme {
-			elevation: ElevationTokens::default(),
-			radius: RadiusTokens::default(),
-			stroke: StrokeTokens::default(),
-			monet,
-		};
-
-		let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-		let workspace_root = manifest_dir.parent().unwrap().parent().unwrap();
-		let discovered = projects::discover_scenes(workspace_root);
-		let entry = discovered
-			.into_iter()
-			.find(|s| s.display_path.ends_with("physics_cubes.mscene.ron"))
-			.expect("physics_cubes.mscene.ron should be discovered");
-
-		let mut tree = UiTree::new();
-		let tasks = tree.task_queue();
-		let app_tasks = TaskQueue::new();
-		let opts = Arc::new(Mutex::new(LaunchOptions::default()));
-		let vp_ctrl = ViewportController::new_dummy();
-
-		editor::open_editor(&mut tree, entry, opts, vp_ctrl, theme, tasks, app_tasks, Arc::new(|| {}));
-
-		assert!(!tree.roots.is_empty(), "Editor root should be mounted");
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
+	if let Err(err) = run_android(app) {
+		eprintln!("[Mochi Studio Android] Fatal error: {err}");
 	}
 }

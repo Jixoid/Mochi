@@ -12,7 +12,8 @@
 
 use std::sync::Arc;
 use mochi_rhi::{
-	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, Sampler2Builder, ShaderBuilder, ShaderStage, TransferTime, UploadImage2Builder, VT, View2Builder,
+	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
+	PushConstantSlot, Sampler2Builder, ShaderBuilder, ShaderStage, TransferTime, UploadImage2Builder, VT, View2Builder,
 };
 use mochi_except::*;
 

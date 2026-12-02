@@ -1,0 +1,12 @@
+RawAsset(
+	name: "GoldSphere",
+	source: File("sphere.glb"),
+	materials: [
+		RawMaterial(
+			name: "GoldMaterial",
+			base_color: (1.0, 0.765, 0.336, 1.0),
+			roughness: 0.15,
+			metallic: 1.0,
+		),
+	],
+)

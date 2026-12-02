@@ -10,8 +10,6 @@
 */
 
 
-#[cfg(unix)]
-use std::os::unix::io::RawFd;
 
 use ash::vk;
 pub use mochi_rhi::ExternalMemoryHandle;
@@ -211,68 +209,6 @@ impl ImportedExternalTexture {
 			height,
 			format,
 		})
-	}
-
-	#[cfg(unix)]
-	pub fn import_opaque_fd(
-		vk_device: &VkDevice,
-		fd: RawFd,
-		allocation_size: u64,
-		width: u32,
-		height: u32,
-		format: Format,
-		existing_texture_id: Option<u32>,
-	) -> RhiResult<Self> {
-		Self::import(
-			vk_device,
-			ExternalMemoryHandle::OpaqueFd(fd),
-			allocation_size,
-			width,
-			height,
-			format,
-			existing_texture_id,
-		)
-	}
-
-	#[cfg(windows)]
-	pub fn import_opaque_win32(
-		vk_device: &VkDevice,
-		handle: isize,
-		allocation_size: u64,
-		width: u32,
-		height: u32,
-		format: Format,
-		existing_texture_id: Option<u32>,
-	) -> RhiResult<Self> {
-		Self::import(
-			vk_device,
-			ExternalMemoryHandle::OpaqueWin32(handle),
-			allocation_size,
-			width,
-			height,
-			format,
-			existing_texture_id,
-		)
-	}
-
-	pub fn texture_id(&self) -> u32 {
-		self.texture_id
-	}
-
-	pub fn image(&self) -> vk::Image {
-		self.image
-	}
-
-	pub fn width(&self) -> u32 {
-		self.width
-	}
-
-	pub fn height(&self) -> u32 {
-		self.height
-	}
-
-	pub fn format(&self) -> Format {
-		self.format
 	}
 
 	pub fn transition_to_shader_read(&self, cmd_manager: &dyn CommandManager) -> RhiResult<()> {
@@ -477,53 +413,6 @@ impl ExportableImage {
 		})
 	}
 
-	#[cfg(any(unix, windows))]
-	pub fn export_handle(&self, vk_device: &VkDevice) -> RhiResult<ExternalMemoryHandle> {
-		#[cfg(unix)]
-		{
-			let ext_fd = ash::khr::external_memory_fd::Device::new(vk_device.instance(), vk_device.device());
-			let get_fd_info = vk::MemoryGetFdInfoKHR::default()
-				.memory(self.memory)
-				.handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD);
-
-			let fd = unsafe {
-				ext_fd
-					.get_memory_fd(&get_fd_info)
-					.map_err(|e| RhiError::BackendError(format!("Failed to export memory fd: {e}")))?
-			};
-			Ok(ExternalMemoryHandle::OpaqueFd(fd))
-		}
-
-		#[cfg(windows)]
-		{
-			let ext_win32 = ash::khr::external_memory_win32::Device::new(vk_device.instance(), vk_device.device());
-			let get_info = vk::MemoryGetWin32HandleInfoKHR::default()
-				.memory(self.memory)
-				.handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32);
-
-			let handle = unsafe {
-				ext_win32
-					.get_memory_win32_handle(&get_info)
-					.map_err(|e| RhiError::BackendError(format!("Failed to export win32 handle: {e}")))?
-			};
-			Ok(ExternalMemoryHandle::OpaqueWin32(handle as isize))
-		}
-	}
-
-	#[cfg(unix)]
-	pub fn export_fd(&self, vk_device: &VkDevice) -> RhiResult<RawFd> {
-		match self.export_handle(vk_device)? {
-			ExternalMemoryHandle::OpaqueFd(fd) => Ok(fd),
-		}
-	}
-
-	#[cfg(windows)]
-	pub fn export_win32_handle(&self, vk_device: &VkDevice) -> RhiResult<isize> {
-		match self.export_handle(vk_device)? {
-			ExternalMemoryHandle::OpaqueWin32(handle) => Ok(handle),
-		}
-	}
-
 	pub fn as_render_target(&self, depth_image: vk::Image, depth_view: vk::ImageView, depth_format: Format) -> VkRenderTarget {
 		VkRenderTarget {
 			color: vec![VkColorAttachment {
@@ -545,7 +434,6 @@ impl ExportableImage {
 					store_op: StoreOp::Store,
 					clear_depth: 1.0,
 					clear_stencil: 0,
-					read_only: false,
 				})
 			} else {
 				None
@@ -557,30 +445,6 @@ impl ExportableImage {
 			final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
 			samples: MsaaSamples::Off,
 		}
-	}
-
-	pub fn allocation_size(&self) -> u64 {
-		self.allocation_size
-	}
-
-	pub fn width(&self) -> u32 {
-		self.width
-	}
-
-	pub fn height(&self) -> u32 {
-		self.height
-	}
-
-	pub fn format(&self) -> Format {
-		self.format
-	}
-
-	pub fn image(&self) -> vk::Image {
-		self.image
-	}
-
-	pub fn view(&self) -> vk::ImageView {
-		self.view
 	}
 }
 

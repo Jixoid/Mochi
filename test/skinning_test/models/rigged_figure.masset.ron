@@ -1,0 +1,4 @@
+RawAsset(
+	name: "RiggedFigure",
+	source: File("rigged_figure.glb"),
+)

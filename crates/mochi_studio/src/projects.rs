@@ -14,7 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use mochi_except::{mochi_error, mochi_log};
+use mochi::except::{mochi_error, mochi_log};
 
 
 #[derive(Clone, Debug)]
@@ -176,33 +176,46 @@ fn humanize_name(raw: &str) -> String {
 }
 
 
-pub fn launch_scene(entry: &SceneEntry, options: &LaunchOptions) {
-	let exe = match std::env::current_exe() {
-		Ok(path) => path,
-		Err(e) => {
-			mochi_error!("Çalıştırılabilir dosya bulunamadı: {e}");
-			return;
+fn find_mochi_cli_binary() -> Option<PathBuf> {
+	#[cfg(debug_assertions)]
+	const CANDIDATES: &[&str] = &["mochi.debug", "mochi"];
+	#[cfg(not(debug_assertions))]
+	const CANDIDATES: &[&str] = &["mochi"];
+
+	let suffix = std::env::consts::EXE_SUFFIX;
+
+	if let Ok(exe) = std::env::current_exe()
+		&& let Some(dir) = exe.parent()
+	{
+		for name in CANDIDATES {
+			let candidate = dir.join(format!("{name}{suffix}"));
+			if candidate.is_file() {
+				return Some(candidate);
+			}
 		}
+	}
+
+	Some(PathBuf::from(CANDIDATES[0]))
+}
+
+
+pub fn launch_scene(entry: &SceneEntry, options: &LaunchOptions) {
+	let Some(cli_bin) = find_mochi_cli_binary() else {
+		mochi_error!("Mochi CLI çalıştırılabilir dosyası bulunamadı.");
+		return;
 	};
 
 	mochi_log!("Başlatılıyor: {} ({})", entry.title, entry.display_path);
 
-	let mut cmd = Command::new(exe);
-	cmd.arg("run").arg(&entry.project_dir).arg("--scene").arg(&entry.scene_path);
+	let mut cmd = Command::new(cli_bin);
+	cmd
+		.arg("debug")
+		.arg(&entry.project_dir)
+		.arg("--scene")
+		.arg(&entry.scene_path);
 
-	if options.vsync {
-		cmd.arg("--vsync");
-	} else {
-		cmd.arg("--no-vsync");
-	}
 	if options.validation {
 		cmd.arg("--validation");
-	}
-	if options.mute {
-		cmd.arg("--mute");
-	}
-	if options.frame_gen {
-		cmd.arg("--fg");
 	}
 
 	if let Err(e) = cmd.spawn() {
@@ -221,7 +234,7 @@ pub fn launch_editor(scene_path: &Path) {
 	};
 
 	let mut cmd = Command::new(exe);
-	cmd.arg("studio").arg("--scene").arg(scene_path);
+	cmd.arg("--scene").arg(scene_path);
 
 	if let Err(e) = cmd.spawn() {
 		mochi_error!("Editör penceresi başlatılamadı: {e}");
@@ -239,7 +252,6 @@ pub fn launch_hub() {
 	};
 
 	let mut cmd = Command::new(exe);
-	cmd.arg("studio");
 
 	if let Err(e) = cmd.spawn() {
 		mochi_error!("Hub penceresi başlatılamadı: {e}");
@@ -251,9 +263,8 @@ pub fn init_project(
 	base_dir: &Path,
 	target_path: &str,
 	name: &str,
-	_desc: &str,
+	desc: &str,
 	no_git: bool,
-	force: bool,
 ) -> Result<(String, PathBuf), String> {
 	let trimmed_path = target_path.trim();
 	let path = if trimmed_path.is_empty() {
@@ -263,127 +274,16 @@ pub fn init_project(
 		if raw.is_absolute() { raw } else { base_dir.join(raw) }
 	};
 
-	if !path.exists() {
-		fs::create_dir_all(&path).map_err(|e| format!("Hedef dizin oluşturulamadı ({}): {e}", path.display()))?;
+	let name = Some(name.trim().to_string()).filter(|s| !s.is_empty());
+	let desc = Some(desc.trim().to_string()).filter(|s| !s.is_empty());
+
+	mochi_cli::init::InitInfo {
+		path,
+		name,
+		desc,
+		no_git,
 	}
-	if !path.is_dir() {
-		return Err(format!("Hedef yol bir dizin değil: {}", path.display()));
-	}
-
-	let is_not_empty = fs::read_dir(&path)
-		.map_err(|e| format!("Hedef dizin okunamadı: {e}"))?
-		.next()
-		.is_some();
-	if is_not_empty && !force {
-		return Err("Hedef dizin boş değil.".to_string());
-	}
-
-	let trimmed_name = name.trim();
-	let proj_name = if trimmed_name.is_empty() {
-		path
-			.canonicalize()
-			.ok()
-			.and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
-			.unwrap_or_else(|| "MyGame".to_string())
-	} else {
-		trimmed_name.to_string()
-	};
-
-	// 1. Write mochi.ron
-	let mochi_conf = format!(
-		r#"ProjectConfig(
-	name: "{proj_name}",
-	version: "0.1.0",
-	window: WindowConfig(
-		title: "{proj_name}",
-		width: 1280,
-		height: 720,
-		vsync: true,
-	),
-	rendering: RenderingConfig(
-		clear_color: (0.1, 0.15, 0.25, 1.0),
-	),
-	scene: SceneConfig(
-		start_scene: "scenes/main.mscene.ron",
-	),
-)
-"#
-	);
-	fs::write(path.join("mochi.ron"), mochi_conf).map_err(|e| format!("mochi.ron yazılamadı: {e}"))?;
-
-	// 2. Create scenes/ directory with minimal template scene
-	let scenes_dir = path.join("scenes");
-	fs::create_dir_all(&scenes_dir).map_err(|e| format!("scenes dizini oluşturulamadı: {e}"))?;
-
-	let main_scene = r#"SceneAsset(
-	name: "MainScene",
-	entities: [
-		EntityDesc(
-			name: Some("MainCamera"),
-			transform: Some(TransformDesc(
-				translation: (0.0, 1.5, 4.0),
-			)),
-			camera: Some(CameraDesc(
-				fov_deg: 60.0,
-				near: 0.1,
-				far: 1000.0,
-				is_active: true,
-				clear_color: (0.04, 0.05, 0.08, 1.0),
-			)),
-			script: Some(ScriptDesc(
-				path: "scripts/main.qw",
-				is_active: true,
-			)),
-		),
-		EntityDesc(
-			name: Some("DirectionalLight"),
-			transform: Some(TransformDesc(
-				translation: (0.0, 10.0, 0.0),
-			)),
-			directional_light: Some(DirectionalLightDesc(
-				color: (1.0, 0.95, 0.9),
-				intensity: 1.0,
-				direction: (0.5, -1.0, 0.3),
-				cast_shadows: true,
-			)),
-		),
-	],
-)
-"#;
-	fs::write(scenes_dir.join("main.mscene.ron"), main_scene).map_err(|e| format!("main.mscene.ron yazılamadı: {e}"))?;
-
-	// 3. Create scripts/ directory with main.qw
-	let scripts_dir = path.join("scripts");
-	fs::create_dir_all(&scripts_dir).map_err(|e| format!("scripts dizini oluşturulamadı: {e}"))?;
-
-	let main_qw = r#"use mochi::*;
-
-![C, export]
-pub fun on_start(entity: u64) {
-	// Called once when entity is initialized
-}
-
-![C, export]
-pub fun on_update(entity: u64, dt: f32) {
-	// Called every frame
-}
-"#;
-	fs::write(scripts_dir.join("main.qw"), main_qw).map_err(|e| format!("main.qw yazılamadı: {e}"))?;
-
-	// 4. Git init (silently skipped if git is not installed)
-	if !no_git {
-		let _ = fs::write(path.join(".gitignore"), "/target\n*.so\n");
-		match Command::new("git").arg("-C").arg(&path).args(["init", "-q"]).status() {
-			Ok(status) if !status.success() => {
-				return Err("git deposu başlatılamadı.".to_string());
-			}
-			Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-			Err(e) => return Err(format!("git başlatılamadı: {e}")),
-			Ok(_) => {}
-		}
-	}
-
-	Ok((proj_name, path))
+	.doit_safe()
 }
 
 
@@ -393,7 +293,7 @@ pub fn create_project(base_dir: &Path, target_path: &str, name: &str, desc: &str
 		return Err("Hedef dizin boş olamaz.".to_string());
 	}
 
-	let (_, created_path) = init_project(base_dir, trimmed_path, name, desc, no_git, false)?;
+	let (_, created_path) = init_project(base_dir, trimmed_path, name, desc, no_git)?;
 	Ok(format!("Proje oluşturuldu: {}", created_path.display()))
 }
 

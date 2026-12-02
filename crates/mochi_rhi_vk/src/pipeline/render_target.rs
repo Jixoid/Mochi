@@ -38,7 +38,6 @@ pub struct VkDepthAttachment {
 	pub store_op: StoreOp,
 	pub clear_depth: f32,
 	pub clear_stencil: u32,
-	pub read_only: bool,
 }
 
 
@@ -56,33 +55,32 @@ unsafe impl Sync for VkRenderTarget {}
 
 impl VkRenderTarget {
 	pub fn new_from_builder(desc: RenderTargetBuilder<'_>) -> Self {
-		let img_handle = |img: &dyn Image2| {
-			img
-				.as_any().downcast_ref::<VkImage2>().expect("RHI: expected VkImage2").handle()
-		};
+		let img_handle = |img: &dyn Image2| img.as_any().downcast_ref::<VkImage2>().expect("RHI: expected VkImage2").handle();
 
-		let view_handle = |view: &dyn View2| {
-			view
-				.as_any().downcast_ref::<VkView2>().expect("RHI: expected VkView2").handle()
-		};
+		let view_handle = |view: &dyn View2| view.as_any().downcast_ref::<VkView2>().expect("RHI: expected VkView2").handle();
 
 
-		let color = desc.colors.unwrap_or_else(|| vec![]).iter().map(|color| {
-			let resolve = color
-				.resolve
-				.map(|(res_img, res_view)| (img_handle(res_img), view_handle(res_view)))
-				.unwrap_or((vk::Image::null(), vk::ImageView::null()));
+		let color = desc
+			.colors
+			.unwrap_or_else(|| vec![])
+			.iter()
+			.map(|color| {
+				let resolve = color
+					.resolve
+					.map(|(res_img, res_view)| (img_handle(res_img), view_handle(res_view)))
+					.unwrap_or((vk::Image::null(), vk::ImageView::null()));
 
-			VkColorAttachment {
-				image: img_handle(color.image),
-				view: view_handle(color.view),
-				resolve,
-				clear_color: color.clear_color,
-				format: color.format,
-				load_op: color.load_op,
-				store_op: color.store_op,
-			}
-		}).collect();
+				VkColorAttachment {
+					image: img_handle(color.image),
+					view: view_handle(color.view),
+					resolve,
+					clear_color: color.clear_color,
+					format: color.format,
+					load_op: color.load_op,
+					store_op: color.store_op,
+				}
+			})
+			.collect();
 
 		let depth = desc.depth.map(|depth| {
 			let resolve = depth
@@ -99,7 +97,6 @@ impl VkRenderTarget {
 				store_op: depth.store_op,
 				clear_depth: depth.clear_depth,
 				clear_stencil: depth.clear_stencil,
-				read_only: depth.read_only,
 			}
 		});
 

@@ -5,4 +5,5 @@ edition = "2024"
 license.workspace = true
 
 [dependencies]
+bitflags = "2.13.2"
 mochi_math = { path = "../mochi_math" }

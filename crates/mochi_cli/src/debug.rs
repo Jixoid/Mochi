@@ -1,0 +1,112 @@
+/*
+	This file is part of QAOS
+
+	This file is licensed under the GNU General Public License version 3 (GPL3).
+
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+
+	Copyright (c) 2025-2026 by Kadir Aydın.
+*/
+
+
+use std::path::PathBuf;
+use owo_colors::OwoColorize;
+
+use mochi::core::{Engine, ProjectConfig};
+
+use crate::compile::CompileInfo;
+use crate::exit_panic;
+
+
+pub struct DebugInfo {
+	pub path: PathBuf,
+	pub scene: Option<String>,
+	pub validation: bool,
+	pub no_compile: bool,
+
+	pub backend_rhi: Option<String>,
+	pub backend_ahi: Option<String>,
+	pub backend_phi: Option<String>,
+}
+
+impl DebugInfo {
+	pub fn doit(self) {
+		let path = self
+			.path
+			.canonicalize()
+			.unwrap_or_else(|e| exit_panic!("path could not resolved (\"{}\"): {e}", self.path.display()));
+
+		let project_dir =
+			ProjectConfig::find_project_root(path.clone()).unwrap_or_else(|| exit_panic!("cannot find `mochi.ron` in `{}`", path.display()));
+
+		let config_file = project_dir.join("mochi.ron");
+
+		if !config_file.exists() {
+			exit_panic!("cannot find mochi.ron in '{}'", project_dir.display());
+		}
+
+		let mut config = ProjectConfig::load(&config_file).unwrap_or_else(|e| exit_panic!("{e}"));
+
+		// Önce derle
+		if !self.no_compile {
+			CompileInfo::compile_project(&project_dir, false);
+		}
+
+		// Scene override
+		if let Some(scene) = self.scene {
+			let scene_path = PathBuf::from(&scene);
+			let rel = if scene_path.is_absolute() {
+				scene_path
+					.strip_prefix(&project_dir)
+					.unwrap_or_else(|_| exit_panic!("scene `{scene}` is outside project directory"))
+					.to_string_lossy()
+					.replace('\\', "/")
+			} else {
+				scene.replace('\\', "/")
+			};
+			config.scene.start_scene = rel;
+		} else if path.is_file() && path.file_name().is_none_or(|n| n != "mochi.ron") {
+			let rel = path
+				.strip_prefix(&project_dir)
+				.unwrap_or_else(|_| exit_panic!("scene `{}` is outside project directory", path.display()));
+			config.scene.start_scene = rel.to_string_lossy().replace('\\', "/");
+		}
+
+		let cooked_scene = config
+			.scene
+			.start_scene
+			.strip_suffix(".ron")
+			.unwrap_or(&config.scene.start_scene);
+		let compiled_scene_path = project_dir.join("target").join(cooked_scene);
+		if !compiled_scene_path.exists() {
+			exit_panic!("compiled scene not found: `{}`", compiled_scene_path.display());
+		}
+
+		// Validation override
+		if self.validation {
+			config.rendering.validation = true;
+		}
+
+		// Backend override
+		if let Some(rhi) = self.backend_rhi {
+			config.rhi = Some(rhi);
+		}
+		if let Some(ahi) = self.backend_ahi {
+			config.ahi = Some(ahi);
+		}
+		if let Some(phi) = self.backend_phi {
+			config.phi = Some(phi);
+		}
+
+		eprintln!("{:>12}", "Running".green().bold());
+
+		let engine = Engine::new(config);
+
+		if let Err(err) = engine.run() {
+			exit_panic!("runtime error: {err}");
+		}
+
+		eprintln!("{:>12}", "Finished".green().bold());
+	}
+}

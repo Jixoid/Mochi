@@ -1,0 +1,587 @@
+/*
+	This file is part of QAOS
+
+	This file is licensed under the GNU General Public License version 3 (GPL3).
+
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+
+	Copyright (c) 2025-2026 by Kadir Aydın.
+*/
+
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use mochi_except::*;
+use mochi_files::masset::{
+	AlphaMode, IndexFormat, MAssetReader, Position, SubmeshDesc, TextureFormat, VertexAttr, VertexSkin, VertexUv1,
+};
+use mochi_files::mscene::{BodyType, ColliderShape, Component, JointKind, MSceneData, MSceneReader};
+use mochi_material::{MaterialInstance, PbrProperties};
+use mochi_math::{Quat, Transform, Vec3, Vec4};
+use mochi_rendering::RenderingSystem;
+use mochi_rhi as rhi;
+use mochi_scene::{
+	BodyDef, CameraComponent, ColliderComponent, ColliderDef, DirectionalLightComponent, Mesh, MeshRendererComponent, NameComponent,
+	PhysicsMaterial, PointLightComponent, RigidBodyComponent, Scene, SkeletonComponent, SpotLightComponent, SpringJointComponent,
+	SpringJointsComponent, TransformComponent, Vertex,
+};
+use mochi_script::ScriptComponent;
+
+use crate::source::{AssetError, AssetSource, DirSource, PakSource};
+
+
+#[derive(Clone)]
+pub struct LoadedModel {
+	pub submeshes: Vec<(Arc<Mesh>, Arc<MaterialInstance>)>,
+	pub joint_count: Option<usize>,
+}
+
+
+pub struct AssetManager {
+	source: Box<dyn AssetSource>,
+	models: HashMap<String, Arc<LoadedModel>>,
+}
+
+impl AssetManager {
+	pub fn from_dir(target_dir: impl Into<PathBuf>) -> Self {
+		Self::from_source(Box::new(DirSource::new(target_dir)))
+	}
+
+	pub fn from_pak_file(path: impl AsRef<Path>) -> Result<Self, AssetError> {
+		Ok(Self::from_source(Box::new(PakSource::from_file(path)?)))
+	}
+
+	pub fn from_source(source: Box<dyn AssetSource>) -> Self {
+		Self {
+			source,
+			models: HashMap::new(),
+		}
+	}
+
+	pub fn source(&self) -> &dyn AssetSource {
+		self.source.as_ref()
+	}
+
+	pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>, AssetError> {
+		self.source.read(path)
+	}
+
+	pub fn clear_cache(&mut self) {
+		self.models.clear();
+	}
+
+	/// .masset
+	pub fn load_model(
+		&mut self,
+		path: &str,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+	) -> Result<Arc<LoadedModel>, AssetError> {
+		if let Some(cached) = self.models.get(path) {
+			return Ok(Arc::clone(cached));
+		}
+
+		let template = rendering
+			.default_template()
+			.ok_or_else(|| AssetError::Runtime("Default MaterialTemplate not available in RenderingSystem".into()))?;
+		let transparent_template = rendering
+			.transparent_template()
+			.ok_or_else(|| AssetError::Runtime("Transparent MaterialTemplate not available in RenderingSystem".into()))?;
+
+		let bytes = self.source.read(path)?;
+		let reader = MAssetReader::load(&bytes)?;
+		let meta = reader.meta();
+
+		// Dokuları GPU'ya yükle
+		let mut tex_ids = Vec::with_capacity(meta.textures.len());
+		if let Some(tex_mng) = rendering.texture_manager_mut() {
+			for tex in &meta.textures {
+				let data = reader.blob(tex.data);
+				let mip0_end = tex
+					.mip_offsets
+					.get(1)
+					.map(|&off| off as usize)
+					.unwrap_or(data.len())
+					.min(data.len());
+				let mip0 = &data[..mip0_end];
+
+				let rhi_fmt = match tex.format {
+					TextureFormat::Rgba8Srgb => rhi::Format::RGBA8_SRGB,
+					_ => rhi::Format::RGBA8_UNORM,
+				};
+
+				let id = tex_mng.load_raw_rgba8(device, alloc, uploader, tex.width, tex.height, rhi_fmt, mip0);
+				tex_ids.push(id);
+			}
+		}
+
+		// Materyal örneklerini oluştur
+		let mut mat_instances: Vec<Arc<MaterialInstance>> = Vec::with_capacity(meta.materials.len());
+		for mat in &meta.materials {
+			let mut props = PbrProperties {
+				base_color: Vec4::new_with(mat.base_color[0], mat.base_color[1], mat.base_color[2], mat.base_color[3]),
+				roughness: mat.roughness,
+				metallic: mat.metallic,
+				emissive: Vec3::new(mat.emissive[0], mat.emissive[1], mat.emissive[2]),
+				emissive_intensity: if mat.emissive != [0.0, 0.0, 0.0] { 1.0 } else { 0.0 },
+				alpha_cutoff: mat.alpha_cutoff,
+				..Default::default()
+			};
+
+			if let Some(id) = mat.base_color_texture.and_then(|i| tex_ids.get(i as usize).copied()) {
+				props.albedo_texture_id = Some(id);
+			}
+			if let Some(id) = mat.normal_texture.and_then(|i| tex_ids.get(i as usize).copied()) {
+				props.normal_texture_id = Some(id);
+			}
+			if let Some(id) = mat.metallic_roughness_texture.and_then(|i| tex_ids.get(i as usize).copied()) {
+				props.orm_texture_id = Some(id);
+			}
+			if let Some(id) = mat.emissive_texture.and_then(|i| tex_ids.get(i as usize).copied()) {
+				props.emissive_texture_id = Some(id);
+			}
+
+			let is_transparent = mat.alpha_mode == AlphaMode::Blend || mat.base_color[3] < 0.999;
+			let chosen_template = if is_transparent {
+				Arc::clone(&transparent_template)
+			} else {
+				Arc::clone(&template)
+			};
+
+			mat_instances.push(MaterialInstance::new(chosen_template, props));
+		}
+
+		let fallback_mat = MaterialInstance::new_default(Arc::clone(&template));
+
+		// Submesh GPU buffer'larını oluştur
+		let mut submeshes = Vec::with_capacity(meta.submeshes.len());
+		for sub in &meta.submeshes {
+			let mesh = build_mesh_from_submesh(device, alloc, &reader, sub);
+			let mat = mat_instances
+				.get(sub.material_index as usize)
+				.cloned()
+				.unwrap_or_else(|| Arc::clone(&fallback_mat));
+			submeshes.push((mesh, mat));
+		}
+
+		let joint_count = meta.skins.first().map(|s| s.joint_node_indices.len());
+		let loaded = Arc::new(LoadedModel { submeshes, joint_count });
+		self.models.insert(path.to_string(), Arc::clone(&loaded));
+		Ok(loaded)
+	}
+
+	/// .mscene
+	pub fn load_scene(
+		&mut self,
+		path: &str,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+		scene: &mut Scene,
+	) -> Result<MSceneData, AssetError> {
+		let bytes = self.source.read(path)?;
+		self.load_scene_bytes_tracked(&bytes, device, alloc, uploader, rendering, scene)
+			.map(|(data, _)| data)
+	}
+
+	/// Bellek içi binary `.mscene` verisini sahneye yükler ve her entity için spawn edilen ECS entity'lerini döndürür.
+	pub fn load_scene_bytes_tracked(
+		&mut self,
+		bytes: &[u8],
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+		scene: &mut Scene,
+	) -> Result<(MSceneData, Vec<Vec<mochi_scene::Entity>>), AssetError> {
+		let reader = MSceneReader::load(bytes)?;
+		let data = reader.data().clone();
+
+		// Asset ön-tablosundaki tüm modelleri yükle ve önbelleğe al
+		let mut loaded_assets: Vec<Option<Arc<LoadedModel>>> = Vec::with_capacity(data.assets.len());
+		for asset_path in &data.assets {
+			match self.load_model(asset_path, device, alloc, uploader, rendering) {
+				Ok(model) => loaded_assets.push(Some(model)),
+				Err(err) => {
+					mochi_error!("Failed to load asset '{asset_path}': {err}");
+					loaded_assets.push(None);
+				}
+			}
+		}
+
+		let mut spawned_map: Vec<Vec<mochi_scene::Entity>> = Vec::with_capacity(data.entities.len());
+
+		// Entity'leri sahneye spawn et
+		for entity_rec in &data.entities {
+			let transform = TransformComponent(Transform {
+				translation: Vec3::new(
+					entity_rec.transform.translation[0],
+					entity_rec.transform.translation[1],
+					entity_rec.transform.translation[2],
+				),
+				rotation: Quat::new(
+					entity_rec.transform.rotation[0],
+					entity_rec.transform.rotation[1],
+					entity_rec.transform.rotation[2],
+					entity_rec.transform.rotation[3],
+				),
+				scale: Vec3::new(
+					entity_rec.transform.scale[0],
+					entity_rec.transform.scale[1],
+					entity_rec.transform.scale[2],
+				),
+			});
+
+			let mesh_comp = entity_rec.components.iter().find_map(|c| match *c {
+				Component::MeshRenderer {
+					asset_id,
+					is_visible,
+					cast_shadows,
+				} => Some((asset_id, is_visible, cast_shadows)),
+				_ => None,
+			});
+
+			let spawned_entities: Vec<mochi_scene::Entity> = if let Some((asset_id, is_visible, cast_shadows)) = mesh_comp {
+				let mut spawned = Vec::new();
+				if let Some(Some(model)) = loaded_assets.get(asset_id as usize) {
+					for (mesh, mat) in &model.submeshes {
+						let mut renderer = MeshRendererComponent::new(Arc::clone(mesh), Arc::clone(mat));
+						renderer.is_visible = is_visible;
+						renderer.cast_shadows = cast_shadows;
+
+						let entity = if let Some(jc) = model.joint_count {
+							scene.spawn((transform, renderer, SkeletonComponent::new(jc)))
+						} else {
+							scene.spawn((transform, renderer))
+						};
+						spawned.push(entity);
+					}
+				}
+				spawned
+			} else {
+				vec![scene.spawn((transform,))]
+			};
+
+			for &entity in &spawned_entities {
+				if !entity_rec.name.is_empty() {
+					let _ = scene.world_mut().insert_one(entity, NameComponent::new(entity_rec.name.clone()));
+				}
+
+				let mut spring_joints = Vec::new();
+
+				for comp in &entity_rec.components {
+					match comp {
+						Component::Camera {
+							fov_deg,
+							near,
+							far,
+							is_active,
+							clear_color,
+						} => {
+							let mut cam = CameraComponent::new(*fov_deg, *near, *far);
+							cam.is_active = *is_active;
+							cam.clear_color = Vec4::new_with(clear_color[0], clear_color[1], clear_color[2], clear_color[3]);
+							let _ = scene.world_mut().insert_one(entity, cam);
+						}
+						Component::DirectionalLight {
+							color,
+							intensity,
+							direction,
+							cast_shadows,
+						} => {
+							let _ = scene.world_mut().insert_one(
+								entity,
+								DirectionalLightComponent {
+									color: Vec3::new(color[0], color[1], color[2]),
+									intensity: *intensity,
+									direction: Vec3::new(direction[0], direction[1], direction[2]).normalize(),
+									cast_shadows: *cast_shadows,
+								},
+							);
+						}
+						Component::PointLight { color, intensity, radius } => {
+							let _ = scene.world_mut().insert_one(
+								entity,
+								PointLightComponent {
+									color: Vec3::new(color[0], color[1], color[2]),
+									intensity: *intensity,
+									radius: *radius,
+								},
+							);
+						}
+						Component::SpotLight {
+							color,
+							intensity,
+							radius,
+							inner_cone_angle_deg,
+							outer_cone_angle_deg,
+							cast_shadows,
+						} => {
+							let _ = scene.world_mut().insert_one(
+								entity,
+								SpotLightComponent {
+									color: Vec3::new(color[0], color[1], color[2]),
+									intensity: *intensity,
+									radius: *radius,
+									inner_cone_angle_deg: *inner_cone_angle_deg,
+									outer_cone_angle_deg: *outer_cone_angle_deg,
+									cast_shadows: *cast_shadows,
+								},
+							);
+						}
+						Component::Script { script_id, is_active } => {
+							if let Some(script_rel) = data.scripts.get(*script_id as usize) {
+								let script_path = match self.source.root_dir() {
+									Some(root) => root.join(script_rel).to_string_lossy().to_string(),
+									None => script_rel.clone(),
+								};
+								let _ = scene.world_mut().insert_one(
+									entity,
+									ScriptComponent {
+										path: script_path,
+										is_active: *is_active,
+									},
+								);
+							}
+						}
+						Component::RigidBody {
+							body_type,
+							mass,
+							linear_damping,
+							angular_damping,
+							gravity_scale,
+							use_ccd,
+						} => {
+							let bt = match body_type {
+								BodyType::Static => mochi_scene::BodyType::Static,
+								BodyType::Kinematic => mochi_scene::BodyType::Kinematic,
+								BodyType::Dynamic => mochi_scene::BodyType::Dynamic,
+							};
+							let def = BodyDef {
+								body_type: bt,
+								mass: if bt == mochi_scene::BodyType::Static { 0.0 } else { *mass },
+								linear_damping: *linear_damping,
+								angular_damping: *angular_damping,
+								gravity_scale: *gravity_scale,
+								use_ccd: *use_ccd,
+								position: transform.0.translation,
+								rotation: transform.0.rotation,
+								..Default::default()
+							};
+							let _ = scene.world_mut().insert_one(entity, RigidBodyComponent::new(def));
+						}
+						Component::Collider {
+							shape,
+							friction,
+							restitution,
+							is_trigger,
+						} => {
+							let phi_shape = match *shape {
+								ColliderShape::Box { half_extents } => {
+									mochi_scene::ColliderShape::box_shape(half_extents[0], half_extents[1], half_extents[2])
+								}
+								ColliderShape::Sphere { radius } => mochi_scene::ColliderShape::sphere(radius),
+								ColliderShape::Capsule { radius, height } => mochi_scene::ColliderShape::capsule(radius, height),
+							};
+							let def = ColliderDef {
+								shape: phi_shape,
+								material: PhysicsMaterial {
+									friction: *friction,
+									restitution: *restitution,
+									density: 1.0,
+								},
+								is_trigger: *is_trigger,
+								..Default::default()
+							};
+							let _ = scene.world_mut().insert_one(entity, ColliderComponent::new(def));
+						}
+						Component::Joint {
+							target_entity,
+							local_anchor_a,
+							local_anchor_b,
+							kind,
+						} => {
+							if let JointKind::Spring {
+								rest_length,
+								stiffness,
+								damping,
+							} = *kind
+							{
+								let target_name = data
+									.entities
+									.get(*target_entity as usize)
+									.map(|e| e.name.clone())
+									.unwrap_or_default();
+								spring_joints.push(SpringJointComponent {
+									target_entity_name: target_name,
+									local_anchor_a: Vec3::new(local_anchor_a[0], local_anchor_a[1], local_anchor_a[2]),
+									local_anchor_b: Vec3::new(local_anchor_b[0], local_anchor_b[1], local_anchor_b[2]),
+									rest_length,
+									stiffness,
+									damping,
+									handle: mochi_scene::JointHandle::INVALID,
+								});
+							}
+						}
+						Component::MeshRenderer { .. } => {}
+					}
+				}
+
+				if !spring_joints.is_empty() {
+					let _ = scene.world_mut().insert_one(entity, SpringJointsComponent::new(spring_joints));
+				}
+			}
+
+			spawned_map.push(spawned_entities);
+		}
+
+		Ok((data, spawned_map))
+	}
+}
+
+
+// Submesh
+
+fn build_mesh_from_submesh(
+	device: &dyn rhi::Device,
+	alloc: &dyn rhi::Allocator,
+	reader: &MAssetReader<'_>,
+	sub: &SubmeshDesc,
+) -> Arc<Mesh> {
+	let vcount = sub.vertex_count as usize;
+	let pos_bytes = reader.blob(sub.positions);
+	let attr_bytes = reader.blob(sub.attributes);
+	let uv1_bytes = sub.uv1.map(|s| reader.blob(s));
+	let skin_bytes = sub.skin.map(|s| reader.blob(s));
+
+	let mut vertices = Vec::with_capacity(vcount);
+	let pos_stride = std::mem::size_of::<Position>();
+	let attr_stride = std::mem::size_of::<VertexAttr>();
+	let uv1_stride = std::mem::size_of::<VertexUv1>();
+	let skin_stride = std::mem::size_of::<VertexSkin>();
+
+	for i in 0..vcount {
+		let p = read_position(&pos_bytes[i * pos_stride..(i + 1) * pos_stride]);
+		let a = read_attr(&attr_bytes[i * attr_stride..(i + 1) * attr_stride]);
+		let n = decode_oct_snorm16(a.normal_oct);
+		let t = decode_oct_snorm16(a.tangent_oct);
+		let uv1 = uv1_bytes
+			.map(|b| read_uv1(&b[i * uv1_stride..(i + 1) * uv1_stride]).uv1)
+			.unwrap_or([0.0, 0.0]);
+		let (joints, weights) = skin_bytes
+			.map(|b| {
+				let s = read_skin(&b[i * skin_stride..(i + 1) * skin_stride]);
+				(
+					[s.joints[0] as u32, s.joints[1] as u32, s.joints[2] as u32, s.joints[3] as u32],
+					[
+						s.weights[0] as f32 / 255.0,
+						s.weights[1] as f32 / 255.0,
+						s.weights[2] as f32 / 255.0,
+						s.weights[3] as f32 / 255.0,
+					],
+				)
+			})
+			.unwrap_or(([0, 0, 0, 0], [0.0, 0.0, 0.0, 0.0]));
+
+		vertices.push(Vertex {
+			pos: [p.pos[0], p.pos[1], p.pos[2], 1.0],
+			normal: [n[0], n[1], n[2], 0.0],
+			tangent: [t[0], t[1], t[2], 1.0],
+			color: [
+				a.color[0] as f32 / 255.0,
+				a.color[1] as f32 / 255.0,
+				a.color[2] as f32 / 255.0,
+				a.color[3] as f32 / 255.0,
+			],
+			uv0: a.uv,
+			uv1,
+			joints,
+			weights,
+		});
+	}
+
+	let idx_bytes = reader.blob(sub.indices);
+	let indices: Vec<u32> = match sub.index_format {
+		IndexFormat::U16 => idx_bytes
+			.as_chunks::<2>()
+			.0
+			.iter()
+			.map(|&c| u16::from_le_bytes(c) as u32)
+			.collect(),
+		IndexFormat::U32 => idx_bytes.as_chunks::<4>().0.iter().map(|&c| u32::from_le_bytes(c)).collect(),
+	};
+
+	if indices.is_empty() {
+		Mesh::new_unindexed(device, alloc, &vertices)
+	} else {
+		Mesh::new_with_indices(device, alloc, &vertices, &indices)
+	}
+}
+
+fn read_position(b: &[u8]) -> Position {
+	Position {
+		pos: [
+			f32::from_le_bytes(b[0..4].try_into().unwrap()),
+			f32::from_le_bytes(b[4..8].try_into().unwrap()),
+			f32::from_le_bytes(b[8..12].try_into().unwrap()),
+		],
+	}
+}
+
+fn read_attr(b: &[u8]) -> VertexAttr {
+	VertexAttr {
+		normal_oct: [
+			i16::from_le_bytes(b[0..2].try_into().unwrap()),
+			i16::from_le_bytes(b[2..4].try_into().unwrap()),
+		],
+		tangent_oct: [
+			i16::from_le_bytes(b[4..6].try_into().unwrap()),
+			i16::from_le_bytes(b[6..8].try_into().unwrap()),
+		],
+		uv: [
+			f32::from_le_bytes(b[8..12].try_into().unwrap()),
+			f32::from_le_bytes(b[12..16].try_into().unwrap()),
+		],
+		color: [b[16], b[17], b[18], b[19]],
+	}
+}
+
+fn read_uv1(b: &[u8]) -> VertexUv1 {
+	VertexUv1 {
+		uv1: [
+			f32::from_le_bytes(b[0..4].try_into().unwrap()),
+			f32::from_le_bytes(b[4..8].try_into().unwrap()),
+		],
+	}
+}
+
+fn read_skin(b: &[u8]) -> VertexSkin {
+	VertexSkin {
+		joints: [
+			u16::from_le_bytes(b[0..2].try_into().unwrap()),
+			u16::from_le_bytes(b[2..4].try_into().unwrap()),
+			u16::from_le_bytes(b[4..6].try_into().unwrap()),
+			u16::from_le_bytes(b[6..8].try_into().unwrap()),
+		],
+		weights: [b[8], b[9], b[10], b[11]],
+	}
+}
+
+fn decode_oct_snorm16(oct: [i16; 2]) -> [f32; 3] {
+	let mut x = (oct[0] as f32 / 32767.0).clamp(-1.0, 1.0);
+	let mut y = (oct[1] as f32 / 32767.0).clamp(-1.0, 1.0);
+	let z = 1.0 - x.abs() - y.abs();
+	if z < 0.0 {
+		let old_x = x;
+		x = (1.0 - y.abs()) * if old_x >= 0.0 { 1.0 } else { -1.0 };
+		y = (1.0 - old_x.abs()) * if y >= 0.0 { 1.0 } else { -1.0 };
+	}
+	let len = (x * x + y * y + z * z).sqrt().max(1e-6);
+	[x / len, y / len, z / len]
+}

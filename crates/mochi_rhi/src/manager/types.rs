@@ -9,7 +9,63 @@
 	Copyright (c) 2025-2026 by Kadir Aydın.
 */
 
+
 use bitflags::bitflags;
+
+
+#[derive(Clone, Debug)]
+pub struct Queue {
+	family: u32,
+}
+
+impl Queue {
+	pub fn new(family: u32) -> Self {
+		Self { family }
+	}
+
+	pub fn family(&self) -> u32 {
+		self.family
+	}
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct QueueGroup {
+	primary: Vec<Queue>,
+	secondary: Vec<Queue>,
+}
+
+impl QueueGroup {
+	pub fn new() -> Self {
+		Self {
+			primary: Vec::new(),
+			secondary: Vec::new(),
+		}
+	}
+
+	pub fn add_primary(&mut self, q: Queue) {
+		self.primary.push(q);
+	}
+
+	pub fn add_secondary(&mut self, q: Queue) {
+		self.secondary.push(q);
+	}
+
+	pub fn available(&self) -> bool {
+		!self.primary.is_empty() || !self.secondary.is_empty()
+	}
+
+	pub fn best(&self) -> &Queue {
+		if !self.primary.is_empty() {
+			self.primary.first().unwrap()
+		} else {
+			self.secondary.first().unwrap()
+		}
+	}
+
+	pub fn bests(&self) -> &[Queue] {
+		if !self.primary.is_empty() { &self.primary } else { &self.secondary }
+	}
+}
 
 
 bitflags! {

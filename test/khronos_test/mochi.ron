@@ -7,9 +7,6 @@ ProjectConfig(
 		height: 720,
 		vsync: true,
 	),
-	rendering: RenderingConfig(
-		clear_color: (0.1, 0.15, 0.25, 1.0),
-	),
 	scene: SceneConfig(
 		start_scene: "scenes/main.mscene.ron",
 	),

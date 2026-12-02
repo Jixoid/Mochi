@@ -20,10 +20,8 @@ mod transform;
 
 use std::sync::{Arc, Mutex};
 
-use mochi_asset::{
-	CameraDesc, ColliderDesc, DirectionalLightDesc, EntityDesc, MeshRendererDesc, PointLightDesc, RigidBodyDesc, ScriptDesc, SpotLightDesc,
-	SpringJointDesc,
-};
+use mochi_files::mscene::{BodyType, ColliderShape, JointKind};
+use mochi_files::mscene_raw::{RawComponent, RawEntity};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::theme::{DColor, MonetRole};
 use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, Text};
@@ -76,18 +74,18 @@ impl AddableComponent {
 		}
 	}
 
-	fn is_present(self, e: &EntityDesc) -> bool {
-		match self {
-			Self::Camera => e.camera.is_some(),
-			Self::DirectionalLight => e.directional_light.is_some(),
-			Self::PointLight => e.point_light.is_some(),
-			Self::SpotLight => e.spot_light.is_some(),
-			Self::MeshRenderer => e.mesh_renderer.is_some(),
-			Self::Script => e.script.is_some(),
-			Self::RigidBody => e.rigid_body.is_some(),
-			Self::Collider => e.collider.is_some(),
-			Self::SpringJoint => e.spring_joint.is_some(),
-		}
+	fn is_present(self, e: &RawEntity) -> bool {
+		e.components.iter().any(|c| match self {
+			Self::Camera => matches!(c, RawComponent::Camera { .. }),
+			Self::DirectionalLight => matches!(c, RawComponent::DirectionalLight { .. }),
+			Self::PointLight => matches!(c, RawComponent::PointLight { .. }),
+			Self::SpotLight => matches!(c, RawComponent::SpotLight { .. }),
+			Self::MeshRenderer => matches!(c, RawComponent::Mesh { .. }),
+			Self::Script => matches!(c, RawComponent::Script { .. }),
+			Self::RigidBody => matches!(c, RawComponent::RigidBody { .. }),
+			Self::Collider => matches!(c, RawComponent::Collider { .. }),
+			Self::SpringJoint => matches!(c, RawComponent::Joint { kind: JointKind::Spring { .. }, .. }),
+		})
 	}
 
 	fn needs_viewport_reload(self) -> bool {
@@ -97,51 +95,71 @@ impl AddableComponent {
 		)
 	}
 
-	fn attach_default(self, e: &mut EntityDesc) {
-		match self {
-			Self::Camera => e.camera = Some(CameraDesc::default()),
-			Self::DirectionalLight => {
-				e.directional_light = Some(DirectionalLightDesc {
-					color: [1.0, 0.96, 0.90],
-					intensity: 2.0,
-					direction: [0.4, -1.0, 0.3],
-					cast_shadows: true,
-				});
-			}
-			Self::PointLight => {
-				e.point_light = Some(PointLightDesc {
-					color: [1.0, 0.9, 0.75],
-					intensity: 3.0,
-					radius: 10.0,
-				});
-			}
-			Self::SpotLight => {
-				e.spot_light = Some(SpotLightDesc {
-					color: [1.0, 0.95, 0.85],
-					intensity: 5.0,
-					radius: 15.0,
-					inner_cone_angle_deg: 20.0,
-					outer_cone_angle_deg: 35.0,
-					cast_shadows: true,
-				});
-			}
-			Self::MeshRenderer => {
-				e.mesh_renderer = Some(MeshRendererDesc {
-					asset: "cube".to_string(),
-					is_visible: true,
-					cast_shadows: true,
-				});
-			}
-			Self::Script => {
-				e.script = Some(ScriptDesc {
-					path: "scripts/main.rhai".to_string(),
-					is_active: true,
-				});
-			}
-			Self::RigidBody => e.rigid_body = Some(RigidBodyDesc::default()),
-			Self::Collider => e.collider = Some(ColliderDesc::default()),
-			Self::SpringJoint => e.spring_joint = Some(SpringJointDesc::default()),
-		}
+	fn attach_default(self, e: &mut RawEntity) {
+		let comp = match self {
+			Self::Camera => RawComponent::Camera {
+				fov_deg: 60.0,
+				near: 0.1,
+				far: 1000.0,
+				is_active: true,
+				clear_color: [0.04, 0.05, 0.08, 1.0],
+			},
+			Self::DirectionalLight => RawComponent::DirectionalLight {
+				color: [1.0, 0.96, 0.90],
+				intensity: 2.0,
+				direction: [0.4, -1.0, 0.3],
+				cast_shadows: true,
+			},
+			Self::PointLight => RawComponent::PointLight {
+				color: [1.0, 0.9, 0.75],
+				intensity: 3.0,
+				radius: 10.0,
+			},
+			Self::SpotLight => RawComponent::SpotLight {
+				color: [1.0, 0.95, 0.85],
+				intensity: 5.0,
+				radius: 15.0,
+				inner_cone_angle_deg: 20.0,
+				outer_cone_angle_deg: 35.0,
+				cast_shadows: true,
+			},
+			Self::MeshRenderer => RawComponent::Mesh {
+				asset: "models/cube.masset.ron".to_string(),
+				is_visible: true,
+				cast_shadows: true,
+			},
+			Self::Script => RawComponent::Script {
+				path: "scripts/main.qw".to_string(),
+				is_active: true,
+			},
+			Self::RigidBody => RawComponent::RigidBody {
+				body_type: BodyType::Dynamic,
+				mass: 1.0,
+				linear_damping: 0.05,
+				angular_damping: 0.1,
+				gravity_scale: 1.0,
+				use_ccd: false,
+			},
+			Self::Collider => RawComponent::Collider {
+				shape: ColliderShape::Box {
+					half_extents: [0.5, 0.5, 0.5],
+				},
+				friction: 0.4,
+				restitution: 0.0,
+				is_trigger: false,
+			},
+			Self::SpringJoint => RawComponent::Joint {
+				target_entity: String::new(),
+				local_anchor_a: [0.0, 0.0, 0.0],
+				local_anchor_b: [0.0, 0.0, 0.0],
+				kind: JointKind::Spring {
+					rest_length: 1.0,
+					stiffness: 100.0,
+					damping: 5.0,
+				},
+			},
+		};
+		e.components.push(comp);
 	}
 }
 
@@ -184,7 +202,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 					{
 						let mut guard = state_clone.lock().unwrap();
 						if let Some(e) = guard.scene.entities.get_mut(idx) {
-							e.name = Some(new_name);
+							e.name = new_name;
 							guard.dirty = true;
 						}
 					}
@@ -233,7 +251,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 fn build_add_component_section(
 	tree: &mut UiTree,
 	parent: ObjectID,
-	entity: &EntityDesc,
+	entity: &RawEntity,
 	state: &Arc<Mutex<EditorState>>,
 	tasks: &TaskQueue,
 ) {

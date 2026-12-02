@@ -12,17 +12,19 @@
 
 use std::sync::Arc;
 use mochi_material::{BlendMode, MaterialInstance, MaterialStorage, MaterialTemplate, PassKind, TextureManager};
-use crate::aa::AntiAliasingMode;
-use crate::cluster::ClusterManager;
-use crate::debug_draw::{DebugDraw, DebugDrawRenderer};
-use crate::frame::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
-use crate::queue::RenderQueue;
-use crate::shadow::{CASCADE_COUNT, MAX_SHADOW_CASTING_SPOT_LIGHTS, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, ShadowPushConstants};
-use crate::smaa::{SmaaBlendPushConstants, SmaaEdgePushConstants, SmaaManager, SmaaNeighborPushConstants, SmaaResolvePushConstants};
-use crate::fsr::{Fsr3UpscalePushConstants, FsrManager, FsrRcasPushConstants};
-use crate::frame_gen::*;
-use crate::taa::{TaaManager, TaaPushConstants, TaaSharpenPushConstants};
-use crate::velocity::{VelocityManager, VelocityPushConstants};
+use crate::AntiAliasingMode;
+use crate::ClusterManager;
+use crate::Fsr3FrameGenPushConstants;
+use crate::FsrFrameGenManager;
+use crate::FullscreenBlitPushConstants;
+use crate::{DebugDraw, DebugDrawRenderer};
+use crate::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
+use crate::RenderQueue;
+use crate::{CASCADE_COUNT, MAX_SHADOW_CASTING_SPOT_LIGHTS, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, ShadowPushConstants};
+use crate::{SmaaBlendPushConstants, SmaaEdgePushConstants, SmaaManager, SmaaNeighborPushConstants, SmaaResolvePushConstants};
+use crate::{Fsr3UpscalePushConstants, FsrManager, FsrRcasPushConstants};
+use crate::{TaaManager, TaaPushConstants, TaaSharpenPushConstants};
+use crate::{VelocityManager, VelocityPushConstants};
 use mochi_rhi::{
 	self as rhi, BlendState, ColorAttachmentBuilder, DepthAttachmentBuilder, Format, Image2Builder, LoadOp, PipelineGraphics,
 	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder, ShaderBuilder,
@@ -1058,10 +1060,12 @@ impl RenderingSystem {
 						vm.ensure_target(device, alloc, target_w, target_h, frame);
 						if let Some(vt) = vm.target(frame) {
 							let velocity_rt = RenderTargetBuilder::new(target_w, target_h)
-								.colors(&[ColorAttachmentBuilder::new(vt.image.as_ref(), vt.view.as_ref(), Format::V2Float16)
-									.load_op(LoadOp::Clear)
-									.store_op(StoreOp::Store)
-									.build()])
+								.colors(
+									&[ColorAttachmentBuilder::new(vt.image.as_ref(), vt.view.as_ref(), Format::V2Float16)
+										.load_op(LoadOp::Clear)
+										.store_op(StoreOp::Store)
+										.build()],
+								)
 								.build(device);
 							cmd.record_graphics(velocity_rt.as_ref(), |pass| {
 								pass.set_viewport_and_scissor(target_w, target_h);
@@ -1114,7 +1118,9 @@ impl RenderingSystem {
 
 				if self.aa_mode.is_fxaa() {
 					if let (Some(target), Some(fxaa_pipeline)) = (final_output_target, &self.fxaa_pipeline) {
-						let target_no_depth = target.without_depth().clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
+						let target_no_depth = target
+							.without_depth()
+							.clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
 						cmd.record_graphics(target_no_depth.as_ref(), |pass| {
 							pass.set_viewport_and_scissor(width, height);
 							pass.bind_pipeline(fxaa_pipeline.as_ref());
@@ -1141,14 +1147,12 @@ impl RenderingSystem {
 
 						// 1. Pass 1: SMAA Edge Detection (Color)
 						let edges_rt = RenderTargetBuilder::new(width, height)
-							.colors(&[ColorAttachmentBuilder::new(
-								targets.edges_image.as_ref(),
-								targets.edges_view.as_ref(),
-								Format::V2Norm8U,
-							)
-							.load_op(LoadOp::Clear)
-							.store_op(StoreOp::Store)
-							.build()])
+							.colors(&[
+								ColorAttachmentBuilder::new(targets.edges_image.as_ref(), targets.edges_view.as_ref(), Format::V2Norm8U)
+									.load_op(LoadOp::Clear)
+									.store_op(StoreOp::Store)
+									.build(),
+							])
 							.build(device);
 						cmd.record_graphics(edges_rt.as_ref(), |pass| {
 							pass.set_viewport_and_scissor(width, height);
@@ -1167,14 +1171,12 @@ impl RenderingSystem {
 
 						// 2. Pass 2: SMAA Blending Weight Calculation
 						let blend_rt = RenderTargetBuilder::new(width, height)
-							.colors(&[ColorAttachmentBuilder::new(
-								targets.blend_image.as_ref(),
-								targets.blend_view.as_ref(),
-								Format::V4Norm8U,
-							)
-							.load_op(LoadOp::Clear)
-							.store_op(StoreOp::Store)
-							.build()])
+							.colors(&[
+								ColorAttachmentBuilder::new(targets.blend_image.as_ref(), targets.blend_view.as_ref(), Format::V4Norm8U)
+									.load_op(LoadOp::Clear)
+									.store_op(StoreOp::Store)
+									.build(),
+							])
 							.build(device);
 						cmd.record_graphics(blend_rt.as_ref(), |pass| {
 							pass.set_viewport_and_scissor(width, height);
@@ -1245,7 +1247,9 @@ impl RenderingSystem {
 
 								// 4. Pass 4: SMAA Temporal Resolve
 								if let Some(target) = final_output_target {
-									let target_no_depth = target.without_depth().clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
+									let target_no_depth = target
+										.without_depth()
+										.clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
 									cmd.record_graphics(target_no_depth.as_ref(), |pass| {
 										pass.set_viewport_and_scissor(width, height);
 										pass.bind_pipeline(smaa.resolve_pipeline.as_ref());
@@ -1266,7 +1270,9 @@ impl RenderingSystem {
 						} else {
 							// 3. Pass 3: SMAA Neighborhood Blending
 							if let Some(target) = final_output_target {
-								let target_no_depth = target.without_depth().clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
+								let target_no_depth = target
+									.without_depth()
+									.clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
 								cmd.record_graphics(target_no_depth.as_ref(), |pass| {
 									pass.set_viewport_and_scissor(width, height);
 									pass.bind_pipeline(smaa.neighbor_pipeline.as_ref());
@@ -1332,7 +1338,9 @@ impl RenderingSystem {
 
 						// 2. Pass 2: TAA Sharpen / Present
 						if let Some(target) = final_output_target {
-							let target_no_depth = target.without_depth().clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
+							let target_no_depth = target
+								.without_depth()
+								.clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
 							cmd.record_graphics(target_no_depth.as_ref(), |pass| {
 								pass.set_viewport_and_scissor(width, height);
 								pass.bind_pipeline(taa.sharpen_pipeline.as_ref());
@@ -1414,7 +1422,9 @@ impl RenderingSystem {
 
 						// Pass 2: AMD RCAS (Robust Contrast Adaptive Sharpening)
 						if let Some(target) = final_output_target {
-							let target_no_depth = target.without_depth().clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
+							let target_no_depth = target
+								.without_depth()
+								.clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
 							cmd.record_graphics(target_no_depth.as_ref(), |pass| {
 								pass.set_viewport_and_scissor(width, height);
 								pass.bind_pipeline(fsr.rcas_pipeline.as_ref());
@@ -1443,7 +1453,9 @@ impl RenderingSystem {
 					&& let Some(target) = final_output_target
 					&& let (Some(fg), Some(offscreen)) = (&self.frame_gen_manager, &self.offscreen_targets[frame])
 				{
-					let target_no_depth = target.without_depth().clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
+					let target_no_depth = target
+						.without_depth()
+						.clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
 					cmd.record_graphics(target_no_depth.as_ref(), |pass| {
 						pass.set_viewport_and_scissor(width, height);
 						pass.bind_pipeline(fg.blit_pipeline.as_ref());
@@ -1485,7 +1497,9 @@ impl RenderingSystem {
 			if fg.has_history {
 				// Pass 1: Render Generated Frame into img_idx
 				if let Some(swapchain_target) = display.render_target(img_idx) {
-					let target_no_depth = swapchain_target.without_depth().clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
+					let target_no_depth = swapchain_target
+						.without_depth()
+						.clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
 					cmd.record_graphics(target_no_depth.as_ref(), |pass| {
 						pass.set_viewport_and_scissor(width, height);
 						pass.bind_pipeline(fg.frame_gen_pipeline.as_ref());
@@ -1516,7 +1530,9 @@ impl RenderingSystem {
 			} else {
 				// First frame after initialization/reset: blit curr_idx directly to img_idx
 				if let Some(swapchain_target) = display.render_target(img_idx) {
-					let target_no_depth = swapchain_target.without_depth().clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
+					let target_no_depth = swapchain_target
+						.without_depth()
+						.clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
 					cmd.record_graphics(target_no_depth.as_ref(), |pass| {
 						pass.set_viewport_and_scissor(width, height);
 						pass.bind_pipeline(fg.blit_pipeline.as_ref());

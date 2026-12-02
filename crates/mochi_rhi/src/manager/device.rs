@@ -10,68 +10,14 @@
 */
 
 
+use std::sync::Arc;
+
 use raw_window_handle::{DisplayHandle, WindowHandle};
 
 use crate::{
-	Allocator, AsAny, ExportableTarget, ExternalMemoryHandle, Format, ImportedTexture, QueryPool, RenderTarget, RenderTargetBuilder, RhiResult,
-	Sampler2, Surface, Swapchain, View2,
+	Allocator, AsAny, Buffer, CommandManager, ExportableTarget, ExternalMemoryHandle, Format, ImportedTexture, PipelineManager, QueryPool,
+	Queue, QueueGroup, RenderTarget, RenderTargetBuilder, RhiResult, Sampler2, Surface, Swapchain, Uploader, View2,
 };
-use crate::Buffer;
-
-
-#[derive(Clone, Debug)]
-pub struct Queue {
-	family: u32,
-}
-
-impl Queue {
-	pub fn new(family: u32) -> Self {
-		Self { family }
-	}
-
-	pub fn family(&self) -> u32 {
-		self.family
-	}
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct QueueGroup {
-	primary: Vec<Queue>,
-	secondary: Vec<Queue>,
-}
-
-impl QueueGroup {
-	pub fn new() -> Self {
-		Self {
-			primary: Vec::new(),
-			secondary: Vec::new(),
-		}
-	}
-
-	pub fn add_primary(&mut self, q: Queue) {
-		self.primary.push(q);
-	}
-
-	pub fn add_secondary(&mut self, q: Queue) {
-		self.secondary.push(q);
-	}
-
-	pub fn available(&self) -> bool {
-		!self.primary.is_empty() || !self.secondary.is_empty()
-	}
-
-	pub fn best(&self) -> &Queue {
-		if !self.primary.is_empty() {
-			self.primary.first().unwrap()
-		} else {
-			self.secondary.first().unwrap()
-		}
-	}
-
-	pub fn bests(&self) -> &[Queue] {
-		if !self.primary.is_empty() { &self.primary } else { &self.secondary }
-	}
-}
 
 
 /// Device
@@ -84,8 +30,13 @@ pub trait Device: AsAny + Send + Sync {
 	fn transfer_q(&self) -> &QueueGroup;
 
 	fn descriptor_heap(&self) -> Option<&dyn Buffer>;
-	fn init_descriptor_heap(&mut self, alloc: &dyn Allocator);
-	fn fini_descriptor_heap(&mut self);
+	fn init_descriptor_heap(&self, alloc: &dyn Allocator);
+	fn fini_descriptor_heap(&self);
+
+	fn create_allocator(&self) -> RhiResult<Box<dyn Allocator>>;
+	fn create_pipeline_manager(&self) -> RhiResult<Box<dyn PipelineManager>>;
+	fn create_command_manager(&self) -> RhiResult<Box<dyn CommandManager>>;
+	fn create_uploader(&self, alloca: Arc<dyn Allocator>, cmd_mng: Arc<dyn CommandManager>) -> RhiResult<Box<dyn Uploader>>;
 
 	fn create_render_target(&self, desc: RenderTargetBuilder) -> Box<dyn RenderTarget>;
 	fn create_timestamp_query_pool(&self, count: u32) -> RhiResult<Box<dyn QueryPool>>;
@@ -107,4 +58,15 @@ pub trait Device: AsAny + Send + Sync {
 		format: Format,
 		existing_texture_id: Option<u32>,
 	) -> RhiResult<Box<dyn ImportedTexture>>;
+}
+
+
+#[derive(Default)]
+pub struct DeviceOptions {
+	pub validation: bool,
+}
+
+pub trait DeviceBuilder {
+	fn name(&self) -> &'static str;
+	fn new(&self, app_name: &str, major: u16, minor: u16, patch: u16, options: DeviceOptions) -> RhiResult<Box<dyn Device>>;
 }

@@ -10,9 +10,9 @@
 */
 
 
-use mochi_math::{Quat, Vec3};
-use mochi_rendering::{DebugDraw, DebugIconKind};
-use mochi_scene::{
+use mochi::math::{Quat, Vec3};
+use mochi::rendering::{DebugDraw, DebugIconKind};
+use mochi::scene::{
 	CameraComponent, ColliderComponent, ColliderShape, DirectionalLightComponent, Entity, PointLightComponent, Scene, SpotLightComponent,
 	TransformComponent,
 };

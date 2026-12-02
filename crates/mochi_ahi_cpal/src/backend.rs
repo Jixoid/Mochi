@@ -10,18 +10,19 @@
 */
 
 
-use mochi_ahi::error::AhiResult;
-use mochi_ahi::traits::AhiBackend;
+use mochi_ahi::{AhiResult, Device, DeviceBuilder};
 
-use crate::device::CpalAudioDevice;
+use crate::device::CpalDevice;
 
 
-pub struct CpalAudioBackend;
+pub struct CpalDeviceBuilder {}
 
-impl AhiBackend for CpalAudioBackend {
-	type Device = CpalAudioDevice;
+impl DeviceBuilder for CpalDeviceBuilder {
+	fn name(&self) -> &'static str {
+		"cpal"
+	}
 
-	fn create_device(app_name: &str, major: u16, minor: u16, patch: u16, build: u16) -> AhiResult<Self::Device> {
-		CpalAudioDevice::new(app_name, major, minor, patch, build)
+	fn new(&self, app_name: &str, major: u16, minor: u16, patch: u16) -> AhiResult<Box<dyn Device>> {
+		CpalDevice::new(app_name, major, minor, patch).map(|d| Box::new(d) as Box<dyn Device>)
 	}
 }

@@ -537,7 +537,6 @@ impl VkSwapchain {
 						store_op: StoreOp::DontCare,
 						clear_depth: 1.0,
 						clear_stencil: 0,
-						read_only: false,
 					})
 				} else {
 					None

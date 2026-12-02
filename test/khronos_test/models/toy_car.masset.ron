@@ -1,0 +1,5 @@
+RawAsset(
+	name: "ToyCar",
+	source: File("toy_car.glb"),
+	exclude_meshes: ["Fabric"],
+)

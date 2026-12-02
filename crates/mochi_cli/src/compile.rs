@@ -1,0 +1,198 @@
+/*
+	This file is part of QAOS
+
+	This file is licensed under the GNU General Public License version 3 (GPL3).
+
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+
+	Copyright (c) 2025-2026 by Kadir Aydın.
+*/
+
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use mochi::core::ProjectConfig;
+use mochi_files::masset_raw::RawAsset;
+use mochi_files::mscene_raw::RawScene;
+use owo_colors::OwoColorize;
+
+use crate::exit_panic;
+
+
+pub struct CompileInfo {
+	pub path: PathBuf,
+	pub force: bool,
+}
+
+pub struct CompileStats {
+	pub compiled_assets: usize,
+	pub compiled_scenes: usize,
+	pub copied_scripts: usize,
+	pub skipped: usize,
+}
+
+impl CompileInfo {
+	pub fn doit(self) {
+		let proj_path = self
+			.path
+			.canonicalize()
+			.unwrap_or_else(|e| exit_panic!("path could not resolved (`{}`): {e}", self.path.display()));
+
+		let project_dir = ProjectConfig::find_project_root(proj_path.clone())
+			.unwrap_or_else(|| exit_panic!("cannot find `mochi.ron` in `{}`", proj_path.display()));
+
+		let stats = Self::compile_project(&project_dir, self.force);
+
+		eprintln!(
+			"{:>12} {} asset(s), {} scene(s), {} script(s) ({} up-to-date)",
+			"Finished".green().bold(),
+			stats.compiled_assets,
+			stats.compiled_scenes,
+			stats.copied_scripts,
+			stats.skipped
+		);
+	}
+
+
+	pub fn compile_project(project_dir: &Path, force: bool) -> CompileStats {
+		let target_dir = project_dir.join("target");
+		fs::create_dir_all(&target_dir)
+			.unwrap_or_else(|e| exit_panic!("could not create target directory (`{}`): {e}", target_dir.display()));
+
+		let mut massets = Vec::new();
+		let mut mscenes = Vec::new();
+		let mut scripts = Vec::new();
+
+		collect_sources(project_dir, project_dir, &mut massets, &mut mscenes, &mut scripts);
+		massets.sort();
+		mscenes.sort();
+		scripts.sort();
+
+		let mut stats = CompileStats {
+			compiled_assets: 0,
+			compiled_scenes: 0,
+			copied_scripts: 0,
+			skipped: 0,
+		};
+
+		// Assets (.masset.ron -> target/<rel>.masset)
+		for src in &massets {
+			let rel = src.strip_prefix(project_dir).unwrap_or(src);
+			let out_rel = strip_ron_suffix(rel);
+			let out_path = target_dir.join(&out_rel);
+
+			if !force && is_up_to_date(src, &out_path) {
+				stats.skipped += 1;
+				continue;
+			}
+
+			eprintln!("{:>12} {}", "Compiling".cyan().bold(), out_rel.display());
+			let bytes = RawAsset::compile_file(project_dir, src)
+				.unwrap_or_else(|e| exit_panic!("failed to compile asset `{}`: {e}", rel.display()));
+			write_output(&out_path, &bytes);
+			stats.compiled_assets += 1;
+		}
+
+		// Scenes (.mscene.ron -> target/<rel>.mscene)
+		for src in &mscenes {
+			let rel = src.strip_prefix(project_dir).unwrap_or(src);
+			let out_rel = strip_ron_suffix(rel);
+			let out_path = target_dir.join(&out_rel);
+
+			if !force && is_up_to_date(src, &out_path) {
+				stats.skipped += 1;
+				continue;
+			}
+
+			eprintln!("{:>12} {}", "Compiling".cyan().bold(), out_rel.display());
+			let bytes = RawScene::compile_file(project_dir, src)
+				.unwrap_or_else(|e| exit_panic!("failed to compile scene `{}`: {e}", rel.display()));
+			write_output(&out_path, &bytes);
+			stats.compiled_scenes += 1;
+		}
+
+		// Scripts (.qw -> target/<rel>.qw)
+		for src in &scripts {
+			let rel = src.strip_prefix(project_dir).unwrap_or(src);
+			let out_path = target_dir.join(rel);
+
+			if !force && is_up_to_date(src, &out_path) {
+				stats.skipped += 1;
+				continue;
+			}
+
+			if let Some(parent) = out_path.parent() {
+				fs::create_dir_all(parent)
+					.unwrap_or_else(|e| exit_panic!("could not create directory `{}`: {e}", parent.display()));
+			}
+			fs::copy(src, &out_path)
+				.unwrap_or_else(|e| exit_panic!("could not copy script `{}`: {e}", rel.display()));
+			stats.copied_scripts += 1;
+		}
+
+		stats
+	}
+}
+
+
+fn collect_sources(
+	project_dir: &Path,
+	dir: &Path,
+	massets: &mut Vec<PathBuf>,
+	mscenes: &mut Vec<PathBuf>,
+	scripts: &mut Vec<PathBuf>,
+) {
+	let entries = match fs::read_dir(dir) {
+		Ok(e) => e,
+		Err(err) => exit_panic!("could not read directory `{}`: {err}", dir.display()),
+	};
+
+	for entry in entries.flatten() {
+		let path = entry.path();
+		let file_name = entry.file_name();
+		let name = file_name.to_string_lossy();
+
+		if path.is_dir() {
+			// target/ ve gizli dizinleri (.git vb.) atla
+			if (dir == project_dir && name == "target") || name.starts_with('.') {
+				continue;
+			}
+			collect_sources(project_dir, &path, massets, mscenes, scripts);
+		} else if name.ends_with(".masset.ron") {
+			massets.push(path);
+		} else if name.ends_with(".mscene.ron") {
+			mscenes.push(path);
+		} else if name.ends_with(".qw") {
+			scripts.push(path);
+		}
+	}
+}
+
+fn strip_ron_suffix(rel: &Path) -> PathBuf {
+	let s = rel.to_string_lossy();
+	if let Some(stripped) = s.strip_suffix(".ron") {
+		PathBuf::from(stripped)
+	} else {
+		rel.to_path_buf()
+	}
+}
+
+fn is_up_to_date(src: &Path, out: &Path) -> bool {
+	let Ok(src_meta) = fs::metadata(src) else { return false };
+	let Ok(out_meta) = fs::metadata(out) else { return false };
+	let Ok(src_mtime) = src_meta.modified() else { return false };
+	let Ok(out_mtime) = out_meta.modified() else { return false };
+	out_mtime >= src_mtime && out_mtime <= SystemTime::now()
+}
+
+fn write_output(out_path: &Path, bytes: &[u8]) {
+	if let Some(parent) = out_path.parent() {
+		fs::create_dir_all(parent)
+			.unwrap_or_else(|e| exit_panic!("could not create directory `{}`: {e}", parent.display()));
+	}
+	fs::write(out_path, bytes)
+		.unwrap_or_else(|e| exit_panic!("could not write `{}`: {e}", out_path.display()));
+}

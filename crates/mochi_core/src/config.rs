@@ -40,20 +40,12 @@ impl Default for WindowConfig {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RenderingConfig {
-	pub clear_color: [f32; 4],
-	#[serde(default)]
-	pub frame_generation: bool,
-	#[serde(default)]
 	pub validation: bool,
 }
 
 impl Default for RenderingConfig {
 	fn default() -> Self {
-		Self {
-			clear_color: [0.1, 0.15, 0.25, 1.0],
-			frame_generation: false,
-			validation: false,
-		}
+		Self { validation: false }
 	}
 }
 
@@ -75,10 +67,21 @@ pub struct ProjectConfig {
 	pub name: String,
 	pub version: String,
 	pub window: WindowConfig,
-	pub rendering: RenderingConfig,
 	pub scene: SceneConfig,
+
+	#[serde(skip, default)]
+	pub rendering: RenderingConfig,
+
 	#[serde(skip, default = "default_root_dir")]
 	pub root_dir: PathBuf,
+
+	// Backend
+	#[serde(default)]
+	pub rhi: Option<String>,
+	#[serde(default)]
+	pub ahi: Option<String>,
+	#[serde(default)]
+	pub phi: Option<String>,
 }
 
 impl Default for ProjectConfig {
@@ -90,6 +93,10 @@ impl Default for ProjectConfig {
 			rendering: RenderingConfig::default(),
 			scene: SceneConfig::default(),
 			root_dir: default_root_dir(),
+
+			rhi: None,
+			ahi: None,
+			phi: None,
 		}
 	}
 }
@@ -127,16 +134,6 @@ impl ProjectConfig {
 
 		config.root_dir = root_dir;
 		Ok(config)
-	}
-
-	pub fn load_or_default(path: &str) -> Self {
-		match Self::load(path) {
-			Ok(cfg) => cfg,
-			Err(err) => {
-				eprintln!("error: {err}");
-				std::process::exit(1);
-			}
-		}
 	}
 
 	pub fn resolve_path(&self, rel_path: impl AsRef<Path>) -> PathBuf {

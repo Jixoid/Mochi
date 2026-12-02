@@ -12,27 +12,34 @@
 
 use std::sync::{Arc, Mutex};
 
-use mochi_asset::EntityDesc;
+use mochi_files::mscene_raw::{RawComponent, RawEntity};
 use nimbus::core::{ObjectID, TaskQueue, UiTree};
 
 use super::super::state::EditorState;
 use super::fields::{insert_edit_field, insert_remove_component_button, insert_section, insert_switch_field};
 
 
-pub fn build_script_section(tree: &mut UiTree, parent: ObjectID, entity: &EntityDesc, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let Some(script) = &entity.script else { return };
+pub fn build_script_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntity, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+	let Some((path, is_active)) = entity.components.iter().find_map(|c| match c {
+		RawComponent::Script { path, is_active } => Some((path.clone(), *is_active)),
+		_ => None,
+	}) else {
+		return;
+	};
 	let sec = insert_section(tree, parent, "Script", true);
 
 	insert_edit_field(
 		tree,
 		sec,
 		"Script Yolu",
-		script.path.clone(),
+		path,
 		Arc::clone(state),
 		tasks.clone(),
 		|e, _idx, _vp, val| {
-			if let Some(s) = &mut e.script {
-				s.path = val;
+			for c in &mut e.components {
+				if let RawComponent::Script { path, .. } = c {
+					*path = val.clone();
+				}
 			}
 		},
 	);
@@ -41,15 +48,19 @@ pub fn build_script_section(tree: &mut UiTree, parent: ObjectID, entity: &Entity
 		tree,
 		sec,
 		"Aktif",
-		script.is_active,
+		is_active,
 		Arc::clone(state),
 		tasks.clone(),
 		|e, _idx, _vp, checked| {
-			if let Some(s) = &mut e.script {
-				s.is_active = checked;
+			for c in &mut e.components {
+				if let RawComponent::Script { is_active, .. } = c {
+					*is_active = checked;
+				}
 			}
 		},
 	);
 
-	insert_remove_component_button(tree, sec, "Script", false, Arc::clone(state), tasks.clone(), |e| e.script = None);
+	insert_remove_component_button(tree, sec, "Script", false, Arc::clone(state), tasks.clone(), |e| {
+		e.components.retain(|c| !matches!(c, RawComponent::Script { .. }));
+	});
 }

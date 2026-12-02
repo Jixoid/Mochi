@@ -25,8 +25,11 @@ use super::viewport::{sync_gizmo_from_selection, update_header_and_status, updat
 pub fn save_scene(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let res = {
 		let mut guard = state.lock().unwrap();
-		let path_str = guard.entry.scene_path.to_string_lossy().to_string();
-		match guard.scene.save_ron(&path_str) {
+		let path = guard.entry.scene_path.clone();
+		let res_write = ron::ser::to_string_pretty(&guard.scene, ron::ser::PrettyConfig::default())
+			.map_err(|e| format!("{e}"))
+			.and_then(|s| std::fs::write(&path, s).map_err(|e| format!("{e}")));
+		match res_write {
 			Ok(()) => {
 				guard.dirty = false;
 				Ok(format!("Kaydedildi: {}", guard.entry.display_path))
@@ -55,7 +58,7 @@ pub fn add_entity_preset(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, pre
 		let entity = preset.build_entity(idx);
 		let name = entity_display_name(&entity, idx - 1);
 		let is_empty_only = matches!(preset, EntityPreset::Empty);
-		let tf = entity.transform.clone().unwrap_or_default();
+		let tf = entity.transform.clone();
 		guard.scene.entities.push(entity);
 		guard.selected_index = Some(guard.scene.entities.len() - 1);
 		guard.dirty = true;
@@ -94,10 +97,8 @@ pub fn duplicate_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQu
 		guard.record_undo("Nesne Kopyala");
 		let base = entity_display_name(&cloned, idx);
 		let new_name = format!("{base}_Copy");
-		cloned.name = Some(new_name.clone());
-		if let Some(tf) = &mut cloned.transform {
-			tf.translation[0] += 1.0;
-		}
+		cloned.name = new_name.clone();
+		cloned.transform.translation[0] += 1.0;
 		guard.scene.entities.push(cloned);
 		guard.selected_index = Some(guard.scene.entities.len() - 1);
 		guard.dirty = true;

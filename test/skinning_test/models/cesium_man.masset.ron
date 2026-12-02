@@ -1,0 +1,4 @@
+RawAsset(
+	name: "CesiumMan",
+	source: File("cesium_man.glb"),
+)

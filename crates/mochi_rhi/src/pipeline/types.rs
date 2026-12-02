@@ -292,10 +292,7 @@ pub struct ColorTargetState {
 
 impl ColorTargetState {
 	pub fn new(format: Format, blend: BlendState) -> Self {
-		Self {
-			format,
-			blend,
-		}
+		Self { format, blend }
 	}
 }
 

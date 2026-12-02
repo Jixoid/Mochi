@@ -85,6 +85,37 @@ impl ColliderShape {
 }
 
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CollisionFilter {
+	pub layer: u32,
+	pub mask: u32,
+}
+
+impl Default for CollisionFilter {
+	fn default() -> Self {
+		Self { layer: 1, mask: u32::MAX }
+	}
+}
+
+impl CollisionFilter {
+	pub const fn new(layer: u32, mask: u32) -> Self {
+		Self { layer, mask }
+	}
+
+	pub const fn all() -> Self {
+		Self {
+			layer: u32::MAX,
+			mask: u32::MAX,
+		}
+	}
+
+	#[inline]
+	pub const fn matches(&self, other: &Self) -> bool {
+		(self.layer & other.mask) != 0 && (other.layer & self.mask) != 0
+	}
+}
+
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ColliderDef {
 	pub shape: ColliderShape,
@@ -92,6 +123,7 @@ pub struct ColliderDef {
 	pub offset_position: Vec3<f32>,
 	pub offset_rotation: Quat<f32>,
 	pub is_trigger: bool,
+	pub filter: CollisionFilter,
 }
 
 impl Default for ColliderDef {
@@ -102,6 +134,7 @@ impl Default for ColliderDef {
 			offset_position: Vec3::ZERO,
 			offset_rotation: Quat::IDENTITY,
 			is_trigger: false,
+			filter: CollisionFilter::default(),
 		}
 	}
 }
@@ -129,6 +162,20 @@ impl ColliderDef {
 		self.is_trigger = is_trigger;
 		self
 	}
+
+	pub fn with_filter(mut self, filter: CollisionFilter) -> Self {
+		self.filter = filter;
+		self
+	}
+}
+
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum PhysicsEvent {
+	CollisionEnter { body_a: BodyHandle, body_b: BodyHandle },
+	CollisionExit { body_a: BodyHandle, body_b: BodyHandle },
+	TriggerEnter { body_a: BodyHandle, body_b: BodyHandle },
+	TriggerExit { body_a: BodyHandle, body_b: BodyHandle },
 }
 
 

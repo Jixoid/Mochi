@@ -1,0 +1,4 @@
+RawAsset(
+	name: "Duck",
+	source: File("duck.glb"),
+)

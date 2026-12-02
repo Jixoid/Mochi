@@ -1,0 +1,10 @@
+[package]
+name = "mochi_phi_baryon"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+mochi_math = { path = "../mochi_math" }
+mochi_phi = { path = "../mochi_phi" }
+baryon = { git = "https://github.com/kerim-aslan/Baryon.git", rev = "6651a447b5def89810f3a1a21379f0861f72ff64" }

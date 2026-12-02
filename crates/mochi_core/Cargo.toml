@@ -19,6 +19,8 @@ mochi_script = { path = "../mochi_script" }
 mochi_asset = { path = "../mochi_asset" }
 mochi_rhi = { path = "../mochi_rhi" }
 mochi_rhi_vk = { path = "../mochi_rhi_vk" }
+mochi_ahi = { path = "../mochi_ahi" }
+mochi_ahi_cpal = { path = "../mochi_ahi_cpal" }
 mochi_phi = { path = "../mochi_phi" }
-mochi_phi_tachyon = { path = "../mochi_phi_tachyon" }
+mochi_phi_baryon = { path = "../mochi_phi_baryon" }
 mochi_except = { path = "../mochi_except" }

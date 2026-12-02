@@ -20,6 +20,7 @@ pub struct Ray {
 	pub origin: Vec3<f32>,
 	pub direction: Vec3<f32>,
 	pub max_distance: f32,
+	pub mask: u32,
 }
 
 impl Ray {
@@ -28,7 +29,13 @@ impl Ray {
 			origin,
 			direction: direction.normalize(),
 			max_distance,
+			mask: u32::MAX,
 		}
+	}
+
+	pub fn with_mask(mut self, mask: u32) -> Self {
+		self.mask = mask;
+		self
 	}
 
 	#[inline]
@@ -40,6 +47,16 @@ impl Ray {
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct RaycastHit {
+	pub body: BodyHandle,
+	pub collider: ColliderHandle,
+	pub point: Vec3<f32>,
+	pub normal: Vec3<f32>,
+	pub distance: f32,
+}
+
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct SweepHit {
 	pub body: BodyHandle,
 	pub collider: ColliderHandle,
 	pub point: Vec3<f32>,

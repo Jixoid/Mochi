@@ -10,12 +10,12 @@
 */
 
 
+mod attachment;
 mod pipeline_compute;
 mod pipeline_graphics;
 mod pipeline_layout;
-mod shader;
 mod render_target;
-mod attachment;
+mod shader;
 mod types;
 
 pub use types::*;

@@ -12,10 +12,10 @@
 
 use mochi_math::{Quat, Vec3};
 use crate::body::{BodyDef, BodyHandle};
-use crate::collider::{ColliderDef, ColliderHandle, ContactManifold};
+use crate::collider::{ColliderDef, ColliderHandle, ContactManifold, PhysicsEvent};
 use crate::error::PhiResult;
-use crate::joint::{DistanceJointDef, JointHandle, RevoluteJointDef, SpringJointDef};
-use crate::ray::{Ray, RaycastHit};
+use crate::joint::{DistanceJointDef, FixedJointDef, JointHandle, RevoluteJointDef, SpringJointDef};
+use crate::ray::{Ray, RaycastHit, SweepHit};
 use crate::traits::{PhiBackend, PhiWorld};
 
 
@@ -43,15 +43,15 @@ impl Default for PhysicsConfig {
 }
 
 
-pub struct PhysicsWorld<B: PhiBackend> {
-	inner: B::World,
+pub struct PhysicsWorld {
+	inner: Box<dyn PhiWorld>,
 	config: PhysicsConfig,
 	accumulator: f32,
 }
 
-impl<B: PhiBackend> PhysicsWorld<B> {
-	pub fn new(config: PhysicsConfig) -> PhiResult<Self> {
-		let inner = B::create_world(&config)?;
+impl PhysicsWorld {
+	pub fn new(backend: &dyn PhiBackend, config: PhysicsConfig) -> PhiResult<Self> {
+		let inner = backend.create_world(&config)?;
 		Ok(Self {
 			inner,
 			config,
@@ -59,16 +59,32 @@ impl<B: PhiBackend> PhysicsWorld<B> {
 		})
 	}
 
+	pub fn from_world(inner: Box<dyn PhiWorld>, config: PhysicsConfig) -> Self {
+		Self {
+			inner,
+			config,
+			accumulator: 0.0,
+		}
+	}
+
 	pub fn config(&self) -> &PhysicsConfig {
 		&self.config
 	}
 
-	pub fn inner(&self) -> &B::World {
-		&self.inner
+	pub fn interpolation_alpha(&self) -> f32 {
+		if self.config.fixed_timestep > 0.0 {
+			(self.accumulator / self.config.fixed_timestep).clamp(0.0, 1.0)
+		} else {
+			0.0
+		}
 	}
 
-	pub fn inner_mut(&mut self) -> &mut B::World {
-		&mut self.inner
+	pub fn inner(&self) -> &dyn PhiWorld {
+		self.inner.as_ref()
+	}
+
+	pub fn inner_mut(&mut self) -> &mut dyn PhiWorld {
+		self.inner.as_mut()
 	}
 
 	pub fn step_direct(&mut self, dt: f32) {
@@ -123,6 +139,14 @@ impl<B: PhiBackend> PhysicsWorld<B> {
 		self.inner.is_body_valid(handle)
 	}
 
+	pub fn wake_body(&mut self, handle: BodyHandle) -> PhiResult<()> {
+		self.inner.wake_body(handle)
+	}
+
+	pub fn is_body_sleeping(&self, handle: BodyHandle) -> PhiResult<bool> {
+		self.inner.is_body_sleeping(handle)
+	}
+
 	pub fn body_transform(&self, handle: BodyHandle) -> PhiResult<(Vec3<f32>, Quat<f32>)> {
 		self.inner.body_transform(handle)
 	}
@@ -151,6 +175,14 @@ impl<B: PhiBackend> PhysicsWorld<B> {
 		self.inner.apply_torque(handle, torque)
 	}
 
+	pub fn apply_force_at_point(&mut self, handle: BodyHandle, force: Vec3<f32>, point: Vec3<f32>) -> PhiResult<()> {
+		self.inner.apply_force_at_point(handle, force, point)
+	}
+
+	pub fn apply_impulse_at_point(&mut self, handle: BodyHandle, impulse: Vec3<f32>, point: Vec3<f32>) -> PhiResult<()> {
+		self.inner.apply_impulse_at_point(handle, impulse, point)
+	}
+
 	pub fn add_collider(&mut self, body: BodyHandle, def: &ColliderDef) -> PhiResult<ColliderHandle> {
 		self.inner.add_collider(body, def)
 	}
@@ -165,6 +197,10 @@ impl<B: PhiBackend> PhysicsWorld<B> {
 
 	pub fn add_revolute_joint(&mut self, def: &RevoluteJointDef) -> PhiResult<JointHandle> {
 		self.inner.add_revolute_joint(def)
+	}
+
+	pub fn add_fixed_joint(&mut self, def: &FixedJointDef) -> PhiResult<JointHandle> {
+		self.inner.add_fixed_joint(def)
 	}
 
 	pub fn add_spring_joint(&mut self, def: &SpringJointDef) -> PhiResult<JointHandle> {
@@ -183,11 +219,23 @@ impl<B: PhiBackend> PhysicsWorld<B> {
 		self.inner.raycast_all(ray)
 	}
 
+	pub fn sweep_sphere(&self, origin: Vec3<f32>, radius: f32, direction: Vec3<f32>, max_distance: f32, mask: u32) -> Option<SweepHit> {
+		self.inner.sweep_sphere(origin, radius, direction, max_distance, mask)
+	}
+
+	pub fn overlap_sphere(&self, center: Vec3<f32>, radius: f32, mask: u32) -> Vec<BodyHandle> {
+		self.inner.overlap_sphere(center, radius, mask)
+	}
+
 	pub fn contact_manifolds(&self) -> Vec<ContactManifold> {
 		self.inner.contact_manifolds()
 	}
 
 	pub fn contacts_for_body(&self, body: BodyHandle) -> Vec<ContactManifold> {
 		self.inner.contacts_for_body(body)
+	}
+
+	pub fn events(&self) -> Vec<PhysicsEvent> {
+		self.inner.events()
 	}
 }

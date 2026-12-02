@@ -12,7 +12,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use mochi_asset::{EntityDesc, TransformDesc};
+use mochi_files::mscene_raw::{RawEntity, RawTransform};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::ui::{Button, ButtonVariant};
 
@@ -25,11 +25,11 @@ use super::rebuild_inspector;
 pub fn build_transform_section(
 	tree: &mut UiTree,
 	parent: ObjectID,
-	entity: &EntityDesc,
+	entity: &RawEntity,
 	state: &Arc<Mutex<EditorState>>,
 	tasks: &TaskQueue,
 ) {
-	let transform = entity.transform.clone().unwrap_or_default();
+	let transform = entity.transform.clone();
 	let euler_deg = quat_to_euler_deg(transform.rotation);
 	let sec = insert_section(tree, parent, "Transform", true);
 
@@ -46,9 +46,8 @@ pub fn build_transform_section(
 		Arc::clone(state),
 		tasks.clone(),
 		|e, e_idx, vp, val| {
-			let tf = e.transform.get_or_insert_with(TransformDesc::default);
-			tf.translation = val;
-			vp.update_transform(e_idx, tf.clone());
+			e.transform.translation = val;
+			vp.update_transform(e_idx, e.transform.clone());
 		},
 	);
 
@@ -65,9 +64,8 @@ pub fn build_transform_section(
 		Arc::clone(state),
 		tasks.clone(),
 		|e, e_idx, vp, val| {
-			let tf = e.transform.get_or_insert_with(TransformDesc::default);
-			tf.rotation = euler_deg_to_quat(val);
-			vp.update_transform(e_idx, tf.clone());
+			e.transform.rotation = euler_deg_to_quat(val);
+			vp.update_transform(e_idx, e.transform.clone());
 		},
 	);
 
@@ -84,9 +82,8 @@ pub fn build_transform_section(
 		Arc::clone(state),
 		tasks.clone(),
 		|e, e_idx, vp, val| {
-			let tf = e.transform.get_or_insert_with(TransformDesc::default);
-			tf.scale = [val[0].max(0.01), val[1].max(0.01), val[2].max(0.01)];
-			vp.update_transform(e_idx, tf.clone());
+			e.transform.scale = [val[0].max(0.01), val[1].max(0.01), val[2].max(0.01)];
+			vp.update_transform(e_idx, e.transform.clone());
 		},
 	);
 
@@ -105,9 +102,9 @@ pub fn build_transform_section(
 						return;
 					};
 					guard.record_undo("Transform Sıfırla");
-					let default_tf = TransformDesc::default();
+					let default_tf = RawTransform::default();
 					if let Some(e) = guard.scene.entities.get_mut(idx) {
-						e.transform = Some(default_tf.clone());
+						e.transform = default_tf.clone();
 						guard.dirty = true;
 					}
 					guard.vp_ctrl.update_transform(idx, default_tf);

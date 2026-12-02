@@ -18,20 +18,23 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
-use mochi_asset::{DirectionalLightDesc, PointLightDesc, SceneAsset, SpotLightDesc, TransformDesc};
-use mochi_core::GpuContext;
-use mochi_except::mochi_error;
-use mochi_math::{Quat, Rad, Transform, Vec3, Vec4};
-use mochi_rendering::RenderingSystem;
-use mochi_rhi::{
-	Allocator as MochiAllocator, CommandManager as MochiCommandManager, Device as MochiDevice, ExportableTarget,
-	ExternalMemoryHandle as MochiExternalMemoryHandle, Format as MochiFormat, Image2Builder, ImageUsage, MsaaSamples,
-	Uploader as MochiUploader, View2Builder,
+use mochi::asset::AssetManager;
+use mochi::except::mochi_error;
+use mochi::math::{Quat, Rad, Transform, Vec3, Vec4};
+use mochi::rendering::RenderingSystem;
+use mochi::rhi::{
+	Allocator as MochiAllocator, CommandManager as MochiCommandManager, Device as MochiDevice, DeviceBuilder as MochiDeviceBuilder,
+	DeviceOptions as MochiDeviceOptions, ExportableTarget, ExternalMemoryHandle as MochiExternalMemoryHandle, Format as MochiFormat,
+	Image2Builder, ImageUsage, MsaaSamples, PipelineManager as MochiPipelineManager, Uploader as MochiUploader, View2Builder,
 };
-use mochi_scene::{
+use mochi::scene::{
 	CameraComponent, DirectionalLightComponent, Entity, MeshRendererComponent, PointLightComponent, Scene, SpotLightComponent,
 	TransformComponent,
 };
+use mochi_files::masset_raw::RawAsset;
+use mochi_files::mscene::MSceneReader;
+use mochi_files::mscene_raw::{RawScene, RawTransform};
+use mochi_rhi_vk::VkDeviceBuilder;
 use nimbus::core::{ObjectID, TaskQueue, Window};
 use nimbus::rhi::{
 	CommandManager as NimbusCommandManager, Device as NimbusDevice, ExternalMemoryHandle as NimbusExternalMemoryHandle,
@@ -48,7 +51,7 @@ pub enum RenderCommand {
 		height: u32,
 	},
 	LoadScene {
-		asset: SceneAsset,
+		asset: RawScene,
 		scene_dir: Option<PathBuf>,
 		project_root: Option<PathBuf>,
 	},
@@ -60,19 +63,29 @@ pub enum RenderCommand {
 	},
 	UpdateTransform {
 		index: usize,
-		transform: TransformDesc,
+		transform: RawTransform,
 	},
 	UpdateDirectionalLight {
 		index: usize,
-		desc: DirectionalLightDesc,
+		color: [f32; 3],
+		intensity: f32,
+		direction: [f32; 3],
+		cast_shadows: bool,
 	},
 	UpdatePointLight {
 		index: usize,
-		desc: PointLightDesc,
+		color: [f32; 3],
+		intensity: f32,
+		radius: f32,
 	},
 	UpdateSpotLight {
 		index: usize,
-		desc: SpotLightDesc,
+		color: [f32; 3],
+		intensity: f32,
+		radius: f32,
+		inner_cone_angle_deg: f32,
+		outer_cone_angle_deg: f32,
+		cast_shadows: bool,
 	},
 	UpdateMeshFlags {
 		index: usize,
@@ -80,7 +93,7 @@ pub enum RenderCommand {
 		cast_shadows: bool,
 	},
 	AddEntity {
-		transform: TransformDesc,
+		transform: RawTransform,
 	},
 	RemoveEntity {
 		index: usize,
@@ -118,17 +131,6 @@ pub struct ViewportController {
 }
 
 impl ViewportController {
-	#[cfg(test)]
-	pub(crate) fn new_dummy() -> Self {
-		let (cmd_tx, _cmd_rx) = mpsc::channel();
-		Self {
-			cmd_tx,
-			viewport_node_id: Arc::new(Mutex::new(None)),
-			loading_node_id: Arc::new(Mutex::new(None)),
-			tick_cb: Arc::new(Mutex::new(None)),
-		}
-	}
-
 	pub fn set_tick_callback<F>(&self, cb: F)
 	where
 		F: FnMut(&mut nimbus::core::UiTree, f32) + Send + 'static,
@@ -150,7 +152,7 @@ impl ViewportController {
 		}
 	}
 
-	pub fn load_scene(&self, asset: SceneAsset, scene_dir: Option<PathBuf>, project_root: Option<PathBuf>) {
+	pub fn load_scene(&self, asset: RawScene, scene_dir: Option<PathBuf>, project_root: Option<PathBuf>) {
 		let _ = self.cmd_tx.send(RenderCommand::LoadScene {
 			asset,
 			scene_dir,
@@ -167,20 +169,48 @@ impl ViewportController {
 		});
 	}
 
-	pub fn update_transform(&self, index: usize, transform: TransformDesc) {
+	pub fn update_transform(&self, index: usize, transform: RawTransform) {
 		let _ = self.cmd_tx.send(RenderCommand::UpdateTransform { index, transform });
 	}
 
-	pub fn update_directional_light(&self, index: usize, desc: DirectionalLightDesc) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdateDirectionalLight { index, desc });
+	pub fn update_directional_light(&self, index: usize, color: [f32; 3], intensity: f32, direction: [f32; 3], cast_shadows: bool) {
+		let _ = self.cmd_tx.send(RenderCommand::UpdateDirectionalLight {
+			index,
+			color,
+			intensity,
+			direction,
+			cast_shadows,
+		});
 	}
 
-	pub fn update_point_light(&self, index: usize, desc: PointLightDesc) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdatePointLight { index, desc });
+	pub fn update_point_light(&self, index: usize, color: [f32; 3], intensity: f32, radius: f32) {
+		let _ = self.cmd_tx.send(RenderCommand::UpdatePointLight {
+			index,
+			color,
+			intensity,
+			radius,
+		});
 	}
 
-	pub fn update_spot_light(&self, index: usize, desc: SpotLightDesc) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdateSpotLight { index, desc });
+	pub fn update_spot_light(
+		&self,
+		index: usize,
+		color: [f32; 3],
+		intensity: f32,
+		radius: f32,
+		inner_cone_angle_deg: f32,
+		outer_cone_angle_deg: f32,
+		cast_shadows: bool,
+	) {
+		let _ = self.cmd_tx.send(RenderCommand::UpdateSpotLight {
+			index,
+			color,
+			intensity,
+			radius,
+			inner_cone_angle_deg,
+			outer_cone_angle_deg,
+			cast_shadows,
+		});
 	}
 
 	pub fn update_mesh_flags(&self, index: usize, is_visible: bool, cast_shadows: bool) {
@@ -191,7 +221,7 @@ impl ViewportController {
 		});
 	}
 
-	pub fn add_entity(&self, transform: TransformDesc) {
+	pub fn add_entity(&self, transform: RawTransform) {
 		let _ = self.cmd_tx.send(RenderCommand::AddEntity { transform });
 	}
 
@@ -218,8 +248,8 @@ impl ViewportController {
 
 // Fields are ordered so child GPU resources drop BEFORE `cmdmng`, `alloc`, and `device`.
 struct MochiGpuContext {
-	depth_view: Option<Box<dyn mochi_rhi::View2>>,
-	depth_image: Option<Box<dyn mochi_rhi::Image2>>,
+	depth_view: Option<Box<dyn mochi::rhi::View2>>,
+	depth_image: Option<Box<dyn mochi::rhi::Image2>>,
 	export_image: Option<Box<dyn ExportableTarget>>,
 	entity_map: Vec<Vec<Entity>>,
 	scene: Scene,
@@ -238,14 +268,25 @@ impl Drop for MochiGpuContext {
 
 impl MochiGpuContext {
 	fn new() -> Result<Self, String> {
-		let gpu = GpuContext::new("Mochi Studio Viewport", true).map_err(|e| format!("{e}"))?;
+		let device: Arc<dyn MochiDevice> = VkDeviceBuilder {}
+			.new("Mochi Studio Viewport", 0, 1, 0, MochiDeviceOptions { validation: false })
+			.map_err(|e| format!("{e}"))?
+			.into();
+		let alloc: Arc<dyn MochiAllocator> = device.create_allocator().map_err(|e| format!("{e}"))?.into();
+		let pipemng: Arc<dyn MochiPipelineManager> = device.create_pipeline_manager().map_err(|e| format!("{e}"))?.into();
+		let cmdmng: Arc<dyn MochiCommandManager> = device.create_command_manager().map_err(|e| format!("{e}"))?.into();
+		let uploader: Arc<dyn MochiUploader> = device
+			.create_uploader(alloc.clone(), cmdmng.clone())
+			.map_err(|e| format!("{e}"))?
+			.into();
+		device.init_descriptor_heap(alloc.as_ref());
 
-		let mut rendering = RenderingSystem::new(gpu.command_manager.as_ref())?;
+		let mut rendering = RenderingSystem::new(cmdmng.as_ref())?;
 		rendering.init_pipeline(
-			gpu.device.as_ref(),
-			gpu.allocator.as_ref(),
-			gpu.pipeline_manager.as_ref(),
-			gpu.uploader.as_ref(),
+			device.as_ref(),
+			alloc.as_ref(),
+			pipemng.as_ref(),
+			uploader.as_ref(),
 			MochiFormat::V4Norm8U,
 			MochiFormat::Depth32f,
 			MsaaSamples::Off,
@@ -258,10 +299,10 @@ impl MochiGpuContext {
 			entity_map: Vec::new(),
 			scene: Scene::new(),
 			rendering,
-			uploader: gpu.uploader,
-			cmdmng: gpu.command_manager,
-			alloc: gpu.allocator,
-			device: gpu.device,
+			uploader,
+			cmdmng,
+			alloc,
+			device,
 		})
 	}
 
@@ -466,7 +507,7 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 		}
 
 		let mut pending_resize: Option<(u32, u32)> = None;
-		let mut pending_scene: Option<(SceneAsset, Option<PathBuf>, Option<PathBuf>)> = None;
+		let mut pending_scene: Option<(RawScene, Option<PathBuf>, Option<PathBuf>)> = None;
 		let mut delta_cmds: Vec<RenderCommand> = Vec::new();
 		let mut needs_render = false;
 		let mut shutdown = false;
@@ -576,21 +617,53 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 			ctx.device.wait_idle();
 			ctx.scene = Scene::new();
 			ctx.entity_map.clear();
-			match asset.instantiate_tracked(
-				ctx.device.as_ref(),
-				ctx.alloc.as_ref(),
-				ctx.uploader.as_ref(),
-				&mut ctx.rendering,
-				&mut ctx.scene,
-				scene_dir.as_deref(),
-				project_root.as_deref(),
-			) {
-				Ok(map) => {
-					ctx.entity_map = map;
-					needs_render = true;
+
+			let root = project_root
+				.or_else(|| scene_dir.clone())
+				.unwrap_or_else(|| PathBuf::from("."));
+			let base = scene_dir.unwrap_or_else(|| root.clone());
+			let target_dir = root.join("target");
+
+			match asset.compile(&root, &base) {
+				Ok(mscene_bytes) => {
+					// Eksik binary .masset dosyaları varsa anlık olarak target/ içine derle
+					if let Ok(reader) = MSceneReader::load(&mscene_bytes) {
+						for asset_rel in &reader.data().assets {
+							let cooked = target_dir.join(asset_rel);
+							if !cooked.exists() {
+								let raw_ron = root.join(format!("{asset_rel}.ron"));
+								if raw_ron.exists()
+									&& let Ok(bytes) = RawAsset::compile_file(&root, &raw_ron)
+								{
+									if let Some(p) = cooked.parent() {
+										let _ = std::fs::create_dir_all(p);
+									}
+									let _ = std::fs::write(&cooked, bytes);
+								}
+							}
+						}
+					}
+
+					let mut assets = AssetManager::from_dir(&target_dir);
+					match assets.load_scene_bytes_tracked(
+						&mscene_bytes,
+						ctx.device.as_ref(),
+						ctx.alloc.as_ref(),
+						ctx.uploader.as_ref(),
+						&mut ctx.rendering,
+						&mut ctx.scene,
+					) {
+						Ok((_data, map)) => {
+							ctx.entity_map = map;
+							needs_render = true;
+						}
+						Err(e) => {
+							mochi_error!("3D sahne yüklenemedi: {e}");
+						}
+					}
 				}
 				Err(e) => {
-					mochi_error!("3D sahne yüklenemedi: {e}");
+					mochi_error!("3D sahne derlenemedi: {e}");
 				}
 			}
 		}
@@ -600,7 +673,7 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 			match delta {
 				RenderCommand::UpdateTransform { index, transform } => {
 					if let Some(entities) = ctx.entity_map.get(index) {
-						let t = transform.to_transform();
+						let t = raw_to_transform(&transform);
 						for &entity in entities {
 							if let Ok(mut tc) = ctx.scene.world_mut().get::<&mut TransformComponent>(entity) {
 								tc.0 = t;
@@ -609,9 +682,15 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 						needs_render = true;
 					}
 				}
-				RenderCommand::UpdateDirectionalLight { index, desc } => {
+				RenderCommand::UpdateDirectionalLight {
+					index,
+					color,
+					intensity,
+					direction,
+					cast_shadows,
+				} => {
 					if let Some(entities) = ctx.entity_map.get(index) {
-						let dir = Vec3::new(desc.direction[0], desc.direction[1], desc.direction[2]);
+						let dir = Vec3::new(direction[0], direction[1], direction[2]);
 						let len_sq = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z;
 						let dir_norm = if len_sq > 1e-6 {
 							dir.normalize()
@@ -620,37 +699,50 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 						};
 						for &entity in entities {
 							if let Ok(mut dl) = ctx.scene.world_mut().get::<&mut DirectionalLightComponent>(entity) {
-								dl.color = Vec3::new(desc.color[0], desc.color[1], desc.color[2]);
-								dl.intensity = desc.intensity;
+								dl.color = Vec3::new(color[0], color[1], color[2]);
+								dl.intensity = intensity;
 								dl.direction = dir_norm;
-								dl.cast_shadows = desc.cast_shadows;
+								dl.cast_shadows = cast_shadows;
 							}
 						}
 						needs_render = true;
 					}
 				}
-				RenderCommand::UpdatePointLight { index, desc } => {
+				RenderCommand::UpdatePointLight {
+					index,
+					color,
+					intensity,
+					radius,
+				} => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
 							if let Ok(mut pl) = ctx.scene.world_mut().get::<&mut PointLightComponent>(entity) {
-								pl.color = Vec3::new(desc.color[0], desc.color[1], desc.color[2]);
-								pl.intensity = desc.intensity;
-								pl.radius = desc.radius;
+								pl.color = Vec3::new(color[0], color[1], color[2]);
+								pl.intensity = intensity;
+								pl.radius = radius;
 							}
 						}
 						needs_render = true;
 					}
 				}
-				RenderCommand::UpdateSpotLight { index, desc } => {
+				RenderCommand::UpdateSpotLight {
+					index,
+					color,
+					intensity,
+					radius,
+					inner_cone_angle_deg,
+					outer_cone_angle_deg,
+					cast_shadows,
+				} => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
 							if let Ok(mut sl) = ctx.scene.world_mut().get::<&mut SpotLightComponent>(entity) {
-								sl.color = Vec3::new(desc.color[0], desc.color[1], desc.color[2]);
-								sl.intensity = desc.intensity;
-								sl.radius = desc.radius;
-								sl.inner_cone_angle_deg = desc.inner_cone_angle_deg;
-								sl.outer_cone_angle_deg = desc.outer_cone_angle_deg;
-								sl.cast_shadows = desc.cast_shadows;
+								sl.color = Vec3::new(color[0], color[1], color[2]);
+								sl.intensity = intensity;
+								sl.radius = radius;
+								sl.inner_cone_angle_deg = inner_cone_angle_deg;
+								sl.outer_cone_angle_deg = outer_cone_angle_deg;
+								sl.cast_shadows = cast_shadows;
 							}
 						}
 						needs_render = true;
@@ -672,7 +764,7 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 					}
 				}
 				RenderCommand::AddEntity { transform } => {
-					let entity = ctx.scene.spawn((TransformComponent(transform.to_transform()),));
+					let entity = ctx.scene.spawn((TransformComponent(raw_to_transform(&transform)),));
 					ctx.entity_map.push(vec![entity]);
 					needs_render = true;
 				}
@@ -756,4 +848,12 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 
 	// Explicitly drop MochiGpuContext on the worker thread before exiting
 	drop(mochi);
+}
+
+fn raw_to_transform(t: &RawTransform) -> Transform<f32> {
+	Transform {
+		translation: Vec3::new(t.translation[0], t.translation[1], t.translation[2]),
+		rotation: Quat::new(t.rotation[0], t.rotation[1], t.rotation[2], t.rotation[3]),
+		scale: Vec3::new(t.scale[0], t.scale[1], t.scale[2]),
+	}
 }

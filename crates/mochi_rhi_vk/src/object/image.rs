@@ -86,33 +86,8 @@ impl VkImage2 {
 		}
 	}
 
-	pub fn new_unowned(device: &ash::Device, handle: vk::Image, width: u32, height: u32, format: Format) -> Self {
-		Self {
-			inner: Arc::new(Mutex::new(Image2Inner {
-				device: device.clone(),
-				allocator: None,
-				handle,
-				allocation: None,
-				width,
-				height,
-				format,
-				mip_levels: 1,
-				array_layers: 1,
-				samples: MsaaSamples::Off,
-			})),
-		}
-	}
-
 	pub fn handle(&self) -> vk::Image {
 		self.inner.lock().unwrap().handle
-	}
-
-	pub fn width(&self) -> u32 {
-		self.inner.lock().unwrap().width
-	}
-
-	pub fn height(&self) -> u32 {
-		self.inner.lock().unwrap().height
 	}
 
 	pub fn format(&self) -> Format {

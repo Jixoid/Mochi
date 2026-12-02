@@ -10,13 +10,10 @@
 */
 
 
-pub mod data;
-pub mod device;
-pub mod error;
-pub mod traits;
+mod device;
+mod error;
+mod types;
 
-
-pub use data::*;
 pub use device::*;
 pub use error::*;
-pub use traits::*;
+pub use types::*;

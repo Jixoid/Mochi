@@ -44,7 +44,11 @@ impl RenderPassKey {
 
 	pub fn for_target(target: &VkRenderTarget, clear: bool) -> Self {
 		let is_depth_only = target.color.is_empty();
-		let color_format = target.color.first().map(|c| to_vk_format(c.format)).unwrap_or(vk::Format::UNDEFINED);
+		let color_format = target
+			.color
+			.first()
+			.map(|c| to_vk_format(c.format))
+			.unwrap_or(vk::Format::UNDEFINED);
 		let has_color_resolve = target.color.first().is_some_and(|c| c.resolve.1 != vk::ImageView::null());
 		let depth_format = target.depth.map(|d| to_vk_format(d.format)).unwrap_or(vk::Format::UNDEFINED);
 		let has_depth_resolve = target.depth.is_some_and(|d| d.resolve.1 != vk::ImageView::null());

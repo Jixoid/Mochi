@@ -12,21 +12,36 @@
 
 use mochi_math::{Quat, Vec3};
 use crate::body::{BodyDef, BodyHandle};
-use crate::collider::{ColliderDef, ColliderHandle, ContactManifold};
+use crate::collider::{ColliderDef, ColliderHandle, ContactManifold, PhysicsEvent};
 use crate::error::PhiResult;
-use crate::joint::{DistanceJointDef, JointHandle, RevoluteJointDef, SpringJointDef};
-use crate::ray::{Ray, RaycastHit};
+use crate::joint::{DistanceJointDef, FixedJointDef, JointHandle, RevoluteJointDef, SpringJointDef};
+use crate::ray::{Ray, RaycastHit, SweepHit};
 use crate::world::PhysicsConfig;
 
 
-pub trait PhiBackend: 'static + Sized + Send + Sync {
-	type World: PhiWorld;
+pub trait AsAny: std::any::Any {
+	fn as_any(&self) -> &dyn std::any::Any;
+	fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+}
 
-	fn create_world(config: &PhysicsConfig) -> PhiResult<Self::World>;
+impl<T: std::any::Any> AsAny for T {
+	fn as_any(&self) -> &dyn std::any::Any {
+		self
+	}
+
+	fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+		self
+	}
 }
 
 
-pub trait PhiWorld: Send + Sync + 'static {
+pub trait PhiBackend: AsAny + Send + Sync {
+	fn name(&self) -> &'static str;
+	fn create_world(&self, config: &PhysicsConfig) -> PhiResult<Box<dyn PhiWorld>>;
+}
+
+
+pub trait PhiWorld: AsAny + Send + Sync {
 	fn step(&mut self, dt: f32);
 
 	fn gravity(&self) -> Vec3<f32>;
@@ -36,6 +51,14 @@ pub trait PhiWorld: Send + Sync + 'static {
 	fn destroy_body(&mut self, handle: BodyHandle) -> PhiResult<()>;
 
 	fn is_body_valid(&self, handle: BodyHandle) -> bool;
+
+	fn wake_body(&mut self, _handle: BodyHandle) -> PhiResult<()> {
+		Ok(())
+	}
+
+	fn is_body_sleeping(&self, _handle: BodyHandle) -> PhiResult<bool> {
+		Ok(false)
+	}
 
 	fn body_transform(&self, handle: BodyHandle) -> PhiResult<(Vec3<f32>, Quat<f32>)>;
 
@@ -63,6 +86,10 @@ pub trait PhiWorld: Send + Sync + 'static {
 
 	fn add_revolute_joint(&mut self, def: &RevoluteJointDef) -> PhiResult<JointHandle>;
 
+	fn add_fixed_joint(&mut self, _def: &FixedJointDef) -> PhiResult<JointHandle> {
+		Err(crate::PhiError::UnsupportedFeature("FixedJoint".into()))
+	}
+
 	fn add_spring_joint(&mut self, _def: &SpringJointDef) -> PhiResult<JointHandle> {
 		Err(crate::PhiError::UnsupportedFeature("SpringJoint".into()))
 	}
@@ -73,9 +100,21 @@ pub trait PhiWorld: Send + Sync + 'static {
 
 	fn raycast_all(&self, ray: &Ray) -> Vec<RaycastHit>;
 
+	fn sweep_sphere(&self, _origin: Vec3<f32>, _radius: f32, _direction: Vec3<f32>, _max_distance: f32, _mask: u32) -> Option<SweepHit> {
+		None
+	}
+
+	fn overlap_sphere(&self, _center: Vec3<f32>, _radius: f32, _mask: u32) -> Vec<BodyHandle> {
+		Vec::new()
+	}
+
 	fn contact_manifolds(&self) -> Vec<ContactManifold>;
 
 	fn contacts_for_body(&self, body: BodyHandle) -> Vec<ContactManifold>;
+
+	fn events(&self) -> Vec<PhysicsEvent> {
+		Vec::new()
+	}
 
 	fn clear_contacts(&mut self) {}
 }

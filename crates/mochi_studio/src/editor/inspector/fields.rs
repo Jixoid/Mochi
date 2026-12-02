@@ -12,7 +12,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use mochi_asset::EntityDesc;
+use mochi_files::mscene_raw::RawEntity;
 use nimbus::core::{Anchor, ObjectID, PropertyValue, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};
@@ -68,7 +68,7 @@ pub fn insert_remove_component_button<F>(
 	tasks: TaskQueue,
 	remove_fn: F,
 ) where
-	F: Fn(&mut EntityDesc) + Send + Sync + 'static,
+	F: Fn(&mut RawEntity) + Send + Sync + 'static,
 {
 	let btn_id = tree.insert_child(
 		parent,
@@ -122,7 +122,7 @@ pub fn insert_float_field<F>(
 	tasks: TaskQueue,
 	apply: F,
 ) where
-	F: Fn(&mut EntityDesc, usize, &ViewportController, f32) + Send + Sync + 'static,
+	F: Fn(&mut RawEntity, usize, &ViewportController, f32) + Send + Sync + 'static,
 {
 	let mut builder = FloatSpinBox::builder()
 		.title(label)
@@ -173,7 +173,7 @@ pub fn insert_vec3_field<F>(
 	tasks: TaskQueue,
 	apply: F,
 ) where
-	F: Fn(&mut EntityDesc, usize, &ViewportController, [f32; 3]) + Send + Sync + 'static,
+	F: Fn(&mut RawEntity, usize, &ViewportController, [f32; 3]) + Send + Sync + 'static,
 {
 	insert_label(tree, parent, label);
 
@@ -229,7 +229,7 @@ pub fn insert_vec4_field<F>(
 	tasks: TaskQueue,
 	apply: F,
 ) where
-	F: Fn(&mut EntityDesc, usize, &ViewportController, [f32; 4]) + Send + Sync + 'static,
+	F: Fn(&mut RawEntity, usize, &ViewportController, [f32; 4]) + Send + Sync + 'static,
 {
 	insert_label(tree, parent, label);
 
@@ -277,7 +277,7 @@ pub fn insert_switch_field<F>(
 	tasks: TaskQueue,
 	apply: F,
 ) where
-	F: Fn(&mut EntityDesc, usize, &ViewportController, bool) + Send + Sync + 'static,
+	F: Fn(&mut RawEntity, usize, &ViewportController, bool) + Send + Sync + 'static,
 {
 	tree.insert_child(
 		parent,
@@ -314,7 +314,7 @@ pub fn insert_edit_field<F>(
 	tasks: TaskQueue,
 	apply: F,
 ) where
-	F: Fn(&mut EntityDesc, usize, &ViewportController, String) + Send + Sync + 'static,
+	F: Fn(&mut RawEntity, usize, &ViewportController, String) + Send + Sync + 'static,
 {
 	let id = tree.insert_child(
 		parent,
@@ -355,7 +355,7 @@ pub fn insert_combo_field<F>(
 	tasks: TaskQueue,
 	apply: F,
 ) where
-	F: Fn(&mut EntityDesc, usize, &ViewportController, String) + Send + Sync + 'static,
+	F: Fn(&mut RawEntity, usize, &ViewportController, String) + Send + Sync + 'static,
 {
 	let id = tree.insert_child(
 		parent,
