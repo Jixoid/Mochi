@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 license.workspace = true
 
+[features]
+default = ["compress"]
+compress = ["mochi_files/compress"]
+
 [dependencies]
 clap = { version = "4.6.10", features = ["derive"] }
 mochi = { path = "../.." }

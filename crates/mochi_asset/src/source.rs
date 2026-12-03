@@ -109,36 +109,47 @@ impl AssetSource for DirSource {
 
 
 pub struct PakSource {
-	buffer: Vec<u8>,
-	index: HashMap<String, (usize, usize)>,
+	buffers: Vec<Vec<u8>>,
+	index: HashMap<String, (usize, usize, usize)>,
 }
 
 impl PakSource {
 	pub fn from_file(path: impl AsRef<Path>) -> Result<Self, AssetError> {
-		let buffer = fs::read(path)?;
-		Self::from_bytes(buffer)
+		Self::from_files(&[path.as_ref().to_path_buf()])
+	}
+
+	/// Loads a base `.mpak` archive followed by optional overlay `.mpak` archives.
+	/// Later overlays override entries from earlier archives with the same key.
+	pub fn from_files(paths: &[PathBuf]) -> Result<Self, AssetError> {
+		let mut buffers = Vec::with_capacity(paths.len());
+		for path in paths {
+			buffers.push(fs::read(path)?);
+		}
+		Self::from_bytes_layered(buffers)
 	}
 
 	pub fn from_bytes(buffer: Vec<u8>) -> Result<Self, AssetError> {
-		let index = {
-			let reader = MPakReader::load(&buffer)?;
+		Self::from_bytes_layered(vec![buffer])
+	}
+
+	pub fn from_bytes_layered(buffers: Vec<Vec<u8>>) -> Result<Self, AssetError> {
+		let mut index = HashMap::new();
+		for (buf_idx, buffer) in buffers.iter().enumerate() {
+			let reader = MPakReader::load(buffer)?;
 			let base_ptr = buffer.as_ptr() as usize;
-			reader
-				.entries()
-				.map(|(k, slice)| {
-					let start = slice.as_ptr() as usize - base_ptr;
-					(k.to_string(), (start, start + slice.len()))
-				})
-				.collect()
-		};
-		Ok(Self { buffer, index })
+			for (k, slice) in reader.entries() {
+				let start = slice.as_ptr() as usize - base_ptr;
+				index.insert(k.to_string(), (buf_idx, start, start + slice.len()));
+			}
+		}
+		Ok(Self { buffers, index })
 	}
 }
 
 impl AssetSource for PakSource {
 	fn read(&self, path: &str) -> Result<Vec<u8>, AssetError> {
-		let &(start, end) = self.index.get(path).ok_or_else(|| AssetError::NotFound(path.to_string()))?;
-		Ok(self.buffer[start..end].to_vec())
+		let &(buf_idx, start, end) = self.index.get(path).ok_or_else(|| AssetError::NotFound(path.to_string()))?;
+		Ok(self.buffers[buf_idx][start..end].to_vec())
 	}
 
 	fn exists(&self, path: &str) -> bool {

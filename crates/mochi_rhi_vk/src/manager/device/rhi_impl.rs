@@ -1,0 +1,165 @@
+/*
+	This file is part of QAOS
+
+	This file is licensed under the GNU General Public License version 3 (GPL3).
+
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+
+	Copyright (c) 2025-2026 by Kadir Aydın.
+*/
+
+
+use std::sync::Arc;
+use raw_window_handle::{DisplayHandle, WindowHandle};
+
+use mochi_rhi::{
+	Allocator, Buffer, CommandManager, Device, DeviceBuilder, DeviceOptions, ExportableTarget, ExternalMemoryHandle, Format, ImportedTexture,
+	PipelineManager, QueryPool, Queue, QueueGroup, RenderTarget, RenderTargetBuilder, RhiError, RhiResult, Sampler2, Surface, Swapchain, View2,
+};
+
+#[cfg(any(unix, windows))]
+use crate::external::{ExportableImage, ImportedExternalTexture};
+
+use crate::{VkQueryPool, VkRenderTarget, VkSampler2, VkSurface, VkView2};
+use super::VkDevice;
+
+
+impl Device for VkDevice {
+	fn wait_idle(&self) {
+		unsafe {
+			let _ = self.inner.device().device_wait_idle();
+		}
+	}
+
+	fn main_q(&self) -> &Queue {
+		&self.inner.main_q
+	}
+
+	fn graphic_q(&self) -> &QueueGroup {
+		&self.inner.graphic_q
+	}
+
+	fn compute_q(&self) -> &QueueGroup {
+		&self.inner.compute_q
+	}
+
+	fn transfer_q(&self) -> &QueueGroup {
+		&self.inner.transfer_q
+	}
+
+	fn descriptor_heap(&self) -> Option<&dyn Buffer> {
+		None
+	}
+
+	fn init_descriptor_heap(&self, _alloc: &dyn Allocator) {}
+	fn fini_descriptor_heap(&self) {}
+
+	fn create_allocator(&self) -> RhiResult<Box<dyn Allocator>> {
+		Ok(Box::new(self.create_allocator()))
+	}
+
+	fn create_pipeline_manager(&self) -> RhiResult<Box<dyn PipelineManager>> {
+		Ok(Box::new(self.create_pipeline_manager()))
+	}
+
+	fn create_command_manager(&self) -> RhiResult<Box<dyn CommandManager>> {
+		self.create_command_manager().map(|it| -> Box<dyn CommandManager> { Box::new(it) })
+	}
+
+	fn create_uploader(&self, alloca: Arc<dyn Allocator>, cmd_mng: Arc<dyn CommandManager>) -> RhiResult<Box<dyn mochi_rhi::Uploader>> {
+		Ok(Box::new(self.create_uploader(alloca, cmd_mng)))
+	}
+
+	fn create_render_target(&self, desc: RenderTargetBuilder) -> Box<dyn RenderTarget> {
+		Box::new(VkRenderTarget::new_from_builder(desc))
+	}
+
+	fn create_timestamp_query_pool(&self, count: u32) -> RhiResult<Box<dyn QueryPool>> {
+		let pool = VkQueryPool::new(self.device(), count, self.inner.compat.caps.timestamp_period_ns)?;
+		Ok(Box::new(pool))
+	}
+
+	fn create_surface(&self, window: WindowHandle<'_>, display: DisplayHandle<'_>) -> RhiResult<Box<dyn Surface>> {
+		let surface = unsafe {
+			ash_window::create_surface(&self.inner.entry, self.inner.instance(), display.as_raw(), window.as_raw(), None)
+				.map_err(|e| RhiError::SurfaceCreation(format!("Failed to create window surface: {e}")))?
+		};
+
+		Ok(Box::new(VkSurface::new(self.inner.clone(), surface)))
+	}
+
+	fn create_swapchain(&self, surface: &dyn Surface, width: u32, height: u32, vsync: bool) -> RhiResult<Box<dyn Swapchain>> {
+		let sc = VkDevice::create_swapchain(self, surface, width, height, vsync)?;
+		Ok(Box::new(sc))
+	}
+
+	fn write_texture_descriptor(&self, view: &dyn View2, sampler: &dyn Sampler2) -> u32 {
+		let vk_view = view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type");
+		let vk_sampler = sampler
+			.as_any()
+			.downcast_ref::<VkSampler2>()
+			.expect("Invalid Sampler2 backend type");
+		VkDevice::write_texture_descriptor(self, vk_view, vk_sampler)
+	}
+
+	fn update_texture_descriptor(&self, id: u32, view: &dyn View2, sampler: &dyn Sampler2) {
+		let vk_view = view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type");
+		let vk_sampler = sampler
+			.as_any()
+			.downcast_ref::<VkSampler2>()
+			.expect("Invalid Sampler2 backend type");
+		VkDevice::update_texture_descriptor(self, id, vk_view, vk_sampler);
+	}
+
+	fn create_exportable_target(&self, width: u32, height: u32, format: Format) -> RhiResult<Box<dyn ExportableTarget>> {
+		#[cfg(any(unix, windows))]
+		{
+			let target = ExportableImage::new(self, width, height, format)?;
+			Ok(Box::new(target))
+		}
+		#[cfg(not(any(unix, windows)))]
+		{
+			let _ = (width, height, format);
+			Err(RhiError::BackendError(
+				"External memory export is not supported on this platform".into(),
+			))
+		}
+	}
+
+	fn import_external_texture(
+		&self,
+		handle: ExternalMemoryHandle,
+		allocation_size: u64,
+		width: u32,
+		height: u32,
+		format: Format,
+		existing_texture_id: Option<u32>,
+	) -> RhiResult<Box<dyn ImportedTexture>> {
+		#[cfg(any(unix, windows))]
+		{
+			let imported = ImportedExternalTexture::import(self, handle, allocation_size, width, height, format, existing_texture_id)?;
+			Ok(Box::new(imported))
+		}
+		#[cfg(not(any(unix, windows)))]
+		{
+			let _ = (handle, allocation_size, width, height, format, existing_texture_id);
+			Err(RhiError::BackendError(
+				"External memory import is not supported on this platform".into(),
+			))
+		}
+	}
+}
+
+
+pub struct VkDeviceBuilder {}
+
+impl DeviceBuilder for VkDeviceBuilder {
+	fn name(&self) -> &'static str {
+		"vulkan"
+	}
+
+	fn build(&self, app_name: &str, major: u16, minor: u16, patch: u16, options: DeviceOptions) -> RhiResult<Box<dyn Device>> {
+		VkDevice::new(app_name, major, minor, patch, options).map(|it| -> Box<dyn Device> { Box::new(it) })
+	}
+}

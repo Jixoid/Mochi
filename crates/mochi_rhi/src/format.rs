@@ -99,6 +99,13 @@ pub enum Format {
 	BGRA8Unorm,
 	BGRA8Srgb,
 
+	/// Block-Compressed Textures (BC / ASTC)
+	Bc5Unorm,
+	Bc7Unorm,
+	Bc7Srgb,
+	Astc4x4Unorm,
+	Astc4x4Srgb,
+
 	/// Depth/Stencil
 	Depth16,
 	Depth32f,

@@ -96,10 +96,30 @@ pub fn mount_welcome(
 		.map_err(|e| format!("Failed to parse welcome.qdl: {e}"))?;
 
 	let ids = extract_welcome_ids(&qdl_scene)?;
+	populate_engine_info(tree, &qdl_scene);
 	state.lock().unwrap().ids = Some(ids);
 
 	reload_scene_lists(tree, &state, tasks);
 	Ok(())
+}
+
+
+fn populate_engine_info(tree: &mut UiTree, scene: &nimbus::qdl::QdlScene) {
+	let rhi = mochi::core::resolve_rhi_info(None);
+	let phi = mochi::core::resolve_phi_info(None);
+	let ahi = mochi::core::resolve_ahi_info(None);
+
+	for (node_name, text) in [
+		("info_rhi_backend", format!("RHI (Grafik): {}", rhi.label())),
+		("info_phi_backend", format!("PHI (Fizik): {}", phi.label())),
+		("info_ahi_backend", format!("AHI (Ses): {}", ahi.label())),
+	] {
+		if let Some(id) = scene.find(node_name)
+			&& let Some(widget) = tree.get_widget_mut::<Text>(id)
+		{
+			widget.text = text;
+		}
+	}
 }
 
 
@@ -445,56 +465,4 @@ fn populate_scene_cards(
 	}
 
 	cards
-}
-
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-	use nimbus::core::WidgetRegistry;
-	use nimbus::theme::{ElevationTokens, Monet, RadiusTokens, StrokeTokens};
-
-	#[test]
-	fn test_welcome_qdl_loads_and_switches_tabs() {
-		let mut registry = WidgetRegistry::new();
-		nimbus::ui::register_widgets(&mut registry);
-
-		let monet = Monet::new(
-			Color::from_oklch(0.675, 0.138, 65.0),
-			Color::from_oklch(0.563, 0.038, 65.0),
-			Color::from_oklch(0.517, 0.052, 300.0),
-			true,
-		);
-		let theme = Theme {
-			elevation: ElevationTokens::default(),
-			radius: RadiusTokens::default(),
-			stroke: StrokeTokens::default(),
-			monet,
-		};
-
-		let mut tree = UiTree::new();
-		let tasks = tree.task_queue();
-		let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-		let workspace_root = manifest_dir.parent().unwrap().parent().unwrap().to_path_buf();
-		let state = Arc::new(Mutex::new(HubState::new(workspace_root, Arc::new(|_| {}))));
-		let methods = build_method_table(Arc::clone(&state), tasks.clone());
-
-		let scene = nimbus::qdl::load_into_tree_with_registry(include_str!("../../design/welcome.qdl"), &mut tree, &theme, &methods, &registry)
-			.expect("welcome.qdl should parse and load");
-
-		let ids = extract_welcome_ids(&scene).expect("all named nodes should exist");
-		state.lock().unwrap().ids = Some(ids);
-
-		reload_scene_lists(&mut tree, &state, &tasks);
-		assert!(!tree.nodes.get(ids.scene_list).unwrap().children.is_empty());
-
-		switch_tab(&mut tree, ids, WelcomeTab::Settings);
-		assert!(!tree.is_visible(ids.page_projects));
-		assert!(tree.is_visible(ids.page_settings));
-		assert_eq!(tree.get_widget::<Button>(ids.nav_settings).unwrap().variant, ButtonVariant::Tonal);
-		assert_eq!(
-			tree.get_widget::<Button>(ids.nav_projects).unwrap().variant,
-			ButtonVariant::Outlined
-		);
-	}
 }

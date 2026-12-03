@@ -24,3 +24,6 @@ mochi_ahi_cpal = { path = "../mochi_ahi_cpal" }
 mochi_phi = { path = "../mochi_phi" }
 mochi_phi_baryon = { path = "../mochi_phi_baryon" }
 mochi_except = { path = "../mochi_except" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", features = ["android-native-activity"] }

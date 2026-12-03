@@ -27,9 +27,20 @@ type OnUpdateFn = unsafe extern "C" fn(u64, f32);
 pub struct LoadedQwScript {
 	pub source_path: PathBuf,
 	pub last_mtime: SystemTime,
+	watch_source: bool,
+	temp_so_path: Option<PathBuf>,
 	_lib: Option<Library>,
 	on_start: Option<OnStartFn>,
 	on_update: Option<OnUpdateFn>,
+}
+
+impl Drop for LoadedQwScript {
+	fn drop(&mut self) {
+		self._lib = None;
+		if let Some(temp) = self.temp_so_path.take() {
+			let _ = fs::remove_file(temp);
+		}
+	}
 }
 
 impl LoadedQwScript {
@@ -37,11 +48,76 @@ impl LoadedQwScript {
 		Self {
 			source_path: source_path.to_path_buf(),
 			last_mtime: SystemTime::UNIX_EPOCH,
+			watch_source: false,
+			temp_so_path: None,
 			_lib: None,
 			on_start: None,
 			on_update: None,
 		}
 	}
+
+	pub fn load_compiled_file(so_path: &Path) -> Result<Self, String> {
+		let lib = unsafe { Library::new(so_path).map_err(|e| format!("Failed to load dynamic library {}: {e}", so_path.display()))? };
+		let on_start = unsafe { lib.get::<OnStartFn>(b"on_start").ok().map(|s| *s) };
+		let on_update = unsafe { lib.get::<OnUpdateFn>(b"on_update").ok().map(|s| *s) };
+
+		mochi_log!(
+			"Loaded precompiled QW script '{}' (on_start: {}, on_update: {})",
+			so_path.display(),
+			on_start.is_some(),
+			on_update.is_some()
+		);
+
+		Ok(Self {
+			source_path: so_path.to_path_buf(),
+			last_mtime: SystemTime::UNIX_EPOCH,
+			watch_source: false,
+			temp_so_path: None,
+			_lib: Some(lib),
+			on_start,
+			on_update,
+		})
+	}
+
+	pub fn load_compiled_bytes(name: &str, bytes: &[u8]) -> Result<Self, String> {
+		let cache_dir = std::env::temp_dir().join("mochi_scripts");
+		fs::create_dir_all(&cache_dir).map_err(|e| format!("Failed to create script temp dir {}: {e}", cache_dir.display()))?;
+
+		let stem = Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or("script");
+		let rev = REVISION_COUNTER.fetch_add(1, Ordering::SeqCst);
+		let pid = std::process::id();
+		let temp_so = cache_dir.join(format!("{stem}_{pid}_v{rev}.{}", std::env::consts::DLL_EXTENSION));
+
+		fs::write(&temp_so, bytes).map_err(|e| format!("Failed to write temp script {}: {e}", temp_so.display()))?;
+
+		let lib = match unsafe { Library::new(&temp_so) } {
+			Ok(lib) => lib,
+			Err(e) => {
+				let _ = fs::remove_file(&temp_so);
+				return Err(format!("Failed to load dynamic library {}: {e}", temp_so.display()));
+			}
+		};
+
+		let on_start = unsafe { lib.get::<OnStartFn>(b"on_start").ok().map(|s| *s) };
+		let on_update = unsafe { lib.get::<OnUpdateFn>(b"on_update").ok().map(|s| *s) };
+
+		mochi_log!(
+			"Loaded packed QW script '{name}' (on_start: {}, on_update: {})",
+			on_start.is_some(),
+			on_update.is_some()
+		);
+
+		Ok(Self {
+			source_path: PathBuf::from(name),
+			last_mtime: SystemTime::UNIX_EPOCH,
+			watch_source: false,
+			temp_so_path: Some(temp_so),
+			_lib: Some(lib),
+			on_start,
+			on_update,
+		})
+	}
+
 	pub fn load(source_path: &Path) -> Result<Self, String> {
 		let metadata = fs::metadata(source_path).map_err(|e| format!("Failed to read metadata for {}: {e}", source_path.display()))?;
 		let mtime = metadata
@@ -55,7 +131,7 @@ impl LoadedQwScript {
 
 		let stem = source_path.file_stem().and_then(|s| s.to_str()).unwrap_or("script");
 		let rev = REVISION_COUNTER.fetch_add(1, Ordering::SeqCst);
-		let target_so = cache_dir.join(format!("{stem}_v{rev}.so"));
+		let target_so = cache_dir.join(format!("{stem}_v{rev}.{}", std::env::consts::DLL_EXTENSION));
 
 		compile_qw_script(source_path, &target_so)?;
 
@@ -75,6 +151,8 @@ impl LoadedQwScript {
 		Ok(Self {
 			source_path: source_path.to_path_buf(),
 			last_mtime: mtime,
+			watch_source: true,
+			temp_so_path: None,
 			_lib: Some(lib),
 			on_start,
 			on_update,
@@ -82,6 +160,9 @@ impl LoadedQwScript {
 	}
 
 	pub fn reload_if_changed(&mut self) -> Result<bool, String> {
+		if !self.watch_source {
+			return Ok(false);
+		}
 		let metadata = match fs::metadata(&self.source_path) {
 			Ok(m) => m,
 			Err(e) => return Err(format!("Failed to read metadata: {e}")),

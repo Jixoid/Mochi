@@ -109,6 +109,13 @@ pub fn to_vk_format(f: Format) -> vk::Format {
 		Format::BGRA8Unorm => vk::Format::B8G8R8A8_UNORM,
 		Format::BGRA8Srgb => vk::Format::B8G8R8A8_SRGB,
 
+		// Block-Compressed Textures
+		Format::Bc5Unorm => vk::Format::BC5_UNORM_BLOCK,
+		Format::Bc7Unorm => vk::Format::BC7_UNORM_BLOCK,
+		Format::Bc7Srgb => vk::Format::BC7_SRGB_BLOCK,
+		Format::Astc4x4Unorm => vk::Format::ASTC_4X4_UNORM_BLOCK,
+		Format::Astc4x4Srgb => vk::Format::ASTC_4X4_SRGB_BLOCK,
+
 		// Depth/Stencil
 		Format::Depth16 => vk::Format::D16_UNORM,
 		Format::Depth32f => vk::Format::D32_SFLOAT,
@@ -206,6 +213,13 @@ pub fn from_vk_format(f: vk::Format) -> Format {
 		vk::Format::R8G8B8A8_SRGB => Format::RGBA8Srgb,
 		vk::Format::B8G8R8A8_UNORM => Format::BGRA8Unorm,
 		vk::Format::B8G8R8A8_SRGB => Format::BGRA8Srgb,
+
+		// Block-Compressed Textures
+		vk::Format::BC5_UNORM_BLOCK => Format::Bc5Unorm,
+		vk::Format::BC7_UNORM_BLOCK => Format::Bc7Unorm,
+		vk::Format::BC7_SRGB_BLOCK => Format::Bc7Srgb,
+		vk::Format::ASTC_4X4_UNORM_BLOCK => Format::Astc4x4Unorm,
+		vk::Format::ASTC_4X4_SRGB_BLOCK => Format::Astc4x4Srgb,
 
 		// Depth/Stencil
 		vk::Format::D16_UNORM => Format::Depth16,

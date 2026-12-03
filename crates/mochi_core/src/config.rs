@@ -38,15 +38,9 @@ impl Default for WindowConfig {
 	}
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct RenderingConfig {
 	pub validation: bool,
-}
-
-impl Default for RenderingConfig {
-	fn default() -> Self {
-		Self { validation: false }
-	}
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -112,6 +106,10 @@ impl ProjectConfig {
 			current = dir.parent();
 		}
 		None
+	}
+
+	pub fn from_ron_str(content: &str) -> Result<Self, String> {
+		ron::from_str::<Self>(content).map_err(|e| format!("cannot parse mochi.ron: {e}"))
 	}
 
 	pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {

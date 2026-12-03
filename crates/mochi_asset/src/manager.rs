@@ -54,6 +54,14 @@ impl AssetManager {
 		Ok(Self::from_source(Box::new(PakSource::from_file(path)?)))
 	}
 
+	pub fn from_pak_files(paths: &[PathBuf]) -> Result<Self, AssetError> {
+		Ok(Self::from_source(Box::new(PakSource::from_files(paths)?)))
+	}
+
+	pub fn from_pak_bytes(buffer: Vec<u8>) -> Result<Self, AssetError> {
+		Ok(Self::from_source(Box::new(PakSource::from_bytes(buffer)?)))
+	}
+
 	pub fn from_source(source: Box<dyn AssetSource>) -> Self {
 		Self {
 			source,
@@ -97,25 +105,41 @@ impl AssetManager {
 		let reader = MAssetReader::load(&bytes)?;
 		let meta = reader.meta();
 
-		// Dokuları GPU'ya yükle
+		// Dokuları GPU'ya yükle (tüm mip seviyeleri + blok sıkıştırmalı formatlar dahil)
 		let mut tex_ids = Vec::with_capacity(meta.textures.len());
 		if let Some(tex_mng) = rendering.texture_manager_mut() {
 			for tex in &meta.textures {
 				let data = reader.blob(tex.data);
-				let mip0_end = tex
-					.mip_offsets
-					.get(1)
-					.map(|&off| off as usize)
-					.unwrap_or(data.len())
-					.min(data.len());
-				let mip0 = &data[..mip0_end];
+				let mut mip_slices: Vec<&[u8]> = Vec::with_capacity(tex.mip_offsets.len().max(1));
+				if tex.mip_offsets.is_empty() {
+					mip_slices.push(data);
+				} else {
+					for i in 0..tex.mip_offsets.len() {
+						let start = (tex.mip_offsets[i] as usize).min(data.len());
+						let end = tex
+							.mip_offsets
+							.get(i + 1)
+							.map(|&off| (off as usize).min(data.len()))
+							.unwrap_or(data.len());
+						if start < end {
+							mip_slices.push(&data[start..end]);
+						}
+					}
+				}
 
 				let rhi_fmt = match tex.format {
+					TextureFormat::Rgba8Unorm => rhi::Format::RGBA8_UNORM,
 					TextureFormat::Rgba8Srgb => rhi::Format::RGBA8_SRGB,
-					_ => rhi::Format::RGBA8_UNORM,
+					TextureFormat::Rg8Unorm => rhi::Format::V2Norm8U,
+					TextureFormat::R8Unorm => rhi::Format::Norm8U,
+					TextureFormat::Bc5Unorm => rhi::Format::Bc5Unorm,
+					TextureFormat::Bc7Unorm => rhi::Format::Bc7Unorm,
+					TextureFormat::Bc7Srgb => rhi::Format::Bc7Srgb,
+					TextureFormat::Astc4x4Unorm => rhi::Format::Astc4x4Unorm,
+					TextureFormat::Astc4x4Srgb => rhi::Format::Astc4x4Srgb,
 				};
 
-				let id = tex_mng.load_raw_rgba8(device, alloc, uploader, tex.width, tex.height, rhi_fmt, mip0);
+				let id = tex_mng.load_texture_mips(device, alloc, uploader, tex.width, tex.height, rhi_fmt, &mip_slices);
 				tex_ids.push(id);
 			}
 		}

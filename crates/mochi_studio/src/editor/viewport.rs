@@ -13,7 +13,7 @@
 use std::sync::{Arc, Mutex};
 
 use nimbus::core::UiTree;
-use nimbus::ui::Text;
+use nimbus::ui::{Text, TitleBar};
 use nimbus::ext::gizmo::{
 	GizmoCamera, OrientationGizmo, Quat as GizmoQuat, Rad as GizmoRad, Transform as GizmoTransform, TransformGizmo, Vec3 as GizmoVec3,
 };
@@ -22,15 +22,21 @@ use super::state::{CameraDragMode, EditorState};
 
 
 pub fn update_header_and_status(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, status_override: Option<String>) {
-	let (ids, title_text) = {
+	let (ids, title_text, backend_text) = {
 		let guard = state.lock().unwrap();
 		let Some(ids) = guard.ids else { return };
 		let star = if guard.dirty { " *" } else { "" };
-		(ids, format!("{}{}", guard.scene.name, star))
+		(ids, format!("{}{}", guard.scene.name, star), guard.backend_summary())
 	};
 
+	if let Some(tb) = tree.get_widget_mut::<TitleBar>(ids.titlebar) {
+		tb.title = format!("Mochi Studio — {title_text}");
+	}
 	if let Some(title) = tree.get_widget_mut::<Text>(ids.scene_title) {
 		title.text = title_text;
+	}
+	if let Some(backend) = tree.get_widget_mut::<Text>(ids.backend_info_text) {
+		backend.text = backend_text;
 	}
 	if let Some(msg) = status_override
 		&& let Some(status) = tree.get_widget_mut::<Text>(ids.status_text)
@@ -117,7 +123,7 @@ pub fn sync_gizmo_from_selection(tree: &mut UiTree, state: &Arc<Mutex<EditorStat
 
 
 pub fn update_viewport_hud(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
-	let (ids, w, h, count, yaw, pitch, dist, drag_mode, fly_speed) = {
+	let (ids, w, h, count, yaw, pitch, dist, drag_mode, fly_speed, is_playing) = {
 		let guard = state.lock().unwrap();
 		let Some(ids) = guard.ids else { return };
 		(
@@ -130,11 +136,13 @@ pub fn update_viewport_hud(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 			guard.camera.distance,
 			guard.camera.drag_mode,
 			guard.camera.fly_speed,
+			guard.is_playing,
 		)
 	};
 
 	if let Some(hud) = tree.get_widget_mut::<Text>(ids.viewport_hud) {
-		hud.text = format!("Viewport • {w}x{h} • {count} nesne");
+		let mode = if is_playing { "▶ OYNATILIYOR • " } else { "" };
+		hud.text = format!("{mode}Viewport • {w}x{h} • {count} nesne");
 	}
 	if let Some(cam_hud) = tree.get_widget_mut::<Text>(ids.viewport_camera_hud) {
 		let mode_label = match drag_mode {

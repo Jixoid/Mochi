@@ -10,12 +10,12 @@
 */
 
 
-mod command;
+mod cmd;
 mod record_compute;
 mod record_graphics;
 mod types;
 
 pub use types::*;
-pub use command::*;
+pub use cmd::*;
 pub use record_graphics::*;
 pub use record_compute::*;

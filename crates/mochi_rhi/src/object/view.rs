@@ -17,7 +17,7 @@ use crate::{Allocator, AsAny, Format, Image2, ImageAspect, ImageSubresourceRange
 
 /// Image2 View Object
 pub trait View2: AsAny + Send + Sync {
-	fn new(image: &dyn Image2, format: Format) -> View2Builder<'_>
+	fn builder(image: &dyn Image2, format: Format) -> View2Builder<'_>
 	where
 		Self: Sized,
 	{

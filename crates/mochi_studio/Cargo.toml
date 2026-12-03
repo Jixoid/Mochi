@@ -9,11 +9,12 @@ name = "mochi_studio"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "5219f945e6042bb93fd8ff249851e2a44cd53fc8" }
+nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "7c3e8c200354c03c222a1ede8ea954ca529851cf" }
 ron = "0.8"
 mochi = { path = "../.." }
-mochi_cli = { path = "../mochi_cli" }
+mochi_cli = { path = "../mochi_cli", default-features = false }
 mochi_files = { path = "../mochi_files", features = ["raw"] }
+mochi_phi_baryon = { path = "../mochi_phi_baryon" }
 mochi_rhi_vk = { path = "../mochi_rhi_vk" }
 
 [target.'cfg(target_os = "android")'.dependencies]

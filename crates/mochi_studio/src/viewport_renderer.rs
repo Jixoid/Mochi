@@ -10,17 +10,16 @@
 */
 
 
-#[cfg(unix)]
-use std::os::unix::io::RawFd;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mochi::asset::AssetManager;
 use mochi::except::mochi_error;
 use mochi::math::{Quat, Rad, Transform, Vec3, Vec4};
+use mochi::phi::{BodyHandle, ColliderHandle, JointHandle, PhysicsConfig, PhysicsWorld, SpringJointDef};
 use mochi::rendering::RenderingSystem;
 use mochi::rhi::{
 	Allocator as MochiAllocator, CommandManager as MochiCommandManager, Device as MochiDevice, DeviceBuilder as MochiDeviceBuilder,
@@ -28,12 +27,13 @@ use mochi::rhi::{
 	Image2Builder, ImageUsage, MsaaSamples, PipelineManager as MochiPipelineManager, Uploader as MochiUploader, View2Builder,
 };
 use mochi::scene::{
-	CameraComponent, DirectionalLightComponent, Entity, MeshRendererComponent, PointLightComponent, Scene, SpotLightComponent,
-	TransformComponent,
+	CameraComponent, ColliderComponent, DirectionalLightComponent, Entity, MeshRendererComponent, NameComponent, PointLightComponent,
+	RigidBodyComponent, Scene, SpotLightComponent, SpringJointsComponent, TransformComponent,
 };
 use mochi_files::masset_raw::RawAsset;
 use mochi_files::mscene::MSceneReader;
 use mochi_files::mscene_raw::{RawScene, RawTransform};
+use mochi_phi_baryon::BaryonBackend;
 use mochi_rhi_vk::VkDeviceBuilder;
 use nimbus::core::{ObjectID, TaskQueue, Window};
 use nimbus::rhi::{
@@ -102,14 +102,15 @@ pub enum RenderCommand {
 		index: Option<usize>,
 	},
 	SetOverlays(ViewportOverlayOptions),
+	SetPlaying(bool),
 	Deactivate,
 	Shutdown,
 }
 
 enum RenderEvent {
-	#[cfg(unix)]
+	#[cfg(any(unix, windows))]
 	ExportedTarget {
-		fd: RawFd,
+		handle: MochiExternalMemoryHandle,
 		allocation_size: u64,
 		width: u32,
 		height: u32,
@@ -192,6 +193,7 @@ impl ViewportController {
 		});
 	}
 
+	#[allow(clippy::too_many_arguments)]
 	pub fn update_spot_light(
 		&self,
 		index: usize,
@@ -237,11 +239,26 @@ impl ViewportController {
 		let _ = self.cmd_tx.send(RenderCommand::SetOverlays(overlays));
 	}
 
+	pub fn set_playing(&self, playing: bool) {
+		let _ = self.cmd_tx.send(RenderCommand::SetPlaying(playing));
+	}
+
 	pub fn deactivate(&self) {
 		*self.viewport_node_id.lock().unwrap() = None;
 		*self.loading_node_id.lock().unwrap() = None;
 		*self.tick_cb.lock().unwrap() = None;
 		let _ = self.cmd_tx.send(RenderCommand::Deactivate);
+	}
+
+	#[cfg(test)]
+	pub(crate) fn dummy() -> Self {
+		let (cmd_tx, _cmd_rx) = mpsc::channel();
+		Self {
+			cmd_tx,
+			viewport_node_id: Arc::new(Mutex::new(None)),
+			loading_node_id: Arc::new(Mutex::new(None)),
+			tick_cb: Arc::new(Mutex::new(None)),
+		}
 	}
 }
 
@@ -269,7 +286,7 @@ impl Drop for MochiGpuContext {
 impl MochiGpuContext {
 	fn new() -> Result<Self, String> {
 		let device: Arc<dyn MochiDevice> = VkDeviceBuilder {}
-			.new("Mochi Studio Viewport", 0, 1, 0, MochiDeviceOptions { validation: false })
+			.build("Mochi Studio Viewport", 0, 1, 0, MochiDeviceOptions { validation: false })
 			.map_err(|e| format!("{e}"))?
 			.into();
 		let alloc: Arc<dyn MochiAllocator> = device.create_allocator().map_err(|e| format!("{e}"))?.into();
@@ -306,8 +323,8 @@ impl MochiGpuContext {
 		})
 	}
 
-	#[cfg(unix)]
-	fn recreate_export_target(&mut self, width: u32, height: u32) -> Result<(RawFd, u64), String> {
+	#[cfg(any(unix, windows))]
+	fn recreate_export_target(&mut self, width: u32, height: u32) -> Result<(MochiExternalMemoryHandle, u64), String> {
 		self.device.wait_idle();
 		self.export_image = None;
 		self.depth_view = None;
@@ -323,16 +340,14 @@ impl MochiGpuContext {
 			.build(self.alloc.as_ref());
 		let depth_view = View2Builder::new(depth_img.as_ref(), MochiFormat::Depth32f).build(self.alloc.as_ref());
 
-		let fd = match export_img.export_handle().map_err(|e| format!("{e}"))? {
-			MochiExternalMemoryHandle::OpaqueFd(fd) => fd,
-		};
+		let handle = export_img.export_handle().map_err(|e| format!("{e}"))?;
 		let alloc_size = export_img.allocation_size();
 
 		self.export_image = Some(export_img);
 		self.depth_image = Some(depth_img);
 		self.depth_view = Some(depth_view);
 
-		Ok((fd, alloc_size))
+		Ok((handle, alloc_size))
 	}
 }
 
@@ -393,22 +408,22 @@ impl StudioViewportBridge {
 		if let Some(cb) = &mut *self.tick_cb.lock().unwrap() {
 			cb(window.tree_mut(), dt);
 		}
-		#[cfg(unix)]
-		let mut latest_target: Option<(RawFd, u64, u32, u32)> = None;
+		#[cfg(any(unix, windows))]
+		let mut latest_target: Option<(MochiExternalMemoryHandle, u64, u32, u32)> = None;
 		let mut frame_ready = false;
 
 		while let Ok(ev) = self.event_rx.try_recv() {
 			match ev {
-				#[cfg(unix)]
+				#[cfg(any(unix, windows))]
 				RenderEvent::ExportedTarget {
-					fd,
+					handle,
 					allocation_size,
 					width,
 					height,
 				} => {
-					// If multiple resizes arrived before UI polled, close superseded fd to prevent leaks
-					if let Some((old_fd, _, _, _)) = latest_target.replace((fd, allocation_size, width, height)) {
-						close_raw_fd(old_fd);
+					// If multiple resizes arrived before UI polled, close superseded handle to prevent leaks
+					if let Some((old_handle, _, _, _)) = latest_target.replace((handle, allocation_size, width, height)) {
+						close_external_handle(old_handle);
 					}
 				}
 				RenderEvent::FrameReady => {
@@ -419,14 +434,16 @@ impl StudioViewportBridge {
 
 		let viewport_id = *self.viewport_node_id.lock().unwrap();
 
-		#[cfg(unix)]
-		if let Some((fd, alloc_size, width, height)) = latest_target {
+		#[cfg(any(unix, windows))]
+		if let Some((handle, alloc_size, width, height)) = latest_target {
 			nimbus_device.wait_idle();
 			let existing_tex_id = self.imported.as_ref().map(|t| t.texture_id());
 			self.imported = None;
 
+			let nimbus_handle = to_nimbus_external_handle(handle);
+
 			match nimbus_device.import_external_texture(
-				NimbusExternalMemoryHandle::OpaqueFd(fd),
+				nimbus_handle,
 				alloc_size,
 				width,
 				height,
@@ -479,10 +496,30 @@ impl Drop for StudioViewportBridge {
 	}
 }
 
-#[cfg(unix)]
-fn close_raw_fd(fd: RawFd) {
-	use std::os::unix::io::FromRawFd;
-	let _ = unsafe { std::fs::File::from_raw_fd(fd) };
+#[cfg(any(unix, windows))]
+fn to_nimbus_external_handle(handle: MochiExternalMemoryHandle) -> NimbusExternalMemoryHandle {
+	match handle {
+		#[cfg(unix)]
+		MochiExternalMemoryHandle::OpaqueFd(fd) => NimbusExternalMemoryHandle::OpaqueFd(fd),
+		#[cfg(windows)]
+		MochiExternalMemoryHandle::OpaqueWin32(h) => NimbusExternalMemoryHandle::OpaqueWin32(h),
+	}
+}
+
+#[cfg(any(unix, windows))]
+fn close_external_handle(handle: MochiExternalMemoryHandle) {
+	match handle {
+		#[cfg(unix)]
+		MochiExternalMemoryHandle::OpaqueFd(fd) => {
+			use std::os::unix::io::FromRawFd;
+			let _ = unsafe { std::fs::File::from_raw_fd(fd) };
+		}
+		#[cfg(windows)]
+		MochiExternalMemoryHandle::OpaqueWin32(h) => {
+			use std::os::windows::io::{FromRawHandle, OwnedHandle};
+			let _ = unsafe { OwnedHandle::from_raw_handle(h as *mut std::ffi::c_void) };
+		}
+	}
 }
 
 
@@ -496,20 +533,39 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 	let mut selected_index: Option<usize> = None;
 	let mut overlays = ViewportOverlayOptions::default();
 	let mut active = false;
+	let mut is_playing = false;
+	let mut pie_physics: Option<PhysicsWorld> = None;
+	let mut pie_snapshot: Vec<(Entity, Transform<f32>)> = Vec::new();
 	let start_time = Instant::now();
 	let mut last_frame_time = start_time;
 
-	// Block until first command arrives
-	while let Ok(first_cmd) = cmd_rx.recv() {
-		let mut batch = vec![first_cmd];
+	loop {
+		let first_cmd = if is_playing && active {
+			match cmd_rx.recv_timeout(Duration::from_millis(16)) {
+				Ok(cmd) => Some(cmd),
+				Err(RecvTimeoutError::Timeout) => None,
+				Err(RecvTimeoutError::Disconnected) => break,
+			}
+		} else {
+			match cmd_rx.recv() {
+				Ok(cmd) => Some(cmd),
+				Err(_) => break,
+			}
+		};
+
+		let mut batch = Vec::new();
+		if let Some(cmd) = first_cmd {
+			batch.push(cmd);
+		}
 		while let Ok(more) = cmd_rx.try_recv() {
 			batch.push(more);
 		}
 
 		let mut pending_resize: Option<(u32, u32)> = None;
 		let mut pending_scene: Option<(RawScene, Option<PathBuf>, Option<PathBuf>)> = None;
+		let mut pending_playing: Option<bool> = None;
 		let mut delta_cmds: Vec<RenderCommand> = Vec::new();
-		let mut needs_render = false;
+		let mut needs_render = is_playing;
 		let mut shutdown = false;
 
 		for cmd in batch {
@@ -521,6 +577,9 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 				RenderCommand::Deactivate => {
 					active = false;
 					needs_render = false;
+					if is_playing {
+						pending_playing = Some(false);
+					}
 				}
 				RenderCommand::Resize { width, height } => {
 					active = true;
@@ -533,6 +592,11 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 				} => {
 					active = true;
 					pending_scene = Some((asset, scene_dir, project_root));
+					if is_playing {
+						is_playing = false;
+						pie_physics = None;
+						pie_snapshot.clear();
+					}
 					delta_cmds.clear();
 				}
 				RenderCommand::UpdateCamera {
@@ -555,6 +619,10 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 					overlays = opts;
 					needs_render = true;
 				}
+				RenderCommand::SetPlaying(play) => {
+					pending_playing = Some(play);
+					needs_render = true;
+				}
 				other => {
 					delta_cmds.push(other);
 				}
@@ -566,6 +634,11 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 		}
 
 		if !active {
+			if let Some(false) = pending_playing {
+				is_playing = false;
+				pie_physics = None;
+				pie_snapshot.clear();
+			}
 			continue;
 		}
 
@@ -586,16 +659,16 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 			continue;
 		};
 
-		// Handle resize & external FD export
+		// Handle resize & external memory export (OpaqueFd on Unix, OpaqueWin32 on Windows)
 		if let Some((w, h)) = pending_resize
 			&& (w, h) != current_size
 		{
-			#[cfg(unix)]
+			#[cfg(any(unix, windows))]
 			match ctx.recreate_export_target(w, h) {
-				Ok((fd, allocation_size)) => {
+				Ok((handle, allocation_size)) => {
 					current_size = (w, h);
 					let _ = event_tx.send(RenderEvent::ExportedTarget {
-						fd,
+						handle,
 						allocation_size,
 						width: w,
 						height: h,
@@ -779,6 +852,36 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 			}
 		}
 
+		// Apply Play-in-Editor (PIE) state transitions
+		if let Some(play) = pending_playing
+			&& play != is_playing
+		{
+			if play {
+				pie_snapshot = snapshot_scene_transforms(&ctx.scene);
+				reset_scene_physics_handles(&mut ctx.scene);
+				match PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()) {
+					Ok(mut world) => {
+						register_pie_physics(&mut world, &mut ctx.scene);
+						pie_physics = Some(world);
+						is_playing = true;
+						last_frame_time = Instant::now();
+						needs_render = true;
+					}
+					Err(e) => {
+						mochi_error!("PIE fizik dünyası başlatılamadı: {e}");
+						pie_snapshot.clear();
+					}
+				}
+			} else {
+				pie_physics = None;
+				restore_scene_transforms(&mut ctx.scene, &pie_snapshot);
+				pie_snapshot.clear();
+				reset_scene_physics_handles(&mut ctx.scene);
+				is_playing = false;
+				needs_render = true;
+			}
+		}
+
 		if !needs_render || current_size.0 < 2 || current_size.1 < 2 {
 			continue;
 		}
@@ -789,8 +892,24 @@ fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<Re
 
 		let now = Instant::now();
 		let time = (now - start_time).as_secs_f32();
-		let dt = (now - last_frame_time).as_secs_f32().clamp(0.001, 0.1);
+		let dt = (now - last_frame_time).as_secs_f32().clamp(0.001, 0.05);
 		last_frame_time = now;
+
+		if is_playing && let Some(phys) = pie_physics.as_mut() {
+			phys.step(dt);
+			for (_entity, (transform, rb)) in ctx
+				.scene
+				.world_mut()
+				.query_mut::<(&mut TransformComponent, &RigidBodyComponent)>()
+			{
+				if rb.handle.is_valid()
+					&& let Ok((pos, rot)) = phys.body_transform(rb.handle)
+				{
+					transform.0.translation = pos;
+					transform.0.rotation = rot;
+				}
+			}
+		}
 
 		let yaw = Rad { rad: yaw_deg.to_radians() };
 		let pitch = Rad {
@@ -855,5 +974,87 @@ fn raw_to_transform(t: &RawTransform) -> Transform<f32> {
 		translation: Vec3::new(t.translation[0], t.translation[1], t.translation[2]),
 		rotation: Quat::new(t.rotation[0], t.rotation[1], t.rotation[2], t.rotation[3]),
 		scale: Vec3::new(t.scale[0], t.scale[1], t.scale[2]),
+	}
+}
+
+
+fn snapshot_scene_transforms(scene: &Scene) -> Vec<(Entity, Transform<f32>)> {
+	scene
+		.world()
+		.query::<&TransformComponent>()
+		.iter()
+		.map(|(entity, tc)| (entity, tc.0))
+		.collect()
+}
+
+
+fn restore_scene_transforms(scene: &mut Scene, snapshot: &[(Entity, Transform<f32>)]) {
+	for &(entity, tf) in snapshot {
+		if let Ok(mut tc) = scene.world_mut().get::<&mut TransformComponent>(entity) {
+			tc.0 = tf;
+		}
+	}
+}
+
+
+fn reset_scene_physics_handles(scene: &mut Scene) {
+	for (_entity, rb) in scene.world_mut().query_mut::<&mut RigidBodyComponent>() {
+		rb.handle = BodyHandle::INVALID;
+	}
+	for (_entity, col) in scene.world_mut().query_mut::<&mut ColliderComponent>() {
+		col.handle = ColliderHandle::INVALID;
+	}
+	for (_entity, springs) in scene.world_mut().query_mut::<&mut SpringJointsComponent>() {
+		for joint in &mut springs.joints {
+			joint.handle = JointHandle::INVALID;
+		}
+	}
+}
+
+
+fn register_pie_physics(physics: &mut PhysicsWorld, scene: &mut Scene) {
+	for (_entity, (transform, rb)) in scene.world_mut().query_mut::<(&TransformComponent, &mut RigidBodyComponent)>() {
+		rb.def.position = transform.0.translation;
+		rb.def.rotation = transform.0.rotation;
+		if let Ok(handle) = physics.create_body(&rb.def) {
+			rb.handle = handle;
+		}
+	}
+
+	for (_entity, (rb, col)) in scene.world_mut().query_mut::<(&RigidBodyComponent, &mut ColliderComponent)>() {
+		if rb.handle.is_valid()
+			&& let Ok(col_handle) = physics.add_collider(rb.handle, &col.def)
+		{
+			col.handle = col_handle;
+		}
+	}
+
+	let mut name_to_body = std::collections::HashMap::new();
+	for (_entity, (name, rb)) in scene.world().query::<(&NameComponent, &RigidBodyComponent)>().iter() {
+		if rb.handle.is_valid() {
+			name_to_body.insert(name.0.clone(), rb.handle);
+		}
+	}
+
+	for (_entity, (rb, springs)) in scene.world_mut().query_mut::<(&RigidBodyComponent, &mut SpringJointsComponent)>() {
+		if !rb.handle.is_valid() {
+			continue;
+		}
+		for joint in &mut springs.joints {
+			if let Some(&target_body) = name_to_body.get(&joint.target_entity_name) {
+				let def = SpringJointDef {
+					body_a: rb.handle,
+					body_b: target_body,
+					local_anchor_a: joint.local_anchor_a,
+					local_anchor_b: joint.local_anchor_b,
+					rest_length: joint.rest_length,
+					stiffness: joint.stiffness,
+					damping: joint.damping,
+				};
+				if let Ok(handle) = physics.add_spring_joint(&def) {
+					joint.handle = handle;
+				}
+			}
+		}
 	}
 }

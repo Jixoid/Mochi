@@ -10,6 +10,7 @@
 */
 
 
+pub mod backends;
 pub mod config;
 
 use std::sync::Arc;
@@ -18,20 +19,17 @@ use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::WindowId;
-use mochi_ahi::DeviceBuilder as AhiDeviceBuilder;
-use mochi_ahi_cpal::CpalDeviceBuilder;
 use mochi_asset::AssetManager;
 use mochi_audio::AudioSystem;
 use mochi_display::Display;
 use mochi_rendering::RenderingSystem;
-use mochi_rhi::{self as rhi, Allocator, CommandManager, Device, DeviceBuilder as RhiDeviceBuilder, DeviceOptions, PipelineManager, Uploader};
-use mochi_rhi_vk::VkDeviceBuilder;
+use mochi_rhi::{self as rhi, Allocator, CommandManager, Device, DeviceOptions, PipelineManager, Uploader};
 use mochi_scene::Scene;
 use mochi_script::ScriptSystem;
-use mochi_phi::{PhiBackend, PhysicsConfig, PhysicsWorld};
-use mochi_phi_baryon::BaryonBackend;
+use mochi_phi::{PhysicsConfig, PhysicsWorld};
 use mochi_except::*;
 
+pub use backends::*;
 pub use config::*;
 pub use mochi_input::*;
 
@@ -84,6 +82,7 @@ pub struct EngineApp {
 	last_display_fps: u32,
 	frame_count: u64,
 	budget: FrameBudget,
+	profile_enabled: bool,
 	idle_cb: Option<Box<dyn FnMut(f32)>>,
 
 	// RHI
@@ -110,46 +109,40 @@ pub struct EngineApp {
 
 impl EngineApp {
 	pub fn from_config(config: ProjectConfig) -> Self {
-		let (rhi, phi, ahi) = {
-			let rhi: &dyn RhiDeviceBuilder = config.rhi.as_ref().map_or(&VkDeviceBuilder {}, |str| -> &dyn RhiDeviceBuilder {
-				match str.as_str() {
-					"vk" | "vulkan" => &VkDeviceBuilder {},
+		let assets = AssetManager::from_dir(config.root_dir.join("target"));
+		Self::from_config_with_assets(config, assets)
+	}
 
-					// fallback
-					str => {
-						mochi_warn!("RHI: \"{str}\" backend is not found");
-						&VkDeviceBuilder {}
-					}
-				}
-			});
+	pub fn from_pak(pak_paths: &[std::path::PathBuf], configure: impl FnOnce(&mut ProjectConfig)) -> Result<Self, String> {
+		let assets = AssetManager::from_pak_files(pak_paths).map_err(|e| format!("failed to load mpak archive: {e}"))?;
+		Self::from_pak_assets(assets, configure)
+	}
+
+	pub fn from_pak_bytes(buffer: Vec<u8>, configure: impl FnOnce(&mut ProjectConfig)) -> Result<Self, String> {
+		let assets = AssetManager::from_pak_bytes(buffer).map_err(|e| format!("failed to load mpak bytes: {e}"))?;
+		Self::from_pak_assets(assets, configure)
+	}
+
+	fn from_pak_assets(assets: AssetManager, configure: impl FnOnce(&mut ProjectConfig)) -> Result<Self, String> {
+		let config_bytes = assets
+			.read_bytes("mochi.ron")
+			.map_err(|e| format!("failed to read 'mochi.ron' from mpak: {e}"))?;
+		let config_str = std::str::from_utf8(&config_bytes).map_err(|e| format!("invalid UTF-8 in mochi.ron: {e}"))?;
+		let mut config = ProjectConfig::from_ron_str(config_str)?;
+		configure(&mut config);
+		Ok(Self::from_config_with_assets(config, assets))
+	}
+
+	fn from_config_with_assets(config: ProjectConfig, assets: AssetManager) -> Self {
+		let (rhi, phi, ahi) = {
+			let rhi = backends::select_rhi_builder(config.rhi.as_deref());
 			mochi_log!("RHI backend selected: {}", rhi.name());
 
-			let phi: &dyn PhiBackend = config.phi.as_ref().map_or(&BaryonBackend, |str| -> &dyn PhiBackend {
-				match str.as_str() {
-					"baryon" => &BaryonBackend,
-
-					// fallback
-					str => {
-						mochi_warn!("PHI: \"{str}\" backend is not found");
-						&BaryonBackend
-					}
-				}
-			});
+			let phi = backends::select_phi_backend(config.phi.as_deref());
 			mochi_log!("PHI backend selected: {}", phi.name());
 
-			let ahi: &dyn AhiDeviceBuilder = config.ahi.as_ref().map_or(&CpalDeviceBuilder {}, |str| -> &dyn AhiDeviceBuilder {
-				match str.as_str() {
-					"cpal" => &CpalDeviceBuilder {},
-
-					// fallback
-					str => {
-						mochi_warn!("AHI: \"{str}\" backend is not found");
-						&CpalDeviceBuilder {}
-					}
-				}
-			});
+			let ahi = backends::select_ahi_builder(config.ahi.as_deref());
 			mochi_log!("AHI backend selected: {}", ahi.name());
-
 
 			(rhi, phi, ahi)
 		};
@@ -158,11 +151,7 @@ impl EngineApp {
 		// RHI
 		let (device, alloca, pipemng, cmdmng, uploader) = {
 			let device: Arc<dyn Device> = rhi
-				.new(
-					"Mochi Engine",
-					0,
-					1,
-					0,
+				.build("Mochi Engine", 0, 1, 0,
 					DeviceOptions {
 						validation: config.rendering.validation,
 					},
@@ -206,10 +195,12 @@ impl EngineApp {
 
 		// SYS
 		let rendering = RenderingSystem::new(cmdmng.as_ref()).expect("failed to create RenderingSystem");
-		let assets = AssetManager::from_dir(config.root_dir.join("target"));
 		let script = ScriptSystem::new();
 
 		let input = Input::new();
+		let profile_enabled = std::env::var("MOCHI_PROFILE")
+			.map(|v| matches!(v.as_str(), "1" | "true" | "TRUE" | "yes" | "on"))
+			.unwrap_or(false);
 
 		Self {
 			// WIN
@@ -246,6 +237,7 @@ impl EngineApp {
 			last_display_fps: 0,
 			frame_count: 0,
 			budget: FrameBudget::default(),
+			profile_enabled,
 			idle_cb: None,
 		}
 	}
@@ -473,7 +465,9 @@ impl ApplicationHandler for EngineApp {
 
 					// Execute QW scripts on active entities
 					let t_script = Instant::now();
-					self.script.update(&mut self.scene, &self.input, dt, time);
+					let assets = &self.assets;
+					self.script
+						.update(&mut self.scene, &mut self.physics, &self.input, dt, time, |rel| assets.read_bytes(rel).ok());
 					self.budget.script_ns += t_script.elapsed().as_nanos() as u64;
 				}
 
@@ -593,7 +587,11 @@ impl ApplicationHandler for EngineApp {
 					self.real_fps_counter = 0;
 					self.display_fps_counter = 0;
 					self.fps_timer = Instant::now();
-					self.budget.flush_and_log(self.last_real_fps);
+					if self.profile_enabled {
+						self.budget.flush_and_log(self.last_real_fps);
+					} else {
+						self.budget = FrameBudget::default();
+					}
 					if let Some(display) = &self.display {
 						let title = if self.rendering.frame_gen_enabled() {
 							format!(
@@ -658,12 +656,36 @@ impl Engine {
 		}
 	}
 
+	pub fn from_pak(pak_paths: &[std::path::PathBuf], configure: impl FnOnce(&mut ProjectConfig)) -> Result<Self, String> {
+		Ok(Self {
+			app: EngineApp::from_pak(pak_paths, configure)?,
+		})
+	}
+
+	pub fn from_pak_bytes(buffer: Vec<u8>, configure: impl FnOnce(&mut ProjectConfig)) -> Result<Self, String> {
+		Ok(Self {
+			app: EngineApp::from_pak_bytes(buffer, configure)?,
+		})
+	}
+
 	pub fn set_idle<F: FnMut(f32) + 'static>(&mut self, cb: F) {
 		self.app.set_idle(cb);
 	}
 
 	pub fn run(mut self) -> Result<(), Box<dyn std::error::Error>> {
 		let event_loop = EventLoop::new()?;
+		event_loop.set_control_flow(ControlFlow::Poll);
+		event_loop.run_app(&mut self.app)?;
+		Ok(())
+	}
+
+	#[cfg(target_os = "android")]
+	pub fn run_android(
+		mut self,
+		android_app: winit::platform::android::activity::AndroidApp,
+	) -> Result<(), Box<dyn std::error::Error>> {
+		use winit::platform::android::EventLoopBuilderExtAndroid;
+		let event_loop = EventLoop::builder().with_android_app(android_app).build()?;
 		event_loop.set_control_flow(ControlFlow::Poll);
 		event_loop.run_app(&mut self.app)?;
 		Ok(())

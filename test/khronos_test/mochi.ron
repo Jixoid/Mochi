@@ -1,13 +1,16 @@
-ProjectConfig(
-	name: "Mochi Engine",
-	version: "0.1.0",
-	window: WindowConfig(
-		title: "Mochi Engine - 3D PBR World",
-		width: 1280,
-		height: 720,
-		vsync: true,
-	),
-	scene: SceneConfig(
-		start_scene: "scenes/main.mscene.ron",
-	),
+(
+    name: "Mochi Engine",
+    version: "0.1.0",
+    window: (
+        title: "Mochi Engine - 3D PBR World",
+        width: 1280,
+        height: 720,
+        vsync: true,
+    ),
+    scene: (
+        start_scene: "scenes/main.mscene.ron",
+    ),
+    rhi: Some("vulkan"),
+    ahi: Some("cpal"),
+    phi: Some("baryon"),
 )

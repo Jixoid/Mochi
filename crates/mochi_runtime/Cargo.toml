@@ -1,0 +1,13 @@
+[package]
+name = "mochi_runtime"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[lib]
+name = "mochi_runtime"
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+mochi = { path = "../.." }
+winit = { version = "0.30", features = ["android-native-activity"] }

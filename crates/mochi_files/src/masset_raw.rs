@@ -130,6 +130,14 @@ pub struct RawMaterial {
 	pub emissive_texture: Option<String>,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TextureCompression {
+	#[default]
+	None,
+	Bc7,
+	Astc4x4,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CookOptions {
 	#[serde(default = "default_true")]
@@ -197,7 +205,29 @@ impl RawAsset {
 
 		let base_dir = resolved_ron.parent().unwrap_or(&canon_root);
 		let ron_src = fs::read_to_string(&resolved_ron)?;
-		compile_str_with_root(&canon_root, base_dir, &ron_src)
+		compile_str_with_root(&canon_root, base_dir, &ron_src, TextureCompression::None)
+	}
+
+	pub fn compile_file_with_compression(
+		project_dir: impl AsRef<Path>,
+		ron_path: impl AsRef<Path>,
+		compression: TextureCompression,
+	) -> Result<Vec<u8>, RawAssetError> {
+		let canon_root = canonicalize_project_dir(project_dir.as_ref())?;
+		let ron_rel_or_path = ron_path.as_ref();
+		let resolved_ron = if ron_rel_or_path.is_absolute() {
+			let c = fs::canonicalize(ron_rel_or_path)?;
+			if !c.starts_with(&canon_root) {
+				return Err(RawAssetError::PathOutsideProject(ron_rel_or_path.display().to_string()));
+			}
+			c
+		} else {
+			resolve_relative_in_project(&canon_root, &canon_root, &ron_rel_or_path.to_string_lossy())?
+		};
+
+		let base_dir = resolved_ron.parent().unwrap_or(&canon_root);
+		let ron_src = fs::read_to_string(&resolved_ron)?;
+		compile_str_with_root(&canon_root, base_dir, &ron_src, compression)
 	}
 
 	pub fn compile_str(project_dir: impl AsRef<Path>, base_dir: impl AsRef<Path>, ron_src: &str) -> Result<Vec<u8>, RawAssetError> {
@@ -206,7 +236,7 @@ impl RawAsset {
 		if !canon_base.starts_with(&canon_root) {
 			return Err(RawAssetError::PathOutsideProject(base_dir.as_ref().display().to_string()));
 		}
-		compile_str_with_root(&canon_root, &canon_base, ron_src)
+		compile_str_with_root(&canon_root, &canon_base, ron_src, TextureCompression::None)
 	}
 
 	pub fn compile(&self, project_dir: impl AsRef<Path>, base_dir: impl AsRef<Path>) -> Result<Vec<u8>, RawAssetError> {
@@ -215,26 +245,36 @@ impl RawAsset {
 		if !canon_base.starts_with(&canon_root) {
 			return Err(RawAssetError::PathOutsideProject(base_dir.as_ref().display().to_string()));
 		}
-		compile_raw_with_root(&canon_root, &canon_base, self)
+		compile_raw_with_root(&canon_root, &canon_base, self, TextureCompression::None)
 	}
 }
 
-fn compile_str_with_root(canon_root: &Path, canon_base: &Path, ron_src: &str) -> Result<Vec<u8>, RawAssetError> {
+fn compile_str_with_root(
+	canon_root: &Path,
+	canon_base: &Path,
+	ron_src: &str,
+	compression: TextureCompression,
+) -> Result<Vec<u8>, RawAssetError> {
 	let raw: RawAsset = ron::from_str(ron_src).map_err(RawAssetError::Ron)?;
-	compile_raw_with_root(canon_root, canon_base, &raw)
+	compile_raw_with_root(canon_root, canon_base, &raw, compression)
 }
 
-fn compile_raw_with_root(canon_root: &Path, canon_base: &Path, raw: &RawAsset) -> Result<Vec<u8>, RawAssetError> {
+fn compile_raw_with_root(
+	canon_root: &Path,
+	canon_base: &Path,
+	raw: &RawAsset,
+	compression: TextureCompression,
+) -> Result<Vec<u8>, RawAssetError> {
 	let mut writer = MAssetWriter::new(&raw.name);
 	let mut ext_tex_cache: HashMap<PathBuf, u32> = HashMap::new();
 
 	match &raw.source {
 		AssetSource::File(rel_path) => {
 			let gltf_path = resolve_relative_in_project(canon_root, canon_base, rel_path)?;
-			cook_gltf(canon_root, &gltf_path, raw, &mut writer, &mut ext_tex_cache)?;
+			cook_gltf(canon_root, &gltf_path, raw, compression, &mut writer, &mut ext_tex_cache)?;
 		}
 		AssetSource::Primitive(kind) => {
-			cook_primitive(canon_root, canon_base, kind, raw, &mut writer, &mut ext_tex_cache)?;
+			cook_primitive(canon_root, canon_base, kind, raw, compression, &mut writer, &mut ext_tex_cache)?;
 		}
 	}
 
@@ -326,6 +366,7 @@ fn cook_gltf(
 	canon_root: &Path,
 	gltf_path: &Path,
 	raw: &RawAsset,
+	compression: TextureCompression,
 	writer: &mut MAssetWriter,
 	ext_tex_cache: &mut HashMap<PathBuf, u32>,
 ) -> Result<(), RawAssetError> {
@@ -342,8 +383,16 @@ fn cook_gltf(
 		}
 		let img = &images[img_idx];
 		let rgba = gltf_image_to_rgba8(img);
-		let format = if srgb { TextureFormat::Rgba8Srgb } else { TextureFormat::Rgba8Unorm };
-		let id = push_rgba_texture(writer, format!("tex_{img_idx}"), img.width, img.height, format, &rgba, raw.options.generate_mipmaps);
+		let id = push_rgba_texture(
+			writer,
+			format!("tex_{img_idx}"),
+			img.width,
+			img.height,
+			srgb,
+			&rgba,
+			raw.options.generate_mipmaps,
+			compression,
+		);
 		uploaded_tex.insert((img_idx, srgb), id);
 		id
 	};
@@ -392,9 +441,10 @@ fn cook_gltf(
 						format!("orm_{i}"),
 						w,
 						h,
-						TextureFormat::Rgba8Unorm,
+						false,
 						&combined,
 						raw.options.generate_mipmaps,
+						compression,
 					);
 					orm_cache.insert(key, id);
 					Some(id)
@@ -432,7 +482,16 @@ fn cook_gltf(
 	}
 
 	// RON içindeki materyal override'larını uygula
-	apply_material_overrides(canon_root, gltf_dir, &raw.materials, &mut materials, raw.options.generate_mipmaps, writer, ext_tex_cache)?;
+	apply_material_overrides(
+		canon_root,
+		gltf_dir,
+		&raw.materials,
+		&mut materials,
+		raw.options.generate_mipmaps,
+		compression,
+		writer,
+		ext_tex_cache,
+	)?;
 	for mat in materials {
 		writer.add_material(mat);
 	}
@@ -679,6 +738,7 @@ fn cook_primitive(
 	canon_base: &Path,
 	kind: &PrimitiveKind,
 	raw: &RawAsset,
+	compression: TextureCompression,
 	writer: &mut MAssetWriter,
 	ext_tex_cache: &mut HashMap<PathBuf, u32>,
 ) -> Result<(), RawAssetError> {
@@ -686,7 +746,16 @@ fn cook_primitive(
 		name: "Default".into(),
 		..Default::default()
 	}];
-	apply_material_overrides(canon_root, canon_base, &raw.materials, &mut materials, raw.options.generate_mipmaps, writer, ext_tex_cache)?;
+	apply_material_overrides(
+		canon_root,
+		canon_base,
+		&raw.materials,
+		&mut materials,
+		raw.options.generate_mipmaps,
+		compression,
+		writer,
+		ext_tex_cache,
+	)?;
 	for mat in materials {
 		writer.add_material(mat);
 	}
@@ -862,12 +931,14 @@ fn build_primitive_geometry(kind: &PrimitiveKind, scale: f32) -> (Vec<Position>,
 
 // Materyal ve Doku Yardımcıları
 
+#[allow(clippy::too_many_arguments)]
 fn apply_material_overrides(
 	canon_root: &Path,
 	base_dir: &Path,
 	overrides: &[RawMaterial],
 	materials: &mut Vec<MaterialDesc>,
 	generate_mipmaps: bool,
+	compression: TextureCompression,
 	writer: &mut MAssetWriter,
 	ext_tex_cache: &mut HashMap<PathBuf, u32>,
 ) -> Result<(), RawAssetError> {
@@ -880,11 +951,56 @@ fn apply_material_overrides(
 			None
 		};
 
-		let base_color_tex = load_optional_ext_tex(canon_root, base_dir, ov.base_color_texture.as_deref(), true, generate_mipmaps, writer, ext_tex_cache)?;
-		let normal_tex = load_optional_ext_tex(canon_root, base_dir, ov.normal_texture.as_deref(), false, generate_mipmaps, writer, ext_tex_cache)?;
-		let mr_tex = load_optional_ext_tex(canon_root, base_dir, ov.metallic_roughness_texture.as_deref(), false, generate_mipmaps, writer, ext_tex_cache)?;
-		let occ_tex = load_optional_ext_tex(canon_root, base_dir, ov.occlusion_texture.as_deref(), false, generate_mipmaps, writer, ext_tex_cache)?;
-		let em_tex = load_optional_ext_tex(canon_root, base_dir, ov.emissive_texture.as_deref(), true, generate_mipmaps, writer, ext_tex_cache)?;
+		let base_color_tex = load_optional_ext_tex(
+			canon_root,
+			base_dir,
+			ov.base_color_texture.as_deref(),
+			true,
+			generate_mipmaps,
+			compression,
+			writer,
+			ext_tex_cache,
+		)?;
+		let normal_tex = load_optional_ext_tex(
+			canon_root,
+			base_dir,
+			ov.normal_texture.as_deref(),
+			false,
+			generate_mipmaps,
+			compression,
+			writer,
+			ext_tex_cache,
+		)?;
+		let mr_tex = load_optional_ext_tex(
+			canon_root,
+			base_dir,
+			ov.metallic_roughness_texture.as_deref(),
+			false,
+			generate_mipmaps,
+			compression,
+			writer,
+			ext_tex_cache,
+		)?;
+		let occ_tex = load_optional_ext_tex(
+			canon_root,
+			base_dir,
+			ov.occlusion_texture.as_deref(),
+			false,
+			generate_mipmaps,
+			compression,
+			writer,
+			ext_tex_cache,
+		)?;
+		let em_tex = load_optional_ext_tex(
+			canon_root,
+			base_dir,
+			ov.emissive_texture.as_deref(),
+			true,
+			generate_mipmaps,
+			compression,
+			writer,
+			ext_tex_cache,
+		)?;
 
 		if let Some(idx) = target_idx {
 			let dst = &mut materials[idx];
@@ -923,12 +1039,14 @@ fn apply_material_overrides(
 	Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn load_optional_ext_tex(
 	canon_root: &Path,
 	base_dir: &Path,
 	rel_opt: Option<&str>,
 	srgb: bool,
 	generate_mipmaps: bool,
+	compression: TextureCompression,
 	writer: &mut MAssetWriter,
 	cache: &mut HashMap<PathBuf, u32>,
 ) -> Result<Option<u32>, RawAssetError> {
@@ -942,9 +1060,8 @@ fn load_optional_ext_tex(
 	let dyn_img = image::open(&path).map_err(|e| RawAssetError::Image(format!("{}: {e}", path.display())))?;
 	let rgba = dyn_img.to_rgba8();
 	let (w, h) = rgba.dimensions();
-	let format = if srgb { TextureFormat::Rgba8Srgb } else { TextureFormat::Rgba8Unorm };
 	let tex_name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| rel.to_string());
-	let idx = push_rgba_texture(writer, tex_name, w, h, format, rgba.as_raw(), generate_mipmaps);
+	let idx = push_rgba_texture(writer, tex_name, w, h, srgb, rgba.as_raw(), generate_mipmaps, compression);
 
 	cache.insert(path, idx);
 	Ok(Some(idx))
@@ -1024,55 +1141,155 @@ fn gltf_image_to_rgba8(img: &gltf::image::Data) -> Vec<u8> {
 	}
 }
 
+#[allow(clippy::too_many_arguments)]
 fn push_rgba_texture(
 	writer: &mut MAssetWriter,
 	name: String,
 	width: u32,
 	height: u32,
-	format: TextureFormat,
+	srgb: bool,
 	mip0: &[u8],
 	generate_mipmaps: bool,
+	compression: TextureCompression,
 ) -> u32 {
-	if !generate_mipmaps || (width <= 1 && height <= 1) {
-		return writer.add_texture(name, width, height, format, &[mip0]);
-	}
+	// 1. Önce sıkıştırmasız RGBA8 mip zincirini üret
+	let mut rgba_mips: Vec<(u32, u32, Vec<u8>)> = vec![(width, height, mip0.to_vec())];
+	if generate_mipmaps && (width > 1 || height > 1) {
+		let (mut w, mut h) = (width, height);
+		while w > 1 || h > 1 {
+			let nw = (w / 2).max(1);
+			let nh = (h / 2).max(1);
+			let prev = &rgba_mips.last().unwrap().2;
+			let mut next = vec![0u8; (nw * nh * 4) as usize];
 
-	let mut owned_mips: Vec<Vec<u8>> = vec![mip0.to_vec()];
-	let (mut w, mut h) = (width, height);
+			for y in 0..nh {
+				for x in 0..nw {
+					let sx0 = (x * 2).min(w - 1);
+					let sx1 = (x * 2 + 1).min(w - 1);
+					let sy0 = (y * 2).min(h - 1);
+					let sy1 = (y * 2 + 1).min(h - 1);
 
-	while w > 1 || h > 1 {
-		let nw = (w / 2).max(1);
-		let nh = (h / 2).max(1);
-		let prev = owned_mips.last().unwrap();
-		let mut next = vec![0u8; (nw * nh * 4) as usize];
+					let i00 = ((sy0 * w + sx0) * 4) as usize;
+					let i10 = ((sy0 * w + sx1) * 4) as usize;
+					let i01 = ((sy1 * w + sx0) * 4) as usize;
+					let i11 = ((sy1 * w + sx1) * 4) as usize;
+					let dst = ((y * nw + x) * 4) as usize;
 
-		for y in 0..nh {
-			for x in 0..nw {
-				let sx0 = (x * 2).min(w - 1);
-				let sx1 = (x * 2 + 1).min(w - 1);
-				let sy0 = (y * 2).min(h - 1);
-				let sy1 = (y * 2 + 1).min(h - 1);
-
-				let i00 = ((sy0 * w + sx0) * 4) as usize;
-				let i10 = ((sy0 * w + sx1) * 4) as usize;
-				let i01 = ((sy1 * w + sx0) * 4) as usize;
-				let i11 = ((sy1 * w + sx1) * 4) as usize;
-				let dst = ((y * nw + x) * 4) as usize;
-
-				for c in 0..4 {
-					let sum = prev[i00 + c] as u16 + prev[i10 + c] as u16 + prev[i01 + c] as u16 + prev[i11 + c] as u16;
-					next[dst + c] = (sum / 4) as u8;
+					for c in 0..4 {
+						let sum = prev[i00 + c] as u16 + prev[i10 + c] as u16 + prev[i01 + c] as u16 + prev[i11 + c] as u16;
+						next[dst + c] = (sum / 4) as u8;
+					}
 				}
 			}
-		}
 
-		owned_mips.push(next);
-		w = nw;
-		h = nh;
+			rgba_mips.push((nw, nh, next));
+			w = nw;
+			h = nh;
+		}
 	}
 
-	let refs: Vec<&[u8]> = owned_mips.iter().map(Vec::as_slice).collect();
+	// 2. İstenen hedefe göre blok sıkıştırma uygula (compress feature aktifse)
+	#[cfg(feature = "compress")]
+	match compression {
+		TextureCompression::Bc7 => {
+			let format = if srgb { TextureFormat::Bc7Srgb } else { TextureFormat::Bc7Unorm };
+			let compressed: Vec<Vec<u8>> = rgba_mips
+				.iter()
+				.map(|(w, h, data)| compress_rgba_bc7(*w, *h, data))
+				.collect();
+			let refs: Vec<&[u8]> = compressed.iter().map(Vec::as_slice).collect();
+			return writer.add_texture(name, width, height, format, &refs);
+		}
+		TextureCompression::Astc4x4 => {
+			let format = if srgb {
+				TextureFormat::Astc4x4Srgb
+			} else {
+				TextureFormat::Astc4x4Unorm
+			};
+			let compressed: Vec<Vec<u8>> = rgba_mips
+				.iter()
+				.map(|(w, h, data)| compress_rgba_astc4x4(*w, *h, data, srgb))
+				.collect();
+			let refs: Vec<&[u8]> = compressed.iter().map(Vec::as_slice).collect();
+			return writer.add_texture(name, width, height, format, &refs);
+		}
+		TextureCompression::None => {}
+	}
+
+	#[cfg(not(feature = "compress"))]
+	let _ = compression;
+
+	let format = if srgb { TextureFormat::Rgba8Srgb } else { TextureFormat::Rgba8Unorm };
+	let refs: Vec<&[u8]> = rgba_mips.iter().map(|(_, _, b)| b.as_slice()).collect();
 	writer.add_texture(name, width, height, format, &refs)
+}
+
+#[cfg(feature = "compress")]
+fn pad_rgba_to_multiple_of_4(width: u32, height: u32, rgba: &[u8]) -> (u32, u32, std::borrow::Cow<'_, [u8]>) {
+	let pw = width.div_ceil(4) * 4;
+	let ph = height.div_ceil(4) * 4;
+	if pw == width && ph == height {
+		return (pw, ph, std::borrow::Cow::Borrowed(rgba));
+	}
+	let mut out = vec![0u8; (pw * ph * 4) as usize];
+	for y in 0..ph {
+		let sy = y.min(height - 1);
+		for x in 0..pw {
+			let sx = x.min(width - 1);
+			let src = ((sy * width + sx) * 4) as usize;
+			let dst = ((y * pw + x) * 4) as usize;
+			out[dst..dst + 4].copy_from_slice(&rgba[src..src + 4]);
+		}
+	}
+	(pw, ph, std::borrow::Cow::Owned(out))
+}
+
+#[cfg(feature = "compress")]
+fn compress_rgba_bc7(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+	let (pw, ph, padded) = pad_rgba_to_multiple_of_4(width, height, rgba);
+	let surface = intel_tex_2::RgbaSurface {
+		data: padded.as_ref(),
+		width: pw,
+		height: ph,
+		stride: pw * 4,
+	};
+	intel_tex_2::bc7::compress_blocks(&intel_tex_2::bc7::alpha_ultra_fast_settings(), &surface)
+}
+
+#[cfg(feature = "compress")]
+fn compress_rgba_astc4x4(width: u32, height: u32, rgba: &[u8], srgb: bool) -> Vec<u8> {
+	let profile = if srgb {
+		ctt_astcenc::Profile::LdrSrgb
+	} else {
+		ctt_astcenc::Profile::Ldr
+	};
+	let config = ctt_astcenc::config_init(
+		profile,
+		4,
+		4,
+		1,
+		ctt_astcenc::Preset::Fast,
+		ctt_astcenc::Flags::USE_DECODE_UNORM8,
+	)
+	.expect("astcenc config_init failed");
+	let mut ctx = ctt_astcenc::Context::new(&config).expect("astcenc context creation failed");
+
+	let mut slice_ptr = rgba.as_ptr() as *mut std::ffi::c_void;
+	let mut img = ctt_astcenc::bindings::astcenc_image {
+		dim_x: width,
+		dim_y: height,
+		dim_z: 1,
+		data_type: ctt_astcenc::bindings::astcenc_type_ASTCENC_TYPE_U8,
+		data: &mut slice_ptr as *mut *mut std::ffi::c_void,
+	};
+
+	let blocks_x = width.div_ceil(4) as usize;
+	let blocks_y = height.div_ceil(4) as usize;
+	let mut out = vec![0u8; blocks_x * blocks_y * 16];
+
+	ctx.compress(&mut img, ctt_astcenc::Swizzle::default(), &mut out)
+		.expect("astcenc compress failed");
+	out
 }
 
 

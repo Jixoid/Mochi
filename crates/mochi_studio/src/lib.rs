@@ -63,14 +63,31 @@ fn default_studio_theme() -> Theme {
 }
 
 
+pub enum StudioLaunchMode {
+	Hub,
+	Editor(PathBuf),
+	ProjectSettings(PathBuf),
+}
+
+
 pub fn run(initial_scene: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
+	let mode = match initial_scene {
+		Some(scene_path) => StudioLaunchMode::Editor(scene_path),
+		None => StudioLaunchMode::Hub,
+	};
+	run_mode(mode)
+}
+
+
+pub fn run_mode(mode: StudioLaunchMode) -> Result<(), Box<dyn std::error::Error>> {
 	nimbus::except::start();
 	register_studio_widgets();
 	let theme = default_studio_theme();
 
-	match initial_scene {
-		Some(scene_path) => run_editor_window(scene_path, theme),
-		None => run_welcome_window(theme),
+	match mode {
+		StudioLaunchMode::Editor(scene_path) => run_editor_window(scene_path, theme),
+		StudioLaunchMode::ProjectSettings(project_dir) => run_project_settings_window(project_dir, theme),
+		StudioLaunchMode::Hub => run_welcome_window(theme),
 	}
 }
 
@@ -116,33 +133,7 @@ pub fn run_android(android_app: winit::platform::android::activity::AndroidApp) 
 	let data_dir = android_app
 		.internal_data_path()
 		.unwrap_or_else(|| PathBuf::from("/data/local/tmp/mochi_studio"));
-
-	// Seed a self-contained sample project so the Hub discovers and renders it out of the box.
-	let sample_proj = data_dir.join("physics_test");
-	let scenes_dir = sample_proj.join("scenes");
-	let models_dir = sample_proj.join("models");
-	let _ = std::fs::create_dir_all(&scenes_dir);
-	let _ = std::fs::create_dir_all(&models_dir);
-
-	let sample_config = sample_proj.join("mochi.ron");
-	if !sample_config.exists() {
-		let _ = std::fs::write(&sample_config, include_str!("../../../test/physics_test/mochi.ron"));
-	}
-	let sample_scene = scenes_dir.join("physics_cubes.mscene.ron");
-	if !sample_scene.exists() {
-		let _ = std::fs::write(
-			&sample_scene,
-			include_str!("../../../test/physics_test/scenes/physics_cubes.mscene.ron"),
-		);
-	}
-	let sample_cube = models_dir.join("cube.masset.ron");
-	if !sample_cube.exists() {
-		let _ = std::fs::write(&sample_cube, include_str!("../../../test/physics_test/models/cube.masset.ron"));
-	}
-	let sample_floor = models_dir.join("floor.masset.ron");
-	if !sample_floor.exists() {
-		let _ = std::fs::write(&sample_floor, include_str!("../../../test/physics_test/models/floor.masset.ron"));
-	}
+	let _ = std::fs::create_dir_all(&data_dir);
 
 	let mut app = Application::new(theme);
 	let theme = app.theme;
@@ -248,7 +239,7 @@ fn run_editor_window(scene_path: PathBuf, theme: Theme) -> Result<(), Box<dyn st
 	let theme = app.theme;
 	let app_tasks = app.task_queue();
 
-	let window_handle = app.create_window(Window::new(window_title, 1360, 820));
+	let window_handle = app.create_window(Window::builder(window_title, 1360, 820).frameless().build());
 	let main_window = app.window_mut(window_handle).ok_or("Failed to get editor window")?;
 
 	let tasks = main_window.task_queue();
@@ -269,6 +260,20 @@ fn run_editor_window(scene_path: PathBuf, theme: Theme) -> Result<(), Box<dyn st
 	app.set_on_pre_render(move |device, cmd_manager, window| {
 		vp_bridge.poll(device, cmd_manager, window);
 	});
+
+	app.run().map_err(|e| format!("Application error: {e}"))?;
+	Ok(())
+}
+
+
+fn run_project_settings_window(project_dir: PathBuf, theme: Theme) -> Result<(), Box<dyn std::error::Error>> {
+	let mut app = Application::new(theme);
+
+	let window_handle = app.create_window(Window::builder("Proje Ayarları", 600, 560).frameless().build());
+	let main_window = app.window_mut(window_handle).ok_or("Failed to get project settings window")?;
+	let tasks = main_window.task_queue();
+
+	editor::project_settings::mount_project_settings_window(main_window.tree_mut(), project_dir, &tasks);
 
 	app.run().map_err(|e| format!("Application error: {e}"))?;
 	Ok(())

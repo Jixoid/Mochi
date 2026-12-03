@@ -17,7 +17,7 @@ use std::{
 use clap::{Parser, Subcommand};
 use owo_colors::OwoColorize;
 
-use mochi_cli::{compile, debug, init, pack, unpack};
+use mochi_cli::{compile, debug, export, init, pack, run, unpack};
 
 
 fn main() {
@@ -45,6 +45,10 @@ pub enum MainCommands {
 		/// Recompile all sources even if up-to-date
 		#[arg(short, long)]
 		force: bool,
+
+		/// Texture compression format (`bc7`, `astc`, or `none`)
+		#[arg(long, value_enum, default_value_t = compile::TextureFormatArg::Bc7)]
+		texture_format: compile::TextureFormatArg,
 	},
 
 	/// Run the game engine in debug
@@ -138,6 +142,91 @@ pub enum MainCommands {
 		tree: bool,
 	},
 
+	/// Run a packaged `.mpak` game archive directly
+	Run {
+		/// Base `.mpak` archive
+		path: PathBuf,
+
+		/// Comma-separated overlay `.mpak` files applied in order (later overrides earlier)
+		#[arg(long, value_delimiter = ',')]
+		overlay: Vec<PathBuf>,
+
+		/// Override the start scene inside the archive (e.g. `scenes/main.mscene`)
+		#[arg(short, long)]
+		scene: Option<String>,
+
+		/// Enable validation layers
+		#[arg(long)]
+		validation: bool,
+
+		/// RHI Backend
+		#[arg(long)]
+		backend_rhi: Option<String>,
+
+		/// AHI Backend
+		#[arg(long)]
+		backend_ahi: Option<String>,
+
+		/// PHI Backend
+		#[arg(long)]
+		backend_phi: Option<String>,
+	},
+
+	/// Export project to a standalone platform package (e.g. Android APK)
+	Export {
+		/// Project directory
+		#[arg(default_value = ".")]
+		path: PathBuf,
+
+		/// Target platform
+		#[arg(short, long, value_enum, default_value_t = export::ExportTarget::Android)]
+		target: export::ExportTarget,
+
+		/// Output file (e.g. `game.apk`)
+		#[arg(short, long)]
+		output: PathBuf,
+
+		/// Android ABI (e.g. `arm64-v8a`, `armeabi-v7a`)
+		#[arg(long, default_value = "arm64-v8a")]
+		abi: String,
+
+		/// Android minimum SDK API level
+		#[arg(long, default_value_t = 29)]
+		api_level: u32,
+
+		/// Android package ID (defaults to `org.qaos.mochi.<project_name>`)
+		#[arg(long)]
+		package_id: Option<String>,
+
+		/// Optional prebuilt `libmochi_runtime.so` export template
+		#[arg(long)]
+		runtime_so: Option<PathBuf>,
+
+		/// Skip automatic asset/scene compilation before exporting
+		#[arg(long)]
+		no_compile: bool,
+
+		/// Force recompilation of assets, scenes, and runtime template
+		#[arg(short, long)]
+		force: bool,
+
+		/// Optional signing keystore path (auto-generates debug keystore if omitted)
+		#[arg(long)]
+		keystore: Option<PathBuf>,
+
+		/// Keystore password
+		#[arg(long, default_value = "android")]
+		ks_pass: String,
+
+		/// Keystore key alias
+		#[arg(long, default_value = "androiddebugkey")]
+		ks_key_alias: String,
+
+		/// Key password
+		#[arg(long, default_value = "android")]
+		key_pass: String,
+	},
+
 	/// Launch Mochi Studio (forwards all remaining arguments to mochi-studio)
 	#[command(disable_help_flag = true)]
 	Studio {
@@ -149,8 +238,17 @@ pub enum MainCommands {
 
 fn main_cmd(cmd: MainCommands) {
 	match cmd {
-		MainCommands::Compile { path, force } => {
-			compile::CompileInfo { path, force }.doit();
+		MainCommands::Compile {
+			path,
+			force,
+			texture_format,
+		} => {
+			compile::CompileInfo {
+				path,
+				force,
+				texture_format,
+			}
+			.doit();
 		}
 
 		MainCommands::Debug {
@@ -206,6 +304,60 @@ fn main_cmd(cmd: MainCommands) {
 				out,
 				read,
 				tree,
+			}
+			.doit();
+		}
+
+		MainCommands::Run {
+			path,
+			overlay,
+			scene,
+			validation,
+			backend_rhi,
+			backend_ahi,
+			backend_phi,
+		} => {
+			run::RunInfo {
+				path,
+				overlay,
+				scene,
+				validation,
+				backend_rhi,
+				backend_ahi,
+				backend_phi,
+			}
+			.doit();
+		}
+
+		MainCommands::Export {
+			path,
+			target,
+			output,
+			abi,
+			api_level,
+			package_id,
+			runtime_so,
+			no_compile,
+			force,
+			keystore,
+			ks_pass,
+			ks_key_alias,
+			key_pass,
+		} => {
+			export::ExportInfo {
+				path,
+				target,
+				output,
+				abi,
+				api_level,
+				package_id,
+				runtime_so,
+				no_compile,
+				force,
+				keystore,
+				ks_pass,
+				ks_key_alias,
+				key_pass,
 			}
 			.doit();
 		}

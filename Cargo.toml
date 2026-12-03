@@ -32,3 +32,6 @@ mochi_scene = { path = "crates/mochi_scene" }
 #mochi_display = { path = "crates/mochi_display" }
 #mochi_material = { path = "crates/mochi_material" }
 #mochi_route = { path = "crates/mochi_route" }
+
+[patch.crates-io]
+winit = { git = "https://github.com/Jixoid/winit", branch = "nimbus-csd" }

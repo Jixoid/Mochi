@@ -14,17 +14,38 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use clap::ValueEnum;
 use mochi::core::ProjectConfig;
-use mochi_files::masset_raw::RawAsset;
+use mochi_files::masset_raw::{RawAsset, TextureCompression};
 use mochi_files::mscene_raw::RawScene;
 use owo_colors::OwoColorize;
 
 use crate::exit_panic;
 
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, ValueEnum)]
+pub enum TextureFormatArg {
+	#[default]
+	Bc7,
+	Astc,
+	None,
+}
+
+impl From<TextureFormatArg> for TextureCompression {
+	fn from(arg: TextureFormatArg) -> Self {
+		match arg {
+			TextureFormatArg::Bc7 => TextureCompression::Bc7,
+			TextureFormatArg::Astc => TextureCompression::Astc4x4,
+			TextureFormatArg::None => TextureCompression::None,
+		}
+	}
+}
+
+
 pub struct CompileInfo {
 	pub path: PathBuf,
 	pub force: bool,
+	pub texture_format: TextureFormatArg,
 }
 
 pub struct CompileStats {
@@ -44,7 +65,12 @@ impl CompileInfo {
 		let project_dir = ProjectConfig::find_project_root(proj_path.clone())
 			.unwrap_or_else(|| exit_panic!("cannot find `mochi.ron` in `{}`", proj_path.display()));
 
-		let stats = Self::compile_project(&project_dir, self.force);
+		let stats = Self::compile_project_into(
+			&project_dir,
+			&project_dir.join("target"),
+			self.force,
+			self.texture_format.into(),
+		);
 
 		eprintln!(
 			"{:>12} {} asset(s), {} scene(s), {} script(s) ({} up-to-date)",
@@ -58,8 +84,16 @@ impl CompileInfo {
 
 
 	pub fn compile_project(project_dir: &Path, force: bool) -> CompileStats {
-		let target_dir = project_dir.join("target");
-		fs::create_dir_all(&target_dir)
+		Self::compile_project_into(project_dir, &project_dir.join("target"), force, TextureCompression::Bc7)
+	}
+
+	pub fn compile_project_into(
+		project_dir: &Path,
+		target_dir: &Path,
+		force: bool,
+		compression: TextureCompression,
+	) -> CompileStats {
+		fs::create_dir_all(target_dir)
 			.unwrap_or_else(|e| exit_panic!("could not create target directory (`{}`): {e}", target_dir.display()));
 
 		let mut massets = Vec::new();
@@ -90,7 +124,7 @@ impl CompileInfo {
 			}
 
 			eprintln!("{:>12} {}", "Compiling".cyan().bold(), out_rel.display());
-			let bytes = RawAsset::compile_file(project_dir, src)
+			let bytes = RawAsset::compile_file_with_compression(project_dir, src, compression)
 				.unwrap_or_else(|e| exit_panic!("failed to compile asset `{}`: {e}", rel.display()));
 			write_output(&out_path, &bytes);
 			stats.compiled_assets += 1;
@@ -114,10 +148,11 @@ impl CompileInfo {
 			stats.compiled_scenes += 1;
 		}
 
-		// Scripts (.qw -> target/<rel>.qw)
+		// Scripts (.qw -> target/<rel>.so / .dll)
 		for src in &scripts {
 			let rel = src.strip_prefix(project_dir).unwrap_or(src);
-			let out_path = target_dir.join(rel);
+			let out_rel = rel.with_extension(std::env::consts::DLL_EXTENSION);
+			let out_path = target_dir.join(&out_rel);
 
 			if !force && is_up_to_date(src, &out_path) {
 				stats.skipped += 1;
@@ -128,8 +163,10 @@ impl CompileInfo {
 				fs::create_dir_all(parent)
 					.unwrap_or_else(|e| exit_panic!("could not create directory `{}`: {e}", parent.display()));
 			}
-			fs::copy(src, &out_path)
-				.unwrap_or_else(|e| exit_panic!("could not copy script `{}`: {e}", rel.display()));
+
+			eprintln!("{:>12} {}", "Compiling".cyan().bold(), out_rel.display());
+			mochi::script::qw::compile_qw_script(src, &out_path)
+				.unwrap_or_else(|e| exit_panic!("failed to compile script `{}`: {e}", rel.display()));
 			stats.copied_scripts += 1;
 		}
 

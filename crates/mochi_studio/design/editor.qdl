@@ -1,6 +1,6 @@
 styles {
   toolbar_title {
-    font_size: 14
+    font_size: 13
   }
   panel_title {
     font_size: 13
@@ -14,137 +14,164 @@ styles {
 }
 
 root qstd::vbox {
-  spacing: 6
-  paddings: 6
+  spacing: 0
+  paddings: 0
   color: "monet(SurfaceContainerLowest)"
 
-  // Top MenuBar
-  node qstd::menubar "editor_menubar" {
-    anchor: "top-fill"
-    on_action: "OnMenuAction"
-    items: [
-      {
-        text: "Dosya",
-        items: [
-          { text: "Kaydet", shortcut: "Ctrl+S", action: "FileSave" },
-          "-",
-          { text: "Welcome Hub'a Dön", action: "FileBackToHub" }
-        ]
-      },
-      {
-        text: "Düzenle",
-        items: [
-          { text: "Geri Al", shortcut: "Ctrl+Z", action: "EditUndo" },
-          { text: "Yinele", shortcut: "Ctrl+Y", action: "EditRedo" },
-          "-",
-          { text: "Seçili Entity'yi Kopyala", shortcut: "Ctrl+D", action: "EditDuplicateEntity" },
-          { text: "Seçili Entity'yi Sil", shortcut: "Del", action: "EditDeleteEntity" }
-        ]
-      },
-      {
-        text: "Oluştur",
-        items: [
-          { text: "Boş Entity", action: "CreateEmpty" },
-          "-",
-          { text: "Directional Light", action: "CreateDirLight" },
-          { text: "Point Light", action: "CreatePointLight" },
-          { text: "Spot Light", action: "CreateSpotLight" },
-          "-",
-          { text: "Kamera", action: "CreateCamera" },
-          { text: "Fizik Küpü", action: "CreatePhysicsCube" }
-        ]
-      },
-      {
-        text: "Görünüm",
-        items: [
-          { text: "Seçili Nesneye Odaklan", shortcut: "F", action: "ViewFocusSelected" },
-          "-",
-          { text: "Izgara Göster / Gizle", action: "ViewToggleGrid" },
-          { text: "Işık & Kamera İkonları", action: "ViewToggleGizmos" },
-          { text: "Tüm Collider'ları Göster", action: "ViewToggleColliders" },
-          "-",
-          {
-            text: "Tema Modu",
-            items: [
-              { text: "Koyu Tema", action: "ViewThemeDark" },
-              { text: "Açık Tema", action: "ViewThemeLight" }
-            ]
-          },
-          {
-            text: "Köşe Stili",
-            items: [
-              { text: "Kompakt (Editör)", action: "ViewRadiusCompact" },
-              { text: "Yuvarlatılmış", action: "ViewRadiusRounded" }
-            ]
-          }
-        ]
-      },
-      {
-        text: "Sahne",
-        items: [
-          { text: "Sahneyi Çalıştır", shortcut: "F5", action: "ScenePlay" }
-        ]
-      }
-    ]
-  }
-
-  // Primary Toolbar
-  node qstd::hbox {
+  // Nimbus CustomTitle Bar (CSD) with MainMenu inside the Header
+  node qstd::titlebar "editor_titlebar" {
+    title: "Mochi Studio"
+    title_align: "center"
+    height: 36
+    padding_x: 8
     spacing: 8
-    paddings: 6
-    color: "monet(SurfaceContainerLow)"
-    corner_radius: 8
+    show_divider: true
     anchor: "top-fill"
 
-    node qstd::button {
-      text: "← Hub"
-      variant: "outlined"
-      on_click: "EditorBackToHub"
-    }
-
-    node qstd::text "editor_scene_title" {
-      style: "toolbar_title"
-      text: "Sahne"
-      anchor: "left-center"
-      color: "monet(PrimaryFixed)"
-    }
-
-    node qstd::spacer {
-      anchor: "fill"
-    }
-
-    node qstd::choice {
-      tabs: ["Translate", "Rotate", "Scale"]
-      on_changed: "GizmoModeChanged"
-    }
-
-    node qstd::choice {
-      tabs: ["World", "Local"]
-      on_changed: "GizmoSpaceChanged"
-    }
-
-    node qstd::check {
-      text: "Snap"
-      checked: false
-      on_changed: "GizmoSnapChanged"
-    }
-
-    node qstd::spacer {
-      width: 6
-    }
-
-    node qstd::button {
-      text: "Kaydet"
-      variant: "tonal"
-      on_click: "EditorSaveScene"
-    }
-
-    node qstd::button {
-      text: "▶ Çalıştır"
-      variant: "filled"
-      on_click: "EditorPlayScene"
+    node qstd::menubar "editor_menubar" {
+      on_action: "OnMenuAction"
+      items: [
+        {
+          text: "Sahne",
+          items: [
+            { text: "Sahneyi Kaydet", shortcut: "Ctrl+S", action: "FileSave" },
+            "-",
+            { text: "Editörde Oynat / Durdur", shortcut: "F5", action: "ScenePlayPie" },
+            { text: "Harici Pencerede Çalıştır", shortcut: "F6", action: "ScenePlayExternal" },
+            "-",
+            { text: "Proje Hub'ına Dön", action: "FileBackToHub" }
+          ]
+        },
+        {
+          text: "Proje",
+          items: [
+            { text: "Proje Ayarları...", action: "ProjectSettings" },
+            "-",
+            { text: "Android APK Dışa Aktar...", action: "ExportAndroid" }
+          ]
+        },
+        {
+          text: "Düzenle",
+          items: [
+            { text: "Geri Al", shortcut: "Ctrl+Z", action: "EditUndo" },
+            { text: "Yinele", shortcut: "Ctrl+Y", action: "EditRedo" },
+            "-",
+            { text: "Seçili Entity'yi Kopyala", shortcut: "Ctrl+D", action: "EditDuplicateEntity" },
+            { text: "Seçili Entity'yi Sil", shortcut: "Del", action: "EditDeleteEntity" }
+          ]
+        },
+        {
+          text: "Oluştur",
+          items: [
+            { text: "Boş Entity", action: "CreateEmpty" },
+            "-",
+            { text: "Directional Light", action: "CreateDirLight" },
+            { text: "Point Light", action: "CreatePointLight" },
+            { text: "Spot Light", action: "CreateSpotLight" },
+            "-",
+            { text: "Kamera", action: "CreateCamera" },
+            { text: "Fizik Küpü", action: "CreatePhysicsCube" }
+          ]
+        },
+        {
+          text: "Görünüm",
+          items: [
+            { text: "Seçili Nesneye Odaklan", shortcut: "F", action: "ViewFocusSelected" },
+            "-",
+            { text: "Izgara Göster / Gizle", action: "ViewToggleGrid" },
+            { text: "Işık & Kamera İkonları", action: "ViewToggleGizmos" },
+            { text: "Tüm Collider'ları Göster", action: "ViewToggleColliders" },
+            "-",
+            {
+              text: "Tema Modu",
+              items: [
+                { text: "Koyu Tema", action: "ViewThemeDark" },
+                { text: "Açık Tema", action: "ViewThemeLight" }
+              ]
+            },
+            {
+              text: "Köşe Stili",
+              items: [
+                { text: "Kompakt (Editör)", action: "ViewRadiusCompact" },
+                { text: "Yuvarlatılmış", action: "ViewRadiusRounded" }
+              ]
+            }
+          ]
+        },
+        {
+          text: "Yardım",
+          items: [
+            { text: "Mochi Studio Hakkında", action: "HelpAbout" }
+          ]
+        }
+      ]
     }
   }
+
+  // Main Editor Workspace (Godot-style compact toolbar + docked panels + status bar)
+  node qstd::vbox {
+    spacing: 5
+    paddings: 6
+    anchor: "fill"
+    color: "color(transparent)"
+
+    // Godot-style Editor Action Bar
+    node qstd::hbox {
+      spacing: 8
+      paddings: 5
+      color: "monet(SurfaceContainerLow)"
+      corner_radius: 6
+      anchor: "top-fill"
+
+      node qstd::choice {
+        tabs: ["Translate", "Rotate", "Scale"]
+        on_changed: "GizmoModeChanged"
+      }
+
+      node qstd::choice {
+        tabs: ["World", "Local"]
+        on_changed: "GizmoSpaceChanged"
+      }
+
+      node qstd::check {
+        text: "Snap"
+        checked: false
+        on_changed: "GizmoSnapChanged"
+      }
+
+      node qstd::spacer {
+        anchor: "fill"
+      }
+
+      node qstd::text "editor_scene_title" {
+        style: "toolbar_title"
+        text: "Sahne"
+        anchor: "left-center"
+        color: "monet(PrimaryFixed)"
+      }
+
+      node qstd::spacer {
+        anchor: "fill"
+      }
+
+      node qstd::button "btn_pie_play" {
+        text: "▶ Oynat"
+        variant: "filled"
+        on_click: "EditorTogglePie"
+      }
+
+      node qstd::button {
+        text: "↗"
+        variant: "outlined"
+        on_click: "EditorPlayExternal"
+      }
+
+      node qstd::button {
+        text: "Kaydet"
+        variant: "tonal"
+        on_click: "EditorSaveScene"
+      }
+    }
 
   // Dockable Workspace
   node dock::area "editor_dock" {
@@ -350,7 +377,7 @@ root qstd::vbox {
   // Bottom Status Bar
   node qstd::hbox {
     spacing: 12
-    paddings: 6
+    paddings: 5
     color: "monet(SurfaceContainerLow)"
     corner_radius: 6
     anchor: "bottom-fill"
@@ -362,11 +389,19 @@ root qstd::vbox {
       color: "monet(OnSurfaceVariant)"
     }
 
+    node qstd::text "editor_backend_info" {
+      style: "subtitle"
+      text: ""
+      anchor: "right-center"
+      color: "monet(Primary)"
+    }
+
     node qstd::text "editor_viewport_size" {
       style: "subtitle"
       text: "Viewport: 0x0"
       anchor: "right-center"
       color: "monet(OnSurfaceVariant)"
     }
+  }
   }
 }

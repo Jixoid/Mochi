@@ -15,6 +15,7 @@ pub mod commands;
 pub mod console;
 pub mod hierarchy;
 pub mod inspector;
+pub mod project_settings;
 pub mod state;
 pub mod viewport;
 
@@ -24,7 +25,7 @@ use mochi_files::mscene_raw::{RawScene, RawTransform};
 use nimbus::core::{MethodTable, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{Monet, RadiusTokens, Theme};
-use nimbus::ui::{Toast, ToastKind, TreeView};
+use nimbus::ui::{Button, ButtonVariant, Toast, ToastKind, TreeView};
 use nimbus::ext::gizmo::{CameraViewPreset, GizmoMode, GizmoSpace, TransformGizmo};
 
 #[cfg(not(target_os = "android"))]
@@ -38,7 +39,12 @@ use commands::{add_entity_preset, delete_selected_entity, duplicate_selected_ent
 use console::push_console_log;
 use hierarchy::rebuild_hierarchy;
 use inspector::rebuild_inspector;
-use state::{CameraDragMode, EditorIds, EditorState, EntityPreset, HistoryStack, OrbitCameraState};
+#[cfg(target_os = "android")]
+use project_settings::open_project_settings_dialog;
+use project_settings::{load_project_config, open_about_dialog};
+use state::{
+	CameraDragMode, EditorIds, EditorState, EntityPreset, HistoryStack, OrbitCameraState, entity_display_name, pick_entity_from_scene,
+};
 use viewport::{focus_selected_entity, sync_gizmo_camera, sync_gizmo_from_selection, update_header_and_status, update_viewport_hud};
 
 
@@ -71,13 +77,16 @@ pub fn open_editor(
 	};
 
 	let initial_selection = if scene.entities.is_empty() { None } else { Some(0) };
+	let project_config = load_project_config(&entry.project_dir);
 
 	let state = Arc::new(Mutex::new(EditorState {
 		ids: None,
 		entry,
+		project_config,
 		scene,
 		selected_index: initial_selection,
 		dirty: false,
+		is_playing: false,
 		viewport_size: (0, 0),
 		camera: OrbitCameraState::default(),
 		theme,
@@ -179,7 +188,9 @@ fn extract_editor_ids(scene: &nimbus::qdl::QdlScene) -> Result<EditorIds, String
 	};
 
 	Ok(EditorIds {
+		titlebar: get("editor_titlebar")?,
 		scene_title: get("editor_scene_title")?,
+		btn_pie_play: get("btn_pie_play")?,
 		hierarchy_tree: get("hierarchy_tree")?,
 		inspector_content: get("inspector_content")?,
 		asset_browser_list: get("asset_browser_list")?,
@@ -191,6 +202,7 @@ fn extract_editor_ids(scene: &nimbus::qdl::QdlScene) -> Result<EditorIds, String
 		viewport_hud: get("viewport_hud")?,
 		viewport_camera_hud: get("viewport_camera_hud")?,
 		status_text: get("editor_status_text")?,
+		backend_info_text: get("editor_backend_info")?,
 		viewport_size_text: get("editor_viewport_size")?,
 	})
 }
@@ -248,7 +260,110 @@ fn build_editor_methods(
 		})
 	};
 
-	// Toolbar callbacks
+	let do_toggle_pie = {
+		let state = Arc::clone(&state);
+		let tasks = tasks.clone();
+		Arc::new(move || {
+			let (now_playing, ids) = {
+				let mut guard = state.lock().unwrap();
+				guard.is_playing = !guard.is_playing;
+				let playing = guard.is_playing;
+				guard.vp_ctrl.set_playing(playing);
+				(playing, guard.ids)
+			};
+
+			let state_inner = Arc::clone(&state);
+			tasks.push_tree(move |tree| {
+				if let Some(ids) = ids {
+					if let Some(btn) = tree.get_widget_mut::<Button>(ids.btn_pie_play) {
+						if now_playing {
+							btn.label = "■ Durdur".to_string();
+							btn.variant = ButtonVariant::Tonal;
+						} else {
+							btn.label = "▶ Oynat".to_string();
+							btn.variant = ButtonVariant::Filled;
+						}
+					}
+					if now_playing {
+						tree.set_visible(ids.transform_gizmo, false);
+					} else {
+						sync_gizmo_from_selection(tree, &state_inner);
+					}
+				}
+				let msg = if now_playing {
+					"Play-in-Editor (PIE) simülasyonu başlatıldı"
+				} else {
+					"Play-in-Editor durduruldu, sahne geri yüklendi"
+				};
+				update_viewport_hud(tree, &state_inner);
+				update_header_and_status(tree, &state_inner, Some(msg.to_string()));
+				push_console_log(tree, &state_inner, "PIE", msg);
+			});
+		})
+	};
+
+	let do_export_android = {
+		let state = Arc::clone(&state);
+		let tasks = tasks.clone();
+		Arc::new(move || {
+			#[cfg(not(target_os = "android"))]
+			{
+				let (project_dir, project_name) = {
+					let guard = state.lock().unwrap();
+					(guard.entry.project_dir.clone(), guard.project_config.name.clone())
+				};
+
+				let state_start = Arc::clone(&state);
+				tasks.push_tree(move |tree| {
+					push_console_log(tree, &state_start, "EXPORT", "Android APK dışa aktarılıyor...");
+					Toast::builder()
+						.title("Android APK Dışa Aktarılıyor")
+						.message("Paketleme ve imzalama arka planda çalışıyor...")
+						.kind(ToastKind::Info)
+						.show(tree);
+				});
+
+				let state_done = Arc::clone(&state);
+				let tasks_done = tasks.clone();
+				std::thread::spawn(move || {
+					let res = projects::export_android_apk(&project_dir, &project_name);
+					tasks_done.push_tree(move |tree| match res {
+						Ok(apk_path) => {
+							let msg = format!("APK hazır: {}", apk_path.display());
+							push_console_log(tree, &state_done, "EXPORT", &msg);
+							update_header_and_status(tree, &state_done, Some(msg.clone()));
+							Toast::builder()
+								.title("Android APK Oluşturuldu")
+								.message(msg)
+								.kind(ToastKind::Success)
+								.show(tree);
+						}
+						Err(err) => {
+							push_console_log(tree, &state_done, "ERR", &err);
+							Toast::builder()
+								.title("Android Export Hatası")
+								.message(err)
+								.kind(ToastKind::Error)
+								.show(tree);
+						}
+					});
+				});
+			}
+			#[cfg(target_os = "android")]
+			{
+				let _ = &state;
+				tasks.push_tree(|tree| {
+					Toast::builder()
+						.title("Android Modu")
+						.message("Android APK dışa aktarma masaüstü Mochi Studio üzerinden desteklenir.")
+						.kind(ToastKind::Info)
+						.show(tree);
+				});
+			}
+		})
+	};
+
+	// Titlebar & toolbar callbacks
 	{
 		let cb = Arc::clone(&do_back);
 		methods.register("EditorBackToHub", move || cb());
@@ -259,8 +374,12 @@ fn build_editor_methods(
 		methods.register("EditorSaveScene", move || save_scene(&state, &tasks));
 	}
 	{
+		let cb = Arc::clone(&do_toggle_pie);
+		methods.register("EditorTogglePie", move || cb());
+	}
+	{
 		let cb = Arc::clone(&do_play);
-		methods.register("EditorPlayScene", move || cb());
+		methods.register("EditorPlayExternal", move || cb());
 	}
 	{
 		let state = Arc::clone(&state);
@@ -363,7 +482,59 @@ fn build_editor_methods(
 					push_console_log(tree, &state_log, "UI", msg);
 				});
 			}
-			"ScenePlay" => do_play(),
+			"ScenePlayPie" => do_toggle_pie(),
+			"ScenePlayExternal" | "ScenePlay" => do_play(),
+			"ProjectSettings" => {
+				#[cfg(not(target_os = "android"))]
+				{
+					let project_dir = state.lock().unwrap().entry.project_dir.clone();
+					let state_inner = Arc::clone(&state);
+					let tasks_inner = tasks.clone();
+					match projects::launch_project_settings(&project_dir) {
+						Ok(mut child) => {
+							std::thread::spawn(move || {
+								let _ = child.wait();
+								let reloaded = load_project_config(&project_dir);
+								let summary = {
+									let mut guard = state_inner.lock().unwrap();
+									guard.project_config = reloaded;
+									guard.backend_summary()
+								};
+								tasks_inner.push_tree(move |tree| {
+									update_header_and_status(tree, &state_inner, Some(format!("Proje ayarları güncellendi ({summary})")));
+									push_console_log(tree, &state_inner, "INFO", &format!("mochi.ron yenilendi • {summary}"));
+								});
+							});
+						}
+						Err(err) => {
+							tasks.push_tree(move |tree| {
+								push_console_log(tree, &state_inner, "ERR", &err);
+								Toast::builder()
+									.title("Proje Ayarları Açılamadı")
+									.message(err)
+									.kind(ToastKind::Error)
+									.show(tree);
+							});
+						}
+					}
+				}
+				#[cfg(target_os = "android")]
+				{
+					let state_inner = Arc::clone(&state);
+					let tasks_inner = tasks.clone();
+					tasks.push_tree(move |tree| {
+						open_project_settings_dialog(tree, &state_inner, &tasks_inner);
+					});
+				}
+			}
+			"ExportAndroid" => do_export_android(),
+			"HelpAbout" => {
+				let state_inner = Arc::clone(&state);
+				let tasks_inner = tasks.clone();
+				tasks.push_tree(move |tree| {
+					open_about_dialog(tree, &state_inner, &tasks_inner);
+				});
+			}
 			"ViewThemeDark" | "ViewThemeLight" => {
 				let dark = action == "ViewThemeDark";
 				let monet = Monet::new(
@@ -515,6 +686,9 @@ fn build_editor_methods(
 				};
 				guard.camera.last_x = x;
 				guard.camera.last_y = y;
+				guard.camera.press_x = x;
+				guard.camera.press_y = y;
+				guard.camera.press_button = button;
 			}
 			let state = Arc::clone(&state);
 			tasks.push_tree(move |tree| {
@@ -525,10 +699,52 @@ fn build_editor_methods(
 	{
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
-		methods.register("ViewportMouseUp", move |_args: &[nimbus::core::PropertyValue]| {
-			state.lock().unwrap().camera.drag_mode = CameraDragMode::None;
+		methods.register("ViewportMouseUp", move |args: &[nimbus::core::PropertyValue]| {
+			let (picked_changed, picked_name) = {
+				let mut guard = state.lock().unwrap();
+				let x = args.first().and_then(|v| v.as_f32()).unwrap_or(guard.camera.last_x);
+				let y = args.get(1).and_then(|v| v.as_f32()).unwrap_or(guard.camera.last_y);
+				let was_left_click = guard.camera.press_button == 0
+					&& !guard.camera.key_alt
+					&& !guard.is_playing
+					&& (x - guard.camera.press_x).hypot(y - guard.camera.press_y) < 4.0;
+
+				guard.camera.drag_mode = CameraDragMode::None;
+				guard.camera.press_button = -1;
+
+				if was_left_click {
+					let (vp_w, vp_h) = guard.viewport_size;
+					if let Some((origin, dir)) = guard.camera.screen_ray(x, y, vp_w as f32, vp_h as f32) {
+						let hit = pick_entity_from_scene(&guard.scene, origin, dir);
+						if hit != guard.selected_index {
+							guard.selected_index = hit;
+							guard.vp_ctrl.set_selection(hit);
+							let label = hit
+								.and_then(|i| guard.scene.entities.get(i).map(|e| entity_display_name(e, i)));
+							(true, label)
+						} else {
+							(false, None)
+						}
+					} else {
+						(false, None)
+					}
+				} else {
+					(false, None)
+				}
+			};
 			let state = Arc::clone(&state);
+			let tasks_inner = tasks.clone();
 			tasks.push_tree(move |tree| {
+				if picked_changed {
+					rebuild_hierarchy(tree, &state);
+					rebuild_inspector(tree, &state, &tasks_inner);
+					sync_gizmo_from_selection(tree, &state);
+					let msg = match picked_name {
+						Some(name) => format!("Seçildi: {name}"),
+						None => "Seçim temizlendi".to_string(),
+					};
+					update_header_and_status(tree, &state, Some(msg));
+				}
 				update_viewport_hud(tree, &state);
 			});
 		});
@@ -829,4 +1045,67 @@ fn build_editor_methods(
 	}
 
 	methods
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+	use nimbus::core::WidgetRegistry;
+	use nimbus::theme::{ElevationTokens, StrokeTokens};
+
+	#[test]
+	fn test_editor_qdl_loads_all_named_ids() {
+		let mut registry = WidgetRegistry::new();
+		nimbus::ui::register_widgets(&mut registry);
+		nimbus::ext::dock::register_widgets(&mut registry);
+		nimbus::ext::gizmo::register_widgets(&mut registry);
+		nimbus::ext::inspector::register_widgets(&mut registry);
+
+		let monet = Monet::new(
+			Color::from_oklch(0.675, 0.138, 65.0),
+			Color::from_oklch(0.563, 0.038, 65.0),
+			Color::from_oklch(0.517, 0.052, 300.0),
+			true,
+		);
+		let theme = Theme {
+			elevation: ElevationTokens::default(),
+			radius: RadiusTokens::default(),
+			stroke: StrokeTokens::default(),
+			monet,
+		};
+
+		let mut tree = UiTree::new();
+		let tasks = tree.task_queue();
+		let app_tasks = TaskQueue::new();
+		let state = Arc::new(Mutex::new(EditorState {
+			ids: None,
+			entry: SceneEntry {
+				title: "Test".to_string(),
+				project_dir: std::path::PathBuf::from("."),
+				scene_path: std::path::PathBuf::from("test.mscene.ron"),
+				display_path: "test.mscene.ron".to_string(),
+			},
+			project_config: mochi::core::ProjectConfig::default(),
+			scene: RawScene::default(),
+			selected_index: None,
+			dirty: false,
+			is_playing: false,
+			viewport_size: (800, 600),
+			camera: OrbitCameraState::default(),
+			theme,
+			launch_options: Arc::new(Mutex::new(LaunchOptions::default())),
+			vp_ctrl: ViewportController::dummy(),
+			history: HistoryStack::default(),
+			add_component_choice: 0,
+			overlays: ViewportOverlayOptions::default(),
+		}));
+		let methods = build_editor_methods(state, tasks, app_tasks, Arc::new(|| {}));
+		let scene = nimbus::qdl::load_into_tree_with_registry(include_str!("../../design/editor.qdl"), &mut tree, &theme, &methods, &registry)
+			.expect("editor.qdl should parse and load cleanly");
+
+		let ids = extract_editor_ids(&scene).expect("all required editor.qdl node IDs should exist");
+		assert!(tree.get_widget::<nimbus::ui::TitleBar>(ids.titlebar).is_some());
+		assert!(tree.get_widget::<Button>(ids.btn_pie_play).is_some());
+	}
 }

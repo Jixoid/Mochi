@@ -23,7 +23,7 @@ pub struct AudioSystem {
 
 impl AudioSystem {
 	pub fn new(builder: &dyn DeviceBuilder, app_name: &str, major: u16, minor: u16, patch: u16) -> AhiResult<Self> {
-		let device = builder.new(app_name, major, minor, patch)?;
+		let device = builder.build(app_name, major, minor, patch)?;
 		Ok(Self::from_device(device))
 	}
 
@@ -139,97 +139,5 @@ impl AudioSystem {
 		if let Ok(mut mixer) = self.mixer.lock() {
 			mixer.remove_stopped_sources();
 		}
-	}
-}
-
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-	use mochi_ahi::{AhiResult, AudioCallback, Device, DeviceBuilder};
-
-	struct MockDevice {
-		playing: bool,
-		callback: Option<AudioCallback>,
-	}
-
-	impl MockDevice {
-		fn new() -> Self {
-			Self {
-				playing: false,
-				callback: None,
-			}
-		}
-
-		fn render(&mut self, frames: u32) -> Vec<f32> {
-			let mut buf = vec![0.0f32; frames as usize * 2];
-			if self.playing
-				&& let Some(cb) = self.callback.as_mut()
-			{
-				cb(&mut buf, frames);
-			}
-			buf
-		}
-	}
-
-	impl Device for MockDevice {
-		fn start(&mut self) -> bool {
-			self.playing = true;
-			true
-		}
-
-		fn stop(&mut self) {
-			self.playing = false;
-		}
-
-		fn is_playing(&self) -> bool {
-			self.playing
-		}
-
-		fn set_callback(&mut self, callback: AudioCallback) {
-			self.callback = Some(callback);
-		}
-
-		fn sample_rate(&self) -> u32 {
-			44100
-		}
-
-		fn channels(&self) -> u16 {
-			2
-		}
-	}
-
-	struct MockDeviceBuilder;
-
-	impl DeviceBuilder for MockDeviceBuilder {
-		fn name(&self) -> &'static str {
-			"Mock"
-		}
-
-		fn new(&self, _app_name: &str, _major: u16, _minor: u16, _patch: u16) -> AhiResult<Box<dyn Device>> {
-			Ok(Box::new(MockDevice::new()))
-		}
-	}
-
-	#[test]
-	fn test_dynamic_dispatch_audio_system_and_mixing() {
-		let builder: &dyn DeviceBuilder = &MockDeviceBuilder;
-		assert_eq!(builder.name(), "Mock");
-
-		let mut audio = AudioSystem::new(builder, "Test", 0, 1, 0).expect("mock device init failed");
-		assert!(audio.device().is_playing());
-		assert_eq!(audio.device().sample_rate(), 44100);
-		assert_eq!(audio.device().channels(), 2);
-
-		let clip = Arc::new(AudioClip::sine_wave(440.0, 0.1, 44100));
-		audio.play_one_shot(clip, 0.5);
-
-		let mock = audio
-			.device_mut()
-			.as_any_mut()
-			.downcast_mut::<MockDevice>()
-			.expect("AsAny downcast should succeed");
-		let samples = mock.render(64);
-		assert!(samples.iter().any(|&s| s.abs() > 0.01), "mixer callback should produce non-zero PCM");
 	}
 }

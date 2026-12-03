@@ -152,8 +152,6 @@ impl SmaaManager {
 		uploader: &dyn rhi::Uploader,
 		swapchain_color_format: Format,
 	) -> Self {
-		mochi_verb!("Initializing SMAA anti-aliasing subsystem");
-
 		let linear_sampler = Sampler2Builder::new(
 			[rhi::SamplerAddressMode::ClampToEdge; 3],
 			rhi::SamplerFilter::Linear,
@@ -425,7 +423,7 @@ impl SmaaManager {
 		height: u32,
 		format: Format,
 		sampler: &dyn rhi::Sampler2,
-	) -> ([Box<dyn rhi::Image2>; 2], [Box<dyn rhi::View2>; 2], [u32; 2]) {
+	) -> crate::HistoryTargetPair {
 		let img0 = Image2Builder::new(width, height, format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);

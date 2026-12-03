@@ -258,21 +258,33 @@ root qstd::hbox {
         corner_radius: 12
         anchor: "top-fill"
 
-        node qstd::text {
+        node qstd::text "info_rhi_backend" {
           style: "subtitle"
-          text: "Fizik Backend: Tachyon (mochi_phi_tachyon)"
+          text: ""
+          color: "monet(OnSurfaceVariant)"
+        }
+
+        node qstd::text "info_phi_backend" {
+          style: "subtitle"
+          text: ""
+          color: "monet(OnSurfaceVariant)"
+        }
+
+        node qstd::text "info_ahi_backend" {
+          style: "subtitle"
+          text: ""
           color: "monet(OnSurfaceVariant)"
         }
 
         node qstd::text {
           style: "subtitle"
-          text: "Render Hattı: Clustered Forward • CSM • TAA • FSR 3.1"
+          text: "Render Hattı: Clustered Forward • CSM • Frustum Culling • BC7/ASTC"
           color: "monet(OnSurfaceVariant)"
         }
 
         node qstd::text {
           style: "subtitle"
-          text: "Arayüz: Nimbus UI (QDL • Material 3 Monet • Vulkan)"
+          text: "Arayüz: Nimbus UI (QDL • Material 3 Monet)"
           color: "monet(OnSurfaceVariant)"
         }
       }

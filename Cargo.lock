@@ -801,6 +801,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
+name = "ctt-astcenc"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc6dc5595dd5b65dd4cf644bf0d9159f0bd3de2e37c539a1a8df12fb1ecfdd77"
+dependencies = [
+ "bitflags 2.13.2",
+ "cc",
+ "paste",
+]
+
+[[package]]
 name = "cursor-icon"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -858,9 +869,8 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 
 [[package]]
 name = "dpi"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
+version = "0.1.1"
+source = "git+https://github.com/Jixoid/winit?branch=nimbus-csd#4302b2f7bd03eec2a596789d8b71728d4debc79d"
 
 [[package]]
 name = "either"
@@ -1394,10 +1404,29 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a257582fdcde896fd96463bf2d40eefea0580021c0712a0e2b028b60b47a837a"
 
 [[package]]
+name = "intel_tex_2"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7980d359170e7da4bc2421aa74c49d338a3153313e006d732a3430f1af375a60"
+dependencies = [
+ "ispc_rt",
+]
+
+[[package]]
 name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
+
+[[package]]
+name = "ispc_rt"
+version = "2.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a396f76fd253fab9945bb4c6080f515d0c4036bc30219462d199b58886fd37b4"
+dependencies = [
+ "libc",
+ "num_cpus",
+]
 
 [[package]]
 name = "itoa"
@@ -1753,8 +1782,10 @@ dependencies = [
 name = "mochi_files"
 version = "0.1.0"
 dependencies = [
+ "ctt-astcenc",
  "gltf",
  "image",
+ "intel_tex_2",
  "postcard",
  "ron 0.8.1",
  "serde",
@@ -1843,6 +1874,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mochi_runtime"
+version = "0.1.0"
+dependencies = [
+ "mochi",
+ "winit",
+]
+
+[[package]]
 name = "mochi_scene"
 version = "0.1.0"
 dependencies = [
@@ -1863,10 +1902,18 @@ dependencies = [
  "mochi_except",
  "mochi_input",
  "mochi_math",
+ "mochi_phi",
  "mochi_rendering",
  "mochi_rhi",
  "mochi_scene",
  "serde",
+]
+
+[[package]]
+name = "mochi_self_test"
+version = "0.1.0"
+dependencies = [
+ "owo-colors",
 ]
 
 [[package]]
@@ -1876,6 +1923,7 @@ dependencies = [
  "mochi",
  "mochi_cli",
  "mochi_files",
+ "mochi_phi_baryon",
  "mochi_rhi_vk",
  "nimbus",
  "ron 0.8.1",
@@ -1951,7 +1999,7 @@ dependencies = [
 [[package]]
 name = "nimbus"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "nimbus_core",
  "nimbus_except",
@@ -1972,7 +2020,7 @@ dependencies = [
 [[package]]
 name = "nimbus_core"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "nimbus_except",
  "nimbus_math",
@@ -1988,7 +2036,7 @@ dependencies = [
 [[package]]
 name = "nimbus_except"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "owo-colors",
 ]
@@ -1996,12 +2044,12 @@ dependencies = [
 [[package]]
 name = "nimbus_math"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 
 [[package]]
 name = "nimbus_platform"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "jni 0.21.1",
  "nimbus_except",
@@ -2015,7 +2063,7 @@ dependencies = [
 [[package]]
 name = "nimbus_qdl"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "nimbus_core",
  "nimbus_except",
@@ -2026,7 +2074,7 @@ dependencies = [
 [[package]]
 name = "nimbus_render2d"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "fontdue",
  "nimbus_except",
@@ -2037,7 +2085,7 @@ dependencies = [
 [[package]]
 name = "nimbus_rhi"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "bitflags 2.13.2",
  "nimbus_math",
@@ -2047,7 +2095,7 @@ dependencies = [
 [[package]]
 name = "nimbus_rhi_vk"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "ash",
  "ash-window",
@@ -2062,7 +2110,7 @@ dependencies = [
 [[package]]
 name = "nimbus_theme"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "mundy",
  "nimbus_math",
@@ -2071,7 +2119,7 @@ dependencies = [
 [[package]]
 name = "nimbus_ui"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "nimbus_core",
  "nimbus_except",
@@ -2083,7 +2131,7 @@ dependencies = [
 [[package]]
 name = "nimbus_ui_dock"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "nimbus_core",
  "nimbus_math",
@@ -2094,7 +2142,7 @@ dependencies = [
 [[package]]
 name = "nimbus_ui_gizmo"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "nimbus_core",
  "nimbus_math",
@@ -2105,7 +2153,7 @@ dependencies = [
 [[package]]
 name = "nimbus_ui_inspector"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "nimbus_core",
  "nimbus_math",
@@ -2116,7 +2164,7 @@ dependencies = [
 [[package]]
 name = "nimbus_ui_purple_print"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "nimbus_core",
  "nimbus_math",
@@ -2127,7 +2175,7 @@ dependencies = [
 [[package]]
 name = "nimbus_ui_timeline"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=5219f945e6042bb93fd8ff249851e2a44cd53fc8#5219f945e6042bb93fd8ff249851e2a44cd53fc8"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=7c3e8c200354c03c222a1ede8ea954ca529851cf#7c3e8c200354c03c222a1ede8ea954ca529851cf"
 dependencies = [
  "nimbus_core",
  "nimbus_math",
@@ -2171,6 +2219,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "num_cpus"
+version = "1.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "91df4bbde75afed763b708b7eee1e8e7651e02d97f6d5dd763e89367e957b23b"
+dependencies = [
+ "hermit-abi",
+ "libc",
 ]
 
 [[package]]
@@ -2656,6 +2714,12 @@ name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba"
+
+[[package]]
+name = "paste"
+version = "1.0.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
 name = "percent-encoding"
@@ -3508,10 +3572,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4259,8 +4323,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d"
+source = "git+https://github.com/Jixoid/winit?branch=nimbus-csd#4302b2f7bd03eec2a596789d8b71728d4debc79d"
 dependencies = [
  "ahash",
  "android-activity",

@@ -68,5 +68,5 @@ pub struct DeviceOptions {
 
 pub trait DeviceBuilder {
 	fn name(&self) -> &'static str;
-	fn new(&self, app_name: &str, major: u16, minor: u16, patch: u16, options: DeviceOptions) -> RhiResult<Box<dyn Device>>;
+	fn build(&self, app_name: &str, major: u16, minor: u16, patch: u16, options: DeviceOptions) -> RhiResult<Box<dyn Device>>;
 }

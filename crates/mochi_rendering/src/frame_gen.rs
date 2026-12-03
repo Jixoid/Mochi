@@ -15,7 +15,6 @@ use mochi_rhi::{
 	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
 	PushConstantSlot, Sampler2Builder, ShaderBuilder, ShaderStage, VT, View2Builder,
 };
-use mochi_except::*;
 
 
 static FULLSCREEN_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen.vert.spv");
@@ -80,8 +79,6 @@ pub struct FsrFrameGenManager {
 
 impl FsrFrameGenManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator, swapchain_color_format: Format) -> Self {
-		mochi_verb!("Initializing FidelityFX FSR 3.1 (Frame Generation) subsystem");
-
 		let linear_sampler = Sampler2Builder::new(
 			[rhi::SamplerAddressMode::ClampToEdge; 3],
 			rhi::SamplerFilter::Linear,
@@ -188,7 +185,7 @@ impl FsrFrameGenManager {
 		height: u32,
 		format: Format,
 		sampler: &dyn rhi::Sampler2,
-	) -> ([Box<dyn rhi::Image2>; 2], [Box<dyn rhi::View2>; 2], [u32; 2]) {
+	) -> crate::HistoryTargetPair {
 		let img0 = Image2Builder::new(width, height, format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);

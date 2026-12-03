@@ -15,7 +15,8 @@
 use std::cell::RefCell;
 use std::ptr::NonNull;
 use mochi_input::Input;
-use mochi_scene::{PointLightComponent, SpotLightComponent, TransformComponent};
+use mochi_phi::{PhysicsWorld, Ray};
+use mochi_scene::{PointLightComponent, RigidBodyComponent, SpotLightComponent, TransformComponent};
 use mochi_rhi::MsaaSamples;
 use mochi_rendering::AntiAliasingMode;
 
@@ -28,8 +29,18 @@ pub struct CVec3 {
 	pub z: f32,
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct CRaycastHit {
+	pub entity: u64,
+	pub point: CVec3,
+	pub normal: CVec3,
+	pub distance: f32,
+}
+
 pub struct ScriptContext {
 	pub world: NonNull<hecs::World>,
+	pub physics: NonNull<PhysicsWorld>,
 	pub input: NonNull<Input>,
 	pub time: f32,
 }
@@ -41,10 +52,11 @@ thread_local! {
 pub struct ContextGuard;
 
 impl ContextGuard {
-	pub fn new(world: &mut hecs::World, input: &Input, time: f32) -> Self {
+	pub fn new(world: &mut hecs::World, physics: &mut PhysicsWorld, input: &Input, time: f32) -> Self {
 		CURRENT_CONTEXT.with(|ctx| {
 			*ctx.borrow_mut() = Some(ScriptContext {
 				world: NonNull::from(world),
+				physics: NonNull::from(physics),
 				input: NonNull::from(input),
 				time,
 			});
@@ -562,6 +574,164 @@ pub extern "C" fn mochi_set_point_light_radius(entity_id: u64, radius: f32) {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
 			if let Ok(mut light) = world.get::<&mut PointLightComponent>(entity) {
 				light.radius = radius;
+			}
+		}
+	});
+}
+
+
+// Physics C-ABI
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_raycast(
+	origin: *const CVec3,
+	direction: *const CVec3,
+	max_distance: f32,
+	mask: u32,
+	out_hit: *mut CRaycastHit,
+) -> bool {
+	if origin.is_null() || direction.is_null() || out_hit.is_null() {
+		return false;
+	}
+	let o = unsafe { *origin };
+	let d = unsafe { *direction };
+	let ray = Ray::new(
+		mochi_math::Vec3::new(o.x, o.y, o.z),
+		mochi_math::Vec3::new(d.x, d.y, d.z),
+		max_distance,
+	)
+	.with_mask(mask);
+
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return false;
+		};
+		let physics = unsafe { &*ctx.physics.as_ptr() };
+		let Some(hit) = physics.raycast(&ray) else {
+			return false;
+		};
+
+		let world = unsafe { &*ctx.world.as_ptr() };
+		let mut hit_entity_bits = 0u64;
+		for (entity, rb) in world.query::<&RigidBodyComponent>().iter() {
+			if rb.handle == hit.body {
+				hit_entity_bits = entity.to_bits().get();
+				break;
+			}
+		}
+
+		unsafe {
+			*out_hit = CRaycastHit {
+				entity: hit_entity_bits,
+				point: CVec3 {
+					x: hit.point.x,
+					y: hit.point.y,
+					z: hit.point.z,
+				},
+				normal: CVec3 {
+					x: hit.normal.x,
+					y: hit.normal.y,
+					z: hit.normal.z,
+				},
+				distance: hit.distance,
+			};
+		}
+		true
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_apply_impulse(entity_id: u64, impulse: *const CVec3) {
+	if impulse.is_null() {
+		return;
+	}
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return;
+	};
+	let imp = unsafe { *impulse };
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &*ctx.world.as_ptr() };
+			if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
+				&& rb.handle.is_valid()
+			{
+				let physics = unsafe { &mut *ctx.physics.as_ptr() };
+				let _ = physics.apply_impulse(rb.handle, mochi_math::Vec3::new(imp.x, imp.y, imp.z));
+			}
+		}
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_apply_force(entity_id: u64, force: *const CVec3) {
+	if force.is_null() {
+		return;
+	}
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return;
+	};
+	let f = unsafe { *force };
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &*ctx.world.as_ptr() };
+			if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
+				&& rb.handle.is_valid()
+			{
+				let physics = unsafe { &mut *ctx.physics.as_ptr() };
+				let _ = physics.apply_force(rb.handle, mochi_math::Vec3::new(f.x, f.y, f.z));
+			}
+		}
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_velocity(entity_id: u64, linear: *const CVec3) {
+	if linear.is_null() {
+		return;
+	}
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return;
+	};
+	let v = unsafe { *linear };
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &*ctx.world.as_ptr() };
+			if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
+				&& rb.handle.is_valid()
+			{
+				let physics = unsafe { &mut *ctx.physics.as_ptr() };
+				let angular = physics.body_velocity(rb.handle).map(|(_, a)| a).unwrap_or(mochi_math::Vec3::ZERO);
+				let _ = physics.set_body_velocity(rb.handle, mochi_math::Vec3::new(v.x, v.y, v.z), angular);
+			}
+		}
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_get_velocity(entity_id: u64, out_linear: *mut CVec3) {
+	if out_linear.is_null() {
+		return;
+	}
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &*ctx.world.as_ptr() };
+			if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
+				&& rb.handle.is_valid()
+			{
+				let physics = unsafe { &*ctx.physics.as_ptr() };
+				if let Ok((lin, _)) = physics.body_velocity(rb.handle) {
+					unsafe {
+						*out_linear = CVec3 {
+							x: lin.x,
+							y: lin.y,
+							z: lin.z,
+						};
+					}
+				}
 			}
 		}
 	});

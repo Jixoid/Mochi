@@ -34,6 +34,8 @@ use mochi_scene::{CameraComponent, DirectionalLightComponent, Scene, SkeletonCom
 use mochi_display::Display;
 use mochi_except::*;
 
+type MsaaAttachments = (Box<dyn rhi::Image2>, Box<dyn rhi::View2>, Box<dyn rhi::Image2>, Box<dyn rhi::View2>);
+
 
 static PBR_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/pbr.vert.spv");
 static PBR_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/pbr.frag.spv");
@@ -214,7 +216,7 @@ impl RenderingSystem {
 		depth_format: Format,
 		samples: rhi::MsaaSamples,
 	) {
-		mochi_verb!("Initializing modern PBR graphics pipeline");
+		mochi_verb!("Initializing PBR graphics pipeline");
 
 		let texture_manager = TextureManager::new(device, alloc, uploader);
 		self.texture_manager = Some(texture_manager);
@@ -585,7 +587,7 @@ impl RenderingSystem {
 		color_format: Format,
 		depth_format: Format,
 		samples: rhi::MsaaSamples,
-	) -> (Box<dyn rhi::Image2>, Box<dyn rhi::View2>, Box<dyn rhi::Image2>, Box<dyn rhi::View2>) {
+	) -> MsaaAttachments {
 		let col_img = Image2Builder::new(width, height, color_format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::TransientAttachment)
 			.samples(samples)
@@ -863,15 +865,21 @@ impl RenderingSystem {
 			skeleton.update_gpu(alloc, uploader);
 		}
 
-		// Extract packets for ShadowCaster pass
+		let camera_frustum = crate::queue::Frustum::from_view_proj(&curr_vp);
+
+		// Extract packets for ShadowCaster pass (uncullable by camera frustum so off-screen casters still cast shadows)
 		self
 			.shadow_queue
-			.extract_from_scene(scene, PassKind::ShadowCaster, cam_transform.translation, &mut self.material_storage);
+			.extract_from_scene(scene, PassKind::ShadowCaster, cam_transform.translation, None, &mut self.material_storage);
 
-		// Extract packets and sort for ForwardLit pass
-		self
-			.render_queue
-			.extract_from_scene(scene, PassKind::ForwardLit, cam_transform.translation, &mut self.material_storage);
+		// Extract packets and sort for ForwardLit pass (with camera frustum culling)
+		self.render_queue.extract_from_scene(
+			scene,
+			PassKind::ForwardLit,
+			cam_transform.translation,
+			Some(&camera_frustum),
+			&mut self.material_storage,
+		);
 
 		// Update material storage GPU buffer
 		self.material_storage.update_gpu(alloc, uploader);
@@ -1664,12 +1672,18 @@ impl RenderingSystem {
 			skeleton.update_gpu(alloc, uploader);
 		}
 
+		let camera_frustum = crate::queue::Frustum::from_view_proj(&curr_vp);
+
 		self
 			.shadow_queue
-			.extract_from_scene(scene, PassKind::ShadowCaster, cam_transform.translation, &mut self.material_storage);
-		self
-			.render_queue
-			.extract_from_scene(scene, PassKind::ForwardLit, cam_transform.translation, &mut self.material_storage);
+			.extract_from_scene(scene, PassKind::ShadowCaster, cam_transform.translation, None, &mut self.material_storage);
+		self.render_queue.extract_from_scene(
+			scene,
+			PassKind::ForwardLit,
+			cam_transform.translation,
+			Some(&camera_frustum),
+			&mut self.material_storage,
+		);
 		self.material_storage.update_gpu(alloc, uploader);
 
 		let scene_addr = self.frame_buffers[frame].address();

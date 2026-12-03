@@ -59,45 +59,51 @@ pub fn get_log_level() -> LogType {
 }
 
 pub fn resolve_module_tag(module_path: &str) -> &'static str {
-	match () {
-		_ if module_path.starts_with("mochi_rhi") => "RHI",
-		_ if module_path.starts_with("mochi_rhi_vk") => "RHI.VK",
+	let mut parts = module_path.split("::");
+	match parts.next().unwrap_or(module_path) {
+		"mochi_rhi" => "RHI",
+		"mochi_rhi_vk" => "RHI.VK",
 
-		_ if module_path.starts_with("mochi_ahi") => "AHI",
+		"mochi_ahi" => "AHI",
+		"mochi_ahi_cpal" => "AHI.CPAL",
 
-		_ if module_path.starts_with("mochi_math") => "MATH",
-		_ if module_path.starts_with("mochi_plugin") => "PLUGIN",
-		_ if module_path.starts_with("mochi_except") => "EXCEPT",
+		"mochi_phi" => "PHI",
+		"mochi_phi_baryon" => "PHI.BARYON",
 
-		_ if module_path.starts_with("mochi_rendering")
-			|| module_path.starts_with("Mochi::render")
-			|| module_path.starts_with("mochi::render") =>
-		{
-			"RENDER"
-		}
+		"mochi_math" => "MATH",
+		"mochi_plugin" => "PLUGIN",
+		"mochi_except" => "EXCEPT",
+		"mochi_files" => "FILES",
+		"mochi_input" => "INPUT",
+		"mochi_rendering" => "RENDER",
+		"mochi_audio" => "AUDIO",
+		"mochi_display" => "DISPLAY",
+		"mochi_core" => "CORE",
+		"mochi_asset" => "ASSET",
+		"mochi_script" => "SCRIPT",
+		"mochi_material" => "MATERIAL",
+		"mochi_scene" => "SCENE",
+		"mochi_cli" => "CLI",
+		"mochi_runtime" => "RUNTIME",
+		"mochi_studio" => "STUDIO",
+		"mochi_self_test" => "TEST",
 
-		_ if module_path.starts_with("mochi_audio") || module_path.starts_with("Mochi::audio") || module_path.starts_with("mochi::audio") => {
-			"AUDIO"
-		}
-
-		_ if module_path.starts_with("mochi_display")
-			|| module_path.starts_with("Mochi::display")
-			|| module_path.starts_with("mochi::display") =>
-		{
-			"DISPLAY"
-		}
-
-		_ if module_path.starts_with("mochi_core") || module_path.starts_with("Mochi::core") || module_path.starts_with("mochi::core") => {
-			"CORE"
-		}
-
-		_ if module_path.starts_with("mochi_studio") => "STUDIO",
-		_ if module_path.starts_with("mochi_asset") => "ASSET",
-		_ if module_path.starts_with("mochi_script") => "SCRIPT",
-		_ if module_path.starts_with("mochi_material") => "MATERIAL",
-		_ if module_path.starts_with("mochi_scene") => "SCENE",
-		_ if module_path.starts_with("mochi_phi") => "PHI",
-		_ if module_path.starts_with("mochi_route") => "ROUTE",
+		"mochi" => match parts.next() {
+			Some("rhi") => "RHI",
+			Some("ahi") => "AHI",
+			Some("phi") => "PHI",
+			Some("math") => "MATH",
+			Some("core") => "CORE",
+			Some("except") => "EXCEPT",
+			Some("render" | "rendering") => "RENDER",
+			Some("audio") => "AUDIO",
+			Some("display") => "DISPLAY",
+			Some("input") => "INPUT",
+			Some("asset") => "ASSET",
+			Some("scene") => "SCENE",
+			Some("script") => "SCRIPT",
+			_ => "MOCHI",
+		},
 
 		_ => "MOCHI",
 	}

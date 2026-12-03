@@ -22,7 +22,7 @@ impl DeviceBuilder for CpalDeviceBuilder {
 		"cpal"
 	}
 
-	fn new(&self, app_name: &str, major: u16, minor: u16, patch: u16) -> AhiResult<Box<dyn Device>> {
+	fn build(&self, app_name: &str, major: u16, minor: u16, patch: u16) -> AhiResult<Box<dyn Device>> {
 		CpalDevice::new(app_name, major, minor, patch).map(|d| Box::new(d) as Box<dyn Device>)
 	}
 }

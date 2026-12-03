@@ -36,3 +36,5 @@ pub use smaa::*;
 pub use system::*;
 pub use taa::*;
 pub use velocity::*;
+
+pub(crate) type HistoryTargetPair = ([Box<dyn mochi_rhi::Image2>; 2], [Box<dyn mochi_rhi::View2>; 2], [u32; 2]);

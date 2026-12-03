@@ -1,0 +1,623 @@
+/*
+	This file is part of QAOS
+
+	This file is licensed under the GNU General Public License version 3 (GPL3).
+
+	You should have received a copy of the GNU General Public License
+	along with QAOS. If not, see <https://www.gnu.org/licenses/>.
+
+	Copyright (c) 2025-2026 by Kadir Aydın.
+*/
+
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use mochi::core::{
+	BackendInfo, ProjectConfig, available_ahi_backends, available_phi_backends, available_rhi_backends, resolve_ahi_info, resolve_phi_info,
+	resolve_rhi_info,
+};
+use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
+use nimbus::math::Color;
+use nimbus::theme::{DColor, MonetRole};
+use nimbus::ui::{Button, ButtonVariant, ComboBox, Dialog, Edit, HBox, Spacer, Switch, Text, TitleAlign, TitleBar, Toast, ToastKind, VBox};
+
+#[cfg(target_os = "android")]
+use super::console::push_console_log;
+use super::state::EditorState;
+#[cfg(target_os = "android")]
+use super::viewport::update_header_and_status;
+
+
+fn backend_combo_data(backends: &[BackendInfo], current: Option<&str>) -> (Vec<String>, Vec<String>, usize) {
+	let mut labels: Vec<String> = backends.iter().map(BackendInfo::label).collect();
+	let mut ids: Vec<String> = backends.iter().map(|b| b.id.to_string()).collect();
+
+	if let Some(cur) = current.map(str::trim).filter(|s| !s.is_empty()) {
+		if let Some(pos) = ids.iter().position(|id| id.eq_ignore_ascii_case(cur)) {
+			return (labels, ids, pos);
+		}
+		labels.push(format!("{cur} (özel)"));
+		ids.push(cur.to_string());
+		let idx = ids.len() - 1;
+		return (labels, ids, idx);
+	}
+
+	(labels, ids, 0)
+}
+
+
+pub fn load_project_config(project_dir: &Path) -> ProjectConfig {
+	ProjectConfig::load(project_dir).unwrap_or_else(|_| {
+		let default_rhi = resolve_rhi_info(None);
+		let default_phi = resolve_phi_info(None);
+		let default_ahi = resolve_ahi_info(None);
+		ProjectConfig {
+			root_dir: project_dir.to_path_buf(),
+			rhi: Some(default_rhi.id.to_string()),
+			phi: Some(default_phi.id.to_string()),
+			ahi: Some(default_ahi.id.to_string()),
+			..Default::default()
+		}
+	})
+}
+
+
+/// Mounts the standalone Project Settings window UI (with Nimbus CustomTitle bar).
+pub fn mount_project_settings_window(tree: &mut UiTree, project_dir: PathBuf, tasks: &TaskQueue) {
+	let initial_cfg = load_project_config(&project_dir);
+	let draft = Arc::new(Mutex::new(initial_cfg.clone()));
+
+	let root_id = tree.insert_root(
+		VBox::builder()
+			.spacing(0.0)
+			.paddings(0.0)
+			.color(DColor::from(MonetRole::SurfaceContainerLowest))
+			.build(),
+	);
+
+	let tb_id = tree.insert_child(
+		root_id,
+		TitleBar::builder()
+			.title(format!("Proje Ayarları — {}", initial_cfg.name))
+			.title_align(TitleAlign::Left)
+			.height(36.0)
+			.show_minimize(false)
+			.show_maximize(false)
+			.show_close(true)
+			.build(),
+	);
+	tree.set_anchor(tb_id, Some(Anchor::TopFill));
+
+	let content_id = tree.insert_child(
+		root_id,
+		VBox::builder()
+			.spacing(12.0)
+			.paddings(18.0)
+			.color(Color::TRANSPARENT)
+			.scrollable(true)
+			.build(),
+	);
+	tree.set_anchor(content_id, Some(Anchor::Fill));
+
+	build_project_settings_form(tree, content_id, &initial_cfg, Arc::clone(&draft));
+
+	// Footer actions
+	let footer = tree.insert_child(
+		root_id,
+		HBox::builder()
+			.spacing(8.0)
+			.paddings(12.0)
+			.color(DColor::from(MonetRole::SurfaceContainerLow))
+			.build(),
+	);
+	tree.set_anchor(footer, Some(Anchor::BottomFill));
+
+	let path_label = tree.insert_child(
+		footer,
+		Text::builder()
+			.text(project_dir.join("mochi.ron").to_string_lossy().replace('\\', "/"))
+			.font_size(11.5)
+			.color(DColor::from(MonetRole::OnSurfaceVariant))
+			.build(),
+	);
+	tree.set_anchor(path_label, Some(Anchor::Fill));
+
+	{
+		let tasks = tasks.clone();
+		tree.insert_child(
+			footer,
+			Button::builder()
+				.text("İptal")
+				.variant(ButtonVariant::Outlined)
+				.on_click(move || {
+					tasks.push_window(|win| win.close());
+				})
+				.build(),
+		);
+	}
+
+	{
+		let draft = Arc::clone(&draft);
+		let tasks = tasks.clone();
+		tree.insert_child(
+			footer,
+			Button::builder()
+				.text("Kaydet")
+				.variant(ButtonVariant::Filled)
+				.on_click(move || {
+					let cfg = normalize_config(draft.lock().unwrap().clone());
+					let cfg_path = project_dir.join("mochi.ron");
+					let cfg_path_str = cfg_path.to_string_lossy().to_string();
+					match cfg.save_to_file(&cfg_path_str) {
+						Ok(()) => {
+							tasks.push_window(|win| win.close());
+						}
+						Err(err) => {
+							tasks.push_tree(move |tree| {
+								Toast::builder()
+									.title("Kaydetme Hatası")
+									.message(err)
+									.kind(ToastKind::Error)
+									.show(tree);
+							});
+						}
+					}
+				})
+				.build(),
+		);
+	}
+
+	tree.needs_layout = true;
+	tree.needs_redraw = true;
+}
+
+
+/// Android single-window fallback: opens Project Settings as a modal overlay dialog.
+#[cfg(target_os = "android")]
+pub fn open_project_settings_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+	let Some(&root_id) = tree.roots.first() else {
+		return;
+	};
+
+	let (initial_cfg, project_dir) = {
+		let guard = state.lock().unwrap();
+		(guard.project_config.clone(), guard.entry.project_dir.clone())
+	};
+
+	let draft = Arc::new(Mutex::new(initial_cfg.clone()));
+	let dialog_id_slot: Arc<Mutex<Option<ObjectID>>> = Arc::new(Mutex::new(None));
+
+	let close_dialog = {
+		let tasks = tasks.clone();
+		let slot = Arc::clone(&dialog_id_slot);
+		Arc::new(move || {
+			let dlg_id = slot.lock().unwrap().take();
+			if let Some(id) = dlg_id {
+				tasks.push_tree(move |tree| {
+					tree.remove(id);
+					tree.needs_layout = true;
+					tree.needs_redraw = true;
+				});
+			}
+		})
+	};
+
+	let dlg = {
+		let on_close = Arc::clone(&close_dialog);
+		Dialog::builder()
+			.title("Proje Ayarları (mochi.ron)")
+			.open(true)
+			.closable(true)
+			.close_on_backdrop(true)
+			.width(540.0)
+			.spacing(12.0)
+			.padding(18.0)
+			.on_close(move || on_close())
+			.build()
+	};
+
+	let dlg_id = tree.insert_overlay(root_id, dlg);
+	*dialog_id_slot.lock().unwrap() = Some(dlg_id);
+
+	let body = tree.insert_child(dlg_id, VBox::builder().spacing(12.0).color(Color::TRANSPARENT).build());
+	tree.set_anchor(body, Some(Anchor::TopFill));
+
+	build_project_settings_form(tree, body, &initial_cfg, Arc::clone(&draft));
+
+	let actions = tree.insert_child(body, HBox::builder().spacing(8.0).color(Color::TRANSPARENT).build());
+	tree.set_anchor(actions, Some(Anchor::TopFill));
+
+	let spacer = tree.insert_child(actions, Spacer::default());
+	tree.set_anchor(spacer, Some(Anchor::Fill));
+
+	{
+		let on_cancel = Arc::clone(&close_dialog);
+		tree.insert_child(
+			actions,
+			Button::builder()
+				.text("İptal")
+				.variant(ButtonVariant::Outlined)
+				.on_click(move || on_cancel())
+				.build(),
+		);
+	}
+
+	{
+		let draft = Arc::clone(&draft);
+		let state = Arc::clone(state);
+		let tasks = tasks.clone();
+		let on_close = Arc::clone(&close_dialog);
+		tree.insert_child(
+			actions,
+			Button::builder()
+				.text("Kaydet")
+				.variant(ButtonVariant::Filled)
+				.on_click(move || {
+					let cfg = normalize_config(draft.lock().unwrap().clone());
+					let cfg_path = project_dir.join("mochi.ron");
+					let cfg_path_str = cfg_path.to_string_lossy().to_string();
+					let state_inner = Arc::clone(&state);
+					match cfg.save_to_file(&cfg_path_str) {
+						Ok(()) => {
+							state_inner.lock().unwrap().project_config = cfg;
+							let summary = state_inner.lock().unwrap().backend_summary();
+							on_close();
+							tasks.push_tree(move |tree| {
+								update_header_and_status(tree, &state_inner, Some(format!("Proje ayarları kaydedildi ({summary})")));
+								push_console_log(tree, &state_inner, "INFO", &format!("mochi.ron kaydedildi • {summary}"));
+								Toast::builder()
+									.title("Proje Ayarları Kaydedildi")
+									.message(summary)
+									.kind(ToastKind::Success)
+									.show(tree);
+							});
+						}
+						Err(err) => {
+							tasks.push_tree(move |tree| {
+								push_console_log(tree, &state_inner, "ERR", &format!("mochi.ron yazılamadı: {err}"));
+								Toast::builder()
+									.title("Kaydetme Hatası")
+									.message(err)
+									.kind(ToastKind::Error)
+									.show(tree);
+							});
+						}
+					}
+				})
+				.build(),
+		);
+	}
+
+	tree.needs_layout = true;
+	tree.needs_redraw = true;
+}
+
+
+/// Opens the "Mochi Studio Hakkında" modal dialog showing engine version and active backends.
+pub fn open_about_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+	let Some(&root_id) = tree.roots.first() else {
+		return;
+	};
+
+	let (rhi, phi, ahi) = {
+		let guard = state.lock().unwrap();
+		(
+			resolve_rhi_info(guard.project_config.rhi.as_deref()),
+			resolve_phi_info(guard.project_config.phi.as_deref()),
+			resolve_ahi_info(guard.project_config.ahi.as_deref()),
+		)
+	};
+
+	let dialog_id_slot: Arc<Mutex<Option<ObjectID>>> = Arc::new(Mutex::new(None));
+	let close_dialog = {
+		let tasks = tasks.clone();
+		let slot = Arc::clone(&dialog_id_slot);
+		Arc::new(move || {
+			let dlg_id = slot.lock().unwrap().take();
+			if let Some(id) = dlg_id {
+				tasks.push_tree(move |tree| {
+					tree.remove(id);
+					tree.needs_layout = true;
+					tree.needs_redraw = true;
+				});
+			}
+		})
+	};
+
+	let dlg = {
+		let on_close = Arc::clone(&close_dialog);
+		Dialog::builder()
+			.title("Mochi Studio Hakkında")
+			.open(true)
+			.closable(true)
+			.close_on_backdrop(true)
+			.width(460.0)
+			.spacing(12.0)
+			.padding(20.0)
+			.on_close(move || on_close())
+			.build()
+	};
+
+	let dlg_id = tree.insert_overlay(root_id, dlg);
+	*dialog_id_slot.lock().unwrap() = Some(dlg_id);
+
+	let body = tree.insert_child(dlg_id, VBox::builder().spacing(8.0).color(Color::TRANSPARENT).build());
+	tree.set_anchor(body, Some(Anchor::TopFill));
+
+	let heading = tree.insert_child(
+		body,
+		Text::builder()
+			.text(format!("Mochi Studio v{}", env!("CARGO_PKG_VERSION")))
+			.font_size(18.0)
+			.color(DColor::from(MonetRole::Primary))
+			.build(),
+	);
+	tree.set_anchor(heading, Some(Anchor::TopFill));
+
+	let sub = tree.insert_child(
+		body,
+		Text::builder()
+			.text("QAOS 3D Oyun Motoru & Stüdyo Ortamı — GPLv3")
+			.font_size(13.0)
+			.color(DColor::from(MonetRole::OnSurface))
+			.build(),
+	);
+	tree.set_anchor(sub, Some(Anchor::TopFill));
+
+	add_section_header(tree, body, "Aktif Motor Backend'leri");
+
+	for line in [
+		format!("RHI (Grafik): {}", rhi.label()),
+		format!("PHI (Fizik): {}", phi.label()),
+		format!("AHI (Ses): {}", ahi.label()),
+		"Arayüz: Nimbus UI (QDL • Material 3 Monet)".to_string(),
+	] {
+		let id = tree.insert_child(
+			body,
+			Text::builder()
+				.text(line)
+				.font_size(12.5)
+				.color(DColor::from(MonetRole::OnSurfaceVariant))
+				.build(),
+		);
+		tree.set_anchor(id, Some(Anchor::TopFill));
+	}
+
+	let footer = tree.insert_child(body, HBox::builder().spacing(8.0).color(Color::TRANSPARENT).build());
+	tree.set_anchor(footer, Some(Anchor::TopFill));
+
+	let spacer = tree.insert_child(footer, Spacer::default());
+	tree.set_anchor(spacer, Some(Anchor::Fill));
+
+	{
+		let on_close = Arc::clone(&close_dialog);
+		tree.insert_child(
+			footer,
+			Button::builder()
+				.text("Kapat")
+				.variant(ButtonVariant::Filled)
+				.on_click(move || on_close())
+				.build(),
+		);
+	}
+
+	tree.needs_layout = true;
+	tree.needs_redraw = true;
+}
+
+
+fn normalize_config(mut cfg: ProjectConfig) -> ProjectConfig {
+	if cfg.rhi.is_none() {
+		cfg.rhi = Some(resolve_rhi_info(None).id.to_string());
+	}
+	if cfg.phi.is_none() {
+		cfg.phi = Some(resolve_phi_info(None).id.to_string());
+	}
+	if cfg.ahi.is_none() {
+		cfg.ahi = Some(resolve_ahi_info(None).id.to_string());
+	}
+	cfg
+}
+
+
+fn build_project_settings_form(tree: &mut UiTree, body: ObjectID, initial_cfg: &ProjectConfig, draft: Arc<Mutex<ProjectConfig>>) {
+	// --- Section 1: Genel ---
+	add_section_header(tree, body, "Genel");
+
+	{
+		let draft = Arc::clone(&draft);
+		let id = tree.insert_child(
+			body,
+			Edit::builder()
+				.title("Proje Adı")
+				.text(initial_cfg.name.clone())
+				.on_changed(move |val: String| {
+					draft.lock().unwrap().name = val;
+				})
+				.build(),
+		);
+		tree.set_anchor(id, Some(Anchor::TopFill));
+	}
+
+	let ver_scene_row = tree.insert_child(body, HBox::builder().spacing(10.0).color(Color::TRANSPARENT).build());
+	tree.set_anchor(ver_scene_row, Some(Anchor::TopFill));
+
+	{
+		let draft = Arc::clone(&draft);
+		let id = tree.insert_child(
+			ver_scene_row,
+			Edit::builder()
+				.title("Sürüm")
+				.text(initial_cfg.version.clone())
+				.on_changed(move |val: String| {
+					draft.lock().unwrap().version = val;
+				})
+				.build(),
+		);
+		tree.set_anchor(id, Some(Anchor::Fill));
+	}
+	{
+		let draft = Arc::clone(&draft);
+		let id = tree.insert_child(
+			ver_scene_row,
+			Edit::builder()
+				.title("Başlangıç Sahnesi")
+				.text(initial_cfg.scene.start_scene.clone())
+				.on_changed(move |val: String| {
+					draft.lock().unwrap().scene.start_scene = val;
+				})
+				.build(),
+		);
+		tree.set_anchor(id, Some(Anchor::Fill));
+	}
+
+	// --- Section 2: Pencere ---
+	add_section_header(tree, body, "Pencere");
+
+	{
+		let draft = Arc::clone(&draft);
+		let id = tree.insert_child(
+			body,
+			Edit::builder()
+				.title("Pencere Başlığı")
+				.text(initial_cfg.window.title.clone())
+				.on_changed(move |val: String| {
+					draft.lock().unwrap().window.title = val;
+				})
+				.build(),
+		);
+		tree.set_anchor(id, Some(Anchor::TopFill));
+	}
+
+	let res_row = tree.insert_child(body, HBox::builder().spacing(10.0).color(Color::TRANSPARENT).build());
+	tree.set_anchor(res_row, Some(Anchor::TopFill));
+
+	{
+		let draft = Arc::clone(&draft);
+		let id = tree.insert_child(
+			res_row,
+			Edit::builder()
+				.title("Genişlik")
+				.text(initial_cfg.window.width.to_string())
+				.on_changed(move |val: String| {
+					if let Ok(w) = val.trim().parse::<u32>()
+						&& w >= 320
+					{
+						draft.lock().unwrap().window.width = w;
+					}
+				})
+				.build(),
+		);
+		tree.set_anchor(id, Some(Anchor::Fill));
+	}
+	{
+		let draft = Arc::clone(&draft);
+		let id = tree.insert_child(
+			res_row,
+			Edit::builder()
+				.title("Yükseklik")
+				.text(initial_cfg.window.height.to_string())
+				.on_changed(move |val: String| {
+					if let Ok(h) = val.trim().parse::<u32>()
+						&& h >= 240
+					{
+						draft.lock().unwrap().window.height = h;
+					}
+				})
+				.build(),
+		);
+		tree.set_anchor(id, Some(Anchor::Fill));
+	}
+
+	{
+		let draft = Arc::clone(&draft);
+		let id = tree.insert_child(
+			body,
+			Switch::builder()
+				.text("VSync (Dikey Senkronizasyon)")
+				.checked(initial_cfg.window.vsync)
+				.on_changed(move |checked: bool| {
+					draft.lock().unwrap().window.vsync = checked;
+				})
+				.build(),
+		);
+		tree.set_anchor(id, Some(Anchor::TopFill));
+	}
+
+	// --- Section 3: Motor Backend Seçimleri (RHI / PHI / AHI) ---
+	add_section_header(tree, body, "Motor Backend Seçimleri (RHI / PHI / AHI)");
+
+	{
+		let rhi_list = available_rhi_backends();
+		let (labels, ids, selected) = backend_combo_data(&rhi_list, initial_cfg.rhi.as_deref());
+		let draft = Arc::clone(&draft);
+		let id = tree.insert_child(
+			body,
+			ComboBox::builder()
+				.title("RHI (Grafik Backend)")
+				.items(labels)
+				.selected(selected)
+				.on_changed(move |idx: usize, _label: String| {
+					if let Some(id_str) = ids.get(idx) {
+						draft.lock().unwrap().rhi = Some(id_str.clone());
+					}
+				})
+				.build(),
+		);
+		tree.set_anchor(id, Some(Anchor::TopFill));
+	}
+
+	{
+		let phi_list = available_phi_backends();
+		let (labels, ids, selected) = backend_combo_data(&phi_list, initial_cfg.phi.as_deref());
+		let draft = Arc::clone(&draft);
+		let id = tree.insert_child(
+			body,
+			ComboBox::builder()
+				.title("PHI (Fizik Backend)")
+				.items(labels)
+				.selected(selected)
+				.on_changed(move |idx: usize, _label: String| {
+					if let Some(id_str) = ids.get(idx) {
+						draft.lock().unwrap().phi = Some(id_str.clone());
+					}
+				})
+				.build(),
+		);
+		tree.set_anchor(id, Some(Anchor::TopFill));
+	}
+
+	{
+		let ahi_list = available_ahi_backends();
+		let (labels, ids, selected) = backend_combo_data(&ahi_list, initial_cfg.ahi.as_deref());
+		let draft = Arc::clone(&draft);
+		let id = tree.insert_child(
+			body,
+			ComboBox::builder()
+				.title("AHI (Ses Backend)")
+				.items(labels)
+				.selected(selected)
+				.on_changed(move |idx: usize, _label: String| {
+					if let Some(id_str) = ids.get(idx) {
+						draft.lock().unwrap().ahi = Some(id_str.clone());
+					}
+				})
+				.build(),
+		);
+		tree.set_anchor(id, Some(Anchor::TopFill));
+	}
+}
+
+
+fn add_section_header(tree: &mut UiTree, parent: ObjectID, title: &str) {
+	let id = tree.insert_child(
+		parent,
+		Text::builder()
+			.text(title)
+			.font_size(13.0)
+			.color(DColor::from(MonetRole::Primary))
+			.build(),
+	);
+	tree.set_anchor(id, Some(Anchor::TopFill));
+}

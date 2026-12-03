@@ -65,13 +65,35 @@ impl TextureManager {
 		format: Format,
 		data: &[u8],
 	) -> u32 {
+		self.load_texture_mips(device, alloc, uploader, width, height, format, &[data])
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	pub fn load_texture_mips(
+		&mut self,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		width: u32,
+		height: u32,
+		format: Format,
+		mips: &[&[u8]],
+	) -> u32 {
+		let mip_levels = (mips.len() as u32).max(1);
 		let mut image = Image2Builder::new(width, height, format)
+			.mip_levels(mip_levels)
 			.usage(rhi::ImageUsage::Sampled | rhi::ImageUsage::TransferDst)
 			.build(alloc);
 
-		UploadImage2Builder::new(image.as_mut(), data)
-			.time(TransferTime::Now)
-			.upload(uploader);
+		for (level, mip_bytes) in mips.iter().enumerate() {
+			if mip_bytes.is_empty() {
+				continue;
+			}
+			UploadImage2Builder::new(image.as_mut(), mip_bytes)
+				.mip_level(level as u32)
+				.time(TransferTime::Now)
+				.upload(uploader);
+		}
 
 		let view = View2Builder::new(image.as_ref(), format).build(alloc);
 

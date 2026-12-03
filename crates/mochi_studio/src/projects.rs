@@ -224,6 +224,43 @@ pub fn launch_scene(entry: &SceneEntry, options: &LaunchOptions) {
 }
 
 
+#[cfg(not(target_os = "android"))]
+pub fn export_android_apk(project_dir: &Path, project_name: &str) -> Result<PathBuf, String> {
+	let cli_bin = find_mochi_cli_binary().ok_or_else(|| "Mochi CLI çalıştırılabilir dosyası bulunamadı.".to_string())?;
+
+	let slug: String = project_name
+		.chars()
+		.map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+		.collect();
+	let slug = slug.trim_matches('_');
+	let apk_name = if slug.is_empty() { "mochi_game" } else { slug };
+	let out_apk = project_dir.join("target").join(format!("{apk_name}.apk"));
+
+	let output = Command::new(&cli_bin)
+		.arg("export")
+		.arg(project_dir)
+		.arg("--target")
+		.arg("android")
+		.arg("-o")
+		.arg(&out_apk)
+		.output()
+		.map_err(|e| format!("Mochi CLI çalıştırılamadı ({}): {e}", cli_bin.display()))?;
+
+	if output.status.success() {
+		Ok(out_apk)
+	} else {
+		let stderr = String::from_utf8_lossy(&output.stderr);
+		let stdout = String::from_utf8_lossy(&output.stdout);
+		let detail = if !stderr.trim().is_empty() {
+			stderr.trim().to_string()
+		} else {
+			stdout.trim().to_string()
+		};
+		Err(format!("Android APK dışa aktarma başarısız: {detail}"))
+	}
+}
+
+
 pub fn launch_editor(scene_path: &Path) {
 	let exe = match std::env::current_exe() {
 		Ok(path) => path,
@@ -256,6 +293,17 @@ pub fn launch_hub() {
 	if let Err(e) = cmd.spawn() {
 		mochi_error!("Hub penceresi başlatılamadı: {e}");
 	}
+}
+
+
+#[cfg(not(target_os = "android"))]
+pub fn launch_project_settings(project_dir: &Path) -> Result<std::process::Child, String> {
+	let exe = std::env::current_exe().map_err(|e| format!("Çalıştırılabilir dosya bulunamadı: {e}"))?;
+	Command::new(exe)
+		.arg("--project-settings")
+		.arg(project_dir)
+		.spawn()
+		.map_err(|e| format!("Proje Ayarları penceresi başlatılamadı: {e}"))
 }
 
 

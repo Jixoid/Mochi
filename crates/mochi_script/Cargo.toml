@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 mochi_input = { path = "../mochi_input" }
+mochi_phi = { path = "../mochi_phi" }
 mochi_scene = { path = "../mochi_scene" }
 mochi_rendering = { path = "../mochi_rendering" }
 mochi_rhi = { path = "../mochi_rhi" }

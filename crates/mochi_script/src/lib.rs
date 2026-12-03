@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use serde::{Deserialize, Serialize};
 use mochi_input::Input;
+use mochi_phi::PhysicsWorld;
 use mochi_scene::Scene;
 use hecs::Entity;
 use mochi_except::*;
@@ -54,7 +55,15 @@ impl ScriptSystem {
 		}
 	}
 
-	pub fn update(&mut self, scene: &mut Scene, input: &Input, dt: f32, time: f32) {
+	pub fn update(
+		&mut self,
+		scene: &mut Scene,
+		physics: &mut PhysicsWorld,
+		input: &Input,
+		dt: f32,
+		time: f32,
+		read_asset: impl Fn(&str) -> Option<Vec<u8>>,
+	) {
 		// Collect entities with scripts to avoid borrow conflicts
 		let mut script_entities = Vec::new();
 		for (entity, script) in scene.world().query::<&ScriptComponent>().iter() {
@@ -67,28 +76,40 @@ impl ScriptSystem {
 			return;
 		}
 
-		// Activate C-ABI context guard so QW functions can access the world and input
-		let _guard = ContextGuard::new(scene.world_mut(), input, time);
+		// Activate C-ABI context guard so QW functions can access the world, physics, and input
+		let _guard = ContextGuard::new(scene.world_mut(), physics, input, time);
 
 		for (entity, path_str) in script_entities {
-			let path = Path::new(&path_str);
-			if !path.exists() {
-				if self.missing_reported.insert(path_str.clone()) {
-					mochi_error!("Script file not found: '{}'", path_str);
-				}
-				continue;
+			let compiled_rel = Self::compiled_script_key(&path_str);
+
+			if !self.loaded_scripts.contains_key(&path_str) {
+				let path = Path::new(&path_str);
+				let loaded = if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("qw") {
+					LoadedQwScript::load(path)
+				} else if let Some(bytes) = read_asset(&compiled_rel) {
+					LoadedQwScript::load_compiled_bytes(&compiled_rel, &bytes)
+				} else if Path::new(&compiled_rel).is_file() {
+					LoadedQwScript::load_compiled_file(Path::new(&compiled_rel))
+				} else {
+					if self.missing_reported.insert(path_str.clone()) {
+						mochi_error!("Script file not found: '{}' (also checked '{}')", path_str, compiled_rel);
+					}
+					continue;
+				};
+
+				let script = match loaded {
+					Ok(s) => s,
+					Err(err) => {
+						mochi_error!("Failed to load script '{}': {err}", path_str);
+						LoadedQwScript::empty(Path::new(&path_str))
+					}
+				};
+				self.loaded_scripts.insert(path_str.clone(), script);
 			}
 
-			let script = self
-				.loaded_scripts
-				.entry(path_str.clone())
-				.or_insert_with(|| match LoadedQwScript::load(path) {
-					Ok(loaded) => loaded,
-					Err(err) => {
-						mochi_error!("Failed to load script {}: {}", path.display(), err);
-						LoadedQwScript::empty(path)
-					}
-				});
+			let Some(script) = self.loaded_scripts.get_mut(&path_str) else {
+				continue;
+			};
 
 			if let Ok(true) = script.reload_if_changed() {
 				mochi_log!("Hot-reloaded script '{}'", path_str);
@@ -101,6 +122,16 @@ impl ScriptSystem {
 			}
 
 			script.call_update(entity_bits, dt);
+		}
+	}
+
+	pub fn compiled_script_key(script_path: &str) -> String {
+		let normalized = script_path.replace('\\', "/");
+		let ext = std::env::consts::DLL_EXTENSION;
+		if let Some(stem) = normalized.strip_suffix(".qw") {
+			format!("{stem}.{ext}")
+		} else {
+			normalized
 		}
 	}
 }

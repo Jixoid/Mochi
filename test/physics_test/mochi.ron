@@ -8,6 +8,6 @@ ProjectConfig(
 		vsync: true,
 	),
 	scene: SceneConfig(
-		start_scene: "scenes/physics_cubes.mscene.ron",
+		start_scene: "scenes/physics_heavy_cubes.mscene.ron",
 	),
 )

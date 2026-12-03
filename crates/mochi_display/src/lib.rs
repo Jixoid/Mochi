@@ -41,6 +41,10 @@ impl Display {
 				.map_err(|e| format!("Failed to create window: {e}"))?,
 		);
 
+		let actual_size = window.inner_size();
+		let width = if actual_size.width > 0 { actual_size.width } else { width };
+		let height = if actual_size.height > 0 { actual_size.height } else { height };
+
 		let win_handle = window.window_handle().map_err(|e| format!("Failed to get window handle: {e}"))?;
 		let disp_handle = window.display_handle().map_err(|e| format!("Failed to get display handle: {e}"))?;
 

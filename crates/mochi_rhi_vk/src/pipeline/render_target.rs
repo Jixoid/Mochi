@@ -62,7 +62,7 @@ impl VkRenderTarget {
 
 		let color = desc
 			.colors
-			.unwrap_or_else(|| vec![])
+			.unwrap_or_default()
 			.iter()
 			.map(|color| {
 				let resolve = color

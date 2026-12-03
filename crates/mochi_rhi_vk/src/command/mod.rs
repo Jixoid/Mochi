@@ -11,7 +11,7 @@
 
 
 mod barrier;
-mod command;
+mod cmd;
 
 pub use barrier::*;
-pub use command::*;
+pub use cmd::*;

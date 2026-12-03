@@ -103,7 +103,8 @@ fn pack_compiled_scene(mpak: &mut MPakWriter, target_dir: &Path, scene_rel: &str
 	}
 
 	for script_rel in &reader.data().scripts {
-		push_file(mpak, target_dir, Path::new(script_rel), false);
+		let compiled_rel = mochi::script::ScriptSystem::compiled_script_key(script_rel);
+		push_file(mpak, target_dir, Path::new(&compiled_rel), false);
 	}
 
 	mpak.push(scene_rel.replace('\\', "/"), scene_bytes);

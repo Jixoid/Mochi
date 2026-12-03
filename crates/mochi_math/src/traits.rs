@@ -37,7 +37,6 @@ pub const trait Number:
 const impl Number for f16 {}
 const impl Number for f32 {}
 const impl Number for f64 {}
-const impl Number for f128 {}
 
 const impl Number for i8 {}
 const impl Number for i16 {}
@@ -141,26 +140,6 @@ const impl Float for f64 {
 	}
 	fn to_f64(self) -> f64 {
 		self
-	}
-}
-
-const impl Float for f128 {
-	const EPSILON: Self = f128::EPSILON;
-	const MIN_POSITIVE: Self = f128::MIN_POSITIVE;
-	const HALF: Self = 0.5_f128;
-	const TWO: Self = 2.0_f128;
-
-	fn from_f32(val: f32) -> Self {
-		val as f128
-	}
-	fn from_f64(val: f64) -> Self {
-		val as f128
-	}
-	fn to_f32(self) -> f32 {
-		self as f32
-	}
-	fn to_f64(self) -> f64 {
-		self as f64
 	}
 }
 
@@ -282,39 +261,6 @@ impl Pi for f64 {
 	}
 }
 
-impl Pi for f128 {
-	const PI: Self = core::f128::consts::PI;
-	const PI2: Self = core::f128::consts::TAU;
-
-	fn to_degrees(self) -> Self {
-		self.to_degrees()
-	}
-	fn to_radians(self) -> Self {
-		self.to_radians()
-	}
-	fn sin(self) -> Self {
-		self.sin()
-	}
-	fn cos(self) -> Self {
-		self.cos()
-	}
-	fn tan(self) -> Self {
-		self.tan()
-	}
-	fn sin_cos(self) -> (Self, Self) {
-		self.sin_cos()
-	}
-	fn asin(self) -> Self {
-		self.asin()
-	}
-	fn acos(self) -> Self {
-		self.acos()
-	}
-	fn atan2(self, other: Self) -> Self {
-		self.atan2(other)
-	}
-}
-
 
 pub trait ConstZero {
 	const ZERO: Self;
@@ -328,9 +274,6 @@ impl ConstZero for f32 {
 }
 impl ConstZero for f64 {
 	const ZERO: Self = 0.0_f64;
-}
-impl ConstZero for f128 {
-	const ZERO: Self = 0.0_f128;
 }
 
 impl ConstZero for i8 {
@@ -378,9 +321,6 @@ impl ConstOne for f32 {
 }
 impl ConstOne for f64 {
 	const ONE: Self = 1.0_f64;
-}
-impl ConstOne for f128 {
-	const ONE: Self = 1.0_f128;
 }
 
 impl ConstOne for i8 {
@@ -433,11 +373,6 @@ const impl Zero for f32 {
 const impl Zero for f64 {
 	fn zero() -> Self {
 		0.0_f64
-	}
-}
-const impl Zero for f128 {
-	fn zero() -> Self {
-		0.0_f128
 	}
 }
 
@@ -513,11 +448,6 @@ const impl One for f64 {
 		1.0_f64
 	}
 }
-const impl One for f128 {
-	fn one() -> Self {
-		1.0_f128
-	}
-}
 
 const impl One for i8 {
 	fn one() -> Self {
@@ -587,11 +517,6 @@ impl Sqrt for f32 {
 	}
 }
 impl Sqrt for f64 {
-	fn sqrt(self) -> Self {
-		self.sqrt()
-	}
-}
-impl Sqrt for f128 {
 	fn sqrt(self) -> Self {
 		self.sqrt()
 	}
@@ -669,11 +594,6 @@ const impl Min for f64 {
 		if self < min { self } else { min }
 	}
 }
-const impl Min for f128 {
-	fn min(self, min: Self) -> Self {
-		if self < min { self } else { min }
-	}
-}
 
 const impl Min for i8 {
 	fn min(self, min: Self) -> Self {
@@ -743,11 +663,6 @@ const impl Max for f32 {
 	}
 }
 const impl Max for f64 {
-	fn max(self, max: Self) -> Self {
-		if self > max { self } else { max }
-	}
-}
-const impl Max for f128 {
 	fn max(self, max: Self) -> Self {
 		if self > max { self } else { max }
 	}
@@ -833,17 +748,6 @@ const impl Clamp for f32 {
 	}
 }
 const impl Clamp for f64 {
-	fn clamp(self, min: Self, max: Self) -> Self {
-		if self > max {
-			max
-		} else if self < min {
-			min
-		} else {
-			self
-		}
-	}
-}
-const impl Clamp for f128 {
 	fn clamp(self, min: Self, max: Self) -> Self {
 		if self > max {
 			max
@@ -983,11 +887,6 @@ const impl Abs for f32 {
 	}
 }
 const impl Abs for f64 {
-	fn abs(self) -> Self {
-		self.abs()
-	}
-}
-const impl Abs for f128 {
 	fn abs(self) -> Self {
 		self.abs()
 	}

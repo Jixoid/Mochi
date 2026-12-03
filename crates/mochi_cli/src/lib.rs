@@ -15,8 +15,10 @@ use owo_colors::OwoColorize;
 
 pub mod compile;
 pub mod debug;
+pub mod export;
 pub mod init;
 pub mod pack;
+pub mod run;
 pub mod unpack;
 
 macro_rules! exit_panic {

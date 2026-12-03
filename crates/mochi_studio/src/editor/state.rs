@@ -12,6 +12,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use mochi::core::ProjectConfig;
 use mochi::math::{Quat, Rad, Vec3};
 use mochi_files::mscene::{BodyType, ColliderShape};
 use mochi_files::mscene_raw::{RawComponent, RawEntity, RawScene, RawTransform};
@@ -29,7 +30,9 @@ const MAX_HISTORY_LEN: usize = 64;
 
 #[derive(Clone, Copy)]
 pub struct EditorIds {
+	pub titlebar: ObjectID,
 	pub scene_title: ObjectID,
+	pub btn_pie_play: ObjectID,
 	pub hierarchy_tree: ObjectID,
 	pub inspector_content: ObjectID,
 	pub asset_browser_list: ObjectID,
@@ -41,6 +44,7 @@ pub struct EditorIds {
 	pub viewport_hud: ObjectID,
 	pub viewport_camera_hud: ObjectID,
 	pub status_text: ObjectID,
+	pub backend_info_text: ObjectID,
 	pub viewport_size_text: ObjectID,
 }
 
@@ -64,6 +68,9 @@ pub struct OrbitCameraState {
 	pub fly_speed: f32,
 	pub last_x: f32,
 	pub last_y: f32,
+	pub press_x: f32,
+	pub press_y: f32,
+	pub press_button: i64,
 	pub key_w: bool,
 	pub key_a: bool,
 	pub key_s: bool,
@@ -86,6 +93,9 @@ impl Default for OrbitCameraState {
 			fly_speed: 6.0,
 			last_x: 0.0,
 			last_y: 0.0,
+			press_x: 0.0,
+			press_y: 0.0,
+			press_button: -1,
 			key_w: false,
 			key_a: false,
 			key_s: false,
@@ -197,6 +207,7 @@ impl OrbitCameraState {
 
 	pub fn clear_inputs(&mut self) {
 		self.drag_mode = CameraDragMode::None;
+		self.press_button = -1;
 		self.key_w = false;
 		self.key_a = false;
 		self.key_s = false;
@@ -207,6 +218,91 @@ impl OrbitCameraState {
 		self.key_alt = false;
 		self.key_ctrl = false;
 	}
+
+	/// Builds a world-space picking ray `(origin, unit_dir)` for viewport pixel `(x, y)`.
+	pub fn screen_ray(&self, x: f32, y: f32, width: f32, height: f32) -> Option<(Vec3<f32>, Vec3<f32>)> {
+		if width < 1.0 || height < 1.0 {
+			return None;
+		}
+		let ndc_x = (2.0 * x / width) - 1.0;
+		let ndc_y = 1.0 - (2.0 * y / height);
+		let aspect = width / height;
+		let tan_half_fov = (60.0_f32.to_radians() * 0.5).tan();
+
+		let (right, up, forward) = self.basis();
+		let dir = (forward + right * (ndc_x * aspect * tan_half_fov) + up * (ndc_y * tan_half_fov)).normalize();
+		Some((self.eye_position(), dir))
+	}
+}
+
+
+pub fn pick_entity_from_scene(scene: &RawScene, origin: Vec3<f32>, dir: Vec3<f32>) -> Option<usize> {
+	let mut best: Option<(usize, f32)> = None;
+
+	for (idx, entity) in scene.entities.iter().enumerate() {
+		let base_half = entity
+			.components
+			.iter()
+			.find_map(|c| match c {
+				RawComponent::Collider { shape, .. } => Some(match shape {
+					ColliderShape::Box { half_extents } => *half_extents,
+					ColliderShape::Sphere { radius } => [*radius, *radius, *radius],
+					ColliderShape::Capsule { height, radius } => [*radius, *height * 0.5 + *radius, *radius],
+				}),
+				_ => None,
+			})
+			.unwrap_or_else(|| {
+				if entity.components.iter().any(|c| matches!(c, RawComponent::Mesh { .. })) {
+					[0.75, 0.75, 0.75]
+				} else {
+					[0.45, 0.45, 0.45]
+				}
+			});
+
+		let scale = entity.transform.scale;
+		let hx = (base_half[0] * scale[0].abs()).max(0.2);
+		let hy = (base_half[1] * scale[1].abs()).max(0.2);
+		let hz = (base_half[2] * scale[2].abs()).max(0.2);
+		let center = entity.transform.translation;
+		let min = [center[0] - hx, center[1] - hy, center[2] - hz];
+		let max = [center[0] + hx, center[1] + hy, center[2] + hz];
+
+		if let Some(t) = ray_aabb_intersect([origin.x, origin.y, origin.z], [dir.x, dir.y, dir.z], min, max)
+			&& best.is_none_or(|(_, best_t)| t < best_t)
+		{
+			best = Some((idx, t));
+		}
+	}
+
+	best.map(|(idx, _)| idx)
+}
+
+
+fn ray_aabb_intersect(origin: [f32; 3], dir: [f32; 3], min: [f32; 3], max: [f32; 3]) -> Option<f32> {
+	let mut t_min = 0.0_f32;
+	let mut t_max = f32::INFINITY;
+
+	for axis in 0..3 {
+		if dir[axis].abs() < 1e-7 {
+			if origin[axis] < min[axis] || origin[axis] > max[axis] {
+				return None;
+			}
+		} else {
+			let inv_d = 1.0 / dir[axis];
+			let mut t0 = (min[axis] - origin[axis]) * inv_d;
+			let mut t1 = (max[axis] - origin[axis]) * inv_d;
+			if t0 > t1 {
+				std::mem::swap(&mut t0, &mut t1);
+			}
+			t_min = t_min.max(t0);
+			t_max = t_max.min(t1);
+			if t_max < t_min {
+				return None;
+			}
+		}
+	}
+
+	Some(t_min)
 }
 
 
@@ -353,9 +449,11 @@ impl EntityPreset {
 pub struct EditorState {
 	pub ids: Option<EditorIds>,
 	pub entry: SceneEntry,
+	pub project_config: ProjectConfig,
 	pub scene: RawScene,
 	pub selected_index: Option<usize>,
 	pub dirty: bool,
+	pub is_playing: bool,
 	pub viewport_size: (u32, u32),
 	pub camera: OrbitCameraState,
 	pub theme: Theme,
@@ -367,6 +465,13 @@ pub struct EditorState {
 }
 
 impl EditorState {
+	pub fn backend_summary(&self) -> String {
+		let rhi = mochi::core::resolve_rhi_info(self.project_config.rhi.as_deref());
+		let phi = mochi::core::resolve_phi_info(self.project_config.phi.as_deref());
+		let ahi = mochi::core::resolve_ahi_info(self.project_config.ahi.as_deref());
+		format!("RHI: {} • PHI: {} • AHI: {}", rhi.display_name, phi.display_name, ahi.display_name)
+	}
+
 	pub fn record_undo(&mut self, label: impl Into<String>) {
 		self.history.push_snapshot(&self.scene, self.selected_index, label);
 	}
@@ -465,8 +570,10 @@ mod tests {
 
 	#[test]
 	fn test_step_fly_moves_only_in_freelook() {
-		let mut cam = OrbitCameraState::default();
-		cam.key_w = true;
+		let mut cam = OrbitCameraState {
+			key_w: true,
+			..Default::default()
+		};
 		assert!(!cam.step_fly(0.016));
 
 		cam.drag_mode = CameraDragMode::Freelook;
@@ -476,5 +583,45 @@ mod tests {
 		let t1 = Vec3::new(cam.target[0], cam.target[1], cam.target[2]);
 		let moved = (t1 - t0).normalize();
 		assert!((moved.dot(&forward) - 1.0).abs() < 1e-4);
+	}
+
+	#[test]
+	fn test_screen_ray_picks_closest_entity() {
+		let cam = OrbitCameraState {
+			yaw_deg: 0.0,
+			pitch_deg: 0.0,
+			distance: 10.0,
+			target: [0.0, 0.0, 0.0],
+			..Default::default()
+		};
+		let scene = RawScene {
+			name: "PickTest".to_string(),
+			entities: vec![
+				RawEntity {
+					name: "Far".to_string(),
+					transform: RawTransform {
+						translation: [0.0, 0.0, -4.0],
+						..Default::default()
+					},
+					..Default::default()
+				},
+				RawEntity {
+					name: "Near".to_string(),
+					transform: RawTransform {
+						translation: [0.0, 0.0, 2.0],
+						..Default::default()
+					},
+					..Default::default()
+				},
+			],
+			..Default::default()
+		};
+
+		let (origin, dir) = cam.screen_ray(400.0, 300.0, 800.0, 600.0).unwrap();
+		assert_eq!(pick_entity_from_scene(&scene, origin, dir), Some(1));
+
+		// Clicking far corner misses all entities
+		let (origin_miss, dir_miss) = cam.screen_ray(5.0, 5.0, 800.0, 600.0).unwrap();
+		assert_eq!(pick_entity_from_scene(&scene, origin_miss, dir_miss), None);
 	}
 }

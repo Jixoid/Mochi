@@ -27,5 +27,5 @@ pub trait Device: AsAny + Send + Sync {
 
 pub trait DeviceBuilder: AsAny + Send + Sync {
 	fn name(&self) -> &'static str;
-	fn new(&self, app_name: &str, major: u16, minor: u16, patch: u16) -> AhiResult<Box<dyn Device>>;
+	fn build(&self, app_name: &str, major: u16, minor: u16, patch: u16) -> AhiResult<Box<dyn Device>>;
 }
