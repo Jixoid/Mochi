@@ -25,17 +25,14 @@ use crate::projects::{self, LaunchOptions, SceneEntry};
 pub(crate) enum WelcomeTab {
 	Projects,
 	NewProject,
-	Settings,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct WelcomeIds {
 	pub nav_projects: ObjectID,
 	pub nav_new_scene: ObjectID,
-	pub nav_settings: ObjectID,
 	pub page_projects: ObjectID,
 	pub page_new_scene: ObjectID,
-	pub page_settings: ObjectID,
 	pub scene_list: ObjectID,
 	pub create_status: ObjectID,
 }
@@ -96,30 +93,10 @@ pub fn mount_welcome(
 		.map_err(|e| format!("Failed to parse welcome.qdl: {e}"))?;
 
 	let ids = extract_welcome_ids(&qdl_scene)?;
-	populate_engine_info(tree, &qdl_scene);
 	state.lock().unwrap().ids = Some(ids);
 
 	reload_scene_lists(tree, &state, tasks);
 	Ok(())
-}
-
-
-fn populate_engine_info(tree: &mut UiTree, scene: &nimbus::qdl::QdlScene) {
-	let rhi = mochi::core::resolve_rhi_info(None);
-	let phi = mochi::core::resolve_phi_info(None);
-	let ahi = mochi::core::resolve_ahi_info(None);
-
-	for (node_name, text) in [
-		("info_rhi_backend", format!("RHI (Grafik): {}", rhi.label())),
-		("info_phi_backend", format!("PHI (Fizik): {}", phi.label())),
-		("info_ahi_backend", format!("AHI (Ses): {}", ahi.label())),
-	] {
-		if let Some(id) = scene.find(node_name)
-			&& let Some(widget) = tree.get_widget_mut::<Text>(id)
-		{
-			widget.text = text;
-		}
-	}
 }
 
 
@@ -133,10 +110,8 @@ pub(crate) fn extract_welcome_ids(scene: &nimbus::qdl::QdlScene) -> Result<Welco
 	Ok(WelcomeIds {
 		nav_projects: get("nav_projects")?,
 		nav_new_scene: get("nav_new_scene")?,
-		nav_settings: get("nav_settings")?,
 		page_projects: get("page_projects")?,
 		page_new_scene: get("page_new_scene")?,
-		page_settings: get("page_settings")?,
 		scene_list: get("scene_list")?,
 		create_status: get("create_status")?,
 	})
@@ -146,11 +121,7 @@ pub(crate) fn extract_welcome_ids(scene: &nimbus::qdl::QdlScene) -> Result<Welco
 pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) -> MethodTable {
 	let mut methods = MethodTable::new();
 
-	for (name, tab) in [
-		("NavProjects", WelcomeTab::Projects),
-		("NavNewScene", WelcomeTab::NewProject),
-		("NavSettings", WelcomeTab::Settings),
-	] {
+	for (name, tab) in [("NavProjects", WelcomeTab::Projects), ("NavNewScene", WelcomeTab::NewProject)] {
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
 		methods.register(name, move || {
@@ -273,31 +244,6 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 		});
 	}
 
-	{
-		let state = Arc::clone(&state);
-		methods.register("OnVsyncChanged", move |checked: bool| {
-			state.lock().unwrap().launch_options.lock().unwrap().vsync = checked;
-		});
-	}
-	{
-		let state = Arc::clone(&state);
-		methods.register("OnValidationChanged", move |checked: bool| {
-			state.lock().unwrap().launch_options.lock().unwrap().validation = checked;
-		});
-	}
-	{
-		let state = Arc::clone(&state);
-		methods.register("OnMuteChanged", move |checked: bool| {
-			state.lock().unwrap().launch_options.lock().unwrap().mute = checked;
-		});
-	}
-	{
-		let state = Arc::clone(&state);
-		methods.register("OnFgChanged", move |checked: bool| {
-			state.lock().unwrap().launch_options.lock().unwrap().frame_gen = checked;
-		});
-	}
-
 	methods
 }
 
@@ -306,7 +252,6 @@ pub(crate) fn switch_tab(tree: &mut UiTree, ids: WelcomeIds, active: WelcomeTab)
 	let tabs = [
 		(WelcomeTab::Projects, ids.nav_projects, ids.page_projects),
 		(WelcomeTab::NewProject, ids.nav_new_scene, ids.page_new_scene),
-		(WelcomeTab::Settings, ids.nav_settings, ids.page_settings),
 	];
 
 	for (tab, nav_id, page_id) in tabs {

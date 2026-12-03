@@ -63,13 +63,6 @@ root qstd::hbox {
         anchor: "top-fill"
         on_click: "NavNewScene"
       }
-
-      node qstd::button "nav_settings" {
-        text: "Ayarlar"
-        variant: "outlined"
-        anchor: "top-fill"
-        on_click: "NavSettings"
-      }
     }
 
     node qstd::spacer {
@@ -200,92 +193,6 @@ root qstd::hbox {
             anchor: "right"
             on_click: "CreateProject"
           }
-        }
-      }
-    }
-
-    // Page 3: Ayarlar
-    node qstd::vbox "page_settings" {
-      spacing: 14
-      anchor: "top-fill"
-      color: "color(transparent)"
-      visible: false
-
-      node qstd::text {
-        style: "section_title"
-        text: "Stüdyo ve Motor Ayarları"
-        color: "monet(OnSurface)"
-      }
-
-      node qstd::collapsible {
-        title: "Grafik ve Başlatma Seçenekleri"
-        expanded: true
-        spacing: 10
-        paddings: 14
-        corner_radius: 12
-        anchor: "top-fill"
-
-        node qstd::switch "opt_vsync" {
-          text: "VSync (Dikey Senkronizasyon)"
-          checked: true
-          on_changed: "OnVsyncChanged"
-        }
-
-        node qstd::switch "opt_validation" {
-          text: "Vulkan Validation Katmanları"
-          checked: false
-          on_changed: "OnValidationChanged"
-        }
-
-        node qstd::switch "opt_mute" {
-          text: "Sesi Kapat (--mute)"
-          checked: false
-          on_changed: "OnMuteChanged"
-        }
-
-        node qstd::switch "opt_fg" {
-          text: "FSR 3.1 Frame Generation (--fg)"
-          checked: false
-          on_changed: "OnFgChanged"
-        }
-      }
-
-      node qstd::collapsible {
-        title: "Motor ve Sistem Bilgisi"
-        expanded: true
-        spacing: 8
-        paddings: 14
-        corner_radius: 12
-        anchor: "top-fill"
-
-        node qstd::text "info_rhi_backend" {
-          style: "subtitle"
-          text: ""
-          color: "monet(OnSurfaceVariant)"
-        }
-
-        node qstd::text "info_phi_backend" {
-          style: "subtitle"
-          text: ""
-          color: "monet(OnSurfaceVariant)"
-        }
-
-        node qstd::text "info_ahi_backend" {
-          style: "subtitle"
-          text: ""
-          color: "monet(OnSurfaceVariant)"
-        }
-
-        node qstd::text {
-          style: "subtitle"
-          text: "Render Hattı: Clustered Forward • CSM • Frustum Culling • BC7/ASTC"
-          color: "monet(OnSurfaceVariant)"
-        }
-
-        node qstd::text {
-          style: "subtitle"
-          text: "Arayüz: Nimbus UI (QDL • Material 3 Monet)"
-          color: "monet(OnSurfaceVariant)"
         }
       }
     }
