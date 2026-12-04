@@ -18,18 +18,19 @@ root qstd::vbox {
   paddings: 0
   color: "monet(SurfaceContainerLowest)"
 
-  // Nimbus CustomTitle Bar (CSD) with MainMenu inside the Header
+  // Nimbus CustomTitle Bar with MainMenu inside the Header
   node qstd::titlebar "editor_titlebar" {
     title: "Mochi Studio"
     title_align: "center"
     height: 36
     padding_x: 8
     spacing: 8
-    show_divider: true
+    color: "monet(SurfaceContainerHighest)"
     anchor: "top-fill"
 
     node qstd::menubar "editor_menubar" {
       on_action: "OnMenuAction"
+      color: "monet(SurfaceContainerHighest)"
       items: [
         {
           text: "Sahne",

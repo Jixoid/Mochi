@@ -16,7 +16,7 @@ use mochi::core::ProjectConfig;
 use mochi::math::{Quat, Rad, Vec3};
 use mochi_files::mscene::{BodyType, ColliderShape};
 use mochi_files::mscene_raw::{RawComponent, RawEntity, RawScene, RawTransform};
-use nimbus::core::{ObjectID, UiTree};
+use nimbus::core::{ObjectID, UiTree, WindowHandle};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole, Theme};
 
@@ -462,6 +462,7 @@ pub struct EditorState {
 	pub history: HistoryStack,
 	pub add_component_choice: usize,
 	pub overlays: ViewportOverlayOptions,
+	pub settings_window: Option<WindowHandle>,
 }
 
 impl EditorState {

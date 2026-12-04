@@ -19,7 +19,7 @@ use std::time::Instant;
 use owo_colors::OwoColorize;
 
 
-const TOTAL_STEPS: usize = 6;
+const TOTAL_STEPS: usize = 8;
 
 pub fn main() -> ExitCode {
 	match self_test() {
@@ -53,6 +53,15 @@ fn self_test() -> Result<(), ()> {
 	run_step(5, "Android (arm64-v8a: mochi_studio, mochi_runtime)", check_android)?;
 
 	run_step(6, "Windows (x86_64-pc-windows-msvc: mochi_cli, mochi_studio, mochi_runtime)", check_windows)?;
+
+	run_step(7, "Cargo Deny (licenses & bans)", || {
+		cargo_cmd(&["deny", "check", "--hide-inclusion-graph"], &[])
+	})?;
+
+	run_step(8, "Cargo Audit (security advisories)", || {
+		cargo_cmd(&["audit"], &[])
+	})?;
+
 
 	let elapsed = total_start.elapsed().as_secs_f64();
 	println!(

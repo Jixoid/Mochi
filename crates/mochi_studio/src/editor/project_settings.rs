@@ -10,22 +10,24 @@
 */
 
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use mochi::core::{
 	BackendInfo, ProjectConfig, available_ahi_backends, available_phi_backends, available_rhi_backends, resolve_ahi_info, resolve_phi_info,
 	resolve_rhi_info,
 };
+#[cfg(not(target_os = "android"))]
+use nimbus::core::Window;
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};
-use nimbus::ui::{Button, ButtonVariant, ComboBox, Dialog, Edit, HBox, Spacer, Switch, Text, TitleAlign, TitleBar, Toast, ToastKind, VBox};
+#[cfg(not(target_os = "android"))]
+use nimbus::ui::{TitleAlign, TitleBar};
+use nimbus::ui::{Button, ButtonVariant, ComboBox, Dialog, Edit, HBox, Spacer, Switch, Text, Toast, ToastKind, VBox};
 
-#[cfg(target_os = "android")]
 use super::console::push_console_log;
 use super::state::EditorState;
-#[cfg(target_os = "android")]
 use super::viewport::update_header_and_status;
 
 
@@ -63,113 +65,166 @@ pub fn load_project_config(project_dir: &Path) -> ProjectConfig {
 }
 
 
-/// Mounts the standalone Project Settings window UI (with Nimbus CustomTitle bar).
-pub fn mount_project_settings_window(tree: &mut UiTree, project_dir: PathBuf, tasks: &TaskQueue) {
-	let initial_cfg = load_project_config(&project_dir);
-	let draft = Arc::new(Mutex::new(initial_cfg.clone()));
+/// Opens Project Settings as a second native `Window` inside the same Nimbus `Application`.
+#[cfg(not(target_os = "android"))]
+pub fn open_project_settings_window(app_tasks: &TaskQueue, editor_tasks: &TaskQueue, state: &Arc<Mutex<EditorState>>) {
+	let state_open = Arc::clone(state);
+	let editor_tasks = editor_tasks.clone();
 
-	let root_id = tree.insert_root(
-		VBox::builder()
-			.spacing(0.0)
-			.paddings(0.0)
-			.color(DColor::from(MonetRole::SurfaceContainerLowest))
-			.build(),
-	);
+	app_tasks.push_app(move |app| {
+		// Prevent opening duplicate Project Settings windows
+		{
+			let guard = state_open.lock().unwrap();
+			if let Some(existing) = guard.settings_window
+				&& app.window(existing).is_some()
+			{
+				return;
+			}
+		}
 
-	let tb_id = tree.insert_child(
-		root_id,
-		TitleBar::builder()
-			.title(format!("Proje Ayarları — {}", initial_cfg.name))
-			.title_align(TitleAlign::Left)
-			.height(36.0)
-			.show_minimize(false)
-			.show_maximize(false)
-			.show_close(true)
-			.build(),
-	);
-	tree.set_anchor(tb_id, Some(Anchor::TopFill));
+		let (initial_cfg, project_dir) = {
+			let guard = state_open.lock().unwrap();
+			(guard.project_config.clone(), guard.entry.project_dir.clone())
+		};
 
-	let content_id = tree.insert_child(
-		root_id,
-		VBox::builder()
-			.spacing(12.0)
-			.paddings(18.0)
-			.color(Color::TRANSPARENT)
-			.scrollable(true)
-			.build(),
-	);
-	tree.set_anchor(content_id, Some(Anchor::Fill));
-
-	build_project_settings_form(tree, content_id, &initial_cfg, Arc::clone(&draft));
-
-	// Footer actions
-	let footer = tree.insert_child(
-		root_id,
-		HBox::builder()
-			.spacing(8.0)
-			.paddings(12.0)
-			.color(DColor::from(MonetRole::SurfaceContainerLow))
-			.build(),
-	);
-	tree.set_anchor(footer, Some(Anchor::BottomFill));
-
-	let path_label = tree.insert_child(
-		footer,
-		Text::builder()
-			.text(project_dir.join("mochi.ron").to_string_lossy().replace('\\', "/"))
-			.font_size(11.5)
-			.color(DColor::from(MonetRole::OnSurfaceVariant))
-			.build(),
-	);
-	tree.set_anchor(path_label, Some(Anchor::Fill));
-
-	{
-		let tasks = tasks.clone();
-		tree.insert_child(
-			footer,
-			Button::builder()
-				.text("İptal")
-				.variant(ButtonVariant::Outlined)
-				.on_click(move || {
-					tasks.push_window(|win| win.close());
-				})
+		let handle = app.create_window(
+			Window::builder(format!("Proje Ayarları — {}", initial_cfg.name), 600, 560)
+				.frameless()
+				.resizable(false)
 				.build(),
 		);
-	}
+		state_open.lock().unwrap().settings_window = Some(handle);
 
-	{
-		let draft = Arc::clone(&draft);
-		let tasks = tasks.clone();
-		tree.insert_child(
-			footer,
-			Button::builder()
-				.text("Kaydet")
-				.variant(ButtonVariant::Filled)
-				.on_click(move || {
-					let cfg = normalize_config(draft.lock().unwrap().clone());
-					let cfg_path = project_dir.join("mochi.ron");
-					let cfg_path_str = cfg_path.to_string_lossy().to_string();
-					match cfg.save_to_file(&cfg_path_str) {
-						Ok(()) => {
-							tasks.push_window(|win| win.close());
-						}
-						Err(err) => {
-							tasks.push_tree(move |tree| {
-								Toast::builder()
-									.title("Kaydetme Hatası")
-									.message(err)
-									.kind(ToastKind::Error)
-									.show(tree);
-							});
-						}
-					}
-				})
+		let Some(win) = app.window_mut(handle) else {
+			return;
+		};
+		let settings_tasks = win.task_queue();
+		let tree = win.tree_mut();
+		let draft = Arc::new(Mutex::new(initial_cfg.clone()));
+
+		let root_id = tree.insert_root(
+			VBox::builder()
+				.spacing(0.0)
+				.paddings(0.0)
+				.color(DColor::from(MonetRole::SurfaceContainerLow))
 				.build(),
 		);
-	}
 
-	tree.needs_layout = true;
-	tree.needs_redraw = true;
+		let tb_id = tree.insert_child(
+			root_id,
+			TitleBar::builder()
+				.title(format!("Proje Ayarları — {}", initial_cfg.name))
+				.title_align(TitleAlign::Left)
+				.background(MonetRole::SurfaceContainerHighest)
+				.height(36.0)
+				.show_maximize(false)
+				.show_close(true)
+				.build(),
+		);
+		tree.set_anchor(tb_id, Some(Anchor::TopFill));
+
+		let content_id = tree.insert_child(
+			root_id,
+			VBox::builder()
+				.spacing(12.0)
+				.paddings(18.0)
+				.color(Color::TRANSPARENT)
+				.scrollable(true)
+				.build(),
+		);
+		tree.set_anchor(content_id, Some(Anchor::Fill));
+
+		build_project_settings_form(tree, content_id, &initial_cfg, Arc::clone(&draft));
+
+		// Footer actions
+		let footer = tree.insert_child(
+			root_id,
+			HBox::builder()
+				.spacing(8.0)
+				.paddings(12.0)
+				.color(DColor::from(MonetRole::SurfaceContainerLow))
+				.build(),
+		);
+		tree.set_anchor(footer, Some(Anchor::BottomFill));
+
+		let path_label = tree.insert_child(
+			footer,
+			Text::builder()
+				.text(project_dir.join("mochi.ron").to_string_lossy().replace('\\', "/"))
+				.font_size(11.5)
+				.color(DColor::from(MonetRole::OnSurfaceVariant))
+				.build(),
+		);
+		tree.set_anchor(path_label, Some(Anchor::Fill));
+
+		{
+			let settings_tasks = settings_tasks.clone();
+			let state_cancel = Arc::clone(&state_open);
+			tree.insert_child(
+				footer,
+				Button::builder()
+					.text("İptal")
+					.variant(ButtonVariant::Outlined)
+					.on_click(move || {
+						state_cancel.lock().unwrap().settings_window = None;
+						settings_tasks.push_window(|win| win.close());
+					})
+					.build(),
+			);
+		}
+
+		{
+			let draft = Arc::clone(&draft);
+			let settings_tasks = settings_tasks.clone();
+			let editor_tasks = editor_tasks.clone();
+			let state_save = Arc::clone(&state_open);
+			tree.insert_child(
+				footer,
+				Button::builder()
+					.text("Kaydet")
+					.variant(ButtonVariant::Filled)
+					.on_click(move || {
+						let cfg = normalize_config(draft.lock().unwrap().clone());
+						let cfg_path = project_dir.join("mochi.ron");
+						let cfg_path_str = cfg_path.to_string_lossy().to_string();
+						match cfg.save_to_file(&cfg_path_str) {
+							Ok(()) => {
+								let summary = {
+									let mut guard = state_save.lock().unwrap();
+									guard.project_config = cfg;
+									guard.settings_window = None;
+									guard.backend_summary()
+								};
+								let state_ui = Arc::clone(&state_save);
+								editor_tasks.push_tree(move |tree| {
+									update_header_and_status(tree, &state_ui, Some(format!("Proje ayarları kaydedildi ({summary})")));
+									push_console_log(tree, &state_ui, "INFO", &format!("mochi.ron kaydedildi • {summary}"));
+									Toast::builder()
+										.title("Proje Ayarları Kaydedildi")
+										.message(summary)
+										.kind(ToastKind::Success)
+										.show(tree);
+								});
+								settings_tasks.push_window(|win| win.close());
+							}
+							Err(err) => {
+								settings_tasks.push_tree(move |tree| {
+									Toast::builder()
+										.title("Kaydetme Hatası")
+										.message(err)
+										.kind(ToastKind::Error)
+										.show(tree);
+								});
+							}
+						}
+					})
+					.build(),
+			);
+		}
+
+		tree.needs_layout = true;
+		tree.needs_redraw = true;
+	});
 }
 
 

@@ -63,31 +63,14 @@ fn default_studio_theme() -> Theme {
 }
 
 
-pub enum StudioLaunchMode {
-	Hub,
-	Editor(PathBuf),
-	ProjectSettings(PathBuf),
-}
-
-
 pub fn run(initial_scene: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
-	let mode = match initial_scene {
-		Some(scene_path) => StudioLaunchMode::Editor(scene_path),
-		None => StudioLaunchMode::Hub,
-	};
-	run_mode(mode)
-}
-
-
-pub fn run_mode(mode: StudioLaunchMode) -> Result<(), Box<dyn std::error::Error>> {
 	nimbus::except::start();
 	register_studio_widgets();
 	let theme = default_studio_theme();
 
-	match mode {
-		StudioLaunchMode::Editor(scene_path) => run_editor_window(scene_path, theme),
-		StudioLaunchMode::ProjectSettings(project_dir) => run_project_settings_window(project_dir, theme),
-		StudioLaunchMode::Hub => run_welcome_window(theme),
+	match initial_scene {
+		Some(scene_path) => run_editor_window(scene_path, theme),
+		None => run_welcome_window(theme),
 	}
 }
 
@@ -258,22 +241,10 @@ fn run_editor_window(scene_path: PathBuf, theme: Theme) -> Result<(), Box<dyn st
 	);
 
 	app.set_on_pre_render(move |device, cmd_manager, window| {
-		vp_bridge.poll(device, cmd_manager, window);
+		if window.handle() == window_handle {
+			vp_bridge.poll(device, cmd_manager, window);
+		}
 	});
-
-	app.run().map_err(|e| format!("Application error: {e}"))?;
-	Ok(())
-}
-
-
-fn run_project_settings_window(project_dir: PathBuf, theme: Theme) -> Result<(), Box<dyn std::error::Error>> {
-	let mut app = Application::new(theme);
-
-	let window_handle = app.create_window(Window::builder("Proje Ayarları", 600, 560).frameless().build());
-	let main_window = app.window_mut(window_handle).ok_or("Failed to get project settings window")?;
-	let tasks = main_window.task_queue();
-
-	editor::project_settings::mount_project_settings_window(main_window.tree_mut(), project_dir, &tasks);
 
 	app.run().map_err(|e| format!("Application error: {e}"))?;
 	Ok(())

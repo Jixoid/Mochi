@@ -296,17 +296,6 @@ pub fn launch_hub() {
 }
 
 
-#[cfg(not(target_os = "android"))]
-pub fn launch_project_settings(project_dir: &Path) -> Result<std::process::Child, String> {
-	let exe = std::env::current_exe().map_err(|e| format!("Çalıştırılabilir dosya bulunamadı: {e}"))?;
-	Command::new(exe)
-		.arg("--project-settings")
-		.arg(project_dir)
-		.spawn()
-		.map_err(|e| format!("Proje Ayarları penceresi başlatılamadı: {e}"))
-}
-
-
 pub fn init_project(
 	base_dir: &Path,
 	target_path: &str,

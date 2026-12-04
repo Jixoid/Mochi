@@ -9,7 +9,7 @@ name = "mochi_studio"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "7c3e8c200354c03c222a1ede8ea954ca529851cf" }
+nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "de6aa5dd0b9b47772aa57ec33e9f023dbe58a71f" }
 ron = "0.8"
 mochi = { path = "../.." }
 mochi_cli = { path = "../mochi_cli", default-features = false }

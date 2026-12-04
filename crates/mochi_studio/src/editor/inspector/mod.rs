@@ -91,7 +91,13 @@ impl AddableComponent {
 	fn needs_viewport_reload(self) -> bool {
 		matches!(
 			self,
-			Self::MeshRenderer | Self::DirectionalLight | Self::PointLight | Self::SpotLight
+			Self::MeshRenderer
+				| Self::DirectionalLight
+				| Self::PointLight
+				| Self::SpotLight
+				| Self::RigidBody
+				| Self::Collider
+				| Self::SpringJoint
 		)
 	}
 

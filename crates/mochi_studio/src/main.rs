@@ -12,28 +12,22 @@
 
 use std::path::PathBuf;
 
-use mochi_studio::StudioLaunchMode;
-
 
 fn main() {
 	let mut args = std::env::args().skip(1);
-	let mut mode = StudioLaunchMode::Hub;
+	let mut initial_scene: Option<PathBuf> = None;
 
 	while let Some(arg) = args.next() {
 		if arg == "--scene" || arg == "-s" {
 			if let Some(p) = args.next() {
-				mode = StudioLaunchMode::Editor(PathBuf::from(p));
+				initial_scene = Some(PathBuf::from(p));
 			}
-		} else if arg == "--project-settings" {
-			if let Some(p) = args.next() {
-				mode = StudioLaunchMode::ProjectSettings(PathBuf::from(p));
-			}
-		} else if !arg.starts_with('-') && matches!(mode, StudioLaunchMode::Hub) {
-			mode = StudioLaunchMode::Editor(PathBuf::from(arg));
+		} else if !arg.starts_with('-') && initial_scene.is_none() {
+			initial_scene = Some(PathBuf::from(arg));
 		}
 	}
 
-	if let Err(err) = mochi_studio::run_mode(mode) {
+	if let Err(err) = mochi_studio::run(initial_scene) {
 		eprintln!("[Mochi Studio] Fatal error: {err}");
 		std::process::exit(1);
 	}

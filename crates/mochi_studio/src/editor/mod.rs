@@ -41,6 +41,8 @@ use hierarchy::rebuild_hierarchy;
 use inspector::rebuild_inspector;
 #[cfg(target_os = "android")]
 use project_settings::open_project_settings_dialog;
+#[cfg(not(target_os = "android"))]
+use project_settings::open_project_settings_window;
 use project_settings::{load_project_config, open_about_dialog};
 use state::{
 	CameraDragMode, EditorIds, EditorState, EntityPreset, HistoryStack, OrbitCameraState, entity_display_name, pick_entity_from_scene,
@@ -95,6 +97,7 @@ pub fn open_editor(
 		history: HistoryStack::default(),
 		add_component_choice: 0,
 		overlays: ViewportOverlayOptions::default(),
+		settings_window: None,
 	}));
 
 	let methods = build_editor_methods(Arc::clone(&state), tasks.clone(), app_tasks, on_back);
@@ -268,6 +271,9 @@ fn build_editor_methods(
 				let mut guard = state.lock().unwrap();
 				guard.is_playing = !guard.is_playing;
 				let playing = guard.is_playing;
+				if playing {
+					guard.reload_viewport_scene();
+				}
 				guard.vp_ctrl.set_playing(playing);
 				(playing, guard.ids)
 			};
@@ -487,36 +493,7 @@ fn build_editor_methods(
 			"ProjectSettings" => {
 				#[cfg(not(target_os = "android"))]
 				{
-					let project_dir = state.lock().unwrap().entry.project_dir.clone();
-					let state_inner = Arc::clone(&state);
-					let tasks_inner = tasks.clone();
-					match projects::launch_project_settings(&project_dir) {
-						Ok(mut child) => {
-							std::thread::spawn(move || {
-								let _ = child.wait();
-								let reloaded = load_project_config(&project_dir);
-								let summary = {
-									let mut guard = state_inner.lock().unwrap();
-									guard.project_config = reloaded;
-									guard.backend_summary()
-								};
-								tasks_inner.push_tree(move |tree| {
-									update_header_and_status(tree, &state_inner, Some(format!("Proje ayarları güncellendi ({summary})")));
-									push_console_log(tree, &state_inner, "INFO", &format!("mochi.ron yenilendi • {summary}"));
-								});
-							});
-						}
-						Err(err) => {
-							tasks.push_tree(move |tree| {
-								push_console_log(tree, &state_inner, "ERR", &err);
-								Toast::builder()
-									.title("Proje Ayarları Açılamadı")
-									.message(err)
-									.kind(ToastKind::Error)
-									.show(tree);
-							});
-						}
-					}
+					open_project_settings_window(&app_tasks, &tasks, &state);
 				}
 				#[cfg(target_os = "android")]
 				{
@@ -1099,6 +1076,7 @@ mod tests {
 			history: HistoryStack::default(),
 			add_component_choice: 0,
 			overlays: ViewportOverlayOptions::default(),
+			settings_window: None,
 		}));
 		let methods = build_editor_methods(state, tasks, app_tasks, Arc::new(|| {}));
 		let scene = nimbus::qdl::load_into_tree_with_registry(include_str!("../../design/editor.qdl"), &mut tree, &theme, &methods, &registry)
