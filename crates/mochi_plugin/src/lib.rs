@@ -31,7 +31,7 @@ pub enum Error {
 	DuplicatePluginId,
 }
 
-static HOOK_REGISTRY: Mutex<Vec<(HookThing, usize)>> = Mutex::new(Vec::new());
+static HOOK_REGISTRY: Mutex<Vec<(u32, HookThing, usize)>> = Mutex::new(Vec::new());
 
 pub struct PluginSystem {
 	libraries: HashMap<String, Arc<Library>>,
@@ -49,9 +49,15 @@ impl PluginSystem {
 		}
 	}
 
-	pub extern "C" fn do_hook(thing: HookThing, hook: unsafe extern "C" fn()) {
+	pub extern "C" fn do_hook(plg_id: u32, thing: HookThing, hook: unsafe extern "C" fn()) {
 		if let Ok(mut hooks) = HOOK_REGISTRY.lock() {
-			hooks.push((thing, hook as usize));
+			hooks.push((plg_id, thing, hook as usize));
+		}
+	}
+
+	pub fn remove_plugin_hooks(plg_id: u32) {
+		if let Ok(mut hooks) = HOOK_REGISTRY.lock() {
+			hooks.retain(|(id, _, _)| *id != plg_id);
 		}
 	}
 
@@ -59,8 +65,8 @@ impl PluginSystem {
 		let fns: Vec<unsafe extern "C" fn()> = match HOOK_REGISTRY.lock() {
 			Ok(hooks) => hooks
 				.iter()
-				.filter(|(t, _)| *t == thing)
-				.map(|(_, ptr)| unsafe { std::mem::transmute::<usize, unsafe extern "C" fn()>(*ptr) })
+				.filter(|(_, t, _)| *t == thing)
+				.map(|(_, _, ptr)| unsafe { std::mem::transmute::<usize, unsafe extern "C" fn()>(*ptr) })
 				.collect(),
 			Err(_) => Vec::new(),
 		};
@@ -152,6 +158,10 @@ impl PluginSystem {
 				};
 
 				unsafe { (plg.on_unload)(&pctx) }
+
+				// Remove all hooks owned by this plugin before the shared library can be unloaded
+				// to prevent dangling function pointers / use-after-free on subsequent invoke_hooks().
+				Self::remove_plugin_hooks(idx);
 
 				if Arc::strong_count(&lib) <= 2 {
 					let fkey = self

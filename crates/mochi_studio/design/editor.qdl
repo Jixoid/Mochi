@@ -46,9 +46,10 @@ root qstd::vbox {
         {
           text: "Proje",
           items: [
-            { text: "Proje Ayarları...", action: "ProjectSettings" },
+            { text: "Proje Ayarları", action: "ProjectSettings" },
             "-",
-            { text: "Android APK Dışa Aktar...", action: "ExportAndroid" }
+            { text: "Export Merkezi", action: "OpenExportCenter" },
+            { text: "Android APK Dışa Aktar", action: "ExportAndroid" }
           ]
         },
         {
@@ -180,10 +181,11 @@ root qstd::vbox {
     splitter_size: 6
     tab_bar_height: 28
     on_pane_closed: "OnDockPaneClosed"
+    on_pane_activated: "OnDockPaneActivated"
 
-    // Center: 3D Viewport
-    node dock::pane {
-      title: "3B Viewport"
+    // Center: Active Scene Dock Pane (additional scenes open as sibling DockPanes here)
+    node dock::pane "initial_scene_pane" {
+      title: "Sahne"
       slot: "center"
       closable: false
       paddings: 0
@@ -267,20 +269,6 @@ root qstd::vbox {
       }
     }
 
-    // Bottom: Asset Browser
-    node dock::pane {
-      title: "İçerik Tarayıcı"
-      slot: "bottom"
-      paddings: 8
-
-      node qstd::vbox "asset_browser_list" {
-        anchor: "fill"
-        spacing: 4
-        color: "color(transparent)"
-        scrollable: true
-      }
-    }
-
     // Bottom: Console
     node dock::pane {
       title: "Konsol"
@@ -295,8 +283,22 @@ root qstd::vbox {
       }
     }
 
-    // Left: Scene Hierarchy (qstd::treeview)
+    // Bottom: Profiler (CPU / GPU / VRAM)
     node dock::pane {
+      title: "Profiler"
+      slot: "bottom"
+      paddings: 8
+
+      node qstd::vbox "profiler_panel" {
+        anchor: "fill"
+        spacing: 4
+        color: "color(transparent)"
+        scrollable: true
+      }
+    }
+
+    // Left-Top: Scene Hierarchy (dedicated dock pane)
+    node dock::pane "hierarchy_pane" {
       title: "Hiyerarşi"
       slot: "left"
       closable: false
@@ -328,8 +330,48 @@ root qstd::vbox {
         node qstd::treeview "hierarchy_tree" {
           anchor: "fill"
           draggable: true
-          row_height: 26
+          row_height: 24
           on_selected: "OnHierarchySelected"
+        }
+      }
+    }
+
+    // Left-Bottom: Godot-style VFS FileSystem TreeView (separate dock pane)
+    node dock::pane "vfs_pane" {
+      title: "Dosya Sistemi"
+      slot: "left"
+      closable: false
+      paddings: 8
+
+      node qstd::vbox {
+        anchor: "fill"
+        spacing: 6
+        color: "color(transparent)"
+
+        node qstd::hbox {
+          spacing: 6
+          anchor: "top-fill"
+          color: "color(transparent)"
+
+          node qstd::edit "vfs_search" {
+            title: "VFS dosya ara..."
+            anchor: "fill"
+            on_changed: "OnVfsSearch"
+          }
+
+          node qstd::button {
+            text: "Klasör"
+            variant: "outlined"
+            on_click: "OnVfsReveal"
+          }
+        }
+
+        node qstd::treeview "vfs_tree" {
+          anchor: "fill"
+          draggable: true
+          drag_kind: "mochi/asset"
+          row_height: 24
+          on_selected: "OnVfsSelected"
         }
       }
     }

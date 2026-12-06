@@ -10,21 +10,47 @@
 */
 
 
+pub use mochi_nimbus as ui_kit;
+
 pub mod editor;
 pub mod hub;
 pub mod projects;
 pub mod scene_overlays;
+pub mod storage;
 pub mod viewport_renderer;
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
-use nimbus::core::{Application, WidgetRegistry, Window};
+use nimbus::core::{Application, WidgetRegistry, Window, WindowBuilder, WindowIcon};
 use nimbus::math::Color;
 use nimbus::theme::{ElevationTokens, Monet, RadiusTokens, StrokeTokens, Theme};
 
 use crate::projects::{LaunchOptions, SceneEntry};
 use crate::viewport_renderer::StudioViewportBridge;
+
+pub const STUDIO_APP_ID: &str = "org.qaos.mochi.studio";
+
+const STUDIO_ICON_PNG: &[u8] = include_bytes!("../../../icon/output/linux/hicolor/256x256/apps/mochi.png");
+
+pub fn studio_window_icon() -> Option<WindowIcon> {
+	static ICON: OnceLock<Option<WindowIcon>> = OnceLock::new();
+	ICON.get_or_init(|| {
+		let img = image::load_from_memory_with_format(STUDIO_ICON_PNG, image::ImageFormat::Png).ok()?;
+		let rgba = img.to_rgba8();
+		let (w, h) = rgba.dimensions();
+		WindowIcon::from_rgba(rgba.into_raw(), w, h).ok()
+	})
+	.clone()
+}
+
+pub fn studio_window_builder(title: impl Into<String>, width: u32, height: u32) -> WindowBuilder {
+	let mut builder = Window::builder(title, width, height).app_id(STUDIO_APP_ID);
+	if let Some(icon) = studio_window_icon() {
+		builder = builder.icon(icon);
+	}
+	builder
+}
 
 
 fn register_studio_widgets() {
@@ -122,7 +148,7 @@ pub fn run_android(android_app: winit::platform::android::activity::AndroidApp) 
 	let theme = app.theme;
 	let app_tasks = app.task_queue();
 
-	let window_handle = app.create_window(Window::new("Mochi Studio", 960, 620));
+	let window_handle = app.create_window(studio_window_builder("Mochi Studio", 960, 620).build());
 	let main_window = app.window_mut(window_handle).ok_or("Failed to get Android Studio window")?;
 
 	let tasks = main_window.task_queue();
@@ -194,7 +220,7 @@ fn run_welcome_window(theme: Theme) -> Result<(), Box<dyn std::error::Error>> {
 	let mut app = Application::new(theme);
 	let theme = app.theme;
 
-	let window_handle = app.create_window(Window::new("Mochi Studio — Hub", 960, 620));
+	let window_handle = app.create_window(studio_window_builder("Mochi Studio — Hub", 960, 620).build());
 	let main_window = app.window_mut(window_handle).ok_or("Failed to get welcome window")?;
 
 	let tasks = main_window.task_queue();
@@ -222,7 +248,7 @@ fn run_editor_window(scene_path: PathBuf, theme: Theme) -> Result<(), Box<dyn st
 	let theme = app.theme;
 	let app_tasks = app.task_queue();
 
-	let window_handle = app.create_window(Window::builder(window_title, 1360, 820).frameless().build());
+	let window_handle = app.create_window(studio_window_builder(window_title, 1360, 820).frameless().build());
 	let main_window = app.window_mut(window_handle).ok_or("Failed to get editor window")?;
 
 	let tasks = main_window.task_queue();

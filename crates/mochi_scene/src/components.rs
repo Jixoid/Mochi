@@ -57,6 +57,49 @@ impl TransformComponent {
 	}
 }
 
+/// World-space transform computed from the entity's local [`TransformComponent`]
+/// and its ancestor hierarchy via [`crate::Scene::propagate_transforms`].
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct GlobalTransformComponent(pub Mat4x4<f32>);
+
+impl Default for GlobalTransformComponent {
+	fn default() -> Self {
+		Self(Mat4x4::IDENTITY)
+	}
+}
+
+impl GlobalTransformComponent {
+	pub fn from_transform(t: &Transform<f32>) -> Self {
+		Self(t.to_mat4())
+	}
+
+	pub fn matrix(&self) -> Mat4x4<f32> {
+		self.0
+	}
+
+	pub fn to_array(&self) -> [f32; 16] {
+		self.0.to_array()
+	}
+
+	pub fn translation(&self) -> Vec3<f32> {
+		Vec3::new(self.0.rows[0].w, self.0.rows[1].w, self.0.rows[2].w)
+	}
+}
+
+/// Links an entity to its parent in the scene hierarchy.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Parent(pub hecs::Entity);
+
+/// Ordered list of child entities owned by a parent in the scene hierarchy.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Children(pub Vec<hecs::Entity>);
+
+impl Children {
+	pub fn as_slice(&self) -> &[hecs::Entity] {
+		&self.0
+	}
+}
+
 #[derive(Copy, Clone, Debug)]
 pub struct CameraComponent {
 	pub fov_deg: f32,

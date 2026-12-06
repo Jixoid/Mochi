@@ -31,7 +31,7 @@ bitflags! {
 #[repr(C)]
 pub struct PluginContext {
 	pub plg_id: u32,
-	pub hook: unsafe extern "C" fn(thing: HookThing, hook: unsafe extern "C" fn()),
+	pub hook: unsafe extern "C" fn(plg_id: u32, thing: HookThing, hook: unsafe extern "C" fn()),
 }
 
 pub const MOCHI_PLUGIN_GET: &str = "MochiPluginGet";

@@ -13,8 +13,178 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use mochi::except::{mochi_error, mochi_log};
+use serde::{Deserialize, Serialize};
+
+
+pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentProjectEntry {
+	pub name: String,
+	/// Filesystem path on desktop or SAF `content://` URI on Android.
+	pub path_or_uri: String,
+	pub last_opened_unix: u64,
+	pub engine_version: String,
+	#[serde(default)]
+	pub pinned: bool,
+	#[serde(default)]
+	pub thumbnail_path: Option<String>,
+}
+
+impl RecentProjectEntry {
+	pub fn is_saf_uri(&self) -> bool {
+		self.path_or_uri.starts_with("content://")
+	}
+
+	pub fn is_missing(&self) -> bool {
+		if self.is_saf_uri() {
+			return false;
+		}
+		let dir = Path::new(&self.path_or_uri);
+		!dir.is_dir() || !dir.join("mochi.ron").is_file()
+	}
+
+	pub fn primary_scene(&self) -> Option<SceneEntry> {
+		if self.is_saf_uri() {
+			return None;
+		}
+		let dir = Path::new(&self.path_or_uri);
+		let mut scenes = Vec::new();
+		collect_project_scenes(dir, dir, &mut scenes);
+		scenes.into_iter().next()
+	}
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct RecentProjectsRegistry {
+	pub projects: Vec<RecentProjectEntry>,
+}
+
+impl RecentProjectsRegistry {
+	pub fn default_file_path(fallback_dir: &Path) -> PathBuf {
+		if let Some(cfg_dir) = std::env::var_os("XDG_CONFIG_HOME")
+			.map(PathBuf::from)
+			.or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
+			.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+		{
+			return cfg_dir.join("mochi_studio").join("recent_projects.ron");
+		}
+		fallback_dir.join("recent_projects.ron")
+	}
+
+	pub fn load(path: &Path) -> Self {
+		let Ok(txt) = fs::read_to_string(path) else {
+			return Self::default();
+		};
+		ron::from_str(&txt).unwrap_or_default()
+	}
+
+	pub fn save(&self, path: &Path) -> Result<(), String> {
+		if let Some(parent) = path.parent() {
+			fs::create_dir_all(parent).map_err(|e| format!("Kayıt dizini oluşturulamadı: {e}"))?;
+		}
+		let txt = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
+			.map_err(|e| format!("recent_projects.ron serileştirme hatası: {e}"))?;
+		fs::write(path, txt).map_err(|e| format!("recent_projects.ron yazılamadı: {e}"))
+	}
+
+	pub fn add_or_touch(&mut self, project_dir: &Path) -> Result<(), String> {
+		let canon = fs::canonicalize(project_dir).unwrap_or_else(|_| project_dir.to_path_buf());
+		let path_str = canon.to_string_lossy().to_string();
+		let name = read_project_name(&canon.join("mochi.ron")).unwrap_or_else(|| {
+			canon
+				.file_name()
+				.and_then(|s| s.to_str())
+				.map(humanize_name)
+				.unwrap_or_else(|| "Mochi Projesi".to_string())
+		});
+		let now = SystemTime::now()
+			.duration_since(UNIX_EPOCH)
+			.map(|d| d.as_secs())
+			.unwrap_or(0);
+
+		if let Some(existing) = self.projects.iter_mut().find(|p| p.path_or_uri == path_str) {
+			existing.name = name;
+			existing.last_opened_unix = now;
+			existing.engine_version = ENGINE_VERSION.to_string();
+		} else {
+			self.projects.push(RecentProjectEntry {
+				name,
+				path_or_uri: path_str,
+				last_opened_unix: now,
+				engine_version: ENGINE_VERSION.to_string(),
+				pinned: false,
+				thumbnail_path: None,
+			});
+		}
+		self.sort();
+		Ok(())
+	}
+
+	pub fn toggle_pin(&mut self, path_or_uri: &str) -> bool {
+		if let Some(entry) = self.projects.iter_mut().find(|p| p.path_or_uri == path_or_uri) {
+			entry.pinned = !entry.pinned;
+			let pinned = entry.pinned;
+			self.sort();
+			return pinned;
+		}
+		false
+	}
+
+	pub fn remove(&mut self, path_or_uri: &str) -> bool {
+		let before = self.projects.len();
+		self.projects.retain(|p| p.path_or_uri != path_or_uri);
+		self.projects.len() != before
+	}
+
+	pub fn relink(&mut self, old_path: &str, new_dir: &Path) -> Result<(), String> {
+		if !new_dir.is_dir() || !new_dir.join("mochi.ron").is_file() {
+			return Err("Seçilen dizinde geçerli bir mochi.ron bulunamadı.".to_string());
+		}
+		let canon = fs::canonicalize(new_dir).unwrap_or_else(|_| new_dir.to_path_buf());
+		let new_str = canon.to_string_lossy().to_string();
+		if let Some(entry) = self.projects.iter_mut().find(|p| p.path_or_uri == old_path) {
+			entry.path_or_uri = new_str;
+			if let Some(name) = read_project_name(&canon.join("mochi.ron")) {
+				entry.name = name;
+			}
+			self.sort();
+			return Ok(());
+		}
+		Err("Yeniden bağlanacak proje kaydı bulunamadı.".to_string())
+	}
+
+	pub fn sort(&mut self) {
+		self.projects.sort_by(|a, b| {
+			b.pinned
+				.cmp(&a.pinned)
+				.then_with(|| b.last_opened_unix.cmp(&a.last_opened_unix))
+				.then_with(|| a.name.cmp(&b.name))
+		});
+	}
+
+	pub fn filtered(&self, query: &str) -> Vec<&RecentProjectEntry> {
+		let needle = query.trim().to_lowercase();
+		self.projects
+			.iter()
+			.filter(|p| {
+				needle.is_empty()
+					|| p.name.to_lowercase().contains(&needle)
+					|| p.path_or_uri.to_lowercase().contains(&needle)
+			})
+			.collect()
+	}
+}
+
+pub fn pick_existing_project_folder() -> Option<PathBuf> {
+	nimbus::platform::dialog::FileDialog::new()
+		.title("Mochi Projesi Seç")
+		.pick_folder()
+		.and_then(|picked| picked.path().map(Path::to_path_buf))
+}
 
 
 #[derive(Clone, Debug)]
@@ -334,10 +504,67 @@ pub fn create_project(base_dir: &Path, target_path: &str, name: &str, desc: &str
 	Ok(format!("Proje oluşturuldu: {}", created_path.display()))
 }
 
+pub fn create_and_register_project(
+	base_dir: &Path,
+	registry_path: &Path,
+	target_path: &str,
+	name: &str,
+	desc: &str,
+	no_git: bool,
+) -> Result<String, String> {
+	let trimmed_path = target_path.trim();
+	if trimmed_path.is_empty() {
+		return Err("Hedef dizin boş olamaz.".to_string());
+	}
+	let (_, created_path) = init_project(base_dir, trimmed_path, name, desc, no_git)?;
+	let mut reg = RecentProjectsRegistry::load(registry_path);
+	let _ = reg.add_or_touch(&created_path);
+	let _ = reg.save(registry_path);
+	Ok(format!("Proje oluşturuldu: {}", created_path.display()))
+}
+
 
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn test_recent_projects_registry_pin_sort_remove_and_relink() {
+		let unique = format!(
+			"mochi_recent_reg_test_{}_{}",
+			std::process::id(),
+			SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+		);
+		let base = std::env::temp_dir().join(unique);
+		let proj_a = base.join("proj_a");
+		let proj_b = base.join("proj_b");
+		fs::create_dir_all(&proj_a).unwrap();
+		fs::create_dir_all(&proj_b).unwrap();
+		fs::write(proj_a.join("mochi.ron"), "(\n\tname: \"Alpha\",\n)").unwrap();
+		fs::write(proj_b.join("mochi.ron"), "(\n\tname: \"Beta\",\n)").unwrap();
+
+		let reg_path = base.join("recent_projects.ron");
+		let mut reg = RecentProjectsRegistry::default();
+		reg.add_or_touch(&proj_a).unwrap();
+		reg.add_or_touch(&proj_b).unwrap();
+		assert_eq!(reg.projects.len(), 2);
+
+		let key_a = fs::canonicalize(&proj_a).unwrap().to_string_lossy().to_string();
+		assert!(reg.toggle_pin(&key_a));
+		assert_eq!(reg.projects[0].name, "Alpha");
+		assert!(reg.projects[0].pinned);
+
+		reg.save(&reg_path).unwrap();
+		let reloaded = RecentProjectsRegistry::load(&reg_path);
+		assert_eq!(reloaded.projects.len(), 2);
+		assert_eq!(reloaded.projects[0].name, "Alpha");
+		assert!(!reloaded.projects[0].is_missing());
+
+		assert!(reg.remove(&key_a));
+		assert_eq!(reg.projects.len(), 1);
+
+		let _ = fs::remove_dir_all(&base);
+	}
 
 	#[test]
 	fn test_discover_workspace_scenes() {

@@ -304,6 +304,38 @@ pub(super) fn build_editor_methods(
 					});
 				}
 			}
+			"OpenExportCenter" => {
+				let (project_dir, project_name) = {
+					let g = state.lock().unwrap();
+					(g.entry.project_dir.clone(), g.project_config.name.clone())
+				};
+				let presets = super::export::ExportPresetsFile::load_or_default(&project_dir, &project_name);
+				let _ = presets.save(&project_dir);
+				let report = super::export::validate_project_for_export(&project_dir);
+				let state_inner = Arc::clone(&state);
+				tasks.push_tree(move |tree| {
+					if report.is_ok() {
+						let msg = format!(
+							"Export Merkezi hazır ({} profil, export_presets.ron doğrulandı).",
+							presets.presets.len()
+						);
+						Toast::builder()
+							.title("Export Merkezi")
+							.message(msg.clone())
+							.kind(ToastKind::Success)
+							.show(tree);
+						push_console_log(tree, &state_inner, "EXPORT", &msg);
+					} else {
+						let msg = format!("Export doğrulama hatası: {}", report.errors.join(" | "));
+						Toast::builder()
+							.title("Export Doğrulama Hatası")
+							.message(msg.clone())
+							.kind(ToastKind::Error)
+							.show(tree);
+						push_console_log(tree, &state_inner, "ERR", &msg);
+					}
+				});
+			}
 			"ExportAndroid" => do_export_android(),
 			"HelpAbout" => {
 				let state_inner = Arc::clone(&state);
@@ -353,16 +385,34 @@ pub(super) fn build_editor_methods(
 		});
 	}
 
-	// Dock pane closed feedback
+	// Dock pane activated (switches active scene & reparents 3D viewport into the clicked scene DockPane)
 	{
+		let state = Arc::clone(&state);
+		let tasks = tasks.clone();
+		methods.register("OnDockPaneActivated", move |title: String| {
+			let st = Arc::clone(&state);
+			let tk = tasks.clone();
+			tasks.push_tree(move |tree| {
+				super::commands::activate_scene_pane_by_title(tree, &st, &tk, &title);
+			});
+		});
+	}
+
+	// Dock pane closed feedback (also closes scene tab if a scene DockPane was closed)
+	{
+		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
 		methods.register("OnDockPaneClosed", move |title: String| {
+			let st = Arc::clone(&state);
+			let tk = tasks.clone();
 			tasks.push_tree(move |tree| {
-				Toast::builder()
-					.title("Panel Kapatıldı")
-					.message(format!("'{title}' paneli kapatıldı."))
-					.kind(ToastKind::Info)
-					.show(tree);
+				if !super::commands::close_scene_pane_by_title(tree, &st, &tk, &title) {
+					Toast::builder()
+						.title("Panel Kapatıldı")
+						.message(format!("'{title}' paneli kapatıldı."))
+						.kind(ToastKind::Info)
+						.show(tree);
+				}
 			});
 		});
 	}
@@ -406,6 +456,54 @@ pub(super) fn build_editor_methods(
 					tree.needs_redraw = true;
 				}
 			});
+		});
+	}
+
+	// Bottom-left Godot-style VFS TreeView handlers
+	{
+		let state = Arc::clone(&state);
+		let tasks = tasks.clone();
+		methods.register("OnVfsSearch", move |query: String| {
+			let tv_id = state.lock().unwrap().ids.map(|i| i.vfs_tree);
+			tasks.push_tree(move |tree| {
+				if let Some(id) = tv_id
+					&& let Some(tv) = tree.get_widget_mut::<TreeView>(id)
+				{
+					tv.filter = query;
+					tree.needs_layout = true;
+					tree.needs_redraw = true;
+				}
+			});
+		});
+	}
+	{
+		let state = Arc::clone(&state);
+		methods.register("OnVfsReveal", move || {
+			let dir = state.lock().unwrap().entry.project_dir.clone();
+			asset_browser::reveal_in_file_manager(&dir);
+		});
+	}
+	{
+		let state = Arc::clone(&state);
+		let tasks = tasks.clone();
+		methods.register("OnVfsSelected", move |id: String, _label: String| {
+			let dir = state.lock().unwrap().entry.project_dir.clone();
+			if let Some(vfs_uri) = id.strip_prefix("file:")
+				&& let Ok(parsed) = mochi::asset::VfsPath::parse(vfs_uri)
+			{
+				let os_path = dir.join(&parsed.rel);
+				let kind = mochi_nimbus::AssetKind::from_path(&os_path);
+				if kind == mochi_nimbus::AssetKind::Scene {
+					super::commands::open_scene_in_viewport_tab(&state, &tasks, os_path);
+					return;
+				}
+				let msg = format!("Seçili VFS varlığı: {vfs_uri} [{}]", kind.badge());
+				let st = Arc::clone(&state);
+				tasks.push_tree(move |tree| {
+					push_console_log(tree, &st, "VFS", &msg);
+					update_header_and_status(tree, &st, Some(msg));
+				});
+			}
 		});
 	}
 

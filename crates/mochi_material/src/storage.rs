@@ -95,11 +95,25 @@ impl MaterialStorage {
 			self.dirty_slots.clear();
 		} else if !self.dirty_slots.is_empty() {
 			if let Some(buffer) = &mut self.gpu_buffer {
-				for &slot in &self.dirty_slots {
-					let slot_bytes = unsafe {
-						std::slice::from_raw_parts(&self.gpu_data[slot] as *const PbrMaterialGpuData as *const u8, stride)
-					};
-					let _ = buffer.write_bytes(slot * stride, slot_bytes);
+				let mut min_offset = usize::MAX;
+				let mut max_end = 0usize;
+				if let Ok(mut guard) = buffer.as_mut().mapped() {
+					let dst = &mut *guard;
+					for &slot in &self.dirty_slots {
+						let start = slot * stride;
+						let end = start + stride;
+						if end <= dst.len() {
+							let slot_bytes = unsafe {
+								std::slice::from_raw_parts(&self.gpu_data[slot] as *const PbrMaterialGpuData as *const u8, stride)
+							};
+							dst[start..end].copy_from_slice(slot_bytes);
+							min_offset = min_offset.min(start);
+							max_end = max_end.max(end);
+						}
+					}
+				}
+				if min_offset < max_end {
+					buffer.flush(min_offset as u64..max_end as u64);
 				}
 			}
 			self.dirty_slots.clear();

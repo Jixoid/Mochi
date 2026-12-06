@@ -39,14 +39,20 @@ unsafe extern "C" fn sample_hook() {
 }
 
 #[test]
-fn do_hook_registers_and_invokes_callbacks() {
+fn do_hook_registers_invokes_and_cleans_up_per_plugin() {
 	HOOK_CALLS.store(0, Ordering::SeqCst);
 	PluginSystem::clear_hooks();
-	PluginSystem::do_hook(HookThing::Update, sample_hook);
-	PluginSystem::do_hook(HookThing::Update, sample_hook);
+	PluginSystem::do_hook(1, HookThing::Update, sample_hook);
+	PluginSystem::do_hook(2, HookThing::Update, sample_hook);
 
 	PluginSystem::invoke_hooks(HookThing::Update);
 	assert_eq!(HOOK_CALLS.load(Ordering::SeqCst), 2);
+
+	// Unloading plugin 1 must remove only plugin 1's hook
+	PluginSystem::remove_plugin_hooks(1);
+	HOOK_CALLS.store(0, Ordering::SeqCst);
+	PluginSystem::invoke_hooks(HookThing::Update);
+	assert_eq!(HOOK_CALLS.load(Ordering::SeqCst), 1);
 
 	PluginSystem::clear_hooks();
 	HOOK_CALLS.store(0, Ordering::SeqCst);

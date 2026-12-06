@@ -225,3 +225,150 @@ pub fn redo(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 		update_viewport_hud(tree, &state);
 	});
 }
+
+
+pub fn reparent_viewport_to_pane(
+	tree: &mut nimbus::core::UiTree,
+	viewport_id: nimbus::core::ObjectID,
+	target_pane_id: nimbus::core::ObjectID,
+) {
+	if let Some(old_parent) = tree.nodes.get(viewport_id).and_then(|n| n.parent) {
+		if old_parent == target_pane_id {
+			return;
+		}
+		if let Some(parent_node) = tree.nodes.get_mut(old_parent) {
+			parent_node.children.retain(|&c| c != viewport_id);
+		}
+	}
+	if let Some(vp_node) = tree.nodes.get_mut(viewport_id) {
+		vp_node.parent = Some(target_pane_id);
+	}
+	if let Some(target_node) = tree.nodes.get_mut(target_pane_id)
+		&& !target_node.children.contains(&viewport_id)
+	{
+		target_node.children.push(viewport_id);
+	}
+	tree.needs_layout = true;
+	tree.needs_redraw = true;
+}
+
+
+pub fn open_scene_in_viewport_tab(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, scene_path: std::path::PathBuf) {
+	let res = state.lock().unwrap().open_or_focus_scene(scene_path);
+	let st = Arc::clone(state);
+	let tk = tasks.clone();
+	tasks.push_tree(move |tree| match res {
+		Ok(msg) => {
+			let pane_info = {
+				let g = st.lock().unwrap();
+				g.ids.and_then(|ids| {
+					let tab = g.open_scenes.get(g.active_scene_tab)?;
+					Some((
+						ids.dock_area,
+						ids.initial_scene_pane,
+						ids.main_viewport,
+						g.active_scene_tab,
+						tab.dock_pane_id,
+						tab.entry.title.clone(),
+					))
+				})
+			};
+
+			if let Some((dock_id, anchor_pane, viewport_id, tab_idx, existing_pane, title)) = pane_info {
+				let target_pane = if let Some(pane_id) = existing_pane {
+					pane_id
+				} else {
+					let pane_id = tree.insert_child(
+						dock_id,
+						nimbus::ext::dock::DockPane::builder()
+							.title(title)
+							.closable(true)
+							.slot(nimbus::ext::dock::DockZone::Center)
+							.padding(0.0)
+							.build(),
+					);
+					if let Some(dock) = tree.get_widget_mut::<nimbus::ext::dock::DockArea>(dock_id)
+						&& !dock.root.move_pane_to(pane_id, anchor_pane, nimbus::ext::dock::DockZone::Center)
+					{
+						dock.dock_pane(pane_id, nimbus::ext::dock::DockZone::Center);
+					}
+					if let Some(tab) = st.lock().unwrap().open_scenes.get_mut(tab_idx) {
+						tab.dock_pane_id = Some(pane_id);
+					}
+					pane_id
+				};
+
+				reparent_viewport_to_pane(tree, viewport_id, target_pane);
+				if let Some(dock) = tree.get_widget_mut::<nimbus::ext::dock::DockArea>(dock_id) {
+					dock.activate_pane(target_pane);
+				}
+			}
+
+			rebuild_hierarchy(tree, &st);
+			rebuild_inspector(tree, &st, &tk);
+			sync_gizmo_from_selection(tree, &st);
+			update_header_and_status(tree, &st, Some(msg.clone()));
+			update_viewport_hud(tree, &st);
+			push_console_log(tree, &st, "VFS", &msg);
+		}
+		Err(err) => {
+			Toast::builder().title("Sahne Açılamadı").message(err.clone()).kind(ToastKind::Error).show(tree);
+			push_console_log(tree, &st, "ERR", &err);
+		}
+	});
+}
+
+
+pub fn activate_scene_pane_by_title(tree: &mut nimbus::core::UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, title: &str) {
+	let target = {
+		let mut g = state.lock().unwrap();
+		let Some(ids) = g.ids else { return };
+		let Some(idx) = g.open_scenes.iter().position(|t| t.entry.title == title) else {
+			return;
+		};
+		let pane_id = g.open_scenes[idx].dock_pane_id;
+		let switched = g.switch_to_scene_tab(idx);
+		Some((ids.main_viewport, pane_id, switched))
+	};
+
+	if let Some((viewport_id, Some(pane_id), switched)) = target {
+		reparent_viewport_to_pane(tree, viewport_id, pane_id);
+		if switched {
+			rebuild_hierarchy(tree, state);
+			rebuild_inspector(tree, state, tasks);
+			sync_gizmo_from_selection(tree, state);
+			update_header_and_status(tree, state, None);
+			update_viewport_hud(tree, state);
+		}
+	}
+}
+
+
+pub fn close_scene_pane_by_title(tree: &mut nimbus::core::UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, title: &str) -> bool {
+	let remaining = {
+		let mut g = state.lock().unwrap();
+		let Some(ids) = g.ids else { return false };
+		let Some(idx) = g.open_scenes.iter().position(|t| t.entry.title == title) else {
+			return false;
+		};
+		if !g.close_scene_tab(idx) {
+			return false;
+		}
+		let active_pane = g.open_scenes.get(g.active_scene_tab).and_then(|t| t.dock_pane_id);
+		Some((ids.dock_area, ids.main_viewport, active_pane))
+	};
+
+	if let Some((dock_id, viewport_id, Some(active_pane))) = remaining {
+		reparent_viewport_to_pane(tree, viewport_id, active_pane);
+		if let Some(dock) = tree.get_widget_mut::<nimbus::ext::dock::DockArea>(dock_id) {
+			dock.activate_pane(active_pane);
+		}
+		rebuild_hierarchy(tree, state);
+		rebuild_inspector(tree, state, tasks);
+		sync_gizmo_from_selection(tree, state);
+		update_header_and_status(tree, state, None);
+		update_viewport_hud(tree, state);
+		return true;
+	}
+	false
+}

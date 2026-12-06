@@ -31,11 +31,16 @@ const MAX_HISTORY_LEN: usize = 64;
 #[derive(Clone, Copy)]
 pub struct EditorIds {
 	pub titlebar: ObjectID,
+	pub dock_area: ObjectID,
+	pub hierarchy_pane: ObjectID,
+	pub vfs_pane: ObjectID,
+	pub initial_scene_pane: ObjectID,
 	pub scene_title: ObjectID,
 	pub btn_pie_play: ObjectID,
 	pub hierarchy_tree: ObjectID,
+	pub vfs_tree: ObjectID,
 	pub inspector_content: ObjectID,
-	pub asset_browser_list: ObjectID,
+	pub profiler_panel: ObjectID,
 	pub console_log_list: ObjectID,
 	pub main_viewport: ObjectID,
 	pub transform_gizmo: ObjectID,
@@ -59,6 +64,7 @@ pub enum CameraDragMode {
 }
 
 
+#[derive(Clone)]
 pub struct OrbitCameraState {
 	pub yaw_deg: f32,
 	pub pitch_deg: f32,
@@ -219,7 +225,6 @@ impl OrbitCameraState {
 		self.key_ctrl = false;
 	}
 
-	/// Builds a world-space picking ray `(origin, unit_dir)` for viewport pixel `(x, y)`.
 	pub fn screen_ray(&self, x: f32, y: f32, width: f32, height: f32) -> Option<(Vec3<f32>, Vec3<f32>)> {
 		if width < 1.0 || height < 1.0 {
 			return None;
@@ -306,6 +311,8 @@ fn ray_aabb_intersect(origin: [f32; 3], dir: [f32; 3], min: [f32; 3], max: [f32;
 }
 
 
+const MERGE_WINDOW_MS: u64 = 600;
+
 #[derive(Clone)]
 pub struct HistorySnapshot {
 	pub scene: RawScene,
@@ -317,10 +324,16 @@ pub struct HistorySnapshot {
 pub struct HistoryStack {
 	pub undo: Vec<HistorySnapshot>,
 	pub redo: Vec<HistorySnapshot>,
+	active_transaction: Option<HistorySnapshot>,
+	last_merge: Option<(String, std::time::Instant)>,
 }
 
 impl HistoryStack {
 	pub fn push_snapshot(&mut self, scene: &RawScene, selected_index: Option<usize>, label: impl Into<String>) {
+		self.last_merge = None;
+		if self.active_transaction.is_some() {
+			return;
+		}
 		if self.undo.len() >= MAX_HISTORY_LEN {
 			self.undo.remove(0);
 		}
@@ -330,6 +343,67 @@ impl HistoryStack {
 			label: label.into(),
 		});
 		self.redo.clear();
+	}
+
+	pub fn push_merged_snapshot(
+		&mut self,
+		scene: &RawScene,
+		selected_index: Option<usize>,
+		merge_key: impl Into<String>,
+		label: impl Into<String>,
+	) {
+		if self.active_transaction.is_some() {
+			return;
+		}
+		let key = merge_key.into();
+		let now = std::time::Instant::now();
+		if let Some((last_key, last_time)) = &mut self.last_merge
+			&& *last_key == key
+			&& now.duration_since(*last_time) <= std::time::Duration::from_millis(MERGE_WINDOW_MS)
+		{
+			*last_time = now;
+			return;
+		}
+		if self.undo.len() >= MAX_HISTORY_LEN {
+			self.undo.remove(0);
+		}
+		self.undo.push(HistorySnapshot {
+			scene: scene.clone(),
+			selected_index,
+			label: label.into(),
+		});
+		self.redo.clear();
+		self.last_merge = Some((key, now));
+	}
+
+	pub fn begin_transaction(&mut self, scene: &RawScene, selected_index: Option<usize>, label: impl Into<String>) {
+		if self.active_transaction.is_none() {
+			self.active_transaction = Some(HistorySnapshot {
+				scene: scene.clone(),
+				selected_index,
+				label: label.into(),
+			});
+		}
+	}
+
+	pub fn commit_transaction(&mut self) {
+		if let Some(snap) = self.active_transaction.take() {
+			if self.undo.len() >= MAX_HISTORY_LEN {
+				self.undo.remove(0);
+			}
+			self.undo.push(snap);
+			self.redo.clear();
+			self.last_merge = None;
+		}
+	}
+
+	pub fn cancel_transaction(&mut self) -> Option<HistorySnapshot> {
+		self.last_merge = None;
+		self.active_transaction.take()
+	}
+
+	pub fn reset_merge_window(&mut self) {
+		self.last_merge = None;
 	}
 }
 
@@ -446,6 +520,16 @@ impl EntityPreset {
 }
 
 
+pub struct OpenSceneTab {
+	pub entry: SceneEntry,
+	pub scene: RawScene,
+	pub selected_index: Option<usize>,
+	pub dirty: bool,
+	pub history: HistoryStack,
+	pub camera: OrbitCameraState,
+	pub dock_pane_id: Option<ObjectID>,
+}
+
 pub struct EditorState {
 	pub ids: Option<EditorIds>,
 	pub entry: SceneEntry,
@@ -463,6 +547,8 @@ pub struct EditorState {
 	pub add_component_choice: usize,
 	pub overlays: ViewportOverlayOptions,
 	pub settings_window: Option<WindowHandle>,
+	pub open_scenes: Vec<OpenSceneTab>,
+	pub active_scene_tab: usize,
 }
 
 impl EditorState {
@@ -477,12 +563,139 @@ impl EditorState {
 		self.history.push_snapshot(&self.scene, self.selected_index, label);
 	}
 
+	pub fn record_undo_merged(&mut self, merge_key: impl Into<String>, label: impl Into<String>) {
+		self.history
+			.push_merged_snapshot(&self.scene, self.selected_index, merge_key, label);
+	}
+
+	pub fn begin_transaction(&mut self, label: impl Into<String>) {
+		self.history.begin_transaction(&self.scene, self.selected_index, label);
+	}
+
+	pub fn commit_transaction(&mut self) {
+		self.history.commit_transaction();
+	}
+
+	pub fn cancel_transaction(&mut self) -> bool {
+		if let Some(snap) = self.history.cancel_transaction() {
+			self.scene = snap.scene;
+			self.selected_index = snap.selected_index;
+			true
+		} else {
+			false
+		}
+	}
+
 	pub fn reload_viewport_scene(&self) {
 		self.vp_ctrl.load_scene(
 			self.scene.clone(),
 			self.entry.scene_path.parent().map(|p| p.to_path_buf()),
 			Some(self.entry.project_dir.clone()),
 		);
+	}
+
+	pub fn sync_active_tab_from_live(&mut self) {
+		if let Some(tab) = self.open_scenes.get_mut(self.active_scene_tab) {
+			tab.entry = self.entry.clone();
+			tab.scene = self.scene.clone();
+			tab.selected_index = self.selected_index;
+			tab.dirty = self.dirty;
+			tab.camera = self.camera.clone();
+		}
+	}
+
+	pub fn switch_to_scene_tab(&mut self, target_idx: usize) -> bool {
+		if target_idx >= self.open_scenes.len() || target_idx == self.active_scene_tab {
+			return false;
+		}
+		if let Some(cur) = self.open_scenes.get_mut(self.active_scene_tab) {
+			cur.entry = self.entry.clone();
+			cur.scene = self.scene.clone();
+			cur.selected_index = self.selected_index;
+			cur.dirty = self.dirty;
+			cur.camera = self.camera.clone();
+			std::mem::swap(&mut cur.history, &mut self.history);
+		}
+		self.active_scene_tab = target_idx;
+		if let Some(next) = self.open_scenes.get_mut(target_idx) {
+			self.entry = next.entry.clone();
+			self.scene = next.scene.clone();
+			self.selected_index = next.selected_index;
+			self.dirty = next.dirty;
+			self.camera = next.camera.clone();
+			std::mem::swap(&mut next.history, &mut self.history);
+		}
+		self.vp_ctrl.set_selection(self.selected_index);
+		self.vp_ctrl.update_camera(
+			self.camera.yaw_deg,
+			self.camera.pitch_deg,
+			self.camera.distance,
+			self.camera.target,
+		);
+		self.reload_viewport_scene();
+		true
+	}
+
+	pub fn open_or_focus_scene(&mut self, scene_path: std::path::PathBuf) -> Result<String, String> {
+		let canon_target = std::fs::canonicalize(&scene_path).unwrap_or_else(|_| scene_path.clone());
+		if let Some(existing_idx) = self.open_scenes.iter().position(|t| {
+			std::fs::canonicalize(&t.entry.scene_path).unwrap_or_else(|_| t.entry.scene_path.clone()) == canon_target
+		}) {
+			let title = self.open_scenes[existing_idx].entry.title.clone();
+			self.switch_to_scene_tab(existing_idx);
+			return Ok(format!("Sahne sekmesine geçildi: {title}"));
+		}
+
+		let raw_txt = std::fs::read_to_string(&scene_path).map_err(|e| format!("Sahne okunamadı: {e}"))?;
+		let parsed: RawScene = ron::from_str(&raw_txt).map_err(|e| format!("Geçersiz .mscene.ron: {e}"))?;
+		let title = if parsed.name.trim().is_empty() {
+			scene_path
+				.file_stem()
+				.and_then(|s| s.to_str())
+				.unwrap_or("Sahne")
+				.to_string()
+		} else {
+			parsed.name.clone()
+		};
+		let display_path = scene_path
+			.strip_prefix(&self.entry.project_dir)
+			.unwrap_or(&scene_path)
+			.to_string_lossy()
+			.replace('\\', "/");
+		let new_entry = SceneEntry {
+			title: title.clone(),
+			project_dir: self.entry.project_dir.clone(),
+			scene_path,
+			display_path,
+		};
+		let sel = (!parsed.entities.is_empty()).then_some(0);
+		self.open_scenes.push(OpenSceneTab {
+			entry: new_entry,
+			scene: parsed,
+			selected_index: sel,
+			dirty: false,
+			history: HistoryStack::default(),
+			camera: OrbitCameraState::default(),
+			dock_pane_id: None,
+		});
+		let new_idx = self.open_scenes.len() - 1;
+		self.switch_to_scene_tab(new_idx);
+		Ok(format!("Sahne yeni sekmede açıldı: {title}"))
+	}
+
+	pub fn close_scene_tab(&mut self, idx: usize) -> bool {
+		if self.open_scenes.len() <= 1 || idx >= self.open_scenes.len() {
+			return false;
+		}
+		if idx == self.active_scene_tab {
+			let fallback = if idx > 0 { idx - 1 } else { 1 };
+			self.switch_to_scene_tab(fallback);
+		}
+		self.open_scenes.remove(idx);
+		if self.active_scene_tab > idx {
+			self.active_scene_tab -= 1;
+		}
+		true
 	}
 }
 
@@ -624,5 +837,38 @@ mod tests {
 		// Clicking far corner misses all entities
 		let (origin_miss, dir_miss) = cam.screen_ray(5.0, 5.0, 800.0, 600.0).unwrap();
 		assert_eq!(pick_entity_from_scene(&scene, origin_miss, dir_miss), None);
+	}
+
+	#[test]
+	fn history_stack_merges_continuous_edits_and_supports_transactions() {
+		let mut stack = HistoryStack::default();
+		let mut scene = RawScene {
+			name: "Initial".to_string(),
+			..Default::default()
+		};
+
+		// Three rapid slider updates with the same key must coalesce into a single undo entry
+		stack.push_merged_snapshot(&scene, Some(0), "vec3:0:Pos", "Pos");
+		scene.name = "Drag1".to_string();
+		stack.push_merged_snapshot(&scene, Some(0), "vec3:0:Pos", "Pos");
+		scene.name = "Drag2".to_string();
+		stack.push_merged_snapshot(&scene, Some(0), "vec3:0:Pos", "Pos");
+		assert_eq!(stack.undo.len(), 1);
+		assert_eq!(stack.undo[0].scene.name, "Initial");
+
+		// A different key starts a new undo entry
+		stack.push_merged_snapshot(&scene, Some(0), "vec3:0:Rot", "Rot");
+		assert_eq!(stack.undo.len(), 2);
+
+		// Explicit transaction absorbs nested pushes until commit
+		scene.name = "BeforeTx".to_string();
+		stack.begin_transaction(&scene, Some(0), "Gizmo Drag");
+		scene.name = "MidTx".to_string();
+		stack.push_snapshot(&scene, Some(0), "Nested");
+		stack.push_merged_snapshot(&scene, Some(0), "k", "NestedMerged");
+		assert_eq!(stack.undo.len(), 2);
+		stack.commit_transaction();
+		assert_eq!(stack.undo.len(), 3);
+		assert_eq!(stack.undo[2].scene.name, "BeforeTx");
 	}
 }

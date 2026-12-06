@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Mochi Studio
+Comment=Mochi Engine Studio
+Exec=mochi_studio %F
+Icon=org.qaos.mochi.studio
+Terminal=false
+Categories=Development;Graphics;3DGraphics;
+StartupWMClass=org.qaos.mochi.studio
+StartupNotify=true

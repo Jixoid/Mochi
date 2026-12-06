@@ -8,7 +8,7 @@ JNI_DIR="$OUT_DIR/jniLibs"
 ABI="${1:-arm64-v8a}"
 API_LEVEL=29
 
-export ANDROID_HOME="${ANDROID_HOME:-/home/alforce/Android/Sdk}"
+export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.2.13676358}"
 
@@ -82,15 +82,23 @@ fi
 "$BUILD_TOOLS/d8" --min-api "$API_LEVEL" --lib "$PLATFORM_JAR" --output "$DEX_DIR" \
     "$CLASSES_DIR/org/qaos/nimbus/"*.class
 
-echo "==> [3/6] Linking AndroidManifest.xml with aapt2..."
+echo "==> [3/6] Compiling resources & linking AndroidManifest.xml with aapt2..."
 UNALIGNED_APK="$OUT_DIR/mochi_studio.unaligned.apk"
 ALIGNED_APK="$OUT_DIR/mochi_studio.aligned.apk"
 FINAL_APK="$OUT_DIR/mochi_studio.apk"
-rm -f "$UNALIGNED_APK" "$ALIGNED_APK" "$FINAL_APK" "$FINAL_APK.idsig"
+RES_ZIP="$OUT_DIR/res.zip"
+rm -f "$UNALIGNED_APK" "$ALIGNED_APK" "$FINAL_APK" "$FINAL_APK.idsig" "$RES_ZIP"
+
+AAPT2_RES_ARGS=()
+if [[ -d "$ANDROID_DIR/res" ]]; then
+    "$AAPT2" compile --dir "$ANDROID_DIR/res" -o "$RES_ZIP"
+    AAPT2_RES_ARGS+=("$RES_ZIP")
+fi
 
 "$AAPT2" link \
     -I "$PLATFORM_JAR" \
     --manifest "$ANDROID_DIR/AndroidManifest.xml" \
+    "${AAPT2_RES_ARGS[@]}" \
     -o "$UNALIGNED_APK"
 
 echo "==> [4/6] Packaging classes.dex and lib/$ABI/*.so into APK..."

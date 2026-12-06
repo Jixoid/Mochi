@@ -11,7 +11,7 @@ pub fun on_update(entity: u64, dt: f32) {
 
 	// Move cube with A/D/W/S keys
 	var pos = Vec3{ x: 0.0, y: 0.0, z: 0.0 };
-	mochi_get_position(entity, pos&mut);
+	mochi_get_position(entity, pos.&mut);
 
 	if mochi_is_key_down(68) { // 'D'
 		pos.x += 2.0 * dt;
@@ -26,5 +26,5 @@ pub fun on_update(entity: u64, dt: f32) {
 		pos.z += 2.0 * dt;
 	}
 
-	mochi_set_position(entity, pos&);
+	mochi_set_position(entity, pos.&);
 }

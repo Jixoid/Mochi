@@ -16,8 +16,6 @@ use std::sync::{Arc, Mutex};
 use mochi::core::{
 	BackendInfo, ProjectConfig, available_ahi_backends, available_phi_backends, available_rhi_backends, resolve_ahi_info, resolve_phi_info, resolve_rhi_info, select_ahi_builder, select_phi_builder, select_rhi_builder,
 };
-#[cfg(not(target_os = "android"))]
-use nimbus::core::Window;
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};
@@ -87,7 +85,7 @@ pub fn open_project_settings_window(app_tasks: &TaskQueue, editor_tasks: &TaskQu
 		};
 
 		let handle = app.create_window(
-			Window::builder(format!("Proje Ayarları — {}", initial_cfg.name), 600, 560)
+			crate::studio_window_builder(format!("Proje Ayarları — {}", initial_cfg.name), 600, 560)
 				.frameless()
 				.resizable(false)
 				.build(),

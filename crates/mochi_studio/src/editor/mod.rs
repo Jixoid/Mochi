@@ -13,11 +13,16 @@
 pub mod asset_browser;
 pub mod commands;
 pub mod console;
+pub mod export;
 pub mod hierarchy;
+pub mod hot_reload;
 pub mod inspector;
+pub mod material_editor;
+pub mod profiler;
 pub mod project_settings;
 pub mod state;
 pub mod viewport;
+pub mod viewport_modes;
 
 use std::sync::{Arc, Mutex};
 
@@ -84,6 +89,16 @@ pub fn open_editor(
 	let initial_selection = if scene.entities.is_empty() { None } else { Some(0) };
 	let project_config = load_project_config(&entry.project_dir);
 
+	let initial_tab = state::OpenSceneTab {
+		entry: entry.clone(),
+		scene: scene.clone(),
+		selected_index: initial_selection,
+		dirty: false,
+		history: HistoryStack::default(),
+		camera: OrbitCameraState::default(),
+		dock_pane_id: None,
+	};
+
 	let state = Arc::new(Mutex::new(EditorState {
 		ids: None,
 		entry,
@@ -101,6 +116,8 @@ pub fn open_editor(
 		add_component_choice: 0,
 		overlays: ViewportOverlayOptions::default(),
 		settings_window: None,
+		open_scenes: vec![initial_tab],
+		active_scene_tab: 0,
 	}));
 
 	let methods = build_editor_methods(Arc::clone(&state), tasks.clone(), app_tasks, on_back);
@@ -122,9 +139,61 @@ pub fn open_editor(
 		}
 	};
 
+	// Dock VFS into its own separate Bottom-Left split pane below Hierarchy (Godot layout)
+	if let Some(dock) = tree.get_widget_mut::<nimbus::ext::dock::DockArea>(ids.dock_area) {
+		dock.root
+			.move_pane_to(ids.vfs_pane, ids.hierarchy_pane, nimbus::ext::dock::DockZone::Bottom);
+
+		// Restore persisted dock layout if present
+		let layout_file = state.lock().unwrap().entry.project_dir.join(".mochi_dock_layout.txt");
+		if let Ok(txt) = std::fs::read_to_string(&layout_file)
+			&& let Some(layout) = nimbus::ext::dock::DockLayout::deserialize(&txt)
+		{
+			dock.restore_layout(&layout, |name| match name {
+				"hierarchy_pane" => Some(ids.hierarchy_pane),
+				"vfs_pane" => Some(ids.vfs_pane),
+				_ => None,
+			});
+		}
+	}
+
+	// Register global Nimbus keyboard shortcuts
+	{
+		let st = Arc::clone(&state);
+		let tk = tasks.clone();
+		tree.register_shortcut_str("Ctrl+S", move || commands::save_scene(&st, &tk));
+	}
+	{
+		let st = Arc::clone(&state);
+		let tk = tasks.clone();
+		tree.register_shortcut_str("Ctrl+Z", move || commands::undo(&st, &tk));
+	}
+	{
+		let st = Arc::clone(&state);
+		let tk = tasks.clone();
+		tree.register_shortcut_str("Ctrl+Y", move || commands::redo(&st, &tk));
+	}
+	{
+		let st = Arc::clone(&state);
+		let tk = tasks.clone();
+		tree.register_shortcut_str("Ctrl+D", move || commands::duplicate_selected_entity(&st, &tk));
+	}
+	{
+		let st = Arc::clone(&state);
+		let tk = tasks.clone();
+		tree.register_shortcut_str("Delete", move || commands::delete_selected_entity(&st, &tk));
+	}
+
 	{
 		let mut guard = state.lock().unwrap();
 		guard.ids = Some(ids);
+		if let Some(first_tab) = guard.open_scenes.first_mut() {
+			first_tab.dock_pane_id = Some(ids.initial_scene_pane);
+		}
+		let first_title = guard.entry.title.clone();
+		if let Some(pane) = tree.get_widget_mut::<nimbus::ext::dock::DockPane>(ids.initial_scene_pane) {
+			pane.title = first_title;
+		}
 
 		vp_ctrl.set_viewport_node(Some(ids.main_viewport));
 		vp_ctrl.set_loading_node(Some(ids.viewport_loading));
@@ -195,11 +264,16 @@ fn extract_editor_ids(scene: &nimbus::qdl::QdlScene) -> Result<EditorIds, String
 
 	Ok(EditorIds {
 		titlebar: get("editor_titlebar")?,
+		dock_area: get("editor_dock")?,
+		hierarchy_pane: get("hierarchy_pane")?,
+		vfs_pane: get("vfs_pane")?,
+		initial_scene_pane: get("initial_scene_pane")?,
 		scene_title: get("editor_scene_title")?,
 		btn_pie_play: get("btn_pie_play")?,
 		hierarchy_tree: get("hierarchy_tree")?,
+		vfs_tree: get("vfs_tree")?,
 		inspector_content: get("inspector_content")?,
-		asset_browser_list: get("asset_browser_list")?,
+		profiler_panel: get("profiler_panel")?,
 		console_log_list: get("console_log_list")?,
 		main_viewport: get("main_viewport")?,
 		transform_gizmo: get("viewport_transform_gizmo")?,
@@ -266,6 +340,8 @@ mod tests {
 			add_component_choice: 0,
 			overlays: ViewportOverlayOptions::default(),
 			settings_window: None,
+			open_scenes: Vec::new(),
+			active_scene_tab: 0,
 		}));
 		let methods = build_editor_methods(state, tasks, app_tasks, Arc::new(|| {}));
 		let scene = nimbus::qdl::load_into_tree_with_registry(include_str!("../../design/editor.qdl"), &mut tree, &theme, &methods, &registry)

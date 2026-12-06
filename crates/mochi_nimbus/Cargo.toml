@@ -1,0 +1,10 @@
+[package]
+name = "mochi_nimbus"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "01a3a2f18a6b727876e3407b2eacd28163fc5456" }
+ron = "0.8"
+serde = { version = "1.0", features = ["derive"] }

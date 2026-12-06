@@ -12,6 +12,8 @@
 
 pub mod manager;
 pub mod source;
+pub mod vfs;
 
 pub use manager::*;
 pub use source::*;
+pub use vfs::*;

@@ -109,6 +109,8 @@ pub enum RenderCommand {
 	},
 	SetOverlays(ViewportOverlayOptions),
 	SetPlaying(bool),
+	SetPlayPaused(bool),
+	StepPlayFrame,
 	Deactivate,
 	Shutdown,
 }
@@ -247,6 +249,14 @@ impl ViewportController {
 
 	pub fn set_playing(&self, playing: bool) {
 		let _ = self.cmd_tx.send(RenderCommand::SetPlaying(playing));
+	}
+
+	pub fn set_play_paused(&self, paused: bool) {
+		let _ = self.cmd_tx.send(RenderCommand::SetPlayPaused(paused));
+	}
+
+	pub fn step_play_frame(&self) {
+		let _ = self.cmd_tx.send(RenderCommand::StepPlayFrame);
 	}
 
 	pub fn deactivate(&self) {

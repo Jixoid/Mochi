@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 use mochi_material::{BlendMode, MaterialInstance, MaterialStorage, PassKind};
-use mochi_scene::{Mesh, MeshRendererComponent, Scene, SkeletonComponent, TransformComponent};
+use mochi_scene::{GlobalTransformComponent, Mesh, MeshRendererComponent, Scene, SkeletonComponent, TransformComponent};
 pub use mochi_math::Frustum;
 use mochi_math::Vec3;
 
@@ -56,9 +56,9 @@ impl RenderQueue {
 	) {
 		self.clear();
 
-		for (_entity, (transform, renderer, skeleton)) in scene
+		for (_entity, (transform, global_tf, renderer, skeleton)) in scene
 			.world()
-			.query::<(&TransformComponent, &MeshRendererComponent, Option<&SkeletonComponent>)>()
+			.query::<(&TransformComponent, Option<&GlobalTransformComponent>, &MeshRendererComponent, Option<&SkeletonComponent>)>()
 			.iter()
 		{
 			if !renderer.is_visible {
@@ -85,7 +85,10 @@ impl RenderQueue {
 				PassKind::ForwardLit => {}
 			}
 
-			let model_matrix = transform.to_array();
+			let (model_matrix, world_pos) = match global_tf {
+				Some(gt) => (gt.to_array(), gt.translation()),
+				None => (transform.to_array(), transform.translation),
+			};
 
 			// Frustum culling (skipped for skinned meshes whose pose can extend beyond bind-pose AABB)
 			if let Some(f) = frustum
@@ -98,7 +101,7 @@ impl RenderQueue {
 			// Register material in storage and obtain its slot ID
 			let slot_id = material_storage.register(Arc::clone(material));
 
-			let depth = transform.translation.dist(&camera_pos).clamp(0.0, 1000.0);
+			let depth = world_pos.dist(&camera_pos).clamp(0.0, 1000.0);
 
 			let sort_key = Self::build_sort_key(
 				pass,

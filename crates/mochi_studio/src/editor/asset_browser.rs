@@ -10,53 +10,211 @@
 */
 
 
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-use nimbus::core::{Anchor, UiTree};
+use mochi::asset::{Vfs, VfsPath};
+use mochi_nimbus::AssetKind;
+use nimbus::core::UiTree;
+use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};
-use nimbus::ui::{Button, ButtonVariant, Text};
+use nimbus::ui::{TreeItem, TreeView};
 
 use crate::projects;
 
-use super::state::{EditorState, clear_children};
+use super::state::EditorState;
 
 
-pub fn populate_asset_browser(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
-	let (list_id, search_root) = {
-		let guard = state.lock().unwrap();
-		let Some(ids) = guard.ids else { return };
-		(ids.asset_browser_list, guard.entry.project_dir.clone())
+#[derive(Clone, Debug)]
+pub struct AssetBrowserItem {
+	pub vfs_uri: String,
+	pub os_path: PathBuf,
+	pub kind: AssetKind,
+}
+
+pub fn scan_project_assets(project_dir: &Path, filter_kind: Option<AssetKind>, query: &str) -> Vec<AssetBrowserItem> {
+	let mut items = Vec::new();
+	let needle = query.trim().to_lowercase();
+	collect_assets_recursive(project_dir, project_dir, filter_kind, &needle, &mut items);
+	items.sort_by(|a, b| a.vfs_uri.cmp(&b.vfs_uri));
+	items
+}
+
+fn collect_assets_recursive(
+	root: &Path,
+	dir: &Path,
+	filter_kind: Option<AssetKind>,
+	needle: &str,
+	out: &mut Vec<AssetBrowserItem>,
+) {
+	let Ok(rd) = fs::read_dir(dir) else { return };
+	for entry in rd.flatten() {
+		let path = entry.path();
+		let name = entry.file_name().to_string_lossy().to_string();
+		if name.starts_with('.') || name == "target" || name == "build" || name.ends_with(".meta") {
+			continue;
+		}
+		if path.is_dir() {
+			collect_assets_recursive(root, &path, filter_kind, needle, out);
+		} else if path.is_file() {
+			let kind = AssetKind::from_path(&path);
+			if let Some(expected) = filter_kind
+				&& kind != expected
+			{
+				continue;
+			}
+			let rel = path
+				.strip_prefix(root)
+				.unwrap_or(&path)
+				.to_string_lossy()
+				.replace('\\', "/");
+			let vfs_uri = format!("res://{rel}");
+			if !needle.is_empty() && !vfs_uri.to_lowercase().contains(needle) {
+				continue;
+			}
+			out.push(AssetBrowserItem {
+				vfs_uri,
+				os_path: path,
+				kind,
+			});
+		}
+	}
+}
+
+pub fn import_dropped_file_into_project(
+	project_dir: &Path,
+	target_subdir_vfs: &str,
+	external_os_path: &Path,
+) -> Result<String, String> {
+	let mut vfs = Vfs::new(
+		project_dir.to_path_buf(),
+		project_dir.join("engine"),
+		project_dir.join(".mochi_user"),
+	);
+	let target_dir = VfsPath::parse(target_subdir_vfs)?;
+	let (imported, _id) = vfs.import_external_file(external_os_path, &target_dir)?;
+	Ok(imported.to_uri())
+}
+
+pub fn reveal_in_file_manager(path: &Path) {
+	let target = if path.is_file() { path.parent().unwrap_or(path) } else { path };
+	#[cfg(target_os = "linux")]
+	{
+		let _ = Command::new("xdg-open").arg(target).spawn();
+	}
+	#[cfg(target_os = "windows")]
+	{
+		let _ = Command::new("explorer").arg(target).spawn();
+	}
+	#[cfg(target_os = "macos")]
+	{
+		let _ = Command::new("open").arg(target).spawn();
+	}
+	#[cfg(target_os = "android")]
+	{
+		let _ = target;
+	}
+}
+
+fn asset_kind_color(kind: AssetKind) -> DColor {
+	match kind {
+		AssetKind::Scene => DColor::from(MonetRole::Primary),
+		AssetKind::Model => DColor::from(Color::rgb(0.45, 0.78, 0.96)),
+		AssetKind::Material => DColor::from(Color::rgb(0.92, 0.65, 0.35)),
+		AssetKind::Texture => DColor::from(Color::rgb(0.45, 0.85, 0.55)),
+		AssetKind::Script => DColor::from(Color::rgb(0.76, 0.58, 0.96)),
+		AssetKind::Audio => DColor::from(Color::rgb(0.95, 0.52, 0.62)),
+		AssetKind::Other => DColor::from(MonetRole::OnSurfaceVariant),
+	}
+}
+
+fn build_vfs_tree_children(root: &Path, dir: &Path) -> Vec<TreeItem> {
+	let Ok(rd) = fs::read_dir(dir) else {
+		return Vec::new();
 	};
 
-	clear_children(tree, list_id);
-	let scenes = projects::discover_scenes(&search_root);
-	if scenes.is_empty() {
-		tree.insert_child(
-			list_id,
-			Text::builder()
-				.text("Bu projede başka sahne bulunamadı.")
-				.font_size(12.0)
-				.color(DColor::from(MonetRole::OnSurfaceVariant))
-				.build(),
-		);
-		return;
+	let mut dirs: Vec<(String, PathBuf)> = Vec::new();
+	let mut files: Vec<(String, PathBuf)> = Vec::new();
+
+	for entry in rd.flatten() {
+		let path = entry.path();
+		let name = entry.file_name().to_string_lossy().to_string();
+		if name.starts_with('.') || name == "target" || name == "build" || name.ends_with(".meta") {
+			continue;
+		}
+		if path.is_dir() {
+			dirs.push((name, path));
+		} else if path.is_file() {
+			files.push((name, path));
+		}
 	}
 
-	for entry in scenes {
-		let open_path = entry.scene_path.clone();
-		let btn_id = tree.insert_child(
-			list_id,
-			Button::builder()
-				.text(format!("{}  —  {}", entry.title, entry.display_path))
-				.font_size(12.0)
-				.variant(ButtonVariant::Outlined)
-				.on_click(move || {
-					projects::launch_editor(&open_path);
-				})
-				.build(),
+	dirs.sort_by(|a, b| a.0.cmp(&b.0));
+	files.sort_by(|a, b| a.0.cmp(&b.0));
+
+	let mut out = Vec::with_capacity(dirs.len() + files.len());
+
+	for (name, path) in dirs {
+		let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+		let children = build_vfs_tree_children(root, &path);
+		out.push(
+			TreeItem::new(name)
+				.with_id(format!("dir:res://{rel}"))
+				.expanded(false)
+				.badge("DIR")
+				.color(DColor::from(MonetRole::Secondary))
+				.children(children),
 		);
-		tree.set_anchor(btn_id, Some(Anchor::TopFill));
 	}
+
+	for (name, path) in files {
+		let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+		let kind = AssetKind::from_path(&path);
+		out.push(
+			TreeItem::new(name)
+				.with_id(format!("file:res://{rel}"))
+				.badge(kind.badge())
+				.color(asset_kind_color(kind)),
+		);
+	}
+
+	out
+}
+
+pub fn populate_asset_browser(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
+	let (vfs_tree_id, project_dir) = {
+		let guard = state.lock().unwrap();
+		let Some(ids) = guard.ids else { return };
+		(ids.vfs_tree, guard.entry.project_dir.clone())
+	};
+
+	let children = build_vfs_tree_children(&project_dir, &project_dir);
+	if let Some(tv) = tree.get_widget_mut::<TreeView>(vfs_tree_id) {
+		let root = TreeItem::new("res://")
+			.with_id("dir:res://")
+			.expanded(true)
+			.badge("VFS")
+			.color(DColor::from(MonetRole::Primary))
+			.children(children);
+		tv.items = vec![root];
+	}
+
 	tree.needs_layout = true;
 	tree.needs_redraw = true;
+}
+
+pub fn handle_vfs_selection(project_dir: &Path, item_id: &str) -> Option<String> {
+	let vfs_uri = item_id.strip_prefix("file:")?;
+	let parsed = VfsPath::parse(vfs_uri).ok()?;
+	let os_path = project_dir.join(&parsed.rel);
+	let kind = AssetKind::from_path(&os_path);
+	match kind {
+		AssetKind::Scene => {
+			projects::launch_editor(&os_path);
+			Some(format!("Sahne açılıyor: {vfs_uri}"))
+		}
+		_ => Some(format!("Seçili VFS varlığı: {vfs_uri} [{}]", kind.badge())),
+	}
 }

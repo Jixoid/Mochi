@@ -18,7 +18,7 @@ use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole, Theme};
 use nimbus::ui::{Button, ButtonVariant, Card, HBox, Spacer, Text, Toast, ToastKind, VBox};
 
-use crate::projects::{self, LaunchOptions, SceneEntry};
+use crate::projects::{self, LaunchOptions, RecentProjectEntry, RecentProjectsRegistry};
 
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -45,13 +45,15 @@ pub(crate) struct HubState {
 	pub project_desc: String,
 	pub project_no_git: bool,
 	pub search_query: String,
-	pub scene_cards: Vec<(ObjectID, SceneEntry)>,
+	pub project_cards: Vec<(ObjectID, RecentProjectEntry)>,
+	pub registry_path: PathBuf,
 	pub cwd: PathBuf,
 	pub on_open_scene: Arc<dyn Fn(PathBuf) + Send + Sync>,
 }
 
 impl HubState {
 	pub fn new(cwd: PathBuf, on_open_scene: Arc<dyn Fn(PathBuf) + Send + Sync>) -> Self {
+		let registry_path = RecentProjectsRegistry::default_file_path(&cwd);
 		Self {
 			ids: None,
 			launch_options: Arc::new(Mutex::new(LaunchOptions::default())),
@@ -60,7 +62,8 @@ impl HubState {
 			project_desc: "Mochi 3D Engine projesi".to_string(),
 			project_no_git: false,
 			search_query: String::new(),
-			scene_cards: Vec::new(),
+			project_cards: Vec::new(),
+			registry_path,
 			cwd,
 			on_open_scene,
 		}
@@ -152,11 +155,12 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 				guard.search_query = query;
 				let needle = guard.search_query.trim().to_lowercase();
 				guard
-					.scene_cards
+					.project_cards
 					.iter()
 					.map(|(id, entry)| {
-						let visible =
-							needle.is_empty() || entry.title.to_lowercase().contains(&needle) || entry.display_path.to_lowercase().contains(&needle);
+						let visible = needle.is_empty()
+							|| entry.name.to_lowercase().contains(&needle)
+							|| entry.path_or_uri.to_lowercase().contains(&needle);
 						(*id, visible)
 					})
 					.collect()
@@ -198,10 +202,11 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
 		methods.register("CreateProject", move || {
-			let (cwd, path, name, desc, no_git, ids) = {
+			let (cwd, registry_path, path, name, desc, no_git, ids) = {
 				let guard = state.lock().unwrap();
 				(
 					guard.cwd.clone(),
+					guard.registry_path.clone(),
 					guard.project_path.clone(),
 					guard.project_name.clone(),
 					guard.project_desc.clone(),
@@ -210,7 +215,7 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 				)
 			};
 
-			let result = projects::create_project(&cwd, &path, &name, &desc, no_git);
+			let result = projects::create_and_register_project(&cwd, &registry_path, &path, &name, &desc, no_git);
 			let state_clone = Arc::clone(&state);
 			let tasks_inner = tasks.clone();
 
@@ -276,38 +281,83 @@ fn clear_children(tree: &mut UiTree, parent_id: ObjectID) {
 
 
 pub(crate) fn reload_scene_lists(tree: &mut UiTree, state: &Arc<Mutex<HubState>>, tasks: &TaskQueue) {
-	let (ids, cwd, needle) = {
+	let (ids, registry_path, needle) = {
 		let guard = state.lock().unwrap();
 		match guard.ids {
-			Some(ids) => (ids, guard.cwd.clone(), guard.search_query.trim().to_lowercase()),
+			Some(ids) => (ids, guard.registry_path.clone(), guard.search_query.trim().to_lowercase()),
 			None => return,
 		}
 	};
 
-	let discovered = projects::discover_scenes(&cwd);
+	let mut reg = RecentProjectsRegistry::load(&registry_path);
+	reg.sort();
 
 	clear_children(tree, ids.scene_list);
-	let created_cards = populate_scene_cards(tree, ids.scene_list, &discovered, state, tasks);
+	let created_cards = populate_project_cards(tree, ids.scene_list, &reg.projects, state, tasks);
 
 	for (card_id, entry) in &created_cards {
-		let visible = needle.is_empty() || entry.title.to_lowercase().contains(&needle) || entry.display_path.to_lowercase().contains(&needle);
+		let visible = needle.is_empty()
+			|| entry.name.to_lowercase().contains(&needle)
+			|| entry.path_or_uri.to_lowercase().contains(&needle);
 		tree.set_visible(*card_id, visible);
 	}
 
-	state.lock().unwrap().scene_cards = created_cards;
+	state.lock().unwrap().project_cards = created_cards;
 	tree.needs_layout = true;
 	tree.needs_redraw = true;
 }
 
 
-fn populate_scene_cards(
+fn populate_project_cards(
 	tree: &mut UiTree,
 	list_id: ObjectID,
-	entries: &[SceneEntry],
+	entries: &[RecentProjectEntry],
 	state: &Arc<Mutex<HubState>>,
-	_tasks: &TaskQueue,
-) -> Vec<(ObjectID, SceneEntry)> {
+	tasks: &TaskQueue,
+) -> Vec<(ObjectID, RecentProjectEntry)> {
 	let mut cards = Vec::with_capacity(entries.len());
+
+	// Top bar: "Var Olan Projeyi Aç (Dizin Seçici)"
+	let bar_id = tree.insert_child(list_id, HBox::builder().spacing(8.0).color(Color::TRANSPARENT).build());
+	tree.set_anchor(bar_id, Some(Anchor::TopFill));
+	let bar_spacer = tree.insert_child(bar_id, Spacer::default());
+	tree.set_anchor(bar_spacer, Some(Anchor::Fill));
+
+	let open_state = Arc::clone(state);
+	let open_tasks = tasks.clone();
+	tree.insert_child(
+		bar_id,
+		Button::builder()
+			.text("Var Olan Projeyi Aç...")
+			.variant(ButtonVariant::Tonal)
+			.on_click(move || {
+				if let Some(dir) = projects::pick_existing_project_folder() {
+					let reg_path = open_state.lock().unwrap().registry_path.clone();
+					let mut reg = RecentProjectsRegistry::load(&reg_path);
+					let ok = if dir.join("mochi.ron").is_file() {
+						let _ = reg.add_or_touch(&dir);
+						let _ = reg.save(&reg_path);
+						true
+					} else {
+						false
+					};
+					let st = Arc::clone(&open_state);
+					let tk = open_tasks.clone();
+					open_tasks.push_tree(move |tree| {
+						if ok {
+							reload_scene_lists(tree, &st, &tk);
+						} else {
+							Toast::builder()
+								.title("Geçersiz Proje")
+								.message("Seçilen klasörde mochi.ron bulunamadı.")
+								.kind(ToastKind::Error)
+								.show(tree);
+						}
+					});
+				}
+			})
+			.build(),
+	);
 
 	if entries.is_empty() {
 		let card_id = tree.insert_child(
@@ -325,7 +375,7 @@ fn populate_scene_cards(
 		tree.insert_child(
 			vbox_id,
 			Text::builder()
-				.text("Henüz sahne bulunamadı")
+				.text("Henüz kayıtlı proje yok")
 				.font_size(16.0)
 				.color(DColor::from(MonetRole::Primary))
 				.build(),
@@ -333,7 +383,7 @@ fn populate_scene_cards(
 		tree.insert_child(
 			vbox_id,
 			Text::builder()
-				.text("Soldaki 'Yeni Proje' sekmesinden hemen bir proje oluşturabilirsiniz.")
+				.text("Yukarıdan var olan bir proje klasörü açabilir veya 'Yeni Proje' sekmesinden yeni bir proje oluşturabilirsiniz.")
 				.font_size(13.0)
 				.color(DColor::from(MonetRole::OnSurfaceVariant))
 				.build(),
@@ -342,6 +392,7 @@ fn populate_scene_cards(
 	}
 
 	for entry in entries {
+		let missing = entry.is_missing();
 		let card_id = tree.insert_child(
 			list_id,
 			Card::builder()
@@ -355,20 +406,26 @@ fn populate_scene_cards(
 		let vbox_id = tree.insert_child(card_id, VBox::builder().spacing(6.0).color(Color::TRANSPARENT).build());
 		tree.set_anchor(vbox_id, Some(Anchor::TopFill));
 
+		let title_text = match (entry.pinned, missing) {
+			(true, true) => format!("[Sabitli] {} (Diskte Bulunamadı)", entry.name),
+			(true, false) => format!("[Sabitli] {}", entry.name),
+			(false, true) => format!("{} (Diskte Bulunamadı)", entry.name),
+			(false, false) => entry.name.clone(),
+		};
 		tree.insert_child(
 			vbox_id,
 			Text::builder()
-				.text(entry.title.clone())
+				.text(title_text)
 				.font_size(16.0)
-				.color(DColor::from(MonetRole::Primary))
+				.color(DColor::from(if missing { MonetRole::Error } else { MonetRole::Primary }))
 				.build(),
 		);
 
 		tree.insert_child(
 			vbox_id,
 			Text::builder()
-				.text(entry.display_path.clone())
-				.font_size(13.0)
+				.text(format!("{}  •  Mochi v{}", entry.path_or_uri, entry.engine_version))
+				.font_size(12.0)
 				.color(DColor::from(MonetRole::OnSurfaceVariant))
 				.build(),
 		);
@@ -376,35 +433,111 @@ fn populate_scene_cards(
 		let actions_row = tree.insert_child(vbox_id, HBox::builder().spacing(8.0).color(Color::TRANSPARENT).build());
 		tree.set_anchor(actions_row, Some(Anchor::TopFill));
 
+		// Pin / Unpin
+		let pin_key = entry.path_or_uri.clone();
+		let pin_state = Arc::clone(state);
+		let pin_tasks = tasks.clone();
+		tree.insert_child(
+			actions_row,
+			Button::builder()
+				.text(if entry.pinned { "Sabitlemeyi Kaldır" } else { "Sabitle" })
+				.variant(ButtonVariant::Outlined)
+				.on_click(move || {
+					let reg_path = pin_state.lock().unwrap().registry_path.clone();
+					let mut reg = RecentProjectsRegistry::load(&reg_path);
+					reg.toggle_pin(&pin_key);
+					let _ = reg.save(&reg_path);
+					let st = Arc::clone(&pin_state);
+					let tk = pin_tasks.clone();
+					pin_tasks.push_tree(move |tree| reload_scene_lists(tree, &st, &tk));
+				})
+				.build(),
+		);
+
+		// Remove from list
+		let rem_key = entry.path_or_uri.clone();
+		let rem_state = Arc::clone(state);
+		let rem_tasks = tasks.clone();
+		tree.insert_child(
+			actions_row,
+			Button::builder()
+				.text("Kaldır")
+				.variant(ButtonVariant::Outlined)
+				.on_click(move || {
+					let reg_path = rem_state.lock().unwrap().registry_path.clone();
+					let mut reg = RecentProjectsRegistry::load(&reg_path);
+					reg.remove(&rem_key);
+					let _ = reg.save(&reg_path);
+					let st = Arc::clone(&rem_state);
+					let tk = rem_tasks.clone();
+					rem_tasks.push_tree(move |tree| reload_scene_lists(tree, &st, &tk));
+				})
+				.build(),
+		);
+
 		let spacer_id = tree.insert_child(actions_row, Spacer::default());
 		tree.set_anchor(spacer_id, Some(Anchor::Fill));
 
-		let run_entry = entry.clone();
-		let run_state = Arc::clone(state);
-		tree.insert_child(
-			actions_row,
-			Button::builder()
-				.text("Çalıştır")
-				.variant(ButtonVariant::Outlined)
-				.on_click(move || {
-					let opts = run_state.lock().unwrap().launch_options.lock().unwrap().clone();
-					projects::launch_scene(&run_entry, &opts);
-				})
-				.build(),
-		);
+		if missing {
+			let relink_key = entry.path_or_uri.clone();
+			let relink_state = Arc::clone(state);
+			let relink_tasks = tasks.clone();
+			tree.insert_child(
+				actions_row,
+				Button::builder()
+					.text("Yeniden Bağla")
+					.variant(ButtonVariant::Tonal)
+					.on_click(move || {
+						if let Some(new_dir) = projects::pick_existing_project_folder() {
+							let reg_path = relink_state.lock().unwrap().registry_path.clone();
+							let mut reg = RecentProjectsRegistry::load(&reg_path);
+							let res = reg.relink(&relink_key, &new_dir).and_then(|_| reg.save(&reg_path));
+							let st = Arc::clone(&relink_state);
+							let tk = relink_tasks.clone();
+							relink_tasks.push_tree(move |tree| match res {
+								Ok(()) => reload_scene_lists(tree, &st, &tk),
+								Err(e) => {
+									Toast::builder().title("Bağlantı Hatası").message(e).kind(ToastKind::Error).show(tree);
+								}
+							});
+						}
+					})
+					.build(),
+			);
+		} else if let Some(scene_entry) = entry.primary_scene() {
+			let run_entry = scene_entry.clone();
+			let run_state = Arc::clone(state);
+			tree.insert_child(
+				actions_row,
+				Button::builder()
+					.text("Çalıştır")
+					.variant(ButtonVariant::Outlined)
+					.on_click(move || {
+						let opts = run_state.lock().unwrap().launch_options.lock().unwrap().clone();
+						projects::launch_scene(&run_entry, &opts);
+					})
+					.build(),
+			);
 
-		let edit_scene_path = entry.scene_path.clone();
-		let on_open_scene = Arc::clone(&state.lock().unwrap().on_open_scene);
-		tree.insert_child(
-			actions_row,
-			Button::builder()
-				.text("Editör")
-				.variant(ButtonVariant::Tonal)
-				.on_click(move || {
-					on_open_scene(edit_scene_path.clone());
-				})
-				.build(),
-		);
+			let edit_scene_path = scene_entry.scene_path.clone();
+			let touch_dir = scene_entry.project_dir.clone();
+			let touch_state = Arc::clone(state);
+			let on_open_scene = Arc::clone(&state.lock().unwrap().on_open_scene);
+			tree.insert_child(
+				actions_row,
+				Button::builder()
+					.text("Editör")
+					.variant(ButtonVariant::Tonal)
+					.on_click(move || {
+						let reg_path = touch_state.lock().unwrap().registry_path.clone();
+						let mut reg = RecentProjectsRegistry::load(&reg_path);
+						let _ = reg.add_or_touch(&touch_dir);
+						let _ = reg.save(&reg_path);
+						on_open_scene(edit_scene_path.clone());
+					})
+					.build(),
+			);
+		}
 
 		cards.push((card_id, entry.clone()));
 	}

@@ -15,6 +15,8 @@ pub mod fields;
 mod lights;
 mod mesh;
 mod physics;
+pub mod qw_reflect;
+pub mod registry;
 mod script;
 mod transform;
 

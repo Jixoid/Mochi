@@ -24,13 +24,15 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 	let mut overlays = ViewportOverlayOptions::default();
 	let mut active = false;
 	let mut is_playing = false;
+	let mut is_paused = false;
+	let mut step_once = false;
 	let mut pie_physics: Option<PhysicsWorld> = None;
 	let mut pie_snapshot: Vec<(Entity, Transform<f32>)> = Vec::new();
 	let start_time = Instant::now();
 	let mut last_frame_time = start_time;
 
 	loop {
-		let first_cmd = if is_playing && active {
+		let first_cmd = if is_playing && !is_paused && active {
 			match cmd_rx.recv_timeout(Duration::from_millis(16)) {
 				Ok(cmd) => Some(cmd),
 				Err(RecvTimeoutError::Timeout) => None,
@@ -338,6 +340,14 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 					}
 					needs_render = true;
 				}
+				RenderCommand::SetPlayPaused(paused) => {
+					is_paused = paused;
+					needs_render = true;
+				}
+				RenderCommand::StepPlayFrame if is_playing => {
+					step_once = true;
+					needs_render = true;
+				}
 				_ => {}
 			}
 		}
@@ -368,6 +378,8 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 				pie_snapshot.clear();
 				reset_scene_physics_handles(&mut ctx.scene);
 				is_playing = false;
+				is_paused = false;
+				step_once = false;
 				needs_render = true;
 			}
 		}
@@ -385,8 +397,16 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 		let dt = (now - last_frame_time).as_secs_f32().clamp(0.001, 0.05);
 		last_frame_time = now;
 
-		if is_playing && let Some(phys) = pie_physics.as_mut() {
-			phys.step(dt);
+		let should_step_physics = is_playing && (!is_paused || step_once);
+		let step_dt = if step_once {
+			step_once = false;
+			1.0 / 60.0
+		} else {
+			dt
+		};
+
+		if should_step_physics && let Some(phys) = pie_physics.as_mut() {
+			phys.step(step_dt);
 			for (_entity, (transform, rb)) in ctx
 				.scene
 				.world_mut()
@@ -428,6 +448,7 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 			}
 		};
 
+		ctx.scene.propagate_transforms();
 		let selected_entities = selected_index
 			.and_then(|i| ctx.entity_map.get(i))
 			.map(|v| v.as_slice())

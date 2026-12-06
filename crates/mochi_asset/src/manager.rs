@@ -466,6 +466,19 @@ impl AssetManager {
 			spawned_map.push(spawned_entities);
 		}
 
+		// Wire Parent/Children hierarchy from EntityRecord::parent and compute initial GlobalTransformComponents
+		for (idx, entity_rec) in data.entities.iter().enumerate() {
+			if let Some(parent_idx) = entity_rec.parent
+				&& let Some(parent_entity) = spawned_map.get(parent_idx as usize).and_then(|v| v.first().copied())
+				&& let Some(children) = spawned_map.get(idx)
+			{
+				for &child_entity in children {
+					scene.set_parent(child_entity, parent_entity);
+				}
+			}
+		}
+		scene.propagate_transforms();
+
 		Ok((data, spawned_map))
 	}
 }

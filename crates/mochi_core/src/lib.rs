@@ -608,6 +608,7 @@ impl ApplicationHandler for EngineApp {
 				self.budget.audio_ns += t_audio.elapsed().as_nanos() as u64;
 
 				if let Some(display) = &mut self.display {
+					self.scene.propagate_transforms();
 					let t_render = Instant::now();
 					self.rendering.render(display, &self.scene, time, dt);
 					self.budget.render_ns += t_render.elapsed().as_nanos() as u64;
