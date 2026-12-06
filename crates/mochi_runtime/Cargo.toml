@@ -9,5 +9,6 @@ name = "mochi_runtime"
 crate-type = ["cdylib", "rlib"]
 
 [target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
 mochi = { path = "../.." }
 winit = { version = "0.30", features = ["android-native-activity"] }

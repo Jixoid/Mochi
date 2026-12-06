@@ -17,6 +17,7 @@ use bitflags::bitflags;
 pub const MOCHI_PLUGIN_VER: u64 = 0x1;
 
 #[repr(u64)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum HookThing {
 	Update,
 }
@@ -47,3 +48,8 @@ pub struct MochiPlugin {
 	pub on_load: unsafe extern "C" fn(pctx: &PluginContext),
 	pub on_unload: unsafe extern "C" fn(pctx: &PluginContext),
 }
+
+// SAFETY: `MochiPlugin` holds immutable static metadata (`name` C-string and function pointers)
+// that remain valid for the lifetime of the loaded `Arc<Library>`.
+unsafe impl Send for MochiPlugin {}
+unsafe impl Sync for MochiPlugin {}

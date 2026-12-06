@@ -5,3 +5,4 @@ edition = "2024"
 license.workspace = true
 
 [dependencies]
+mochi_except = { path = "../mochi_except" }

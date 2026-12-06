@@ -127,10 +127,10 @@ void main() {
 		return;
 	}
 
-	// 1. Dilated screen-space velocity vector
+	// Dilated screen-space velocity vector
 	vec2 velocity = get_dilated_velocity_5tap(in_uv, texel);
 
-	// 2. Bidirectional mid-frame displacement vectors
+	// Bidirectional mid-frame displacement vectors
 	float lambda = clamp(pc.interpolation_factor, 0.01, 0.99);
 	vec2 v_fwd = velocity * (1.0 - lambda);
 	vec2 v_bwd = velocity * lambda;
@@ -147,7 +147,7 @@ void main() {
 		return;
 	}
 
-	// 3. High-quality bicubic Catmull-Rom sampling
+	// High-quality bicubic Catmull-Rom sampling
 	vec3 sample_prev_rgb = sample_catmull_rom(pc.prev_color_tex_id, uv_prev, texel).rgb;
 	vec3 sample_curr_rgb = curr_valid
 		? sample_catmull_rom(pc.curr_color_tex_id, uv_curr, texel).rgb
@@ -157,7 +157,7 @@ void main() {
 	vec3 curr_ycocg = rgb_to_ycocg(sample_curr_rgb);
 	vec3 center_curr_ycocg = rgb_to_ycocg(curr_rgb);
 
-	// 4. Sample 3x3 neighborhood of current frame for AABB color bounding box
+	// Sample 3x3 neighborhood of current frame for AABB color bounding box
 	vec3 box_min = center_curr_ycocg;
 	vec3 box_max = center_curr_ycocg;
 
@@ -177,10 +177,10 @@ void main() {
 	vec3 clip_min = box_center - box_extents;
 	vec3 clip_max = box_center + box_extents;
 
-	// 5. Karis AABB clipping on previous frame sample to eliminate ghosting
+	// Karis AABB clipping on previous frame sample to eliminate ghosting
 	vec3 clipped_prev_ycocg = clip_aabb(clip_min, clip_max, prev_ycocg);
 
-	// 6. Luminance & color distance disocclusion fallback
+	// Luminance & color distance disocclusion fallback
 	float luma_diff = abs(clipped_prev_ycocg.x - curr_ycocg.x);
 	float threshold = max(0.02, pc.disocclusion_threshold);
 	float disocclusion = smoothstep(threshold, threshold * 2.5, luma_diff);
@@ -188,7 +188,7 @@ void main() {
 	// If disoccluded, shift weight smoothly towards current frame
 	float blend_weight = mix(lambda, 1.0, disocclusion);
 
-	// 7. Bidirectional interpolation
+	// Bidirectional interpolation
 	vec3 blended_ycocg = mix(clipped_prev_ycocg, curr_ycocg, blend_weight);
 	vec3 final_rgb = ycocg_to_rgb(blended_ycocg);
 

@@ -105,7 +105,7 @@ impl AssetManager {
 		let reader = MAssetReader::load(&bytes)?;
 		let meta = reader.meta();
 
-		// Dokuları GPU'ya yükle (tüm mip seviyeleri + blok sıkıştırmalı formatlar dahil)
+		// Dokuları GPU'ya yükle
 		let mut tex_ids = Vec::with_capacity(meta.textures.len());
 		if let Some(tex_mng) = rendering.texture_manager_mut() {
 			for tex in &meta.textures {
@@ -185,7 +185,7 @@ impl AssetManager {
 		// Submesh GPU buffer'larını oluştur
 		let mut submeshes = Vec::with_capacity(meta.submeshes.len());
 		for sub in &meta.submeshes {
-			let mesh = build_mesh_from_submesh(device, alloc, &reader, sub);
+			let mesh = build_mesh_from_submesh(alloc, uploader, &reader, sub);
 			let mat = mat_instances
 				.get(sub.material_index as usize)
 				.cloned()
@@ -226,6 +226,7 @@ impl AssetManager {
 	) -> Result<(MSceneData, Vec<Vec<mochi_scene::Entity>>), AssetError> {
 		let reader = MSceneReader::load(bytes)?;
 		let data = reader.data().clone();
+		scene.set_ambient_color(data.settings.ambient_color);
 
 		// Asset ön-tablosundaki tüm modelleri yükle ve önbelleğe al
 		let mut loaded_assets: Vec<Option<Arc<LoadedModel>>> = Vec::with_capacity(data.assets.len());
@@ -473,8 +474,8 @@ impl AssetManager {
 // Submesh
 
 fn build_mesh_from_submesh(
-	device: &dyn rhi::Device,
 	alloc: &dyn rhi::Allocator,
+	uploader: &dyn rhi::Uploader,
 	reader: &MAssetReader<'_>,
 	sub: &SubmeshDesc,
 ) -> Arc<Mesh> {
@@ -542,9 +543,9 @@ fn build_mesh_from_submesh(
 	};
 
 	if indices.is_empty() {
-		Mesh::new_unindexed(device, alloc, &vertices)
+		Mesh::new_unindexed_uploaded(alloc, uploader, &vertices)
 	} else {
-		Mesh::new_with_indices(device, alloc, &vertices, &indices)
+		Mesh::new_with_indices_uploaded(alloc, uploader, &vertices, &indices)
 	}
 }
 

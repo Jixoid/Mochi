@@ -84,6 +84,18 @@ impl ScriptSystem {
 
 			if !self.loaded_scripts.contains_key(&path_str) {
 				let path = Path::new(&path_str);
+				#[cfg(target_os = "android")]
+				let loaded = {
+					let native_lib = Self::android_script_lib_name(&path_str);
+					LoadedQwScript::load_compiled_file(Path::new(&native_lib)).or_else(|_| {
+						if let Some(bytes) = read_asset(&compiled_rel) {
+							LoadedQwScript::load_compiled_bytes(&compiled_rel, &bytes)
+						} else {
+							Err(format!("Android native script '{native_lib}' not found"))
+						}
+					})
+				};
+				#[cfg(not(target_os = "android"))]
 				let loaded = if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("qw") {
 					LoadedQwScript::load(path)
 				} else if let Some(bytes) = read_asset(&compiled_rel) {
@@ -125,6 +137,19 @@ impl ScriptSystem {
 		}
 	}
 
+	pub fn has_active_loaded_script(&self, scene: &Scene, entity: Entity) -> bool {
+		let Ok(comp) = scene.world().get::<&ScriptComponent>(entity) else {
+			return false;
+		};
+		if !comp.is_active {
+			return false;
+		}
+		self
+			.loaded_scripts
+			.get(&comp.path)
+			.is_some_and(LoadedQwScript::has_update)
+	}
+
 	pub fn compiled_script_key(script_path: &str) -> String {
 		let normalized = script_path.replace('\\', "/");
 		let ext = std::env::consts::DLL_EXTENSION;
@@ -133,6 +158,26 @@ impl ScriptSystem {
 		} else {
 			normalized
 		}
+	}
+
+	/// Deterministic `lib/<abi>/libmochi_script_<slug>.so` filename for Android APK native-lib loading.
+	pub fn android_script_lib_name(script_path: &str) -> String {
+		let normalized = script_path.replace('\\', "/");
+		let base = normalized
+			.strip_suffix(".qw")
+			.or_else(|| normalized.strip_suffix(".so"))
+			.unwrap_or(&normalized);
+		let mut slug = String::with_capacity(base.len());
+		for ch in base.chars() {
+			if ch.is_ascii_alphanumeric() {
+				slug.push(ch.to_ascii_lowercase());
+			} else if !slug.ends_with('_') && !slug.is_empty() {
+				slug.push('_');
+			}
+		}
+		let slug = slug.trim_matches('_');
+		let slug = if slug.is_empty() { "script" } else { slug };
+		format!("libmochi_script_{slug}.so")
 	}
 }
 

@@ -69,6 +69,10 @@ pub enum MainCommands {
 		#[arg(long)]
 		no_compile: bool,
 
+		/// Recompile all sources even if up-to-date
+		#[arg(short, long)]
+		force_recompile: bool,
+
 		/// RHI Backend
 		#[arg(long)]
 		backend_rhi: Option<String>,
@@ -202,6 +206,10 @@ pub enum MainCommands {
 		#[arg(long)]
 		runtime_so: Option<PathBuf>,
 
+		/// Optional path to `libVkLayer_khronos_validation.so` (for the target ABI) to bundle Vulkan validation layers
+		#[arg(long)]
+		validation_layer: Option<PathBuf>,
+
 		/// Skip automatic asset/scene compilation before exporting
 		#[arg(long)]
 		no_compile: bool,
@@ -255,6 +263,7 @@ fn main_cmd(cmd: MainCommands) {
 			path,
 			scene,
 			validation,
+			force_recompile,
 			no_compile,
 			backend_rhi,
 			backend_ahi,
@@ -265,6 +274,7 @@ fn main_cmd(cmd: MainCommands) {
 				scene,
 				validation,
 				no_compile,
+				force_recompile,
 				backend_rhi,
 				backend_ahi,
 				backend_phi,
@@ -337,6 +347,7 @@ fn main_cmd(cmd: MainCommands) {
 			api_level,
 			package_id,
 			runtime_so,
+			validation_layer,
 			no_compile,
 			force,
 			keystore,
@@ -352,6 +363,7 @@ fn main_cmd(cmd: MainCommands) {
 				api_level,
 				package_id,
 				runtime_so,
+				validation_layer,
 				no_compile,
 				force,
 				keystore,

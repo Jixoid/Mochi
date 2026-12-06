@@ -10,7 +10,7 @@
 */
 
 
-use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
 use crate::template::MaterialTemplate;
 use crate::types::{BlendMode, PbrMaterialGpuData, PbrProperties};
@@ -24,6 +24,7 @@ pub struct MaterialInstance {
 	template: Arc<MaterialTemplate>,
 	properties: RwLock<PbrProperties>,
 	render_priority: AtomicI32,
+	dirty: AtomicBool,
 }
 
 impl MaterialInstance {
@@ -34,6 +35,7 @@ impl MaterialInstance {
 			template,
 			properties: RwLock::new(properties),
 			render_priority: AtomicI32::new(0),
+			dirty: AtomicBool::new(true),
 		})
 	}
 
@@ -67,20 +69,32 @@ impl MaterialInstance {
 
 	pub fn set_base_color(&self, color: Vec4<f32>) {
 		self.properties.write().unwrap().base_color = color;
+		self.dirty.store(true, Ordering::Release);
 	}
 
 	pub fn set_roughness(&self, roughness: f32) {
 		self.properties.write().unwrap().roughness = roughness;
+		self.dirty.store(true, Ordering::Release);
 	}
 
 	pub fn set_metallic(&self, metallic: f32) {
 		self.properties.write().unwrap().metallic = metallic;
+		self.dirty.store(true, Ordering::Release);
 	}
 
 	pub fn set_emissive(&self, color: Vec3<f32>, intensity: f32) {
 		let mut props = self.properties.write().unwrap();
 		props.emissive = color;
 		props.emissive_intensity = intensity;
+		self.dirty.store(true, Ordering::Release);
+	}
+
+	pub fn is_dirty(&self) -> bool {
+		self.dirty.load(Ordering::Acquire)
+	}
+
+	pub fn take_dirty(&self) -> bool {
+		self.dirty.swap(false, Ordering::AcqRel)
 	}
 
 	pub fn to_gpu_data(&self) -> PbrMaterialGpuData {

@@ -21,7 +21,7 @@ use mochi_files::mpak::MPakWriter;
 use mochi_files::mscene::MSceneReader;
 use owo_colors::OwoColorize;
 
-use crate::compile::CompileInfo;
+use crate::compile::{CompileInfo, ScriptTarget};
 use crate::exit_panic;
 
 
@@ -38,6 +38,7 @@ pub struct ExportInfo {
 	pub api_level: u32,
 	pub package_id: Option<String>,
 	pub runtime_so: Option<PathBuf>,
+	pub validation_layer: Option<PathBuf>,
 	pub no_compile: bool,
 	pub force: bool,
 	pub keystore: Option<PathBuf>,
@@ -70,14 +71,30 @@ impl ExportInfo {
 		let config_file = project_dir.join("mochi.ron");
 		let config = ProjectConfig::load(&config_file).unwrap_or_else(|e| exit_panic!("{e}"));
 
-		// 1. Compile project assets/scenes with ASTC 4x4 into target/android_target/
+		// Locate Android SDK / NDK tools and libmochi_runtime.so template first (scripts link against it)
+		let sdk = AndroidSdk::detect();
+		let runtime_so = self.resolve_runtime_so(&sdk);
+		let ld_lld = sdk.ld_lld();
+
+		// Compile project assets/scenes (ASTC 4x4) and QW scripts (linked against libmochi_runtime.so)
+		let qw_target = android_abi_to_qw_target(&self.abi);
 		let target_dir = project_dir.join("target");
 		let android_target_dir = target_dir.join("android_target");
 		if !self.no_compile {
-			CompileInfo::compile_project_into(&project_dir, &android_target_dir, self.force, TextureCompression::Astc4x4);
+			CompileInfo::compile_project_for_target(
+				&project_dir,
+				&android_target_dir,
+				self.force,
+				TextureCompression::Astc4x4,
+				ScriptTarget::Android {
+					target: qw_target,
+					ld_lld: &ld_lld,
+					runtime_so: &runtime_so,
+				},
+			);
 		}
 
-		// 2. Pack game.mpak (ASTC 4x4 assets + scenes + mochi.ron; desktop .so scripts skipped on Android for now)
+		// Pack game.mpak (ASTC 4x4 assets + scenes + mochi.ron + compiled Android .so scripts)
 		let cooked_scene_rel = config
 			.scene
 			.start_scene
@@ -86,15 +103,9 @@ impl ExportInfo {
 			.to_string();
 
 		eprintln!("{:>12} game.mpak for Android ({}, ASTC 4x4)", "Packing".cyan().bold(), self.abi);
-		let mpak_bytes = build_android_mpak(&project_dir, &android_target_dir, &cooked_scene_rel);
+		let (mpak_bytes, script_libs) = build_android_mpak(&project_dir, &android_target_dir, &cooked_scene_rel);
 
-		// 3. Locate Android SDK / NDK tools
-		let sdk = AndroidSdk::detect();
-
-		// 4. Locate or build libmochi_runtime.so template
-		let runtime_so = self.resolve_runtime_so(&sdk);
-
-		// 5. Prepare staging workspace
+		// Prepare staging workspace
 		let stage_dir = target_dir.join("android_export");
 		let _ = fs::remove_dir_all(&stage_dir);
 		fs::create_dir_all(&stage_dir)
@@ -113,7 +124,7 @@ impl ExportInfo {
 		fs::write(&manifest_path, manifest_xml)
 			.unwrap_or_else(|e| exit_panic!("could not write AndroidManifest.xml: {e}"));
 
-		// 6. aapt2 link
+		// aapt2 link
 		eprintln!("{:>12} AndroidManifest.xml ({package_id})", "Linking".cyan().bold());
 		let unaligned_apk = stage_dir.join("unaligned.apk");
 		let aligned_apk = stage_dir.join("aligned.apk");
@@ -130,17 +141,31 @@ impl ExportInfo {
 			"aapt2 link",
 		);
 
-		// 7. Collect native libs (libmochi_runtime.so + optional libc++_shared.so)
+		// Collect native libs (libmochi_runtime.so + optional Khronos validation layer + optional libc++_shared.so + compiled QW scripts)
 		let mut native_libs: Vec<(String, PathBuf)> = vec![("libmochi_runtime.so".to_string(), runtime_so.clone())];
-		if let Some(libcxx) = sdk.find_libcxx_if_needed(&runtime_so, &self.abi) {
-			native_libs.push(("libc++_shared.so".to_string(), libcxx));
+		let mut libcxx_path = sdk.find_libcxx_if_needed(&runtime_so, &self.abi);
+
+		if let Some(ref layer_so) = self.validation_layer {
+			if !layer_so.is_file() {
+				exit_panic!("specified --validation-layer not found: '{}'", layer_so.display());
+			}
+			eprintln!("{:>12} Khronos Vulkan validation layer ({})", "Bundling".cyan().bold(), layer_so.display());
+			if libcxx_path.is_none() {
+				libcxx_path = sdk.find_libcxx_if_needed(layer_so, &self.abi);
+			}
+			native_libs.push(("libVkLayer_khronos_validation.so".to_string(), layer_so.clone()));
 		}
 
-		// 8. Package assets/game.mpak and lib/<abi>/*.so into APK (stored uncompressed)
+		if let Some(libcxx) = libcxx_path {
+			native_libs.push(("libc++_shared.so".to_string(), libcxx));
+		}
+		native_libs.extend(script_libs);
+
+		// Package assets/game.mpak and lib/<abi>/*.so into APK (stored uncompressed)
 		eprintln!("{:>12} assets/game.mpak & lib/{}/*.so", "Packaging".cyan().bold(), self.abi);
 		package_apk_entries(&unaligned_apk, &game_mpak_path, &self.abi, &native_libs);
 
-		// 9. zipalign (16 KiB .so alignment)
+		// zipalign (16 KiB .so alignment)
 		eprintln!("{:>12} APK (16 KiB page alignment)", "Aligning".cyan().bold());
 		run_checked(
 			Command::new(&sdk.zipalign)
@@ -150,7 +175,7 @@ impl ExportInfo {
 			"zipalign",
 		);
 
-		// 10. Keystore + apksigner (--v4-signing-enabled false)
+		// Keystore + apksigner (--v4-signing-enabled false)
 		let keystore = match self.keystore {
 			Some(ks) => ks,
 			None => {
@@ -283,8 +308,20 @@ impl ExportInfo {
 }
 
 
-fn build_android_mpak(project_dir: &Path, target_dir: &Path, scene_rel: &str) -> Vec<u8> {
+fn android_abi_to_qw_target(abi: &str) -> &'static str {
+	match abi {
+		"arm64-v8a" => "aarch64-linux-android",
+		"x86_64" => "x86_64-linux-android",
+		"armeabi-v7a" => "armv7-linux-androideabi",
+		"x86" => "i686-linux-android",
+		_ => "aarch64-linux-android",
+	}
+}
+
+
+fn build_android_mpak(project_dir: &Path, target_dir: &Path, scene_rel: &str) -> (Vec<u8>, Vec<(String, PathBuf)>) {
 	let mut mpak = MPakWriter::default();
+	let mut script_libs = Vec::new();
 
 	let config_bytes = fs::read(project_dir.join("mochi.ron"))
 		.unwrap_or_else(|e| exit_panic!("could not read mochi.ron: {e}"));
@@ -303,16 +340,26 @@ fn build_android_mpak(project_dir: &Path, target_dir: &Path, scene_rel: &str) ->
 		mpak.push_huge(asset_rel.replace('\\', "/"), bytes);
 	}
 
-	if !reader.data().scripts.is_empty() {
-		eprintln!(
-			"{:>12} {} QW script(s) skipped for Android (host .so is not arm64-android)",
-			"Warning".yellow().bold(),
-			reader.data().scripts.len()
-		);
+	for script_rel in &reader.data().scripts {
+		let compiled_rel = Path::new(script_rel).with_extension("so");
+		let full = target_dir.join(&compiled_rel);
+		if full.is_file() {
+			let bytes = fs::read(&full)
+				.unwrap_or_else(|e| exit_panic!("could not read compiled Android script `{}`: {e}", full.display()));
+			mpak.push(compiled_rel.to_string_lossy().replace('\\', "/"), bytes);
+			let lib_name = mochi::script::ScriptSystem::android_script_lib_name(script_rel);
+			script_libs.push((lib_name, full));
+		} else {
+			eprintln!(
+				"{:>12} compiled Android script `{}` not found, skipping",
+				"Warning".yellow().bold(),
+				full.display()
+			);
+		}
 	}
 
 	mpak.push(scene_rel.replace('\\', "/"), scene_bytes);
-	mpak.save()
+	(mpak.save(), script_libs)
 }
 
 
@@ -410,7 +457,7 @@ with zipfile.ZipFile(apk_path, "a") as zf:
 
 
 fn find_mochi_workspace_root() -> Option<PathBuf> {
-	// 1. Check compile-time CARGO_MANIFEST_DIR (works cleanly when run via cargo or local dev binary)
+	// Check compile-time CARGO_MANIFEST_DIR
 	let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
 	if let Some(root) = manifest_dir.parent().and_then(|p| p.parent())
 		&& root.join("crates/mochi_runtime/Cargo.toml").is_file()
@@ -418,7 +465,7 @@ fn find_mochi_workspace_root() -> Option<PathBuf> {
 		return Some(root.to_path_buf());
 	}
 
-	// 2. Walk up from current_exe()
+	// Walk up from current_exe()
 	if let Ok(exe) = std::env::current_exe() {
 		let mut cur = exe.parent();
 		while let Some(dir) = cur {
@@ -483,6 +530,27 @@ impl AndroidSdk {
 			zipalign,
 			apksigner,
 		}
+	}
+
+	fn ld_lld(&self) -> PathBuf {
+		let host_tag = if cfg!(target_os = "macos") {
+			"darwin-x86_64"
+		} else if cfg!(target_os = "windows") {
+			"windows-x86_64"
+		} else {
+			"linux-x86_64"
+		};
+		let bin_name = if cfg!(target_os = "windows") { "ld.lld.exe" } else { "ld.lld" };
+		let path = self
+			.ndk_home
+			.join("toolchains/llvm/prebuilt")
+			.join(host_tag)
+			.join("bin")
+			.join(bin_name);
+		if !path.is_file() {
+			exit_panic!("Android NDK linker `ld.lld` not found at '{}'", path.display());
+		}
+		path
 	}
 
 	fn find_libcxx_if_needed(&self, so_path: &Path, abi: &str) -> Option<PathBuf> {

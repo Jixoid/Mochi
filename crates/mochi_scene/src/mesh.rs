@@ -82,7 +82,77 @@ fn alloc_slice_buffer<T>(alloc: &dyn rhi::Allocator, usage: BufferUsage, data: &
 	buf
 }
 
+fn upload_device_slice_buffer<T>(
+	alloc: &dyn rhi::Allocator,
+	uploader: &dyn rhi::Uploader,
+	usage: BufferUsage,
+	data: &[T],
+) -> Box<dyn rhi::Buffer> {
+	let byte_len = std::mem::size_of_val(data).max(16) as u64;
+	let mut buf = BufferBuilder::new(byte_len)
+		.usage(usage | BufferUsage::TransferDst)
+		.location(AllocationLocation::PreferDevice)
+		.build(alloc);
+	if !data.is_empty() {
+		let bytes = unsafe { std::slice::from_raw_parts(data.as_ptr() as *const u8, std::mem::size_of_val(data)) };
+		rhi::UploadBufferBuilder::new(buf.as_mut(), bytes)
+			.time(rhi::TransferTime::Now)
+			.upload(uploader);
+	}
+	buf
+}
+
 impl Mesh {
+	pub fn new_with_indices_uploaded(
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		vertices: &[Vertex],
+		indices: &[u32],
+	) -> Arc<Self> {
+		let vertex_buffer = upload_device_slice_buffer(
+			alloc,
+			uploader,
+			BufferUsage::DeviceAddress | BufferUsage::StorageBuffer | BufferUsage::VertexBuffer,
+			vertices,
+		);
+
+		let index_buffer = upload_device_slice_buffer(
+			alloc,
+			uploader,
+			BufferUsage::DeviceAddress | BufferUsage::StorageBuffer | BufferUsage::IndexBuffer,
+			indices,
+		);
+
+		let aabb = Self::compute_aabb(vertices);
+
+		Arc::new(Self {
+			vertex_buffer,
+			index_buffer: Some(index_buffer),
+			vertex_count: vertices.len() as u32,
+			index_count: indices.len() as u32,
+			aabb,
+		})
+	}
+
+	pub fn new_unindexed_uploaded(alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader, vertices: &[Vertex]) -> Arc<Self> {
+		let vertex_buffer = upload_device_slice_buffer(
+			alloc,
+			uploader,
+			BufferUsage::DeviceAddress | BufferUsage::StorageBuffer | BufferUsage::VertexBuffer,
+			vertices,
+		);
+
+		let aabb = Self::compute_aabb(vertices);
+
+		Arc::new(Self {
+			vertex_buffer,
+			index_buffer: None,
+			vertex_count: vertices.len() as u32,
+			index_count: 0,
+			aabb,
+		})
+	}
+
 	pub fn new_with_indices(_device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, vertices: &[Vertex], indices: &[u32]) -> Arc<Self> {
 		let vertex_buffer = alloc_slice_buffer(
 			alloc,

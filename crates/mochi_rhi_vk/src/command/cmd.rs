@@ -104,7 +104,7 @@ impl Command for VkCommand {
 			vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL
 		};
 
-		// 1. Image barriers: Color -> COLOR_ATTACHMENT_OPTIMAL, Depth -> depth_layout
+		// Image barriers: Color -> COLOR_ATTACHMENT_OPTIMAL, Depth -> depth_layout
 		let mut barriers = Vec::with_capacity(target.color.len() * 2 + 2);
 
 		for color in &target.color {
@@ -220,7 +220,7 @@ impl Command for VkCommand {
 			vk::DependencyFlags::BY_REGION,
 		);
 
-		// 2. Begin Rendering
+		// Begin Rendering
 		let render_area = vk::Rect2D {
 			offset: vk::Offset2D { x: 0, y: 0 },
 			extent: target.extent,

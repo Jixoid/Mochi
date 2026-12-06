@@ -11,6 +11,7 @@
 
 
 pub mod command;
+pub mod context;
 pub mod error;
 pub mod external;
 pub mod format;
@@ -23,6 +24,7 @@ pub mod types;
 pub use object::*;
 pub use pipeline::*;
 pub use command::*;
+pub use context::*;
 pub use error::*;
 pub use external::*;
 pub use format::*;

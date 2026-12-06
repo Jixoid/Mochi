@@ -88,17 +88,17 @@ pub struct SmaaTargets {
 	pub width: u32,
 	pub height: u32,
 
-	// Pass 1: Edges target (R8G8_UNORM)
+	// Edges target (R8G8_UNORM)
 	pub edges_image: Box<dyn rhi::Image2>,
 	pub edges_view: Box<dyn rhi::View2>,
 	pub edges_descriptor_id: u32,
 
-	// Pass 2: Blending weights target (RGBA8_UNORM)
+	// Blending weights target (RGBA8_UNORM)
 	pub blend_image: Box<dyn rhi::Image2>,
 	pub blend_view: Box<dyn rhi::View2>,
 	pub blend_descriptor_id: u32,
 
-	// Pass 3 (Temporal): History targets (ping-pong)
+	// History targets (ping-pong)
 	pub history_images: Option<[Box<dyn rhi::Image2>; 2]>,
 	pub history_views: Option<[Box<dyn rhi::View2>; 2]>,
 	pub history_descriptor_ids: Option<[u32; 2]>,
@@ -117,23 +117,23 @@ pub struct SmaaManager {
 	pub linear_sampler: Box<dyn rhi::Sampler2>,
 	pub point_sampler: Box<dyn rhi::Sampler2>,
 
-	// Pass 1: Edge detection pipeline
+	// Edge detection pipeline
 	pub edge_pipeline: Arc<dyn PipelineGraphics>,
 	pub edge_layout: Arc<dyn PipelineLayout>,
 
-	// Pass 2: Blending weights calculation pipeline
+	// Blending weights calculation pipeline
 	pub blend_pipeline: Arc<dyn PipelineGraphics>,
 	pub blend_layout: Arc<dyn PipelineLayout>,
 
-	// Pass 3: Neighborhood blending pipeline (non-reprojected)
+	// Neighborhood blending pipeline (non-reprojected)
 	pub neighbor_pipeline: Arc<dyn PipelineGraphics>,
 	pub neighbor_layout: Arc<dyn PipelineLayout>,
 
-	// Pass 3: Neighborhood blending pipeline (reprojected with velocity in alpha)
+	// Neighborhood blending pipeline (reprojected with velocity in alpha)
 	pub neighbor_reproject_pipeline: Arc<dyn PipelineGraphics>,
 	pub neighbor_reproject_layout: Arc<dyn PipelineLayout>,
 
-	// Pass 4: Temporal resolve pipeline
+	// Temporal resolve pipeline
 	pub resolve_pipeline: Arc<dyn PipelineGraphics>,
 	pub resolve_layout: Arc<dyn PipelineLayout>,
 
@@ -166,7 +166,7 @@ impl SmaaManager {
 		)
 		.build(alloc);
 
-		// 1. Upload precomputed AreaTex (160x560 R8G8_UNORM)
+		// Upload precomputed AreaTex (160x560 R8G8_UNORM)
 		let mut area_image = Image2Builder::new(AREATEX_WIDTH, AREATEX_HEIGHT, Format::V2Norm8U)
 			.usage(rhi::ImageUsage::Sampled | rhi::ImageUsage::TransferDst)
 			.build(alloc);
@@ -176,7 +176,7 @@ impl SmaaManager {
 		let area_view = View2Builder::new(area_image.as_ref(), Format::V2Norm8U).build(alloc);
 		let area_descriptor_id = device.write_texture_descriptor(area_view.as_ref(), linear_sampler.as_ref());
 
-		// 2. Upload precomputed SearchTex (64x16 R8_UNORM)
+		// Upload precomputed SearchTex (64x16 R8_UNORM)
 		let mut search_image = Image2Builder::new(SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT, Format::Norm8U)
 			.usage(rhi::ImageUsage::Sampled | rhi::ImageUsage::TransferDst)
 			.build(alloc);
@@ -186,7 +186,7 @@ impl SmaaManager {
 		let search_view = View2Builder::new(search_image.as_ref(), Format::Norm8U).build(alloc);
 		let search_descriptor_id = device.write_texture_descriptor(search_view.as_ref(), point_sampler.as_ref());
 
-		// 3. Create Pass 1 Pipeline (Edge Detection)
+		// Create Pass 1 Pipeline (Edge Detection)
 		let edge_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_EDGE_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA edge vert shader");
@@ -212,7 +212,7 @@ impl SmaaManager {
 			.build(pipemng)
 			.expect("Failed to create SMAA edge pipeline");
 
-		// 4. Create Pass 2 Pipeline (Blending Weights)
+		// Create Pass 2 Pipeline (Blending Weights)
 		let blend_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_BLEND_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA blend vert shader");
@@ -238,7 +238,7 @@ impl SmaaManager {
 			.build(pipemng)
 			.expect("Failed to create SMAA blend pipeline");
 
-		// 5. Create Pass 3 Pipeline (Neighborhood Blending - Non-reprojected)
+		// Create Pass 3 Pipeline (Neighborhood Blending - Non-reprojected)
 		let neighbor_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_NEIGHBOR_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA neighbor vert shader");
@@ -264,7 +264,7 @@ impl SmaaManager {
 			.build(pipemng)
 			.expect("Failed to create SMAA neighbor pipeline");
 
-		// 6. Create Pass 3 Pipeline (Neighborhood Blending - Reprojected with Velocity)
+		// Create Pass 3 Pipeline (Neighborhood Blending - Reprojected with Velocity)
 		let neighbor_reproject_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_REPROJECT_FRAG_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA neighbor reproject frag shader");
@@ -290,7 +290,7 @@ impl SmaaManager {
 		.build(pipemng)
 		.expect("Failed to create SMAA neighbor reproject pipeline");
 
-		// 7. Create Pass 4 Pipeline (Temporal Resolve)
+		// Create Pass 4 Pipeline (Temporal Resolve)
 		let resolve_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_RESOLVE_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA resolve vert shader");
@@ -370,7 +370,7 @@ impl SmaaManager {
 			return;
 		}
 
-		// Pass 1 target: Edges (R8G8_UNORM)
+		// Edges (R8G8_UNORM)
 		let edges_image = Image2Builder::new(width, height, Format::V2Norm8U)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
@@ -378,7 +378,7 @@ impl SmaaManager {
 		let edges_view = View2Builder::new(edges_image.as_ref(), Format::V2Norm8U).build(alloc);
 		let edges_descriptor_id = device.write_texture_descriptor(edges_view.as_ref(), self.linear_sampler.as_ref());
 
-		// Pass 2 target: Blending Weights (RGBA8_UNORM)
+		// Blending Weights (RGBA8_UNORM)
 		let blend_image = Image2Builder::new(width, height, Format::V4Norm8U)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
@@ -437,5 +437,57 @@ impl SmaaManager {
 		let desc1 = device.write_texture_descriptor(view1.as_ref(), sampler);
 
 		([img0, img1], [view0, view1], [desc0, desc1])
+	}
+
+	pub fn update_swapchain_format(&mut self, pipemng: &dyn rhi::PipelineManager, swapchain_color_format: Format) {
+		if swapchain_color_format == Format::Undefined || self.swapchain_color_format == swapchain_color_format {
+			return;
+		}
+
+		self.swapchain_color_format = swapchain_color_format;
+		self.targets = None;
+		self.has_history = false;
+
+		let neighbor_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_NEIGHBOR_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create SMAA neighbor vert shader");
+		let neighbor_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create SMAA neighbor frag shader");
+		self.neighbor_pipeline = PipelineGraphicsBuilder::new(self.neighbor_layout.as_ref(), vec![neighbor_vert.as_ref(), neighbor_frag.as_ref()])
+			.polygon_mode(rhi::PolygonMode::Fill)
+			.topology(rhi::PrimitiveTopology::TriangleList)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
+			.samples(rhi::MsaaSamples::Off)
+			.build(pipemng)
+			.expect("Failed to recreate SMAA neighbor pipeline");
+
+		let neighbor_reproject_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_REPROJECT_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create SMAA neighbor reproject frag shader");
+		self.neighbor_reproject_pipeline = PipelineGraphicsBuilder::new(
+			self.neighbor_reproject_layout.as_ref(),
+			vec![neighbor_vert.as_ref(), neighbor_reproject_frag.as_ref()],
+		)
+		.polygon_mode(rhi::PolygonMode::Fill)
+		.topology(rhi::PrimitiveTopology::TriangleList)
+		.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
+		.samples(rhi::MsaaSamples::Off)
+		.build(pipemng)
+		.expect("Failed to recreate SMAA neighbor reproject pipeline");
+
+		let resolve_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_RESOLVE_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create SMAA resolve vert shader");
+		let resolve_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_RESOLVE_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create SMAA resolve frag shader");
+		self.resolve_pipeline = PipelineGraphicsBuilder::new(self.resolve_layout.as_ref(), vec![resolve_vert.as_ref(), resolve_frag.as_ref()])
+			.polygon_mode(rhi::PolygonMode::Fill)
+			.topology(rhi::PrimitiveTopology::TriangleList)
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
+			.samples(rhi::MsaaSamples::Off)
+			.build(pipemng)
+			.expect("Failed to recreate SMAA resolve pipeline");
 	}
 }

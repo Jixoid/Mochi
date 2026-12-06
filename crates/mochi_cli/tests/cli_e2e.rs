@@ -130,7 +130,7 @@ fn cli_compile_incremental_skips_up_to_date_and_force_rebuilds() {
 	create_minimal_cookable_project(tmp.path());
 	let proj_str = tmp.path().to_string_lossy().into_owned();
 
-	// 1. Cold compile
+	// Cold compile
 	let first = run_cli(&["compile", &proj_str, "--texture-format", "none"]);
 	assert!(
 		first.status.success(),
@@ -142,7 +142,7 @@ fn cli_compile_incremental_skips_up_to_date_and_force_rebuilds() {
 	let stderr1 = String::from_utf8_lossy(&first.stderr);
 	assert!(stderr1.contains("1 asset(s), 1 scene(s)"), "unexpected compile summary: {stderr1}");
 
-	// 2. Incremental compile must skip both outputs
+	// Incremental compile must skip both outputs
 	let second = run_cli(&["compile", &proj_str, "--texture-format", "none"]);
 	assert!(second.status.success());
 	let stderr2 = String::from_utf8_lossy(&second.stderr);
@@ -151,7 +151,7 @@ fn cli_compile_incremental_skips_up_to_date_and_force_rebuilds() {
 		"expected incremental skip, got: {stderr2}"
 	);
 
-	// 3. --force must recompile everything
+	// --force must recompile everything
 	let forced = run_cli(&["compile", &proj_str, "--texture-format", "none", "--force"]);
 	assert!(forced.status.success());
 	let stderr3 = String::from_utf8_lossy(&forced.stderr);

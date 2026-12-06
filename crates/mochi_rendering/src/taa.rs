@@ -61,11 +61,11 @@ pub struct TaaTargets {
 pub struct TaaManager {
 	pub linear_sampler: Box<dyn rhi::Sampler2>,
 
-	// Pass 1: TAA Temporal Resolve pipeline
+	// TAA Temporal Resolve pipeline
 	pub resolve_pipeline: Arc<dyn PipelineGraphics>,
 	pub resolve_layout: Arc<dyn PipelineLayout>,
 
-	// Pass 2: Contrast Adaptive Sharpening (RCAS) pipeline
+	// Contrast Adaptive Sharpening (RCAS) pipeline
 	pub sharpen_pipeline: Arc<dyn PipelineGraphics>,
 	pub sharpen_layout: Arc<dyn PipelineLayout>,
 
@@ -86,7 +86,7 @@ impl TaaManager {
 		)
 		.build(alloc);
 
-		// 1. Pass 1 Pipeline: TAA Resolve
+		// Pipeline: TAA Resolve
 		let resolve_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create TAA resolve vert shader");
@@ -104,7 +104,7 @@ impl TaaManager {
 			.build(pipemng)
 			.expect("Failed to create TAA resolve pipeline");
 
-		// 2. Pass 2 Pipeline: TAA Sharpen (RCAS)
+		// Pipeline: TAA Sharpen (RCAS)
 		let sharpen_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create TAA sharpen vert shader");
@@ -171,6 +171,38 @@ impl TaaManager {
 	pub fn free_targets(&mut self) {
 		self.targets = None;
 		self.has_history = false;
+	}
+
+	pub fn update_swapchain_format(&mut self, pipemng: &dyn rhi::PipelineManager, swapchain_color_format: Format) {
+		if swapchain_color_format == Format::Undefined || self.swapchain_color_format == swapchain_color_format {
+			return;
+		}
+
+		self.swapchain_color_format = swapchain_color_format;
+		self.targets = None;
+		self.has_history = false;
+
+		let resolve_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create TAA resolve vert shader");
+		let resolve_frag = ShaderBuilder::new(ShaderStage::Pixel, TAA_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create TAA resolve frag shader");
+		self.resolve_pipeline = PipelineGraphicsBuilder::new(self.resolve_layout.as_ref(), vec![resolve_vert.as_ref(), resolve_frag.as_ref()])
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
+			.build(pipemng)
+			.expect("Failed to recreate TAA resolve pipeline");
+
+		let sharpen_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create TAA sharpen vert shader");
+		let sharpen_frag = ShaderBuilder::new(ShaderStage::Pixel, TAA_SHARPEN_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create TAA sharpen frag shader");
+		self.sharpen_pipeline = PipelineGraphicsBuilder::new(self.sharpen_layout.as_ref(), vec![sharpen_vert.as_ref(), sharpen_frag.as_ref()])
+			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
+			.build(pipemng)
+			.expect("Failed to recreate TAA sharpen pipeline");
 	}
 
 	fn create_history_targets(

@@ -24,6 +24,7 @@ pub struct DebugInfo {
 	pub scene: Option<String>,
 	pub validation: bool,
 	pub no_compile: bool,
+	pub force_recompile: bool,
 
 	pub backend_rhi: Option<String>,
 	pub backend_ahi: Option<String>,
@@ -50,7 +51,7 @@ impl DebugInfo {
 
 		// Önce derle
 		if !self.no_compile {
-			CompileInfo::compile_project(&project_dir, false);
+			CompileInfo::compile_project(&project_dir, self.force_recompile);
 		}
 
 		// Scene override

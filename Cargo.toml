@@ -18,7 +18,7 @@ mochi_ahi = { path = "crates/mochi_ahi" }
 mochi_phi = { path = "crates/mochi_phi" }
 
 mochi_math = { path = "crates/mochi_math" }
-mochi_core = { path = "crates/mochi_core" }
+mochi_core = { path = "crates/mochi_core", features = ["rhi_vulkan", "phi_baryon", "ahi_cpal"] }
 mochi_except = { path = "crates/mochi_except" }
 
 mochi_rendering = { path = "crates/mochi_rendering" }

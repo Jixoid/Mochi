@@ -111,6 +111,18 @@ pub fun mochi_get_point_light_radius(entity: u64) -> f32;
 pub fun mochi_set_point_light_radius(entity: u64, radius: f32);
 
 ![C, import]
+pub fun mochi_set_point_light_color(entity: u64, r: f32, g: f32, b: f32);
+
+![C, import]
+pub fun mochi_find_entity_by_name(name: &u8, name_len: u64) -> u64;
+
+![C, import]
+pub fun mochi_set_visible(entity: u64, visible: bool);
+
+![C, import]
+pub fun mochi_play_sound(path: &u8, path_len: u64, volume: f32);
+
+![C, import]
 pub fun mochi_set_cursor_captured(captured: bool);
 
 ![C, import]

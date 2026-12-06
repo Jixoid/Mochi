@@ -141,6 +141,8 @@ pub struct SceneFrameBuffer {
 	spot_light_capacity: usize,
 	point_light_count: u32,
 	spot_light_count: u32,
+	point_lights_scratch: Vec<PointLightGpuData>,
+	spot_lights_scratch: Vec<SpotLightGpuData>,
 	primary_sun_dir: mochi_math::Vec3<f32>,
 }
 
@@ -154,6 +156,8 @@ impl SceneFrameBuffer {
 			spot_light_capacity: 0,
 			point_light_count: 0,
 			spot_light_count: 0,
+			point_lights_scratch: Vec::with_capacity(64),
+			spot_lights_scratch: Vec::with_capacity(32),
 			primary_sun_dir: mochi_math::Vec3::new(0.5, -1.0, 0.3).normalize(),
 		}
 	}
@@ -212,7 +216,7 @@ impl SceneFrameBuffer {
 
 		let cam_pos = camera_transform.translation;
 
-		// 1. Query Directional Lights
+		// Query Directional Lights
 		let mut dir_lights = [DirectionalLightGpuData::default(); MAX_DIRECTIONAL_LIGHTS];
 		let mut dir_idx = 0;
 		for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &DirectionalLightComponent)>().iter() {
@@ -230,20 +234,20 @@ impl SceneFrameBuffer {
 			dir_idx += 1;
 		}
 
-		// 2. Query Dynamic Point Lights
-		let mut point_lights_vec = Vec::new();
+		// Query Dynamic Point Lights (reusing scratch buffer to avoid per-frame allocations)
+		self.point_lights_scratch.clear();
 		for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &PointLightComponent)>().iter() {
 			let pos = t.translation;
-			point_lights_vec.push(PointLightGpuData {
+			self.point_lights_scratch.push(PointLightGpuData {
 				position: [pos.x, pos.y, pos.z, light.radius],
 				color: [light.color.x, light.color.y, light.color.z, light.intensity],
 			});
 		}
-		self.point_light_count = point_lights_vec.len() as u32;
+		self.point_light_count = self.point_lights_scratch.len() as u32;
 
-		if !point_lights_vec.is_empty() {
-			let required_cap = point_lights_vec.len().max(64).next_power_of_two();
-			if self.point_light_buffer.is_none() || self.point_light_capacity < point_lights_vec.len() {
+		if !self.point_lights_scratch.is_empty() {
+			let required_cap = self.point_lights_scratch.len().max(64).next_power_of_two();
+			if self.point_light_buffer.is_none() || self.point_light_capacity < self.point_lights_scratch.len() {
 				let buf_size = (required_cap * std::mem::size_of::<PointLightGpuData>()) as u64;
 				self.point_light_buffer = Some(
 					BufferBuilder::new(buf_size)
@@ -258,8 +262,8 @@ impl SceneFrameBuffer {
 			if let Some(buf) = &mut self.point_light_buffer {
 				let bytes = unsafe {
 					std::slice::from_raw_parts(
-						point_lights_vec.as_ptr() as *const u8,
-						point_lights_vec.len() * std::mem::size_of::<PointLightGpuData>(),
+						self.point_lights_scratch.as_ptr() as *const u8,
+						self.point_lights_scratch.len() * std::mem::size_of::<PointLightGpuData>(),
 					)
 				};
 				UploadBufferBuilder::new(buf.as_mut(), bytes)
@@ -268,8 +272,8 @@ impl SceneFrameBuffer {
 			}
 		}
 
-		// 3. Query Dynamic Spot Lights
-		let mut spot_lights_vec = Vec::new();
+		// Query Dynamic Spot Lights (reusing scratch buffer)
+		self.spot_lights_scratch.clear();
 		let mut shadow_slot = 0;
 		for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &SpotLightComponent)>().iter() {
 			let pos = t.translation;
@@ -287,7 +291,7 @@ impl SceneFrameBuffer {
 					(0.0, 0.0, mochi_math::Mat4x4::IDENTITY.to_array())
 				};
 
-			spot_lights_vec.push(SpotLightGpuData {
+			self.spot_lights_scratch.push(SpotLightGpuData {
 				position_radius: [pos.x, pos.y, pos.z, light.radius],
 				color_intensity: [light.color.x, light.color.y, light.color.z, light.intensity],
 				direction_cos_inner: [dir.x, dir.y, dir.z, inner_cos],
@@ -295,11 +299,11 @@ impl SceneFrameBuffer {
 				shadow_view_proj: shadow_vp,
 			});
 		}
-		self.spot_light_count = spot_lights_vec.len() as u32;
+		self.spot_light_count = self.spot_lights_scratch.len() as u32;
 
-		if !spot_lights_vec.is_empty() {
-			let required_cap = spot_lights_vec.len().max(32).next_power_of_two();
-			if self.spot_light_buffer.is_none() || self.spot_light_capacity < spot_lights_vec.len() {
+		if !self.spot_lights_scratch.is_empty() {
+			let required_cap = self.spot_lights_scratch.len().max(32).next_power_of_two();
+			if self.spot_light_buffer.is_none() || self.spot_light_capacity < self.spot_lights_scratch.len() {
 				let buf_size = (required_cap * std::mem::size_of::<SpotLightGpuData>()) as u64;
 				self.spot_light_buffer = Some(
 					BufferBuilder::new(buf_size)
@@ -314,8 +318,8 @@ impl SceneFrameBuffer {
 			if let Some(buf) = &mut self.spot_light_buffer {
 				let bytes = unsafe {
 					std::slice::from_raw_parts(
-						spot_lights_vec.as_ptr() as *const u8,
-						spot_lights_vec.len() * std::mem::size_of::<SpotLightGpuData>(),
+						self.spot_lights_scratch.as_ptr() as *const u8,
+						self.spot_lights_scratch.len() * std::mem::size_of::<SpotLightGpuData>(),
 					)
 				};
 				UploadBufferBuilder::new(buf.as_mut(), bytes)
@@ -327,13 +331,14 @@ impl SceneFrameBuffer {
 		let point_lights_address = self.point_light_buffer.as_ref().map_or(0, |b| b.address());
 		let spot_lights_address = self.spot_light_buffer.as_ref().map_or(0, |b| b.address());
 
+		let amb = scene.ambient_color();
 		let frame_data = SceneFrameData {
 			view: view.to_array(),
 			proj: proj.to_array(),
 			view_proj: view_proj.to_array(),
 			inv_view_proj: inv_view_proj.to_array(),
 			camera_position: [cam_pos.x, cam_pos.y, cam_pos.z, time],
-			ambient_color: [0.15, 0.15, 0.2, delta_time],
+			ambient_color: [amb[0] * amb[3], amb[1] * amb[3], amb[2] * amb[3], delta_time],
 			cluster_grid_address,
 			point_light_index_list_address,
 			spot_light_index_list_address,

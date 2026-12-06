@@ -64,11 +64,11 @@ pub struct FsrTargets {
 pub struct FsrManager {
 	pub linear_sampler: Box<dyn rhi::Sampler2>,
 
-	// Pass 1: AMD FSR 3.1 Temporal Super Resolution Upscale pipeline
+	// AMD FSR 3.1 Temporal Super Resolution Upscale pipeline
 	pub upscale_pipeline: Arc<dyn PipelineGraphics>,
 	pub upscale_layout: Arc<dyn PipelineLayout>,
 
-	// Pass 2: AMD RCAS (Robust Contrast Adaptive Sharpening) pipeline
+	// AMD RCAS (Robust Contrast Adaptive Sharpening) pipeline
 	pub rcas_pipeline: Arc<dyn PipelineGraphics>,
 	pub rcas_layout: Arc<dyn PipelineLayout>,
 
@@ -89,7 +89,7 @@ impl FsrManager {
 		)
 		.build(alloc);
 
-		// 1. Pass 1 Pipeline: FSR 3.1 Upscale
+		// Pipeline: FSR 3.1 Upscale
 		let upscale_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create FSR upscale vert shader");
@@ -112,7 +112,7 @@ impl FsrManager {
 			.build(pipemng)
 			.expect("Failed to create FSR upscale pipeline");
 
-		// 2. Pass 2 Pipeline: RCAS
+		// Pipeline: RCAS
 		let rcas_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create FSR RCAS vert shader");

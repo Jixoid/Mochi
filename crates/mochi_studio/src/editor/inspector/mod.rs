@@ -194,7 +194,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		return;
 	};
 
-	// 1. General (Name + Duplicate)
+	// General (Name + Duplicate)
 	let gen_sec = insert_section(tree, ids.inspector_content, "Genel", true);
 	{
 		let state_clone = Arc::clone(state);
@@ -238,7 +238,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		tree.set_anchor(dup_id, Some(Anchor::TopFill));
 	}
 
-	// 2. Modular Component Sections
+	// Modular Component Sections
 	transform::build_transform_section(tree, ids.inspector_content, &entity, state, tasks);
 	camera::build_camera_section(tree, ids.inspector_content, &entity, state, tasks);
 	lights::build_lights_sections(tree, ids.inspector_content, &entity, state, tasks);
@@ -246,7 +246,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	script::build_script_section(tree, ids.inspector_content, &entity, state, tasks);
 	physics::build_physics_sections(tree, ids.inspector_content, &entity, state, tasks);
 
-	// 3. "+ Bileşen Ekle" section for missing components
+	// "+ Bileşen Ekle" section for missing components
 	build_add_component_section(tree, ids.inspector_content, &entity, state, tasks);
 
 	tree.needs_layout = true;

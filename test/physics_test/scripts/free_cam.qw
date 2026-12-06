@@ -24,7 +24,7 @@ pub fun on_update(entity: u64, dt: f32) {
 	if mochi_is_cursor_captured() {
 		var dx = 0.0;
 		var dy = 0.0;
-		mochi_get_mouse_delta(dx&mut, dy&mut);
+		mochi_get_mouse_delta(dx.&mut, dy.&mut);
 
 		if dx != 0.0 || dy != 0.0 {
 			var sens = 0.002;

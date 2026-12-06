@@ -119,7 +119,7 @@ void main() {
 	vec2 render_texel = pc.render_metrics.xy;
 	vec2 display_texel = pc.display_metrics.xy;
 
-	// 1. Sample current frame at exact in_uv (no inverted jitter, matches proven TAA reconstruction)
+	// Sample current frame at exact in_uv (no inverted jitter, matches proven TAA reconstruction)
 	vec3 current_rgb = texture(u_textures[nonuniformEXT(pc.color_tex_id)], in_uv).rgb;
 	vec3 current_ycocg = rgb_to_ycocg(current_rgb);
 
@@ -129,7 +129,7 @@ void main() {
 		return;
 	}
 
-	// 2. Sample 3x3 neighborhood around in_uv in render resolution for Karis AABB clipping
+	// Sample 3x3 neighborhood around in_uv in render resolution for Karis AABB clipping
 	vec3 box_min = current_ycocg;
 	vec3 box_max = current_ycocg;
 
@@ -149,7 +149,7 @@ void main() {
 	vec3 clip_min = box_center - box_extents;
 	vec3 clip_max = box_center + box_extents;
 
-	// 3. Fast 5-tap Dilated Velocity & Reprojection
+	// Fast 5-tap Dilated Velocity & Reprojection
 	vec2 velocity = get_dilated_velocity_5tap(in_uv, render_texel);
 	vec2 prev_uv = in_uv - velocity;
 
@@ -159,14 +159,14 @@ void main() {
 		return;
 	}
 
-	// 4. Sample Full-Resolution History with 9-tap Catmull-Rom Bicubic Filter
+	// Sample Full-Resolution History with 9-tap Catmull-Rom Bicubic Filter
 	vec4 history_sample = sample_history_catmull_rom(pc.history_tex_id, prev_uv, display_texel);
 	vec3 history_ycocg = rgb_to_ycocg(history_sample.rgb);
 
-	// 5. Karis AABB Clipping (eliminates ghosting while maintaining subpixel sharpness)
+	// Karis AABB Clipping (eliminates ghosting while maintaining subpixel sharpness)
 	vec3 clipped_history_ycocg = clip_aabb(clip_min, clip_max, history_ycocg);
 
-	// 6. Motion-Adaptive Temporal Accumulation
+	// Motion-Adaptive Temporal Accumulation
 	float vel_mag = max(0.0, length(velocity * pc.display_metrics.zw) - 1.0);
 	float motion_factor = clamp(vel_mag * 0.05, 0.0, 0.85);
 
@@ -175,7 +175,7 @@ void main() {
 
 	vec3 blended_ycocg = mix(clipped_history_ycocg, current_ycocg, alpha);
 
-	// 7. Convert back to RGB and output to display-resolution history buffer
+	// Convert back to RGB and output to display-resolution history buffer
 	vec3 resolved_rgb = ycocg_to_rgb(blended_ycocg);
 	out_color = vec4(resolved_rgb, 1.0);
 }

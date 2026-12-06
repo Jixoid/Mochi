@@ -467,10 +467,10 @@ pub struct EditorState {
 
 impl EditorState {
 	pub fn backend_summary(&self) -> String {
-		let rhi = mochi::core::resolve_rhi_info(self.project_config.rhi.as_deref());
-		let phi = mochi::core::resolve_phi_info(self.project_config.phi.as_deref());
-		let ahi = mochi::core::resolve_ahi_info(self.project_config.ahi.as_deref());
-		format!("RHI: {} • PHI: {} • AHI: {}", rhi.display_name, phi.display_name, ahi.display_name)
+		let rhi = mochi::core::select_rhi_builder(self.project_config.rhi.as_deref());
+		let phi = mochi::core::select_phi_builder(self.project_config.phi.as_deref());
+		let ahi = mochi::core::select_ahi_builder(self.project_config.ahi.as_deref());
+		format!("RHI: {}, PHI: {}, AHI: {}", rhi.id, phi.id, ahi.id)
 	}
 
 	pub fn record_undo(&mut self, label: impl Into<String>) {

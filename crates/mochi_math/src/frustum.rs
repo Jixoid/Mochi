@@ -84,6 +84,43 @@ impl<T: Float> Frustum<T> {
 	}
 }
 
+impl Frustum<f32> {
+	/// Extracts frustum planes from a row-major Vulkan `[0, 1]` depth view-projection matrix array.
+	pub fn from_view_proj(vp: &[f32; 16]) -> Self {
+		let mat = Mat4x4::from_array(*vp);
+		Self::from_view_projection(&mat)
+	}
+
+	/// Tests whether a local-space `aabb` transformed by row-major `model` intersects this frustum.
+	#[inline]
+	pub fn intersects_transformed_aabb(&self, aabb: &AABB<f32>, model: &[f32; 16]) -> bool {
+		let cx = (aabb.min.x + aabb.max.x) * 0.5;
+		let cy = (aabb.min.y + aabb.max.y) * 0.5;
+		let cz = (aabb.min.z + aabb.max.z) * 0.5;
+
+		let ex = (aabb.max.x - aabb.min.x) * 0.5;
+		let ey = (aabb.max.y - aabb.min.y) * 0.5;
+		let ez = (aabb.max.z - aabb.min.z) * 0.5;
+
+		let wc_x = model[0] * cx + model[1] * cy + model[2] * cz + model[3];
+		let wc_y = model[4] * cx + model[5] * cy + model[6] * cz + model[7];
+		let wc_z = model[8] * cx + model[9] * cy + model[10] * cz + model[11];
+
+		let we_x = model[0].abs() * ex + model[1].abs() * ey + model[2].abs() * ez;
+		let we_y = model[4].abs() * ex + model[5].abs() * ey + model[6].abs() * ez;
+		let we_z = model[8].abs() * ex + model[9].abs() * ey + model[10].abs() * ez;
+
+		for plane in &self.planes {
+			let dist = plane.normal.x * wc_x + plane.normal.y * wc_y + plane.normal.z * wc_z + plane.distance;
+			let radius = plane.normal.x.abs() * we_x + plane.normal.y.abs() * we_y + plane.normal.z.abs() * we_z;
+			if dist + radius < 0.0 {
+				return false;
+			}
+		}
+		true
+	}
+}
+
 impl<T: Float> Default for Frustum<T> {
 	fn default() -> Self {
 		Self {

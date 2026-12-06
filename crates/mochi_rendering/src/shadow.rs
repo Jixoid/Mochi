@@ -15,8 +15,9 @@ use mochi_math::{Mat4x4, Vec3, Vec4};
 
 use crate::frame::MAX_DIRECTIONAL_LIGHTS;
 use mochi_rhi::{
-	self as rhi, Format, Image2Builder, ImageUsage, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
-	PushConstantSlot, Sampler2Builder, SamplerAddressMode, SamplerFilter, ShaderBuilder, ShaderStage, View2Builder, VT,
+	self as rhi, DepthAttachmentBuilder, Format, Image2Builder, ImageUsage, LoadOp, PipelineGraphics, PipelineGraphicsBuilder,
+	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder, SamplerAddressMode, SamplerFilter,
+	ShaderBuilder, ShaderStage, StoreOp, View2Builder, VT,
 };
 use mochi_scene::{CameraComponent, TransformComponent};
 
@@ -42,6 +43,7 @@ unsafe impl rhi::NoUninit for ShadowPushConstants {}
 pub struct CascadeData {
 	pub image: Box<dyn rhi::Image2>,
 	pub view: Box<dyn rhi::View2>,
+	pub render_target: Box<dyn rhi::RenderTarget>,
 	pub descriptor_id: u32,
 	pub view_proj: [f32; 16],
 }
@@ -53,6 +55,7 @@ pub struct CascadeSet {
 pub struct SpotShadowData {
 	pub image: Box<dyn rhi::Image2>,
 	pub view: Box<dyn rhi::View2>,
+	pub render_target: Box<dyn rhi::RenderTarget>,
 	pub descriptor_id: u32,
 	pub view_proj: [f32; 16],
 }
@@ -127,11 +130,21 @@ impl ShadowManager {
 
 			let view = View2Builder::new(image.as_ref(), Format::Depth32f).build(alloc);
 
+			let render_target = RenderTargetBuilder::new(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE)
+				.depth(
+					DepthAttachmentBuilder::new(image.as_ref(), view.as_ref(), Format::Depth32f)
+						.load_op(LoadOp::Clear)
+						.store_op(StoreOp::Store)
+						.build(),
+				)
+				.build(device);
+
 			let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.sampler.as_ref());
 
 			cascade_list.push(CascadeData {
 				image,
 				view,
+				render_target,
 				descriptor_id,
 				view_proj: Mat4x4::IDENTITY.to_array(),
 			});
@@ -281,11 +294,21 @@ impl ShadowManager {
 
 		let view = View2Builder::new(image.as_ref(), Format::Depth32f).build(alloc);
 
+		let render_target = RenderTargetBuilder::new(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE)
+			.depth(
+				DepthAttachmentBuilder::new(image.as_ref(), view.as_ref(), Format::Depth32f)
+					.load_op(LoadOp::Clear)
+					.store_op(StoreOp::Store)
+					.build(),
+			)
+			.build(device);
+
 		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.sampler.as_ref());
 
 		self.spot_shadow_sets[frame_idx][slot] = Some(SpotShadowData {
 			image,
 			view,
+			render_target,
 			descriptor_id,
 			view_proj: Mat4x4::IDENTITY.to_array(),
 		});
@@ -419,19 +442,19 @@ mod tests {
 		let proj = Mat4x4::perspective(outer_cone_deg, 1.0, near_z, radius);
 		let vp = proj * view;
 
-		// 1. Center point at near_z: (0, 5 - 0.05, 0) -> clip z/w should be near 0
+		// Center point at near_z: (0, 5 - 0.05, 0) -> clip z/w should be near 0
 		let p_near = Vec4::new_with(0.0, 5.0 - near_z, 0.0, 1.0);
 		let clip_near = vp * p_near;
 		let z_near_ndc = clip_near.z / clip_near.w;
 		assert!((z_near_ndc - 0.0).abs() < 1e-3, "Near depth should be ~0.0, got {z_near_ndc}");
 
-		// 2. Center point at far_z (radius): (0, 5 - 10, 0) -> clip z/w should be near 1.0
+		// Center point at far_z (radius): (0, 5 - 10, 0) -> clip z/w should be near 1.0
 		let p_far = Vec4::new_with(0.0, 5.0 - radius, 0.0, 1.0);
 		let clip_far = vp * p_far;
 		let z_far_ndc = clip_far.z / clip_far.w;
 		assert!((z_far_ndc - 1.0).abs() < 1e-3, "Far depth should be ~1.0, got {z_far_ndc}");
 
-		// 3. Center point in middle: UV should be center (0.5, 0.5)
+		// Center point in middle: UV should be center (0.5, 0.5)
 		let p_mid = Vec4::new_with(0.0, 2.0, 0.0, 1.0);
 		let clip_mid = vp * p_mid;
 		let uv_x = (clip_mid.x / clip_mid.w) * 0.5 + 0.5;
@@ -439,7 +462,7 @@ mod tests {
 		assert!((uv_x - 0.5).abs() < 1e-4, "Center point UV X should be 0.5, got {uv_x}");
 		assert!((uv_y - 0.5).abs() < 1e-4, "Center point UV Y should be 0.5, got {uv_y}");
 
-		// 4. Point behind light: w should be negative or <= 0
+		// Point behind light: w should be negative or <= 0
 		let p_behind = Vec4::new_with(0.0, 10.0, 0.0, 1.0);
 		let clip_behind = vp * p_behind;
 		assert!(clip_behind.w < 0.0, "Point behind light must have w < 0, got {}", clip_behind.w);

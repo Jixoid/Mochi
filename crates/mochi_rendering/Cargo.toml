@@ -5,7 +5,6 @@ edition = "2024"
 license.workspace = true
 
 [dependencies]
-mochi_display = { path = "../mochi_display" }
 mochi_scene = { path = "../mochi_scene" }
 mochi_material = { path = "../mochi_material" }
 mochi_rhi = { path = "../mochi_rhi" }

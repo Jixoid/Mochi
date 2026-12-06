@@ -42,7 +42,7 @@ fn assert_vec3_approx_eq(a: Vec3<f32>, b: Vec3<f32>, eps: f32, label: &str) {
 
 #[test]
 fn mat4_inverse_roundtrip_for_affine_view_proj_and_singular_safety() {
-	// 1. General affine matrix (non-uniform scale + rotation + translation)
+	// General affine matrix (non-uniform scale + rotation + translation)
 	let t = Transform::new(
 		Vec3::new(3.5, -2.25, 7.0),
 		Quat::from_axis_angle(Vec3::new(1.0, 2.0, -0.5).normalize(), Rad::new(1.1)),
@@ -53,7 +53,7 @@ fn mat4_inverse_roundtrip_for_affine_view_proj_and_singular_safety() {
 	assert_mat4_approx_eq(&(m * m_inv), &Mat4x4::IDENTITY, 1e-4, "affine M * M^-1");
 	assert_mat4_approx_eq(&(m_inv * m), &Mat4x4::IDENTITY, 1e-4, "affine M^-1 * M");
 
-	// 2. Perspective * LookAt (full camera view_proj)
+	// Perspective * LookAt (full camera view_proj)
 	let view = Mat4x4::look_at(
 		Vec3::new(4.0, 3.0, 8.0),
 		Vec3::new(0.0, 1.0, 0.0),
@@ -64,7 +64,7 @@ fn mat4_inverse_roundtrip_for_affine_view_proj_and_singular_safety() {
 	let vp_inv = vp.inverse();
 	assert_mat4_approx_eq(&(vp * vp_inv), &Mat4x4::IDENTITY, 1e-3, "VP * VP^-1");
 
-	// 3. Singular matrix must not produce NaN or Inf
+	// Singular matrix must not produce NaN or Inf
 	let singular_inv = Mat4x4::<f32>::ZERO.inverse();
 	for v in singular_inv.to_array() {
 		assert!(v.is_finite(), "singular matrix inverse produced non-finite value: {v}");
@@ -187,4 +187,38 @@ fn transform_point_matches_to_mat4_and_inverse_undoes_uniform_transform() {
 		.looking_at(Vec3::new(0.0, 2.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
 	let forward = cam.rotation.rotate(Vec3::new(0.0, 0.0, -1.0));
 	assert_vec3_approx_eq(forward, Vec3::new(0.0, 0.0, -1.0), 1e-4, "looking_at forward -Z");
+}
+
+#[test]
+fn transform_inverse_handles_non_uniform_scale_and_zero_scale_guard() {
+	// Non-uniform scale + rotation + translation:
+	// Transform::inverse() must produce inv_scale * (inv_rot * (-translation)),
+	// so applying inverse to the origin recovers T^-1 * (0,0,0) = -S^-1 * R^-1 * t.
+	let t = Transform::new(
+		Vec3::new(4.0, -6.0, 8.0),
+		Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), Rad::new(std::f32::consts::FRAC_PI_2)),
+		Vec3::new(2.0, 4.0, 0.5),
+	);
+	let inv = t.inverse();
+
+	// With 90 deg rotation around Z: R^-1 * (-4, 6, -8) = (6, 4, -8)
+	// Then S^-1 * (6, 4, -8) = (6 / 2, 4 / 4, -8 / 0.5) = (3, 1, -16)
+	assert_vec3_approx_eq(
+		inv.translation,
+		Vec3::new(3.0, 1.0, -16.0),
+		1e-4,
+		"non-uniform scale inverse translation",
+	);
+
+	// Zero-scale component must NOT produce NaN or Inf
+	let degenerate = Transform::<f32>::new(
+		Vec3::new(1.0, 2.0, 3.0),
+		Quat::IDENTITY,
+		Vec3::new(2.0, 0.0, -4.0),
+	);
+	let deg_inv = degenerate.inverse();
+	assert!(deg_inv.scale.x.is_finite() && deg_inv.scale.y.is_finite() && deg_inv.scale.z.is_finite());
+	assert!(deg_inv.translation.x.is_finite() && deg_inv.translation.y.is_finite() && deg_inv.translation.z.is_finite());
+	assert_eq!(deg_inv.scale.y, 0.0);
+	assert_eq!(deg_inv.translation.y, 0.0);
 }

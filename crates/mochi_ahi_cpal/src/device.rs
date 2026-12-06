@@ -10,6 +10,7 @@
 */
 
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, StreamConfig};
@@ -17,11 +18,13 @@ use mochi_ahi::{AhiResult, AudioCallback, Device};
 use mochi_except::{mochi_error, mochi_log, mochi_warn};
 
 
+const PREALLOC_AUDIO_SAMPLES: usize = 8192;
+
 pub struct CpalDevice {
 	device: Option<cpal::Device>,
 	stream: Option<Stream>,
 	callback: Arc<Mutex<Option<AudioCallback>>>,
-	is_playing: Arc<Mutex<bool>>,
+	is_playing: Arc<AtomicBool>,
 	sample_rate: u32,
 	channels: u16,
 }
@@ -34,24 +37,32 @@ impl CpalDevice {
 		let host = cpal::default_host();
 		let device = host.default_output_device();
 
-		if let Some(dev) = &device {
+		let (sample_rate, channels) = if let Some(dev) = &device {
 			let dev_name = dev
 				.description()
 				.map(|d| d.name().to_string())
 				.unwrap_or_else(|_| "Default".to_string());
-			mochi_log!("CPAL audio device initialized for {app_name}: {dev_name}");
+			let (sr, ch) = match dev.default_output_config() {
+				Ok(cfg) => (cfg.sample_rate(), cfg.channels()),
+				Err(err) => {
+					mochi_warn!("Could not query default audio config for {dev_name}: {err}");
+					(48000, 2)
+				}
+			};
+			mochi_log!("CPAL audio device initialized for {app_name}: {dev_name} ({sr} Hz, {ch} ch)");
+			(sr, ch)
 		} else {
-			mochi_warn
-			!("No audio output device available for {app_name}");
-		}
+			mochi_warn!("No audio output device available for {app_name}");
+			(48000, 2)
+		};
 
 		Ok(Self {
 			device,
 			stream: None,
 			callback: Arc::new(Mutex::new(None)),
-			is_playing: Arc::new(Mutex::new(false)),
-			sample_rate: 44100,
-			channels: 2,
+			is_playing: Arc::new(AtomicBool::new(false)),
+			sample_rate,
+			channels,
 		})
 	}
 }
@@ -83,10 +94,11 @@ impl Device for CpalDevice {
 
 		let fmt = default_config.sample_format();
 		let config = StreamConfig {
-			channels: 2,
-			sample_rate: 44100,
+			channels: default_config.channels().max(1),
+			sample_rate: default_config.sample_rate(),
 			buffer_size: cpal::BufferSize::Default,
 		};
+		let ch_count = config.channels as usize;
 
 		let callback_clone = Arc::clone(&self.callback);
 		let is_playing_clone = Arc::clone(&self.is_playing);
@@ -98,9 +110,9 @@ impl Device for CpalDevice {
 				device.build_output_stream(
 					cfg,
 					move |data: &mut [f32], _| {
-						if *is_playing_clone.lock().unwrap() {
-							let frame_count = (data.len() / 2) as u32;
-							if let Ok(mut cb) = callback_clone.lock()
+						if is_playing_clone.load(Ordering::Relaxed) {
+							let frame_count = (data.len() / ch_count) as u32;
+							if let Ok(mut cb) = callback_clone.try_lock()
 								&& let Some(f) = cb.as_mut()
 							{
 								f(data, frame_count);
@@ -115,19 +127,22 @@ impl Device for CpalDevice {
 			}
 			SampleFormat::I16 => {
 				let cfg = config;
-				let mut temp_buf = Vec::new();
+				let mut temp_buf = vec![0.0f32; PREALLOC_AUDIO_SAMPLES];
 				device.build_output_stream(
 					cfg,
 					move |data: &mut [i16], _| {
 						let len = data.len();
-						temp_buf.resize(len, 0.0f32);
-						if *is_playing_clone.lock().unwrap() {
-							let frame_count = (len / 2) as u32;
-							if let Ok(mut cb) = callback_clone.lock()
+						if temp_buf.len() < len {
+							temp_buf.resize(len, 0.0f32);
+						}
+						let slice = &mut temp_buf[..len];
+						if is_playing_clone.load(Ordering::Relaxed) {
+							let frame_count = (len / ch_count) as u32;
+							if let Ok(mut cb) = callback_clone.try_lock()
 								&& let Some(f) = cb.as_mut()
 							{
-								f(&mut temp_buf, frame_count);
-								for (out, &sample) in data.iter_mut().zip(&temp_buf) {
+								f(slice, frame_count);
+								for (out, &sample) in data.iter_mut().zip(slice.iter()) {
 									*out = (sample.clamp(-1.0, 1.0) * 32767.0) as i16;
 								}
 								return;
@@ -141,19 +156,22 @@ impl Device for CpalDevice {
 			}
 			SampleFormat::U16 => {
 				let cfg = config;
-				let mut temp_buf = Vec::new();
+				let mut temp_buf = vec![0.0f32; PREALLOC_AUDIO_SAMPLES];
 				device.build_output_stream(
 					cfg,
 					move |data: &mut [u16], _| {
 						let len = data.len();
-						temp_buf.resize(len, 0.0f32);
-						if *is_playing_clone.lock().unwrap() {
-							let frame_count = (len / 2) as u32;
-							if let Ok(mut cb) = callback_clone.lock()
+						if temp_buf.len() < len {
+							temp_buf.resize(len, 0.0f32);
+						}
+						let slice = &mut temp_buf[..len];
+						if is_playing_clone.load(Ordering::Relaxed) {
+							let frame_count = (len / ch_count) as u32;
+							if let Ok(mut cb) = callback_clone.try_lock()
 								&& let Some(f) = cb.as_mut()
 							{
-								f(&mut temp_buf, frame_count);
-								for (out, &sample) in data.iter_mut().zip(&temp_buf) {
+								f(slice, frame_count);
+								for (out, &sample) in data.iter_mut().zip(slice.iter()) {
 									*out = ((sample.clamp(-1.0, 1.0) * 32767.0) + 32768.0) as u16;
 								}
 								return;
@@ -187,28 +205,20 @@ impl Device for CpalDevice {
 		if let Some(stream) = &self.stream
 			&& stream.play().is_ok()
 		{
-			*self.is_playing.lock().unwrap() = true;
+			self.is_playing.store(true, Ordering::Release);
 			return true;
 		}
 		false
 	}
 
 	fn stop(&mut self) {
-		*self.is_playing.lock().unwrap() = false;
+		self.is_playing.store(false, Ordering::Release);
 		if let Some(stream) = &self.stream {
 			let _ = stream.pause();
 		}
 	}
 
 	fn is_playing(&self) -> bool {
-		*self.is_playing.lock().unwrap()
-	}
-}
-
-
-impl Drop for CpalDevice {
-	fn drop(&mut self) {
-		self.stop();
-		self.stream = None;
+		self.is_playing.load(Ordering::Acquire)
 	}
 }

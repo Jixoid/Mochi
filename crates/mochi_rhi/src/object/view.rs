@@ -58,14 +58,14 @@ impl<'a> View2Builder<'a> {
 	}
 
 	pub fn mip_range(mut self, base: u32, count: Option<u32>) -> Self {
-		self.range.as_mut().unwrap().base_mip_level = base;
-		self.range.as_mut().unwrap().level_count = count;
+		self.range.get_or_insert_default().base_mip_level = base;
+		self.range.get_or_insert_default().level_count = count;
 		self
 	}
 
 	pub fn layer_range(mut self, base: u32, count: Option<u32>) -> Self {
-		self.range.as_mut().unwrap().base_array_layer = base;
-		self.range.as_mut().unwrap().layer_count = count;
+		self.range.get_or_insert_default().base_array_layer = base;
+		self.range.get_or_insert_default().layer_count = count;
 		self
 	}
 

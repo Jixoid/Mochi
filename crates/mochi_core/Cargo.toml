@@ -4,6 +4,12 @@ version = "0.1.0"
 edition = "2024"
 license.workspace = true
 
+[features]
+default = []
+rhi_vulkan = ["dep:mochi_rhi_vk"]
+phi_baryon = ["dep:mochi_phi_baryon"]
+ahi_cpal   = ["dep:mochi_ahi_cpal"]
+
 [dependencies]
 winit = "0.30"
 serde = { version = "1.0", features = ["derive"] }
@@ -18,11 +24,11 @@ mochi_rendering = { path = "../mochi_rendering" }
 mochi_script = { path = "../mochi_script" }
 mochi_asset = { path = "../mochi_asset" }
 mochi_rhi = { path = "../mochi_rhi" }
-mochi_rhi_vk = { path = "../mochi_rhi_vk" }
+mochi_rhi_vk = { path = "../mochi_rhi_vk", optional = true }
 mochi_ahi = { path = "../mochi_ahi" }
-mochi_ahi_cpal = { path = "../mochi_ahi_cpal" }
+mochi_ahi_cpal = { path = "../mochi_ahi_cpal", optional = true }
 mochi_phi = { path = "../mochi_phi" }
-mochi_phi_baryon = { path = "../mochi_phi_baryon" }
+mochi_phi_baryon = { path = "../mochi_phi_baryon", optional = true }
 mochi_except = { path = "../mochi_except" }
 
 [target.'cfg(target_os = "android")'.dependencies]

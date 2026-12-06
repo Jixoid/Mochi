@@ -43,15 +43,28 @@ pub struct Mixer {
 	sources: Vec<Arc<Mutex<AudioSource>>>,
 	listener: Listener,
 	master_volume: f32,
+	output_sample_rate: u32,
+	output_channels: u16,
 }
 
 impl Mixer {
 	pub fn new() -> Self {
+		Self::with_output_format(48000, 2)
+	}
+
+	pub fn with_output_format(sample_rate: u32, channels: u16) -> Self {
 		Self {
 			sources: Vec::new(),
 			listener: Listener::new(),
 			master_volume: 1.0,
+			output_sample_rate: sample_rate.max(8000),
+			output_channels: channels.max(1),
 		}
+	}
+
+	pub fn set_output_format(&mut self, sample_rate: u32, channels: u16) {
+		self.output_sample_rate = sample_rate.max(8000);
+		self.output_channels = channels.max(1);
 	}
 
 	pub fn set_listener(&mut self, listener: Listener) {
@@ -105,7 +118,7 @@ impl Mixer {
 		let right = self.listener.forward.cross(&self.listener.up).normalize();
 
 		for source_arc in &self.sources {
-			let mut source = match source_arc.lock() {
+			let mut source = match source_arc.try_lock() {
 				Ok(s) => s,
 				Err(_) => continue,
 			};
@@ -142,8 +155,20 @@ impl Mixer {
 			let vol_r = source.volume * self.master_volume * attenuation * (1.0 + pan).clamp(0.0, 1.0);
 
 			if vol_l > 0.001 || vol_r > 0.001 {
-				source.mix_frames(output_buffer, frame_count, vol_l, vol_r);
+				source.mix_frames_resampled(
+					output_buffer,
+					frame_count,
+					self.output_sample_rate,
+					self.output_channels,
+					vol_l,
+					vol_r,
+				);
 			}
+		}
+
+		// Prevent clipping/overflow when multiple sources sum above full scale.
+		for sample in output_buffer.iter_mut() {
+			*sample = sample.clamp(-1.0, 1.0);
 		}
 	}
 }

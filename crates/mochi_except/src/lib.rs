@@ -156,7 +156,7 @@ pub fn log(typ: LogType, module_path: &'static str, args: std::fmt::Arguments) {
 		LogType::Error | LogType::Panic => msg.bold().red().to_string(),
 	};
 
-	writeln!(lock, "{msg}").unwrap()
+	let _ = writeln!(lock, "{msg}");
 }
 
 #[track_caller]
@@ -208,4 +208,20 @@ macro_rules! mochi_verb {
 			$crate::log($crate::LogType::Verbose, module_path!(), format_args!($($arg)+))
 		}
 	};
+}
+
+/// Shared downcasting helper trait for trait-object backends (RHI, AHI, PHI).
+pub trait AsAny: std::any::Any {
+	fn as_any(&self) -> &dyn std::any::Any;
+	fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+}
+
+impl<T: std::any::Any> AsAny for T {
+	fn as_any(&self) -> &dyn std::any::Any {
+		self
+	}
+
+	fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+		self
+	}
 }

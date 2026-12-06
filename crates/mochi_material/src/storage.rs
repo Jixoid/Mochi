@@ -21,7 +21,8 @@ pub struct MaterialStorage {
 	materials: HashMap<u32, (Arc<MaterialInstance>, usize)>,
 	gpu_data: Vec<PbrMaterialGpuData>,
 	gpu_buffer: Option<Box<dyn rhi::Buffer>>,
-	is_dirty: bool,
+	dirty_slots: Vec<usize>,
+	full_upload_needed: bool,
 }
 
 impl MaterialStorage {
@@ -30,7 +31,8 @@ impl MaterialStorage {
 			materials: HashMap::new(),
 			gpu_data: Vec::new(),
 			gpu_buffer: None,
-			is_dirty: false,
+			dirty_slots: Vec::new(),
+			full_upload_needed: false,
 		}
 	}
 
@@ -41,9 +43,10 @@ impl MaterialStorage {
 		}
 
 		let slot = self.gpu_data.len();
+		let _ = material.take_dirty();
 		self.gpu_data.push(material.to_gpu_data());
 		self.materials.insert(id, (material, slot));
-		self.is_dirty = true;
+		self.dirty_slots.push(slot);
 		slot as u32
 	}
 
@@ -52,21 +55,23 @@ impl MaterialStorage {
 	}
 
 	pub fn update_gpu(&mut self, alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader) {
-		// Update data from registered material instances
-		for (mat, slot) in self.materials.values() {
-			let current = mat.to_gpu_data();
-			if self.gpu_data[*slot] != current {
-				self.gpu_data[*slot] = current;
-				self.is_dirty = true;
-			}
-		}
-
 		if self.gpu_data.is_empty() {
 			return;
 		}
 
-		let required_size = (std::mem::size_of::<PbrMaterialGpuData>() * self.gpu_data.len().max(16)) as u64;
+		// Only lock & inspect materials whose atomic dirty flag was set
+		for (mat, slot) in self.materials.values() {
+			if mat.take_dirty() {
+				let current = mat.to_gpu_data();
+				if self.gpu_data[*slot] != current {
+					self.gpu_data[*slot] = current;
+					self.dirty_slots.push(*slot);
+				}
+			}
+		}
 
+		let stride = std::mem::size_of::<PbrMaterialGpuData>();
+		let required_size = (stride * self.gpu_data.len().max(16)) as u64;
 		let needs_realloc = self.gpu_buffer.as_ref().is_none_or(|b| b.size() < required_size);
 
 		if needs_realloc {
@@ -76,17 +81,28 @@ impl MaterialStorage {
 				.location(AllocationLocation::Auto)
 				.build(alloc);
 			self.gpu_buffer = Some(new_buffer);
-			self.is_dirty = true;
+			self.full_upload_needed = true;
 		}
 
-		if self.is_dirty {
+		if self.full_upload_needed {
 			if let Some(buffer) = &mut self.gpu_buffer {
 				let bytes = unsafe { std::slice::from_raw_parts(self.gpu_data.as_ptr() as *const u8, std::mem::size_of_val(&self.gpu_data[..])) };
 				UploadBufferBuilder::new(buffer.as_mut(), bytes)
 					.time(TransferTime::Now)
 					.upload(uploader);
 			}
-			self.is_dirty = false;
+			self.full_upload_needed = false;
+			self.dirty_slots.clear();
+		} else if !self.dirty_slots.is_empty() {
+			if let Some(buffer) = &mut self.gpu_buffer {
+				for &slot in &self.dirty_slots {
+					let slot_bytes = unsafe {
+						std::slice::from_raw_parts(&self.gpu_data[slot] as *const PbrMaterialGpuData as *const u8, stride)
+					};
+					let _ = buffer.write_bytes(slot * stride, slot_bytes);
+				}
+			}
+			self.dirty_slots.clear();
 		}
 	}
 

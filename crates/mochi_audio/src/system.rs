@@ -28,14 +28,23 @@ impl AudioSystem {
 	}
 
 	pub fn from_device(mut device: Box<dyn Device>) -> Self {
-		let mixer = Arc::new(Mutex::new(Mixer::new()));
+		let mixer = Arc::new(Mutex::new(Mixer::with_output_format(
+			device.sample_rate(),
+			device.channels(),
+		)));
 
 		let mixer_cb = Arc::clone(&mixer);
 		device.set_callback(Box::new(move |output, frame_count| {
-			if let Ok(mut m) = mixer_cb.lock() {
+			if let Ok(mut m) = mixer_cb.try_lock() {
 				m.process(output, frame_count);
+			} else {
+				output.fill(0.0);
 			}
 		}));
+
+		if let Ok(mut m) = mixer.lock() {
+			m.set_output_format(device.sample_rate(), device.channels());
+		}
 
 		let started = device.start();
 		if started {

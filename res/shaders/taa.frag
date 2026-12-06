@@ -110,7 +110,7 @@ vec2 get_dilated_velocity(vec2 uv, vec2 texel) {
 void main() {
 	vec2 texel = pc.rt_metrics.xy;
 
-	// 1. Sample current center pixel
+	// Sample current center pixel
 	vec3 current_rgb = texture(u_textures[nonuniformEXT(pc.color_tex_id)], in_uv).rgb;
 	vec3 current_ycocg = rgb_to_ycocg(current_rgb);
 
@@ -120,7 +120,7 @@ void main() {
 		return;
 	}
 
-	// 2. Sample 3x3 neighborhood in current frame with variance clipping (Karis standard)
+	// Sample 3x3 neighborhood in current frame with variance clipping (Karis standard)
 	vec3 m1 = current_ycocg;
 	vec3 m2 = current_ycocg * current_ycocg;
 	vec3 neighbor_min = current_ycocg;
@@ -144,7 +144,7 @@ void main() {
 	vec3 box_min = max(neighbor_min, mu - gamma * sigma);
 	vec3 box_max = min(neighbor_max, mu + gamma * sigma);
 
-	// 3. Dilated velocity & Reprojection
+	// Dilated velocity & Reprojection
 	vec2 velocity = get_dilated_velocity(in_uv, texel);
 	vec2 prev_uv = in_uv - velocity;
 
@@ -154,14 +154,14 @@ void main() {
 		return;
 	}
 
-	// 4. Sample history with 9-tap Catmull-Rom filter
+	// Sample history with 9-tap Catmull-Rom filter
 	vec4 history_sample = sample_history_catmull_rom(pc.history_tex_id, prev_uv, texel);
 	vec3 history_ycocg = rgb_to_ycocg(history_sample.rgb);
 
-	// 5. AABB clipping against the 3x3 neighborhood (eliminates ghosting while preserving subpixel edge history)
+	// AABB clipping against the 3x3 neighborhood (eliminates ghosting while preserving subpixel edge history)
 	vec3 clipped_history_ycocg = clip_aabb(box_min, box_max, history_ycocg);
 
-	// 6. Temporal blend in YCoCg space
+	// Temporal blend in YCoCg space
 	float alpha = clamp(pc.blend_factor, 0.01, 0.5);
 
 	// Increase alpha during fast motion to avoid temporal lag
@@ -170,7 +170,7 @@ void main() {
 
 	vec3 blended_ycocg = mix(clipped_history_ycocg, current_ycocg, alpha);
 
-	// 7. Convert back to RGB and output
+	// Convert back to RGB and output
 	vec3 resolved_rgb = ycocg_to_rgb(blended_ycocg);
 	out_color = vec4(resolved_rgb, 1.0);
 }

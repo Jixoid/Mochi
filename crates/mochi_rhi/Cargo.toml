@@ -8,4 +8,5 @@ license.workspace = true
 bitflags = "2.13.2"
 bytemuck = "1.25"
 raw-window-handle = "0.6"
+mochi_except = { path = "../mochi_except" }
 mochi_math = { path = "../mochi_math" }

@@ -163,3 +163,37 @@ impl Display {
 		self.surface.as_ref()
 	}
 }
+
+impl rhi::RenderSurface for Display {
+	fn width(&self) -> u32 {
+		Display::width(self)
+	}
+
+	fn height(&self) -> u32 {
+		Display::height(self)
+	}
+
+	fn vsync(&self) -> bool {
+		Display::vsync(self)
+	}
+
+	fn msaa_samples(&self) -> rhi::MsaaSamples {
+		Display::msaa_samples(self)
+	}
+
+	fn set_msaa(&mut self, samples: rhi::MsaaSamples) {
+		Display::set_msaa(self, samples);
+	}
+
+	fn render_target(&self, index: u32) -> Option<&dyn RenderTarget> {
+		Display::render_target(self, index)
+	}
+
+	fn acquire_next_image(&mut self) -> u32 {
+		Display::acquire_next_image(self)
+	}
+
+	fn present(&mut self, cmd: &dyn Command, image_index: u32) {
+		Display::present(self, cmd, image_index);
+	}
+}

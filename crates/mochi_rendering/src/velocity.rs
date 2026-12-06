@@ -12,8 +12,8 @@
 
 use std::sync::Arc;
 use mochi_rhi::{
-	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
-	PushConstantSlot, Sampler2Builder, ShaderBuilder, ShaderStage, VT, View2Builder,
+	self as rhi, BlendState, ColorAttachmentBuilder, Format, Image2Builder, LoadOp, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout,
+	PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder, ShaderBuilder, ShaderStage, StoreOp, VT, View2Builder,
 };
 
 
@@ -36,6 +36,7 @@ pub struct VelocityTarget {
 	pub height: u32,
 	pub image: Box<dyn rhi::Image2>,
 	pub view: Box<dyn rhi::View2>,
+	pub render_target: Box<dyn rhi::RenderTarget>,
 	pub descriptor_id: u32,
 }
 
@@ -97,6 +98,14 @@ impl VelocityManager {
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view = View2Builder::new(image.as_ref(), Format::V2Float16).build(alloc);
+		let render_target = RenderTargetBuilder::new(width, height)
+			.colors(
+				&[ColorAttachmentBuilder::new(image.as_ref(), view.as_ref(), Format::V2Float16)
+					.load_op(LoadOp::Clear)
+					.store_op(StoreOp::Store)
+					.build()],
+			)
+			.build(device);
 		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.sampler.as_ref());
 
 		self.targets[frame_idx] = Some(VelocityTarget {
@@ -104,6 +113,7 @@ impl VelocityManager {
 			height,
 			image,
 			view,
+			render_target,
 			descriptor_id,
 		});
 	}

@@ -13,10 +13,12 @@
 
 
 use std::cell::RefCell;
+use std::ffi::CStr;
 use std::ptr::NonNull;
+use std::sync::Mutex;
 use mochi_input::Input;
 use mochi_phi::{PhysicsWorld, Ray};
-use mochi_scene::{PointLightComponent, RigidBodyComponent, SpotLightComponent, TransformComponent};
+use mochi_scene::{MeshRendererComponent, NameComponent, PointLightComponent, RigidBodyComponent, SpotLightComponent, TransformComponent};
 use mochi_rhi::MsaaSamples;
 use mochi_rendering::AntiAliasingMode;
 
@@ -735,4 +737,101 @@ pub extern "C" fn mochi_get_velocity(entity_id: u64, out_linear: *mut CVec3) {
 			}
 		}
 	});
+}
+
+
+// Entity lookup, visibility, point light color & sound C-ABI
+
+#[derive(Clone, Debug)]
+pub struct SoundPlayRequest {
+	pub path: String,
+	pub volume: f32,
+}
+
+static REQUESTED_SOUNDS: Mutex<Vec<SoundPlayRequest>> = Mutex::new(Vec::new());
+
+pub fn take_requested_sounds() -> Vec<SoundPlayRequest> {
+	match REQUESTED_SOUNDS.lock() {
+		Ok(mut queue) => std::mem::take(&mut *queue),
+		Err(_) => Vec::new(),
+	}
+}
+
+fn decode_c_str(ptr: *const u8, len: usize) -> Option<String> {
+	if ptr.is_null() {
+		return None;
+	}
+	if len > 0 {
+		let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+		std::str::from_utf8(bytes).ok().map(str::to_string)
+	} else {
+		let cstr = unsafe { CStr::from_ptr(ptr.cast()) };
+		cstr.to_str().ok().map(str::to_string)
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_find_entity_by_name(name_ptr: *const u8, name_len: usize) -> u64 {
+	let Some(target) = decode_c_str(name_ptr, name_len) else {
+		return 0;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return 0;
+		};
+		let world = unsafe { &*ctx.world.as_ptr() };
+		for (entity, name) in world.query::<&NameComponent>().iter() {
+			if name.0 == target {
+				return entity.to_bits().get();
+			}
+		}
+		0
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_visible(entity_id: u64, visible: bool) {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &mut *ctx.world.as_ptr() };
+			if let Ok(mut mr) = world.get::<&mut MeshRendererComponent>(entity) {
+				mr.is_visible = visible;
+			}
+		}
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_point_light_color(entity_id: u64, r: f32, g: f32, b: f32) {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &mut *ctx.world.as_ptr() };
+			if let Ok(mut pl) = world.get::<&mut PointLightComponent>(entity) {
+				pl.color = mochi_math::Vec3::new(r, g, b);
+			}
+		}
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_play_sound(path_ptr: *const u8, path_len: usize, volume: f32) {
+	let Some(path) = decode_c_str(path_ptr, path_len) else {
+		return;
+	};
+	if path.is_empty() {
+		return;
+	}
+	if let Ok(mut queue) = REQUESTED_SOUNDS.lock() {
+		queue.push(SoundPlayRequest {
+			path,
+			volume: volume.clamp(0.0, 4.0),
+		});
+	}
 }

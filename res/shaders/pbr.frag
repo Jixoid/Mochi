@@ -354,7 +354,7 @@ void main() {
 
 	vec3 Lo = vec3(0.0);
 
-	// 1. Evaluate Directional Lights
+	// Evaluate Directional Lights
 	uint dir_count = min(scene.dir_light_count, 4u);
 	for (uint i = 0u; i < dir_count; ++i) {
 		vec3 L = normalize(-scene.dir_lights[i].direction.xyz);
@@ -384,7 +384,7 @@ void main() {
 		Lo += (kD_eff * albedo.rgb / PI + specular) * radiance * NdotL * shadow_factor;
 	}
 
-	// 2. Evaluate Clustered Point & Spot Lights
+	// Evaluate Clustered Point & Spot Lights
 	if ((scene.cluster_grid_address.x | scene.cluster_grid_address.y) != 0u) {
 		ClusterGridBuffer cluster_grid = ClusterGridBuffer(scene.cluster_grid_address);
 

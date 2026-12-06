@@ -30,17 +30,17 @@ float rgb_to_luma(vec3 rgb) {
 void main() {
 	vec2 texel = vec2(pc.texel_w, pc.texel_h);
 
-	// 1. Sample center pixel
+	// Sample center pixel
 	vec3 rgbM = texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv).rgb;
 	float lumaM = rgb_to_luma(rgbM);
 
-	// 2. Sample 4 cross neighbors (North, South, West, East)
+	// Sample 4 cross neighbors (North, South, West, East)
 	float lumaN = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(0.0, -texel.y)).rgb);
 	float lumaS = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(0.0,  texel.y)).rgb);
 	float lumaW = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(-texel.x, 0.0)).rgb);
 	float lumaE = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2( texel.x, 0.0)).rgb);
 
-	// 3. Early exit on flat / low-contrast regions (skips corner and edge sampling on ~90% of screen pixels)
+	// Early exit on flat / low-contrast regions (skips corner and edge sampling on ~90% of screen pixels)
 	float lumaMin = min(lumaM, min(min(lumaN, lumaW), min(lumaS, lumaE)));
 	float lumaMax = max(lumaM, max(max(lumaN, lumaW), max(lumaS, lumaE)));
 	float range = lumaMax - lumaMin;
@@ -50,20 +50,20 @@ void main() {
 		return;
 	}
 
-	// 4. Sample corners only on detected high-contrast edges
+	// Sample corners only on detected high-contrast edges
 	float lumaNW = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(-texel.x, -texel.y)).rgb);
 	float lumaNE = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2( texel.x, -texel.y)).rgb);
 	float lumaSW = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(-texel.x,  texel.y)).rgb);
 	float lumaSE = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2( texel.x,  texel.y)).rgb);
 
-	// 5. Sub-pixel antialiasing test (smoothstep S-curve prevents texture blurring)
+	// Sub-pixel antialiasing test (smoothstep S-curve prevents texture blurring)
 	float lumaL = (lumaN + lumaS + lumaE + lumaW) * 2.0 + (lumaNW + lumaNE + lumaSW + lumaSE);
 	float subpixA = abs(lumaL * (1.0 / 12.0) - lumaM);
 	float subpixB = clamp(subpixA / range, 0.0, 1.0);
 	float subpixC = (-2.0 * subpixB + 3.0) * subpixB * subpixB;
 	float subpixBlend = subpixC * subpixC * FXAA_SUBPIX;
 
-	// 6. Edge orientation test
+	// Edge orientation test
 	// Horizontal edge separates top & bottom (gradient across Y)
 	float edgeHorz = abs((lumaNW - 2.0 * lumaW + lumaSW) * 0.25) +
 	                 abs((lumaN  - 2.0 * lumaM + lumaS ) * 0.50) +
@@ -76,7 +76,7 @@ void main() {
 
 	bool isHorizontal = (edgeHorz >= edgeVert);
 
-	// 7. Gradient along edge normal
+	// Gradient along edge normal
 	float lumaPos = isHorizontal ? lumaN : lumaW;
 	float lumaNeg = isHorizontal ? lumaS : lumaE;
 	float gradPos = abs(lumaPos - lumaM);
@@ -91,7 +91,7 @@ void main() {
 	float lumaOpposite = isPosSteeper ? lumaPos : lumaNeg;
 	float gradientScaled = max(gradPos, gradNeg) * 0.25;
 
-	// 8. Search along edge direction in stepped intervals
+	// Search along edge direction in stepped intervals
 	vec2 currentUv = in_uv;
 	if (isHorizontal) {
 		currentUv.y += stepLength * 0.5;
@@ -130,7 +130,7 @@ void main() {
 		}
 	}
 
-	// 9. Compute distance to ends along edge
+	// Compute distance to ends along edge
 	float dist1 = isHorizontal ? (in_uv.x - uv1.x) : (in_uv.y - uv1.y);
 	float dist2 = isHorizontal ? (uv2.x - in_uv.x) : (uv2.y - in_uv.y);
 
@@ -147,7 +147,7 @@ void main() {
 	bool correctVariation = ((isDirection1 ? lumaEnd1 : lumaEnd2) < 0.0) != isLumaCenterSmaller;
 	float finalOffset = (correctVariation && reachedClosest) ? pixelOffset : 0.0;
 
-	// 10. Blend edge offset with subpixel antialiasing
+	// Blend edge offset with subpixel antialiasing
 	float finalBlend = max(finalOffset, subpixBlend);
 
 	vec2 finalUv = in_uv;

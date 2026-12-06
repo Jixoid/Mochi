@@ -10,117 +10,139 @@
 */
 
 
-use mochi_ahi::DeviceBuilder as AhiDeviceBuilder;
-use mochi_ahi_cpal::CpalDeviceBuilder;
-use mochi_except::mochi_warn;
-use mochi_phi::PhiBackend;
-use mochi_phi_baryon::BaryonBackend;
 use mochi_rhi::DeviceBuilder as RhiDeviceBuilder;
-use mochi_rhi_vk::VkDeviceBuilder;
+use mochi_phi::PhiBackend    as PhiDeviceBuilder;
+use mochi_ahi::DeviceBuilder as AhiDeviceBuilder;
+use mochi_except::{mochi_panic, mochi_warn};
 
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BackendInfo {
+pub struct BackendInfo<T: ?Sized> {
 	pub id: &'static str,
-	pub display_name: String,
-	pub crate_name: &'static str,
-}
-
-impl BackendInfo {
-	pub fn label(&self) -> String {
-		format!("{} ({})", self.display_name, self.crate_name)
-	}
+	pub builder: Box<T>,
 }
 
 
-pub fn available_rhi_backends() -> Vec<BackendInfo> {
-	vec![BackendInfo {
-		id: "vulkan",
-		display_name: VkDeviceBuilder {}.name().to_string(),
-		crate_name: "mochi_rhi_vk",
-	}]
+pub fn available_rhi_backends() -> Vec<BackendInfo<dyn RhiDeviceBuilder>> {
+	vec![
+		#[cfg(feature = "rhi_vulkan")]
+		BackendInfo {
+			id: "vulkan",
+			builder: Box::new(mochi_rhi_vk::VkDeviceBuilder{})
+		},
+	]
 }
 
-pub fn available_phi_backends() -> Vec<BackendInfo> {
-	vec![BackendInfo {
-		id: "baryon",
-		display_name: BaryonBackend.name().to_string(),
-		crate_name: "mochi_phi_baryon",
-	}]
+pub fn available_phi_backends() -> Vec<BackendInfo<dyn PhiDeviceBuilder>> {
+	vec![
+		#[cfg(feature = "phi_baryon")]
+		BackendInfo {
+			id: "baryon",
+			builder: Box::new(mochi_phi_baryon::BaryonBackend{}),
+		},
+	]
 }
 
-pub fn available_ahi_backends() -> Vec<BackendInfo> {
-	vec![BackendInfo {
-		id: "cpal",
-		display_name: CpalDeviceBuilder {}.name().to_string(),
-		crate_name: "mochi_ahi_cpal",
-	}]
+pub fn available_ahi_backends() -> Vec<BackendInfo<dyn AhiDeviceBuilder>> {
+	vec![
+		#[cfg(feature = "ahi_cpal")]
+		BackendInfo {
+			id: "cpal",
+			builder: Box::new(mochi_ahi_cpal::CpalDeviceBuilder{}),
+		},
+	]
 }
 
 
-pub fn resolve_rhi_info(requested: Option<&str>) -> BackendInfo {
+pub fn resolve_rhi_info(requested: Option<&str>) -> Option<BackendInfo<dyn RhiDeviceBuilder>> {
 	let list = available_rhi_backends();
 	if let Some(req) = requested {
 		let norm = req.trim().to_ascii_lowercase();
-		if let Some(found) = list
-			.iter()
-			.find(|b| b.id == norm || (b.id == "vulkan" && norm == "vk"))
+		if let Some(found) = list.into_iter()
+			.find(|b| b.id == norm)
 		{
-			return found.clone();
+			return Some(found);
 		}
 	}
-	list.into_iter().next().expect("at least one RHI backend must be compiled")
+	None
 }
 
-pub fn resolve_phi_info(requested: Option<&str>) -> BackendInfo {
+pub fn resolve_phi_info(requested: Option<&str>) -> Option<BackendInfo<dyn PhiDeviceBuilder>> {
 	let list = available_phi_backends();
 	if let Some(req) = requested {
 		let norm = req.trim().to_ascii_lowercase();
-		if let Some(found) = list.iter().find(|b| b.id == norm) {
-			return found.clone();
+		if let Some(found) = list.into_iter()
+			.find(|b| b.id == norm)
+		{
+			return Some(found);
 		}
 	}
-	list.into_iter().next().expect("at least one PHI backend must be compiled")
+	None
 }
 
-pub fn resolve_ahi_info(requested: Option<&str>) -> BackendInfo {
+pub fn resolve_ahi_info(requested: Option<&str>) -> Option<BackendInfo<dyn AhiDeviceBuilder>> {
 	let list = available_ahi_backends();
 	if let Some(req) = requested {
 		let norm = req.trim().to_ascii_lowercase();
-		if let Some(found) = list.iter().find(|b| b.id == norm) {
-			return found.clone();
+		if let Some(found) = list.into_iter()
+			.find(|b| b.id == norm)
+		{
+			return Some(found);
 		}
 	}
-	list.into_iter().next().expect("at least one AHI backend must be compiled")
+	None
 }
 
 
-pub(crate) fn select_rhi_builder(requested: Option<&str>) -> &'static dyn RhiDeviceBuilder {
-	match requested.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-		None | Some("vk") | Some("vulkan") => &VkDeviceBuilder {},
-		Some(other) => {
-			mochi_warn!("RHI: \"{other}\" backend is not found, falling back to default");
-			&VkDeviceBuilder {}
-		}
+pub fn select_rhi_builder(requested: Option<&str>) -> BackendInfo<dyn RhiDeviceBuilder> {
+	let list = available_rhi_backends();
+
+	if list.is_empty() {
+		mochi_panic!("No RHI backend could be found in the build");
 	}
+
+	if let Some(backend) = resolve_rhi_info(requested) {
+		return backend;
+	}
+
+	if let Some(requested) = requested {
+		mochi_warn!("RHI: \"{requested}\" backend is not found, falling back to default");
+	}
+	
+  available_rhi_backends().into_iter().next().unwrap()
 }
 
-pub(crate) fn select_phi_backend(requested: Option<&str>) -> &'static dyn PhiBackend {
-	match requested.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-		None | Some("baryon") => &BaryonBackend,
-		Some(other) => {
-			mochi_warn!("PHI: \"{other}\" backend is not found, falling back to default");
-			&BaryonBackend
-		}
+pub fn select_phi_builder(requested: Option<&str>) -> BackendInfo<dyn PhiDeviceBuilder> {
+	let list = available_phi_backends();
+
+	if list.is_empty() {
+		mochi_panic!("No PHI backend could be found in the build");
 	}
+
+	if let Some(backend) = resolve_phi_info(requested) {
+		return backend;
+	}
+
+	if let Some(requested) = requested {
+		mochi_warn!("PHI: \"{requested}\" backend is not found, falling back to default");
+	}
+	
+	available_phi_backends().into_iter().next().unwrap()
 }
 
-pub(crate) fn select_ahi_builder(requested: Option<&str>) -> &'static dyn AhiDeviceBuilder {
-	match requested.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-		None | Some("cpal") => &CpalDeviceBuilder {},
-		Some(other) => {
-			mochi_warn!("AHI: \"{other}\" backend is not found, falling back to default");
-			&CpalDeviceBuilder {}
-		}
+pub fn select_ahi_builder(requested: Option<&str>) -> BackendInfo<dyn AhiDeviceBuilder> {
+	let list = available_ahi_backends();
+
+	if list.is_empty() {
+		mochi_panic!("No AHI backend could be found in the build");
 	}
+
+	if let Some(backend) = resolve_ahi_info(requested) {
+		return backend;
+	}
+
+	if let Some(requested) = requested {
+		mochi_warn!("AHI: \"{requested}\" backend is not found, falling back to default");
+	}
+	
+	available_ahi_backends().into_iter().next().unwrap()
 }

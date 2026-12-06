@@ -19,7 +19,7 @@ use std::time::Instant;
 use owo_colors::OwoColorize;
 
 
-const TOTAL_STEPS: usize = 8;
+const TOTAL_STEPS: usize = 9;
 
 pub fn main() -> ExitCode {
 	match self_test() {
@@ -61,6 +61,8 @@ fn self_test() -> Result<(), ()> {
 	run_step(8, "Cargo Audit (security advisories)", || {
 		cargo_cmd(&["audit"], &[])
 	})?;
+
+	run_step(9, "Shader-SPIR-V Sync (res/shaders/)", check_shaders)?;
 
 
 	let elapsed = total_start.elapsed().as_secs_f64();
@@ -251,4 +253,110 @@ fn latest_android_platform_jar(platforms_dir: &Path) -> Option<PathBuf> {
 		}
 	}
 	best.map(|(_, jar)| jar)
+}
+
+fn check_shaders() -> Result<(), ()> {
+	let shader_dir = Path::new("res/shaders");
+	if !shader_dir.is_dir() {
+		eprintln!("shader directory not found: {}", shader_dir.display());
+		return Err(());
+	}
+
+	let entries = fs::read_dir(shader_dir).map_err(|e| {
+		eprintln!("failed to read {}: {e}", shader_dir.display());
+	})?;
+
+	let mut sources: Vec<PathBuf> = Vec::new();
+	let mut spvs: Vec<PathBuf> = Vec::new();
+
+	for entry in entries.flatten() {
+		let path = entry.path();
+		if !path.is_file() {
+			continue;
+		}
+		match path.extension().and_then(|e| e.to_str()) {
+			Some("vert" | "frag" | "comp") => sources.push(path),
+			Some("spv") => spvs.push(path),
+			_ => {}
+		}
+	}
+
+	sources.sort();
+	spvs.sort();
+
+	let mut failed = false;
+
+	// Every GLSL source must have a corresponding .spv file.
+	for src in &sources {
+		let mut spv_name = src.file_name().unwrap_or_default().to_os_string();
+		spv_name.push(".spv");
+		let spv_path = shader_dir.join(spv_name);
+		if !spv_path.is_file() {
+			eprintln!("missing compiled SPIR-V for shader source: {}", src.display());
+			failed = true;
+		}
+	}
+
+	// Every .spv file must have a matching source and valid SPIR-V header.
+	for spv in &spvs {
+		let stem = spv.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+		let src_path = shader_dir.join(stem);
+		if !src_path.is_file() {
+			eprintln!("orphan SPIR-V without GLSL source: {}", spv.display());
+			failed = true;
+		}
+
+		match fs::read(spv) {
+			Ok(bytes) => {
+				if bytes.len() < 20 || !bytes.len().is_multiple_of(4) {
+					eprintln!("invalid SPIR-V size ({} bytes): {}", bytes.len(), spv.display());
+					failed = true;
+				} else {
+					let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+					if magic != 0x0723_0203 {
+						eprintln!("invalid SPIR-V magic 0x{magic:08x}: {}", spv.display());
+						failed = true;
+					}
+				}
+			}
+			Err(e) => {
+				eprintln!("failed to read {}: {e}", spv.display());
+				failed = true;
+			}
+		}
+	}
+
+	// If glslc is installed, verify every GLSL source compiles cleanly.
+	let has_glslc = Command::new("glslc")
+		.arg("--version")
+		.output()
+		.is_ok_and(|o| o.status.success());
+
+	if has_glslc {
+		let tmp_out = env::temp_dir().join(format!("mochi_self_test_shader_{}.spv", std::process::id()));
+		for src in &sources {
+			let out = Command::new("glslc")
+				.arg("-I")
+				.arg(shader_dir)
+				.arg("--target-env=vulkan1.3")
+				.arg(src)
+				.arg("-o")
+				.arg(&tmp_out)
+				.output();
+			match out {
+				Ok(o) if o.status.success() => {}
+				Ok(o) => {
+					eprintln!("glslc failed for {}:\n{}", src.display(), String::from_utf8_lossy(&o.stderr));
+					failed = true;
+				}
+				Err(e) => {
+					eprintln!("failed to run glslc on {}: {e}", src.display());
+					failed = true;
+				}
+			}
+		}
+		let _ = fs::remove_file(&tmp_out);
+	}
+
+	if failed { Err(()) } else { Ok(()) }
 }

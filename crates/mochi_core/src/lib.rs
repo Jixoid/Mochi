@@ -88,8 +88,6 @@ pub struct EngineApp {
 	// RHI
 	pub device: Arc<dyn rhi::Device>,
 	pub alloca: Arc<dyn rhi::Allocator>,
-	pipemng: Arc<dyn rhi::PipelineManager>,
-	cmdmng: Arc<dyn rhi::CommandManager>,
 	uploader: Arc<dyn rhi::Uploader>,
 
 	// PHI
@@ -99,6 +97,7 @@ pub struct EngineApp {
 	rendering: RenderingSystem,
 	pub assets: AssetManager,
 	pub audio: AudioSystem,
+	audio_clip_cache: std::collections::HashMap<String, Arc<mochi_audio::AudioClip>>,
 	pub script: ScriptSystem,
 
 	pub input: Input,
@@ -136,13 +135,13 @@ impl EngineApp {
 	fn from_config_with_assets(config: ProjectConfig, assets: AssetManager) -> Self {
 		let (rhi, phi, ahi) = {
 			let rhi = backends::select_rhi_builder(config.rhi.as_deref());
-			mochi_log!("RHI backend selected: {}", rhi.name());
+			mochi_log!("RHI backend selected: {}", rhi.id);
 
-			let phi = backends::select_phi_backend(config.phi.as_deref());
-			mochi_log!("PHI backend selected: {}", phi.name());
+			let phi = backends::select_phi_builder(config.phi.as_deref());
+			mochi_log!("PHI backend selected: {}", phi.id);
 
 			let ahi = backends::select_ahi_builder(config.ahi.as_deref());
-			mochi_log!("AHI backend selected: {}", ahi.name());
+			mochi_log!("AHI backend selected: {}", ahi.id);
 
 			(rhi, phi, ahi)
 		};
@@ -150,7 +149,7 @@ impl EngineApp {
 		
 		// RHI
 		let (device, alloca, pipemng, cmdmng, uploader) = {
-			let device: Arc<dyn Device> = rhi
+			let device: Arc<dyn Device> = rhi.builder
 				.build("Mochi Engine", 0, 1, 0,
 					DeviceOptions {
 						validation: config.rendering.validation,
@@ -184,17 +183,24 @@ impl EngineApp {
 
 		// PHI
 		let physics = {
-			PhysicsWorld::new(phi, PhysicsConfig::default()).unwrap_or_else(|err| mochi_panic!("PHI: failed to initialize: {err}"))
+			PhysicsWorld::new(phi.builder.as_ref(), PhysicsConfig::default()).unwrap_or_else(|err| mochi_panic!("PHI: failed to initialize: {err}"))
 		};
 
 		// AHI
 		let audio = {
-			AudioSystem::new(ahi, "Mochi Audio", 0, 1, 0).unwrap_or_else(|err| mochi_panic!("AHI: failed to initialize: {err}"))
+			AudioSystem::new(ahi.builder.as_ref(), "Mochi Audio", 0, 1, 0).unwrap_or_else(|err| mochi_panic!("AHI: failed to initialize: {err}"))
 		};
 
 
 		// SYS
-		let rendering = RenderingSystem::new(cmdmng.as_ref()).expect("failed to create RenderingSystem");
+		let gpu = mochi_rhi::GpuContext::from_parts(
+			device.clone(),
+			alloca.clone(),
+			pipemng.clone(),
+			cmdmng.clone(),
+			uploader.clone(),
+		);
+		let rendering = RenderingSystem::new(gpu).expect("failed to create RenderingSystem");
 		let script = ScriptSystem::new();
 
 		let input = Input::new();
@@ -212,8 +218,6 @@ impl EngineApp {
 			// RHI
 			device,
 			alloca,
-			pipemng,
-			cmdmng,
 			uploader,
 
 			// PHI
@@ -223,6 +227,7 @@ impl EngineApp {
 			rendering,
 			assets,
 			audio,
+			audio_clip_cache: std::collections::HashMap::new(),
 			script,
 
 			input,
@@ -348,16 +353,7 @@ impl ApplicationHandler for EngineApp {
 			) {
 				Ok(display) => {
 					if let (rendering, Some(target)) = (&mut self.rendering, display.render_target(0)) {
-						let device = self.device.as_ref();
-						let alloc = self.alloca.as_ref();
-						let pipemng = self.pipemng.as_ref();
-						let uploader = self.uploader.as_ref();
-
 						rendering.init_pipeline(
-							device,
-							alloc,
-							pipemng,
-							uploader,
 							target.color_formats().first().copied().unwrap_or(mochi_rhi::Format::Undefined),
 							target.depth_format().unwrap_or(mochi_rhi::Format::Undefined),
 							display.msaa_samples(),
@@ -370,10 +366,14 @@ impl ApplicationHandler for EngineApp {
 							.strip_suffix(".ron")
 							.unwrap_or(&self.config.scene.start_scene)
 							.to_string();
-						match self
-							.assets
-							.load_scene(&start_scene_rel, device, alloc, uploader, rendering, &mut self.scene)
-						{
+						match self.assets.load_scene(
+							&start_scene_rel,
+							self.device.as_ref(),
+							self.alloca.as_ref(),
+							self.uploader.as_ref(),
+							rendering,
+							&mut self.scene,
+						) {
 							Ok(scene_data) => {
 								mochi_log!("Loaded compiled scene '{}' from '{}'", scene_data.name, start_scene_rel);
 								self.physics.set_gravity(mochi_math::Vec3::new(
@@ -389,6 +389,8 @@ impl ApplicationHandler for EngineApp {
 						}
 					}
 					display.request_redraw();
+					let win_size = display.window().inner_size();
+					self.input.set_viewport_size(win_size.width as f32, win_size.height as f32);
 					self.input.set_cursor_captured(false);
 					mochi_script::api::set_current_cursor_captured(false);
 					self.display = Some(display);
@@ -469,6 +471,70 @@ impl ApplicationHandler for EngineApp {
 					self.script
 						.update(&mut self.scene, &mut self.physics, &self.input, dt, time, |rel| assets.read_bytes(rel).ok());
 					self.budget.script_ns += t_script.elapsed().as_nanos() as u64;
+
+					// Built-in Android dual-zone touch camera controls when no camera script is driving it:
+					// Left half = move (forward/backward/strafe), Right half = look (yaw/pitch)
+					#[cfg(target_os = "android")]
+					if let Some((cam_entity, _, _)) = self.scene.active_camera()
+						&& !self.script.has_active_loaded_script(&self.scene, cam_entity)
+					{
+						let (move_right, move_forward) = self.input.touch_move_axis();
+						let (look_dx, look_dy) = self.input.touch_look_delta();
+						if (move_right.abs() > 1e-4 || move_forward.abs() > 1e-4 || look_dx.abs() > 1e-4 || look_dy.abs() > 1e-4)
+							&& let Ok(mut tf) = self.scene.world_mut().get::<&mut mochi_scene::TransformComponent>(cam_entity)
+						{
+							if look_dx.abs() > 1e-4 || look_dy.abs() > 1e-4 {
+								let sensitivity = 0.0045_f32;
+								let yaw = mochi_math::Quat::from_axis_angle(
+									mochi_math::Vec3::new(0.0, 1.0, 0.0),
+									mochi_math::Rad::new(-look_dx * sensitivity),
+								);
+								let r1 = (yaw * tf.rotation).normalize();
+								let local_right = r1 * mochi_math::Vec3::new(1.0, 0.0, 0.0);
+								let pitch = mochi_math::Quat::from_axis_angle(
+									local_right,
+									mochi_math::Rad::new(-look_dy * sensitivity),
+								);
+								let candidate = (pitch * r1).normalize();
+								// Clamp vertical look to avoid flipping past straight up/down
+								let cand_up = candidate * mochi_math::Vec3::new(0.0, 1.0, 0.0);
+								tf.rotation = if cand_up.y > 0.05 { candidate } else { r1 };
+							}
+							if move_right.abs() > 1e-4 || move_forward.abs() > 1e-4 {
+								let speed = 6.0_f32 * dt;
+								let forward = tf.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
+								let right = tf.rotation * mochi_math::Vec3::new(1.0, 0.0, 0.0);
+								tf.translation += forward * (move_forward * speed) + right * (move_right * speed);
+							}
+						}
+					}
+
+					for req in mochi_script::api::take_requested_sounds() {
+						let clip = if let Some(cached) = self.audio_clip_cache.get(&req.path) {
+							Some(Arc::clone(cached))
+						} else {
+							let decoded = self
+								.assets
+								.read_bytes(&req.path)
+								.ok()
+								.and_then(|bytes| mochi_audio::AudioClip::from_memory(&bytes).ok())
+								.or_else(|| {
+									let disk_path = self.config.resolve_path(&req.path);
+									mochi_audio::AudioClip::from_file(&disk_path).ok()
+								});
+							if let Some(c) = decoded {
+								let arc = Arc::new(c);
+								self.audio_clip_cache.insert(req.path.clone(), Arc::clone(&arc));
+								Some(arc)
+							} else {
+								mochi_warn!("mochi_play_sound: failed to load audio clip '{}'", req.path);
+								None
+							}
+						};
+						if let Some(clip) = clip {
+							self.audio.play_one_shot(clip, req.volume);
+						}
+					}
 				}
 
 				if let Some(req_captured) = mochi_script::api::take_requested_cursor_capture()
@@ -489,9 +555,7 @@ impl ApplicationHandler for EngineApp {
 
 				if let Some(req_aa) = mochi_script::api::take_requested_aa_mode() {
 					if let Some(display) = &mut self.display {
-						self
-							.rendering
-							.set_aa_mode(self.device.as_ref(), self.alloca.as_ref(), self.pipemng.as_ref(), display, req_aa);
+						self.rendering.set_aa_mode(display, req_aa);
 						mochi_script::api::set_current_aa_mode(req_aa);
 						mochi_script::api::set_current_msaa(req_aa.msaa_samples());
 						title_dirty = true;
@@ -499,9 +563,7 @@ impl ApplicationHandler for EngineApp {
 				} else if let Some(req_msaa) = mochi_script::api::take_requested_msaa()
 					&& let Some(display) = &mut self.display
 				{
-					self
-						.rendering
-						.set_msaa(self.device.as_ref(), self.alloca.as_ref(), self.pipemng.as_ref(), display, req_msaa);
+					self.rendering.set_msaa(display, req_msaa);
 					mochi_script::api::set_current_msaa(req_msaa);
 					title_dirty = true;
 				}
@@ -509,9 +571,7 @@ impl ApplicationHandler for EngineApp {
 				if let Some(req_fg) = mochi_script::api::take_requested_frame_gen()
 					&& let Some(display) = &mut self.display
 				{
-					self
-						.rendering
-						.set_frame_generation(self.device.as_ref(), self.alloca.as_ref(), self.pipemng.as_ref(), display, req_fg);
+					self.rendering.set_frame_generation(display, req_fg);
 					mochi_script::api::set_current_frame_gen(req_fg);
 					title_dirty = true;
 				}
@@ -549,17 +609,7 @@ impl ApplicationHandler for EngineApp {
 
 				if let Some(display) = &mut self.display {
 					let t_render = Instant::now();
-					self.rendering.render(
-						self.cmdmng.as_ref(),
-						display,
-						self.device.as_ref(),
-						self.alloca.as_ref(),
-						self.pipemng.as_ref(),
-						self.uploader.as_ref(),
-						&self.scene,
-						time,
-						dt,
-					);
+					self.rendering.render(display, &self.scene, time, dt);
 					self.budget.render_ns += t_render.elapsed().as_nanos() as u64;
 
 					if !is_fg_present {

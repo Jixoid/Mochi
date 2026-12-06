@@ -1692,6 +1692,9 @@ dependencies = [
 [[package]]
 name = "mochi_ahi"
 version = "0.1.0"
+dependencies = [
+ "mochi_except",
+]
 
 [[package]]
 name = "mochi_ahi_cpal"
@@ -1841,7 +1844,6 @@ name = "mochi_rendering"
 version = "0.1.0"
 dependencies = [
  "hecs",
- "mochi_display",
  "mochi_except",
  "mochi_material",
  "mochi_math",
@@ -1855,6 +1857,7 @@ version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
+ "mochi_except",
  "mochi_math",
  "raw-window-handle",
 ]
@@ -1877,6 +1880,7 @@ dependencies = [
 name = "mochi_runtime"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "mochi",
  "winit",
 ]

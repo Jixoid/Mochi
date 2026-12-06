@@ -9,12 +9,12 @@
             name: "MainCamera",
             transform: (
                 translation: (5.325897, 6.1515703, 9.580863),
-                rotation: (-0.1736482, 0.0, 0.0, 0.9848077),
+                rotation: (-0.043617994, -0.007689773, 0.0024245803, 0.99901575),
                 scale: (1.0, 1.0, 1.0),
             ),
             components: [
                 Camera(
-                    fov_deg: 60.0,
+                    fov_deg: 75.0,
                     near: 0.1,
                     far: 1000.0,
                     is_active: true,
@@ -37,7 +37,7 @@
             components: [
                 DirectionalLight(
                     color: (1.0, 0.96, 0.9),
-                    intensity: 1.2,
+                    intensity: 2.0,
                     direction: (0.5, -1.0, 0.4),
                     cast_shadows: true,
                 ),
@@ -100,7 +100,7 @@
                         half_extents: (40.0, 0.5, 40.0),
                     ),
                     friction: 0.6,
-                    restitution: 0.1,
+                    restitution: 0.5,
                     is_trigger: false,
                 ),
             ],
@@ -32110,7 +32110,7 @@
             name: "GiantDropCube",
             transform: (
                 translation: (10.264384, 8.433614, -2.034983),
-                rotation: (0.5308886, 0.38269502, 0.51508445, -0.553525),
+                rotation: (-0.50000006, 0.49999997, 0.50000006, 0.49999997),
                 scale: (1.8, 1.8, 1.8),
             ),
             components: [
@@ -32121,26 +32121,26 @@
                 ),
                 RigidBody(
                     body_type: Dynamic,
-                    mass: 5507.5,
-                    linear_damping: 2.67,
-                    angular_damping: 3.84,
+                    mass: 5.0,
+                    linear_damping: 2.0,
+                    angular_damping: 5.0,
                     gravity_scale: 1.0,
-                    use_ccd: true,
+                    use_ccd: false,
                 ),
                 Collider(
                     shape: Box(
-                        half_extents: (0.5, 0.5, 0.5),
+                        half_extents: (0.6, 0.6, 0.6),
                     ),
                     friction: 0.5,
-                    restitution: 0.15,
+                    restitution: 1.0,
                     is_trigger: false,
                 ),
                 SpotLight(
                     color: (1.0, 1.0, 1.0),
                     intensity: 200.0,
                     radius: 20.0,
-                    inner_cone_angle_deg: 20.0,
-                    outer_cone_angle_deg: 35.0,
+                    inner_cone_angle_deg: 89.0,
+                    outer_cone_angle_deg: 89.0,
                     cast_shadows: true,
                 ),
             ],
@@ -32168,9 +32168,8 @@
                     use_ccd: false,
                 ),
                 Collider(
-                    shape: Capsule(
-                        radius: 0.5,
-                        height: 1.0,
+                    shape: Box(
+                        half_extents: (0.6, 0.6, 0.6),
                     ),
                     friction: 0.4,
                     restitution: 0.0,
@@ -32198,11 +32197,11 @@
                     linear_damping: 0.05,
                     angular_damping: 0.1,
                     gravity_scale: 1.1,
-                    use_ccd: true,
+                    use_ccd: false,
                 ),
                 Collider(
                     shape: Box(
-                        half_extents: (0.5, 0.5, 0.5),
+                        half_extents: (0.6, 0.6, 0.6),
                     ),
                     friction: 0.4,
                     restitution: 0.0,
@@ -32213,7 +32212,7 @@
                     local_anchor_a: (0.0, 0.0, 0.0),
                     local_anchor_b: (0.0, 0.0, 0.0),
                     kind: Spring(
-                        rest_length: 1.0,
+                        rest_length: 1.5,
                         stiffness: 100.0,
                         damping: 5.0,
                     ),
@@ -32224,7 +32223,7 @@
         (
             name: "Entity_1009",
             transform: (
-                translation: (3.9297314, 6.4275913, 0.0),
+                translation: (3.2850971, 6.4275913, 0.02413249),
                 rotation: (0.0, 0.0, 0.0, 1.0),
                 scale: (1.0, 1.0, 1.0),
             ),
@@ -32235,9 +32234,8 @@
                     cast_shadows: true,
                 ),
                 Collider(
-                    shape: Capsule(
-                        radius: 0.5,
-                        height: 1.0,
+                    shape: Box(
+                        half_extents: (0.6, 0.6, 0.6),
                     ),
                     friction: 0.4,
                     restitution: 0.0,

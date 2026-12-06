@@ -86,7 +86,7 @@ impl FsrFrameGenManager {
 		)
 		.build(alloc);
 
-		// 1. Frame Generation Pipeline
+		// Frame Generation Pipeline
 		let fg_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create frame_gen vertex shader");
@@ -109,7 +109,7 @@ impl FsrFrameGenManager {
 			.build(pipemng)
 			.expect("Failed to create frame_gen pipeline");
 
-		// 2. Real Frame Blit Pipeline
+		// Real Frame Blit Pipeline
 		let blit_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create blit vertex shader");

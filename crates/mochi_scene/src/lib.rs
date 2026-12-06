@@ -20,11 +20,23 @@ pub use hecs::Entity;
 
 pub struct Scene {
 	world: hecs::World,
+	ambient_color: [f32; 4],
 }
 
 impl Scene {
 	pub fn new() -> Self {
-		Self { world: hecs::World::new() }
+		Self {
+			world: hecs::World::new(),
+			ambient_color: [0.03, 0.03, 0.03, 1.0],
+		}
+	}
+
+	pub fn ambient_color(&self) -> [f32; 4] {
+		self.ambient_color
+	}
+
+	pub fn set_ambient_color(&mut self, color: [f32; 4]) {
+		self.ambient_color = color;
 	}
 
 	pub fn world(&self) -> &hecs::World {

@@ -14,8 +14,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use mochi::core::{
-	BackendInfo, ProjectConfig, available_ahi_backends, available_phi_backends, available_rhi_backends, resolve_ahi_info, resolve_phi_info,
-	resolve_rhi_info,
+	BackendInfo, ProjectConfig, available_ahi_backends, available_phi_backends, available_rhi_backends, resolve_ahi_info, resolve_phi_info, resolve_rhi_info, select_ahi_builder, select_phi_builder, select_rhi_builder,
 };
 #[cfg(not(target_os = "android"))]
 use nimbus::core::Window;
@@ -31,8 +30,8 @@ use super::state::EditorState;
 use super::viewport::update_header_and_status;
 
 
-fn backend_combo_data(backends: &[BackendInfo], current: Option<&str>) -> (Vec<String>, Vec<String>, usize) {
-	let mut labels: Vec<String> = backends.iter().map(BackendInfo::label).collect();
+fn backend_combo_data<T: ?Sized>(backends: &[BackendInfo<T>], current: Option<&str>) -> (Vec<String>, Vec<String>, usize) {
+	let mut labels: Vec<String> = backends.iter().map(|b| b.id.to_string()).collect();
 	let mut ids: Vec<String> = backends.iter().map(|b| b.id.to_string()).collect();
 
 	if let Some(cur) = current.map(str::trim).filter(|s| !s.is_empty()) {
@@ -56,9 +55,9 @@ pub fn load_project_config(project_dir: &Path) -> ProjectConfig {
 		let default_ahi = resolve_ahi_info(None);
 		ProjectConfig {
 			root_dir: project_dir.to_path_buf(),
-			rhi: Some(default_rhi.id.to_string()),
-			phi: Some(default_phi.id.to_string()),
-			ahi: Some(default_ahi.id.to_string()),
+			rhi: default_rhi.map(|b| b.id.to_string()),
+			phi: default_phi.map(|b| b.id.to_string()),
+			ahi: default_ahi.map(|b| b.id.to_string()),
 			..Default::default()
 		}
 	})
@@ -358,9 +357,9 @@ pub fn open_about_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	let (rhi, phi, ahi) = {
 		let guard = state.lock().unwrap();
 		(
-			resolve_rhi_info(guard.project_config.rhi.as_deref()),
-			resolve_phi_info(guard.project_config.phi.as_deref()),
-			resolve_ahi_info(guard.project_config.ahi.as_deref()),
+			select_rhi_builder(guard.project_config.rhi.as_deref()),
+			select_phi_builder(guard.project_config.phi.as_deref()),
+			select_ahi_builder(guard.project_config.ahi.as_deref()),
 		)
 	};
 
@@ -423,9 +422,9 @@ pub fn open_about_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	add_section_header(tree, body, "Aktif Motor Backend'leri");
 
 	for line in [
-		format!("RHI (Grafik): {}", rhi.label()),
-		format!("PHI (Fizik): {}", phi.label()),
-		format!("AHI (Ses): {}", ahi.label()),
+		format!("RHI (Grafik): {}", rhi.id),
+		format!("PHI (Fizik): {}", phi.id),
+		format!("AHI (Ses): {}", ahi.id),
 		"Arayüz: Nimbus UI (QDL • Material 3 Monet)".to_string(),
 	] {
 		let id = tree.insert_child(
@@ -464,13 +463,13 @@ pub fn open_about_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 
 fn normalize_config(mut cfg: ProjectConfig) -> ProjectConfig {
 	if cfg.rhi.is_none() {
-		cfg.rhi = Some(resolve_rhi_info(None).id.to_string());
+		cfg.rhi = Some(select_rhi_builder(None).id.to_string());
 	}
 	if cfg.phi.is_none() {
-		cfg.phi = Some(resolve_phi_info(None).id.to_string());
+		cfg.phi = Some(select_phi_builder(None).id.to_string());
 	}
 	if cfg.ahi.is_none() {
-		cfg.ahi = Some(resolve_ahi_info(None).id.to_string());
+		cfg.ahi = Some(select_ahi_builder(None).id.to_string());
 	}
 	cfg
 }

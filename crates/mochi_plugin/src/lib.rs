@@ -10,13 +10,16 @@
 */
 
 
-use std::{collections::HashMap, path::Path, rc::Rc};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 use libloading::{Library, Symbol};
-use plugin::*;
+pub use plugin::*;
 
 mod plugin;
 
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Error {
 	FileNotFound,
 	UnknownError,
@@ -25,12 +28,14 @@ pub enum Error {
 	PluginCrashed,
 	IncompatiblePlugin,
 	PluginNotFound,
+	DuplicatePluginId,
 }
 
+static HOOK_REGISTRY: Mutex<Vec<(HookThing, usize)>> = Mutex::new(Vec::new());
 
 pub struct PluginSystem {
-	libraries: HashMap<String, Rc<Library>>,
-	plugins: HashMap<u32, (MochiPlugin, Rc<Library>)>,
+	libraries: HashMap<String, Arc<Library>>,
+	plugins: HashMap<u32, (MochiPlugin, Arc<Library>)>,
 	idx: u32,
 }
 
@@ -44,14 +49,39 @@ impl PluginSystem {
 		}
 	}
 
-
-	pub extern "C" fn do_hook(_thing: HookThing, _hook: unsafe extern "C" fn()) {
-		todo!()
+	pub extern "C" fn do_hook(thing: HookThing, hook: unsafe extern "C" fn()) {
+		if let Ok(mut hooks) = HOOK_REGISTRY.lock() {
+			hooks.push((thing, hook as usize));
+		}
 	}
 
+	pub fn invoke_hooks(thing: HookThing) {
+		let fns: Vec<unsafe extern "C" fn()> = match HOOK_REGISTRY.lock() {
+			Ok(hooks) => hooks
+				.iter()
+				.filter(|(t, _)| *t == thing)
+				.map(|(_, ptr)| unsafe { std::mem::transmute::<usize, unsafe extern "C" fn()>(*ptr) })
+				.collect(),
+			Err(_) => Vec::new(),
+		};
+		for f in fns {
+			unsafe {
+				f();
+			}
+		}
+	}
 
-	pub fn load_plugin(&mut self, path: &Path) -> Result<(), Error> {
-		// Canonic Path
+	pub fn clear_hooks() {
+		if let Ok(mut hooks) = HOOK_REGISTRY.lock() {
+			hooks.clear();
+		}
+	}
+
+	pub fn plugin_count(&self) -> usize {
+		self.plugins.len()
+	}
+
+	pub fn load_plugin(&mut self, path: &Path) -> Result<u32, Error> {
 		if !path.exists() {
 			return Err(Error::FileNotFound);
 		}
@@ -59,17 +89,12 @@ impl PluginSystem {
 		let path = path
 			.canonicalize()
 			.map_err(|_| Error::UnknownError)?
+			.into_os_string()
 			.into_string()
 			.map_err(|_| Error::UnknownError)?;
 
-
-		// Worker
-		let worker = |lib: &Rc<Library>, idx: &mut u32, plugins: &mut HashMap<u32, (MochiPlugin, Rc<Library>)>| -> Result<(), Error> {
-			// Getter
-			let getter = unsafe { lib.get(MOCHI_PLUGIN_GET.as_bytes()) }.map_err(|_| Error::CorruptPlugin)? as Symbol<MochiPluginGet>;
-
-
-			// Manifest
+		let worker = |lib: &Arc<Library>, idx: &mut u32, plugins: &mut HashMap<u32, (MochiPlugin, Arc<Library>)>| -> Result<u32, Error> {
+			let getter: Symbol<MochiPluginGet> = unsafe { lib.get(MOCHI_PLUGIN_GET.as_bytes()) }.map_err(|_| Error::CorruptPlugin)?;
 			let manifest = unsafe { getter() };
 
 			let manifest = if !manifest.is_null() && manifest.is_aligned() {
@@ -78,16 +103,19 @@ impl PluginSystem {
 				return Err(Error::PluginCrashed);
 			};
 
-
-			// Running
 			if manifest.version != MOCHI_PLUGIN_VER {
 				return Err(Error::IncompatiblePlugin);
 			}
 
-			*idx += 1;
+			*idx = idx.checked_add(1).ok_or(Error::DuplicatePluginId)?;
+			let plg_id = *idx;
+
+			if plugins.contains_key(&plg_id) {
+				return Err(Error::DuplicatePluginId);
+			}
 
 			let pctx = PluginContext {
-				plg_id: *idx,
+				plg_id,
 				hook: Self::do_hook,
 			};
 
@@ -95,36 +123,28 @@ impl PluginSystem {
 				(manifest.on_load)(&pctx);
 			}
 
-
-			// Plugins
-			if plugins.insert(*idx, (manifest, lib.to_owned())).is_some() {
-				panic!()
-			}
-
-			Ok(())
+			plugins.insert(plg_id, (manifest, Arc::clone(lib)));
+			Ok(plg_id)
 		};
 
-
-		// Library
 		use std::collections::hash_map::Entry::*;
-
 		match self.libraries.entry(path.clone()) {
-			Occupied(entry) => worker(entry.get(), &mut self.idx, &mut self.plugins)?,
-
+			Occupied(entry) => worker(entry.get(), &mut self.idx, &mut self.plugins),
 			Vacant(entry) => {
 				let lib = unsafe { Library::new(&path) }.map_err(|_| Error::CouldNotLoaded)?;
-
-				worker(entry.insert(Rc::new(lib)), &mut self.idx, &mut self.plugins)?
+				let arc_lib = Arc::new(lib);
+				let res = worker(&arc_lib, &mut self.idx, &mut self.plugins);
+				if res.is_ok() {
+					entry.insert(arc_lib);
+				}
+				res
 			}
-		};
-
-		Ok(())
+		}
 	}
 
 	pub fn unload_plugin(&mut self, id: u32) -> Result<(), Error> {
 		match self.plugins.remove_entry(&id) {
 			None => Err(Error::PluginNotFound),
-
 			Some((idx, (plg, lib))) => {
 				let pctx = PluginContext {
 					plg_id: idx,
@@ -133,11 +153,11 @@ impl PluginSystem {
 
 				unsafe { (plg.on_unload)(&pctx) }
 
-				if Rc::strong_count(&lib) <= 2 {
+				if Arc::strong_count(&lib) <= 2 {
 					let fkey = self
 						.libraries
 						.iter()
-						.find_map(|(key, it)| Rc::ptr_eq(&lib, it).then_some(key))
+						.find_map(|(key, it)| Arc::ptr_eq(&lib, it).then_some(key))
 						.cloned();
 
 					if let Some(fkey) = fkey {

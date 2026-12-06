@@ -42,6 +42,16 @@ impl From<TextureFormatArg> for TextureCompression {
 }
 
 
+#[derive(Clone, Copy, Debug)]
+pub enum ScriptTarget<'a> {
+	Host,
+	Android {
+		target: &'a str,
+		ld_lld: &'a Path,
+		runtime_so: &'a Path,
+	},
+}
+
 pub struct CompileInfo {
 	pub path: PathBuf,
 	pub force: bool,
@@ -92,6 +102,16 @@ impl CompileInfo {
 		target_dir: &Path,
 		force: bool,
 		compression: TextureCompression,
+	) -> CompileStats {
+		Self::compile_project_for_target(project_dir, target_dir, force, compression, ScriptTarget::Host)
+	}
+
+	pub fn compile_project_for_target(
+		project_dir: &Path,
+		target_dir: &Path,
+		force: bool,
+		compression: TextureCompression,
+		script_target: ScriptTarget<'_>,
 	) -> CompileStats {
 		fs::create_dir_all(target_dir)
 			.unwrap_or_else(|e| exit_panic!("could not create target directory (`{}`): {e}", target_dir.display()));
@@ -149,12 +169,20 @@ impl CompileInfo {
 		}
 
 		// Scripts (.qw -> target/<rel>.so / .dll)
+		let script_ext = match script_target {
+			ScriptTarget::Android { .. } => "so",
+			ScriptTarget::Host => std::env::consts::DLL_EXTENSION,
+		};
 		for src in &scripts {
 			let rel = src.strip_prefix(project_dir).unwrap_or(src);
-			let out_rel = rel.with_extension(std::env::consts::DLL_EXTENSION);
+			let out_rel = rel.with_extension(script_ext);
 			let out_path = target_dir.join(&out_rel);
 
-			if !force && is_up_to_date(src, &out_path) {
+			let up_to_date = match script_target {
+				ScriptTarget::Android { runtime_so, .. } => is_up_to_date(src, &out_path) && is_up_to_date(runtime_so, &out_path),
+				ScriptTarget::Host => is_up_to_date(src, &out_path),
+			};
+			if !force && up_to_date {
 				stats.skipped += 1;
 				continue;
 			}
@@ -165,8 +193,21 @@ impl CompileInfo {
 			}
 
 			eprintln!("{:>12} {}", "Compiling".cyan().bold(), out_rel.display());
-			mochi::script::qw::compile_qw_script(src, &out_path)
-				.unwrap_or_else(|e| exit_panic!("failed to compile script `{}`: {e}", rel.display()));
+			match script_target {
+				ScriptTarget::Host => {
+					mochi::script::qw::compile_qw_script(src, &out_path)
+						.unwrap_or_else(|e| exit_panic!("failed to compile script `{}`: {e}", rel.display()));
+				}
+				ScriptTarget::Android {
+					target,
+					ld_lld,
+					runtime_so,
+				} => {
+					let soname = mochi::script::ScriptSystem::android_script_lib_name(&rel.to_string_lossy());
+					mochi::script::qw::compile_qw_script_for_android(src, &out_path, target, ld_lld, runtime_so, &soname)
+						.unwrap_or_else(|e| exit_panic!("failed to compile Android script `{}`: {e}", rel.display()));
+				}
+			}
 			stats.copied_scripts += 1;
 		}
 

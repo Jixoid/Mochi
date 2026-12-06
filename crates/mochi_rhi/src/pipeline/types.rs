@@ -159,7 +159,7 @@ impl DepthStateBuilder {
 			test_enable: self.test_enable.unwrap_or(true),
 			compare_op: self.compare_op.unwrap_or(CompareOp::LessOrEqual),
 			depth_clamp: self.depth_clamp.unwrap_or(false),
-			bias: None,
+			bias: self.bias,
 		}
 	}
 

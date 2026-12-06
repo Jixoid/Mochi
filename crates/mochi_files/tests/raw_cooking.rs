@@ -55,7 +55,7 @@ fn sandboxing_blocks_path_traversal_absolute_paths_and_escaping_symlinks() {
 	fs::create_dir_all(project.join("models")).unwrap();
 	fs::write(outer.path().join("secret.glb"), b"not-a-real-glb").unwrap();
 
-	// 1. Relative path escaping project root (../secret.glb)
+	// Relative path escaping project root (../secret.glb)
 	let escaping_ron = r#"RawAsset(name: "Escape", source: File("../../secret.glb"))"#;
 	let err = RawAsset::compile_str(&project, project.join("models"), escaping_ron).unwrap_err();
 	assert!(
@@ -63,7 +63,7 @@ fn sandboxing_blocks_path_traversal_absolute_paths_and_escaping_symlinks() {
 		"expected PathOutsideProject for relative traversal, got: {err:?}"
 	);
 
-	// 2. Absolute path outside project root
+	// Absolute path outside project root
 	let abs_secret = outer.path().join("secret.glb");
 	let abs_ron = format!(
 		r#"RawAsset(name: "AbsEscape", source: File("{}"))"#,
@@ -75,7 +75,7 @@ fn sandboxing_blocks_path_traversal_absolute_paths_and_escaping_symlinks() {
 		"expected PathOutsideProject for absolute path, got: {err:?}"
 	);
 
-	// 3. Symlink inside project pointing outside project root
+	// Symlink inside project pointing outside project root
 	#[cfg(unix)]
 	{
 		let link_path = project.join("models/link.glb");

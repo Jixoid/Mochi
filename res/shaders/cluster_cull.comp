@@ -114,7 +114,7 @@ bool test_sphere_aabb(vec3 sphere_center, float radius, vec3 aabb_min, vec3 aabb
 }
 
 bool test_cone_aabb(vec3 cone_pos, vec3 cone_dir, float cone_radius, float cos_outer, vec3 aabb_min, vec3 aabb_max) {
-	// 1. Stage: Sphere Early-Exit
+	// Sphere Early-Exit
 	if (!test_sphere_aabb(cone_pos, cone_radius, aabb_min, aabb_max)) {
 		return false;
 	}
@@ -124,7 +124,7 @@ bool test_cone_aabb(vec3 cone_pos, vec3 cone_dir, float cone_radius, float cos_o
 		return true;
 	}
 
-	// 2. Stage: Axis-aligned bounding box vs Cone Axis & Angle
+	// Axis-aligned bounding box vs Cone Axis & Angle
 	vec3 box_center = (aabb_min + aabb_max) * 0.5;
 	vec3 box_half = (aabb_max - aabb_min) * 0.5;
 	vec3 to_box = box_center - cone_pos;
@@ -179,7 +179,7 @@ void main() {
 
 	SceneFrameData scene = SceneFrameData(pc.scene_address);
 
-	// 1. Cull Point Lights
+	// Cull Point Lights
 	uint pt_cluster_offset = cluster_idx * pc.max_point_lights;
 	uint pt_visible_count = 0;
 
@@ -201,7 +201,7 @@ void main() {
 		}
 	}
 
-	// 2. Cull Spot Lights with Hierarchical Cone-AABB
+	// Cull Spot Lights with Hierarchical Cone-AABB
 	uint spot_cluster_offset = cluster_idx * pc.max_spot_lights;
 	uint spot_visible_count = 0;
 

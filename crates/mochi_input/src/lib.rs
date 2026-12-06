@@ -12,9 +12,22 @@
 
 pub use winit;
 use std::collections::HashSet;
-use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, Touch, TouchPhase, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
+
+#[derive(Debug, Clone, Copy)]
+struct TouchStick {
+	id: u64,
+	origin: (f32, f32),
+	current: (f32, f32),
+}
+
+#[derive(Debug, Clone, Copy)]
+struct TouchLook {
+	id: u64,
+	last: (f32, f32),
+}
 
 #[derive(Default, Debug, Clone)]
 pub struct Input {
@@ -31,6 +44,14 @@ pub struct Input {
 	mouse_delta: (f32, f32),
 	mouse_wheel_delta: f32,
 	cursor_captured: bool,
+
+	// Dual-zone touch controls (left half = movement stick, right half = look)
+	viewport_size: (f32, f32),
+	left_touch: Option<TouchStick>,
+	right_touch: Option<TouchLook>,
+	touch_move_axis: (f32, f32),
+	touch_look_delta: (f32, f32),
+	virtual_touch_keys: HashSet<u32>,
 }
 
 impl Input {
@@ -86,6 +107,22 @@ impl Input {
 		self.mouse_wheel_delta
 	}
 
+	pub fn set_viewport_size(&mut self, width: f32, height: f32) {
+		if width > 0.0 && height > 0.0 {
+			self.viewport_size = (width, height);
+		}
+	}
+
+	/// Left-half virtual joystick axis `(right, forward)` normalized to `[-1.0, 1.0]`.
+	pub fn touch_move_axis(&self) -> (f32, f32) {
+		self.touch_move_axis
+	}
+
+	/// Right-half touch look delta `(dx, dy)` in pixels for the current frame.
+	pub fn touch_look_delta(&self) -> (f32, f32) {
+		self.touch_look_delta
+	}
+
 	pub fn reset_frame(&mut self) {
 		self.keys_just_pressed.clear();
 		self.keys_just_released.clear();
@@ -93,6 +130,7 @@ impl Input {
 		self.mouse_buttons_just_released.clear();
 		self.mouse_delta = (0.0, 0.0);
 		self.mouse_wheel_delta = 0.0;
+		self.touch_look_delta = (0.0, 0.0);
 	}
 
 	pub fn handle_device_event(&mut self, event: &winit::event::DeviceEvent) {
@@ -174,7 +212,128 @@ impl Input {
 					self.mouse_wheel_delta += (pos.y as f32) / 32.0;
 				}
 			},
+			WindowEvent::Resized(size) => {
+				self.set_viewport_size(size.width as f32, size.height as f32);
+			}
+			WindowEvent::Touch(touch) => {
+				self.handle_touch(*touch);
+			}
 			_ => {}
+		}
+	}
+
+	fn handle_touch(&mut self, touch: Touch) {
+		let pos = (touch.location.x as f32, touch.location.y as f32);
+		let split_x = if self.viewport_size.0 > 0.0 {
+			self.viewport_size.0 * 0.5
+		} else {
+			540.0
+		};
+
+		match touch.phase {
+			TouchPhase::Started => {
+				if pos.0 < split_x {
+					if self.left_touch.is_none() {
+						self.left_touch = Some(TouchStick {
+							id: touch.id,
+							origin: pos,
+							current: pos,
+						});
+						self.update_left_stick_axis();
+					}
+				} else if self.right_touch.is_none() {
+					self.right_touch = Some(TouchLook { id: touch.id, last: pos });
+					if !self.mouse_buttons_down.contains(&1) {
+						self.mouse_buttons_just_pressed.insert(1);
+						self.mouse_buttons_down.insert(1);
+					}
+				}
+			}
+			TouchPhase::Moved => {
+				if let Some(stick) = &mut self.left_touch
+					&& stick.id == touch.id
+				{
+					stick.current = pos;
+					self.update_left_stick_axis();
+				} else if let Some(look) = &mut self.right_touch
+					&& look.id == touch.id
+				{
+					let dx = pos.0 - look.last.0;
+					let dy = pos.1 - look.last.1;
+					look.last = pos;
+					self.touch_look_delta.0 += dx;
+					self.touch_look_delta.1 += dy;
+					self.mouse_delta.0 += dx;
+					self.mouse_delta.1 += dy;
+				}
+			}
+			TouchPhase::Ended | TouchPhase::Cancelled => {
+				if self.left_touch.is_some_and(|s| s.id == touch.id) {
+					self.left_touch = None;
+					self.touch_move_axis = (0.0, 0.0);
+					self.sync_virtual_wasd_keys();
+				} else if self.right_touch.is_some_and(|l| l.id == touch.id) {
+					self.right_touch = None;
+					if self.mouse_buttons_down.remove(&1) {
+						self.mouse_buttons_just_released.insert(1);
+					}
+				}
+			}
+		}
+	}
+
+	fn update_left_stick_axis(&mut self) {
+		let Some(stick) = self.left_touch else {
+			self.touch_move_axis = (0.0, 0.0);
+			self.sync_virtual_wasd_keys();
+			return;
+		};
+
+		let min_dim = self.viewport_size.0.min(self.viewport_size.1);
+		let radius = if min_dim > 0.0 {
+			(min_dim * 0.14).clamp(48.0, 160.0)
+		} else {
+			100.0
+		};
+
+		let raw_x = (stick.current.0 - stick.origin.0) / radius;
+		// Screen Y grows downward; dragging up moves forward (+1.0)
+		let raw_y = (stick.origin.1 - stick.current.1) / radius;
+		let mag = raw_x.hypot(raw_y);
+
+		if mag < 0.12 {
+			self.touch_move_axis = (0.0, 0.0);
+		} else {
+			let clamped_mag = mag.min(1.0);
+			let scale = ((clamped_mag - 0.12) / (1.0 - 0.12)) / mag;
+			self.touch_move_axis = (raw_x * scale, raw_y * scale);
+		}
+
+		self.sync_virtual_wasd_keys();
+	}
+
+	fn sync_virtual_wasd_keys(&mut self) {
+		const KEY_W: u32 = 87;
+		const KEY_S: u32 = 83;
+		const KEY_A: u32 = 65;
+		const KEY_D: u32 = 68;
+
+		let (rx, fy) = self.touch_move_axis;
+		let desired = [
+			(KEY_W, fy > 0.2),
+			(KEY_S, fy < -0.2),
+			(KEY_D, rx > 0.2),
+			(KEY_A, rx < -0.2),
+		];
+
+		for (key, active) in desired {
+			if active {
+				if self.virtual_touch_keys.insert(key) && self.keys_down.insert(key) {
+					self.keys_just_pressed.insert(key);
+				}
+			} else if self.virtual_touch_keys.remove(&key) && self.keys_down.remove(&key) {
+				self.keys_just_released.insert(key);
+			}
 		}
 	}
 }

@@ -198,13 +198,24 @@ impl LoadedQwScript {
 			}
 		}
 	}
+
+	pub fn has_update(&self) -> bool {
+		self.on_update.is_some()
+	}
 }
 
 static DEFAULT_MOCHI_QW: &str = include_str!("mochi.qw");
 
 
 pub fn ensure_engine_unit() -> Result<PathBuf, String> {
-	let dep_dir = PathBuf::from("target/qw_cache/mochi");
+	ensure_engine_unit_for_target(None)
+}
+
+pub fn ensure_engine_unit_for_target(target: Option<&str>) -> Result<PathBuf, String> {
+	let dep_dir = match target {
+		Some(t) => PathBuf::from(format!("target/qw_cache/mochi_{t}")),
+		None => PathBuf::from("target/qw_cache/mochi"),
+	};
 	let qwu_file = dep_dir.join("out.qwu");
 	let obj_file = dep_dir.join("out.o");
 
@@ -232,14 +243,19 @@ pub fn ensure_engine_unit() -> Result<PathBuf, String> {
 	if needs_compile {
 		fs::create_dir_all(&dep_dir).map_err(|e| format!("Failed to create {}: {e}", dep_dir.display()))?;
 
-		let output = Command::new("qw.debug")
+		let mut cmd = Command::new("qw.debug");
+		cmd
 			.arg("compile")
 			.arg("--path")
 			.arg(&source_path)
 			.arg("--outdir")
 			.arg(&dep_dir)
 			.arg("--link")
-			.arg("shared")
+			.arg("shared");
+		if let Some(t) = target {
+			cmd.arg("--target").arg(t);
+		}
+		let output = cmd
 			.output()
 			.map_err(|e| format!("Failed to execute qw.debug: {e}. Is qw.debug in PATH?"))?;
 
@@ -255,9 +271,14 @@ pub fn ensure_engine_unit() -> Result<PathBuf, String> {
 }
 
 pub fn compile_qw_script(source_path: &Path, output_so_path: &Path) -> Result<(), String> {
-	let mochi_dep_dir = ensure_engine_unit()?;
+	compile_qw_script_for_target(source_path, output_so_path, None)
+}
 
-	let output = Command::new("qw.debug")
+pub fn compile_qw_script_for_target(source_path: &Path, output_so_path: &Path, target: Option<&str>) -> Result<(), String> {
+	let mochi_dep_dir = ensure_engine_unit_for_target(target)?;
+
+	let mut cmd = Command::new("qw.debug");
+	cmd
 		.arg("compile")
 		.arg("--path")
 		.arg(source_path)
@@ -266,7 +287,11 @@ pub fn compile_qw_script(source_path: &Path, output_so_path: &Path) -> Result<()
 		.arg("-o")
 		.arg(output_so_path)
 		.arg("--link")
-		.arg("shared")
+		.arg("shared");
+	if let Some(t) = target {
+		cmd.arg("--target").arg(t);
+	}
+	let output = cmd
 		.output()
 		.map_err(|e| format!("Failed to execute qw.debug: {e}. Is qw.debug in PATH?"))?;
 
@@ -278,6 +303,92 @@ pub fn compile_qw_script(source_path: &Path, output_so_path: &Path) -> Result<()
 
 	if !output_so_path.exists() {
 		return Err(format!("QW compilation finished but {} was not created", output_so_path.display()));
+	}
+
+	Ok(())
+}
+
+/// Compiles a `.qw` script to an Android shared library linked against `libmochi_runtime.so`
+/// via NDK `ld.lld` so Android's Bionic linker resolves `mochi_*` symbols via `DT_NEEDED`.
+pub fn compile_qw_script_for_android(
+	source_path: &Path,
+	output_so_path: &Path,
+	target: &str,
+	ld_lld: &Path,
+	runtime_so: &Path,
+	soname: &str,
+) -> Result<(), String> {
+	let mochi_dep_dir = ensure_engine_unit_for_target(Some(target))?;
+	let mochi_obj = mochi_dep_dir.join("out.o");
+
+	let obj_dir = output_so_path
+		.parent()
+		.unwrap_or_else(|| Path::new("."))
+		.join(format!(
+			".qw_obj_{}",
+			source_path.file_stem().and_then(|s| s.to_str()).unwrap_or("script")
+		));
+	fs::create_dir_all(&obj_dir).map_err(|e| format!("Failed to create {}: {e}", obj_dir.display()))?;
+
+	let compile_out = Command::new("qw.debug")
+		.arg("compile")
+		.arg("--path")
+		.arg(source_path)
+		.arg("--dep")
+		.arg(format!("mochi={}", mochi_dep_dir.display()))
+		.arg("--outdir")
+		.arg(&obj_dir)
+		.arg("--link")
+		.arg("shared")
+		.arg("--no-link")
+		.arg("--target")
+		.arg(target)
+		.output()
+		.map_err(|e| format!("Failed to execute qw.debug: {e}. Is qw.debug in PATH?"))?;
+
+	if !compile_out.status.success() {
+		let stderr = String::from_utf8_lossy(&compile_out.stderr);
+		let stdout = String::from_utf8_lossy(&compile_out.stdout);
+		let _ = fs::remove_dir_all(&obj_dir);
+		return Err(format!("QW compilation failed for {}:\n{stderr}\n{stdout}", source_path.display()));
+	}
+
+	let script_obj = obj_dir.join("out.o");
+	let runtime_dir = runtime_so
+		.parent()
+		.ok_or_else(|| format!("Invalid runtime_so path: {}", runtime_so.display()))?;
+	let runtime_name = runtime_so
+		.file_name()
+		.and_then(|n| n.to_str())
+		.unwrap_or("libmochi_runtime.so");
+
+	let link_out = Command::new(ld_lld)
+		.arg("-shared")
+		.args(["-z", "max-page-size=16384"])
+		.arg("--allow-shlib-undefined")
+		.arg("--no-as-needed")
+		.arg("-soname")
+		.arg(soname)
+		.arg("-L")
+		.arg(runtime_dir)
+		.arg(format!("-l:{runtime_name}"))
+		.arg("-o")
+		.arg(output_so_path)
+		.arg(&script_obj)
+		.arg(&mochi_obj)
+		.output()
+		.map_err(|e| format!("Failed to execute {}: {e}", ld_lld.display()))?;
+
+	let _ = fs::remove_dir_all(&obj_dir);
+
+	if !link_out.status.success() {
+		let stderr = String::from_utf8_lossy(&link_out.stderr);
+		let stdout = String::from_utf8_lossy(&link_out.stdout);
+		return Err(format!("NDK ld.lld failed for {}:\n{stderr}\n{stdout}", source_path.display()));
+	}
+
+	if !output_so_path.exists() {
+		return Err(format!("NDK ld.lld finished but {} was not created", output_so_path.display()));
 	}
 
 	Ok(())

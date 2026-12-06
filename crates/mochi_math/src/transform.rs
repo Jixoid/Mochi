@@ -85,8 +85,9 @@ impl<T: Float> Transform<T> {
 
 	pub fn inverse(&self) -> Self {
 		let inv_rot = self.rotation.inverse();
-		let inv_scale = Vec3::new(T::ONE / self.scale.x, T::ONE / self.scale.y, T::ONE / self.scale.z);
-		let inv_trans = inv_rot * (-self.translation * inv_scale);
+		let inv_axis = |s: T| if s.abs() > T::EPSILON { T::ONE / s } else { T::ZERO };
+		let inv_scale = Vec3::new(inv_axis(self.scale.x), inv_axis(self.scale.y), inv_axis(self.scale.z));
+		let inv_trans = inv_scale * (inv_rot * (-self.translation));
 
 		Self {
 			translation: inv_trans,

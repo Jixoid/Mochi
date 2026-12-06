@@ -12,20 +12,7 @@
 
 use mochi_math::Vec4;
 
-pub trait AsAny: std::any::Any {
-	fn as_any(&self) -> &dyn std::any::Any;
-	fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
-}
-
-impl<T: std::any::Any> AsAny for T {
-	fn as_any(&self) -> &dyn std::any::Any {
-		self
-	}
-
-	fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-		self
-	}
-}
+pub use mochi_except::AsAny;
 
 
 #[derive(Copy, Clone, Debug, PartialEq)]
