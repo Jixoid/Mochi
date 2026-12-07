@@ -283,7 +283,7 @@ pub fn ensure_engine_unit_for_target(target: Option<&str>) -> Result<PathBuf, St
 	} else {
 		fs::create_dir_all(&dep_dir).map_err(|e| format!("Failed to create {}: {e}", dep_dir.display()))?;
 		let fallback = dep_dir.join("mochi.qw");
-		if !fallback.exists() {
+		if fs::read_to_string(&fallback).ok().as_deref() != Some(DEFAULT_MOCHI_QW) {
 			fs::write(&fallback, DEFAULT_MOCHI_QW).map_err(|e| format!("Failed to write fallback mochi.qw: {e}"))?;
 		}
 		fallback

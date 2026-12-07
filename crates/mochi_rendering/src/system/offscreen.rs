@@ -136,6 +136,11 @@ impl RenderingSystem {
 		if let Some(dr) = &mut self.debug_renderer {
 			dr.upload(alloc, uploader, frame, &self.debug_draw);
 		}
+		if let Some(hr) = &mut self.hud_renderer {
+			let color_fmt = target.color_formats().first().copied().unwrap_or(Format::Undefined);
+			hr.ensure_format(gpu.pipeline_manager.as_ref(), color_fmt);
+			hr.upload(alloc, uploader, frame, &self.hud_draw);
+		}
 
 		let cmd = &mut self.cmd_buffers[frame];
 		cmd.begin();
@@ -230,9 +235,19 @@ impl RenderingSystem {
 			}
 		});
 
+		if !self.hud_draw.is_empty()
+			&& let Some(hr) = &self.hud_renderer
+		{
+			let hud_target = target.preserve_color();
+			cmd.record_graphics(hud_target.as_ref(), |pass| {
+				hr.record(pass, width, height, frame);
+			});
+		}
+
 		cmd.end();
 		cmdmng.submit_sync(cmd.as_ref());
 		self.debug_draw.clear();
+		self.hud_draw.clear();
 	}
 
 	pub(super) fn record_scene_packets(

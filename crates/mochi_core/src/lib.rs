@@ -517,10 +517,15 @@ impl ApplicationHandler for EngineApp {
 					self.budget.phys_synced_bodies = synced_bodies;
 
 					// Execute QW scripts on active entities (unscaled dt so camera/HUD/input stay responsive during hitstop)
+					if let Some(display) = &self.display {
+						let sz = display.window().inner_size();
+						mochi_script::api::set_hud_screen_size(sz.width as f32, sz.height as f32);
+					}
 					let t_script = Instant::now();
 					let assets = &self.assets;
 					self.script
 						.update(&mut self.scene, &mut self.physics, &self.input, dt, time, |rel| assets.read_bytes(rel).ok());
+					self.scene.update_animations(sim_dt);
 					self.budget.script_ns += t_script.elapsed().as_nanos() as u64;
 
 					// Built-in Android dual-zone touch camera controls when no camera script is driving it:
@@ -668,6 +673,10 @@ impl ApplicationHandler for EngineApp {
 				self.budget.audio_ns += t_audio.elapsed().as_nanos() as u64;
 
 				if let Some(display) = &mut self.display {
+					let pending_hud = mochi_script::api::take_pending_hud();
+					if !pending_hud.is_empty() {
+						self.rendering.hud_draw_mut().quads.extend(pending_hud.quads);
+					}
 					self.scene.propagate_transforms();
 					let t_render = Instant::now();
 					self.rendering.render(display, &self.scene, time, dt);

@@ -19,8 +19,9 @@ use std::sync::Mutex;
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
 use mochi_scene::{
-	CameraComponent, ColliderComponent, MeshRendererComponent, NameComponent, PointLightComponent, RigidBodyComponent,
-	ScriptVarsComponent, SpotLightComponent, TagComponent, TransformComponent,
+	AnimationPlayerComponent, CameraComponent, Children, ColliderComponent, MeshRendererComponent, NameComponent, Parent,
+	PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent, SpotLightComponent, TagComponent,
+	TransformComponent,
 };
 use mochi_rhi::MsaaSamples;
 use mochi_rendering::AntiAliasingMode;
@@ -1277,12 +1278,22 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		let script_comp = world.get::<&ScriptComponent>(src_entity).ok().map(|s| (*s).clone());
 		let tag_comp = world.get::<&TagComponent>(src_entity).ok().map(|t| (*t).clone());
 		let vars_comp = world.get::<&ScriptVarsComponent>(src_entity).ok().map(|v| (*v).clone());
+		let skel_joints = world.get::<&SkeletonComponent>(src_entity).ok().map(|s| s.joint_matrices.len());
+		let anim_comp = world.get::<&AnimationPlayerComponent>(src_entity).ok().map(|a| (*a).clone());
 		let rb_def = world.get::<&RigidBodyComponent>(src_entity).ok().map(|r| r.def.clone());
 		let col_def = world.get::<&ColliderComponent>(src_entity).ok().map(|c| c.def.clone());
 
 		let new_entity = world.spawn((tf,));
 		if let Some(m) = mesh_comp {
 			let _ = world.insert_one(new_entity, m);
+		}
+		if let Some(jc) = skel_joints {
+			let mut skel = SkeletonComponent::new(jc);
+			if let Some(mut anim) = anim_comp {
+				anim.evaluate(0.0, &mut skel);
+				let _ = world.insert_one(new_entity, anim);
+			}
+			let _ = world.insert_one(new_entity, skel);
 		}
 		if let Some(pl) = point_light {
 			let _ = world.insert_one(new_entity, pl);
@@ -1317,6 +1328,42 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			let _ = world.insert_one(new_entity, rb);
 		}
 
+		// Clone direct visual/skinned children attached to the source template entity
+		let child_entities: Vec<hecs::Entity> = world
+			.query::<&Parent>()
+			.iter()
+			.filter_map(|(e, p)| if p.0 == src_entity { Some(e) } else { None })
+			.collect();
+		let mut new_children = Vec::with_capacity(child_entities.len());
+		for child in child_entities {
+			let c_tf = world.get::<&TransformComponent>(child).map(|t| *t).unwrap_or_default();
+			let c_mesh = world.get::<&MeshRendererComponent>(child).ok().map(|m| MeshRendererComponent {
+				mesh: std::sync::Arc::clone(&m.mesh),
+				material: std::sync::Arc::clone(&m.material),
+				cast_shadows: m.cast_shadows,
+				receive_shadows: m.receive_shadows,
+				is_visible: true,
+			});
+			let c_skel = world.get::<&SkeletonComponent>(child).ok().map(|s| s.joint_matrices.len());
+			let c_anim = world.get::<&AnimationPlayerComponent>(child).ok().map(|a| (*a).clone());
+			let new_child = world.spawn((c_tf, Parent(new_entity)));
+			if let Some(m) = c_mesh {
+				let _ = world.insert_one(new_child, m);
+			}
+			if let Some(jc) = c_skel {
+				let mut skel = SkeletonComponent::new(jc);
+				if let Some(mut anim) = c_anim {
+					anim.evaluate(0.0, &mut skel);
+					let _ = world.insert_one(new_child, anim);
+				}
+				let _ = world.insert_one(new_child, skel);
+			}
+			new_children.push(new_child);
+		}
+		if !new_children.is_empty() {
+			let _ = world.insert_one(new_entity, Children(new_children));
+		}
+
 		new_entity.to_bits().get()
 	})
 }
@@ -1341,8 +1388,89 @@ pub extern "C" fn mochi_despawn_entity(entity_id: u64) -> bool {
 			let physics = unsafe { &mut *ctx.physics.as_ptr() };
 			let _ = physics.destroy_body(rb.handle);
 		}
+		let child_entities: Vec<hecs::Entity> = world
+			.query::<&Parent>()
+			.iter()
+			.filter_map(|(e, p)| if p.0 == entity { Some(e) } else { None })
+			.collect();
+		for child in child_entities {
+			let _ = world.despawn(child);
+		}
 		world.despawn(entity).is_ok()
 	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_play_anim(entity_id: u64, clip_ptr: *const u8, clip_len: usize, looping: bool, speed: f32) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	let Some(clip) = decode_c_str(clip_ptr, clip_len) else {
+		return false;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return false;
+		};
+		let world = unsafe { &mut *ctx.world.as_ptr() };
+		let mut played = false;
+		if let Ok(mut anim) = world.get::<&mut AnimationPlayerComponent>(entity) {
+			played |= anim.play(&clip, looping, speed);
+		}
+		let children: Vec<hecs::Entity> = world
+			.query::<&Parent>()
+			.iter()
+			.filter_map(|(e, p)| if p.0 == entity { Some(e) } else { None })
+			.collect();
+		for child in children {
+			if let Ok(mut anim) = world.get::<&mut AnimationPlayerComponent>(child) {
+				played |= anim.play(&clip, looping, speed);
+			}
+		}
+		played
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_look_at_xz(entity_id: u64, target: *const CVec3) {
+	if target.is_null() {
+		return;
+	}
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return;
+	};
+	let tgt = unsafe { *target };
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return;
+		};
+		let world = unsafe { &mut *ctx.world.as_ptr() };
+		let mut new_rot = None;
+		if let Ok(mut tf) = world.get::<&mut TransformComponent>(entity) {
+			let dx = tgt.x - tf.translation.x;
+			let dz = tgt.z - tf.translation.z;
+			if dx * dx + dz * dz > 1e-4 {
+				let yaw = dx.atan2(dz);
+				let q = mochi_math::Quat::from_axis_angle(
+					mochi_math::Vec3::new(0.0, 1.0, 0.0),
+					mochi_math::Rad::new(yaw),
+				);
+				tf.rotation = q;
+				new_rot = Some(q);
+			}
+		}
+		if let Some(q) = new_rot
+			&& let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
+			&& rb.handle.is_valid()
+		{
+			let physics = unsafe { &mut *ctx.physics.as_ptr() };
+			if let Ok((cur_pos, _)) = physics.body_transform(rb.handle) {
+				let _ = physics.set_body_transform(rb.handle, cur_pos, q);
+			}
+		}
+	});
 }
 
 #[unsafe(no_mangle)]
@@ -1489,5 +1617,119 @@ pub extern "C" fn mochi_play_sound_3d(path_ptr: *const u8, path_len: usize, pos:
 			volume: volume.clamp(0.0, 4.0),
 			position: Some(mochi_math::Vec3::new(p.x, p.y, p.z)),
 		});
+	}
+}
+
+
+// ============================================================================
+// 2D HUD Overlay API
+// ============================================================================
+
+static HUD_SCREEN_SIZE: Mutex<(f32, f32)> = Mutex::new((1280.0, 720.0));
+static PENDING_HUD: Mutex<mochi_rendering::HudDraw> = Mutex::new(mochi_rendering::HudDraw { quads: Vec::new() });
+
+pub fn set_hud_screen_size(width: f32, height: f32) {
+	if let Ok(mut sz) = HUD_SCREEN_SIZE.lock() {
+		*sz = (width.max(1.0), height.max(1.0));
+	}
+}
+
+pub fn take_pending_hud() -> mochi_rendering::HudDraw {
+	if let Ok(mut hud) = PENDING_HUD.lock() {
+		std::mem::take(&mut *hud)
+	} else {
+		mochi_rendering::HudDraw::new()
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_hud_screen_width() -> f32 {
+	HUD_SCREEN_SIZE.lock().map(|s| s.0).unwrap_or(1280.0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_hud_screen_height() -> f32 {
+	HUD_SCREEN_SIZE.lock().map(|s| s.1).unwrap_or(720.0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_hud_rect(x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32) {
+	if let Ok(mut hud) = PENDING_HUD.lock() {
+		hud.rect(x, y, w, h, [r, g, b, a]);
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_hud_rect_outline(x: f32, y: f32, w: f32, h: f32, thickness: f32, r: f32, g: f32, b: f32, a: f32) {
+	if let Ok(mut hud) = PENDING_HUD.lock() {
+		hud.rect_outline(x, y, w, h, thickness, [r, g, b, a]);
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_hud_text(
+	x: f32,
+	y: f32,
+	scale: f32,
+	r: f32,
+	g: f32,
+	b: f32,
+	a: f32,
+	text_ptr: *const u8,
+	text_len: usize,
+) {
+	let Some(text) = decode_c_str(text_ptr, text_len) else {
+		return;
+	};
+	if let Ok(mut hud) = PENDING_HUD.lock() {
+		hud.text(x, y, scale, [r, g, b, a], &text);
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_hud_text_shadow(
+	x: f32,
+	y: f32,
+	scale: f32,
+	r: f32,
+	g: f32,
+	b: f32,
+	a: f32,
+	text_ptr: *const u8,
+	text_len: usize,
+) {
+	let Some(text) = decode_c_str(text_ptr, text_len) else {
+		return;
+	};
+	if let Ok(mut hud) = PENDING_HUD.lock() {
+		hud.text_shadow(x, y, scale, [r, g, b, a], &text);
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_hud_int(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, val: i32) {
+	let s = val.to_string();
+	if let Ok(mut hud) = PENDING_HUD.lock() {
+		hud.text_shadow(x, y, scale, [r, g, b, a], &s);
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_hud_label_int(
+	x: f32,
+	y: f32,
+	scale: f32,
+	r: f32,
+	g: f32,
+	b: f32,
+	a: f32,
+	label_ptr: *const u8,
+	label_len: usize,
+	val: i32,
+) {
+	let label = decode_c_str(label_ptr, label_len).unwrap_or_default();
+	let s = format!("{label}{val}");
+	if let Ok(mut hud) = PENDING_HUD.lock() {
+		hud.text_shadow(x, y, scale, [r, g, b, a], &s);
 	}
 }

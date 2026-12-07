@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 use mochi_except::*;
 use mochi_files::masset::{
-	AlphaMode, IndexFormat, MAssetReader, Position, SubmeshDesc, TextureFormat, VertexAttr, VertexSkin, VertexUv1,
+	AlphaMode, AnimationInterpolation, AnimationPath, IndexFormat, MAssetReader, Position, SubmeshDesc, TextureFormat, VertexAttr,
+	VertexSkin, VertexUv1,
 };
 use mochi_files::mscene::{BodyType, ColliderShape, Component, JointKind, MSceneData, MSceneReader};
 use mochi_material::{MaterialInstance, PbrProperties};
@@ -24,9 +25,10 @@ use mochi_math::{Quat, Transform, Vec3, Vec4};
 use mochi_rendering::RenderingSystem;
 use mochi_rhi as rhi;
 use mochi_scene::{
-	BodyDef, CameraComponent, ColliderComponent, ColliderDef, DirectionalLightComponent, Mesh, MeshRendererComponent, NameComponent,
-	PhysicsMaterial, PointLightComponent, RigidBodyComponent, Scene, SkeletonComponent, SpotLightComponent, SpringJointComponent,
-	SpringJointsComponent, TransformComponent, Vertex,
+	AnimChannelPath, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayerComponent, BodyDef, CameraComponent,
+	ColliderComponent, ColliderDef, DirectionalLightComponent, Mesh, MeshRendererComponent, NameComponent, PhysicsMaterial,
+	PointLightComponent, RigNode, RigSkin, RigidBodyComponent, Scene, SkeletonComponent, SkeletonRig, SpotLightComponent,
+	SpringJointComponent, SpringJointsComponent, TransformComponent, Vertex, mat3x4_to_mat4x4,
 };
 use mochi_script::ScriptComponent;
 
@@ -36,6 +38,8 @@ use crate::source::{AssetError, AssetSource, DirSource, PakSource};
 #[derive(Clone)]
 pub struct LoadedModel {
 	pub submeshes: Vec<(Arc<Mesh>, Arc<MaterialInstance>)>,
+	pub submesh_skins: Vec<Option<usize>>,
+	pub rig: Option<Arc<SkeletonRig>>,
 	pub joint_count: Option<usize>,
 }
 
@@ -194,7 +198,31 @@ impl AssetManager {
 		}
 
 		let joint_count = meta.skins.first().map(|s| s.joint_node_indices.len());
-		let loaded = Arc::new(LoadedModel { submeshes, joint_count });
+		let rig = build_skeleton_rig(&reader);
+		let mut submesh_skins: Vec<Option<usize>> = vec![None; submeshes.len()];
+		if rig.is_some() {
+			for node in &meta.nodes {
+				if let Some(sk) = node.skin_index {
+					for &sub_idx in &node.submesh_indices {
+						if let Some(slot) = submesh_skins.get_mut(sub_idx as usize) {
+							*slot = Some(sk as usize);
+						}
+					}
+				}
+			}
+			for (idx, sub) in meta.submeshes.iter().enumerate() {
+				if sub.skin.is_some() && submesh_skins[idx].is_none() && !meta.skins.is_empty() {
+					submesh_skins[idx] = Some(0);
+				}
+			}
+		}
+
+		let loaded = Arc::new(LoadedModel {
+			submeshes,
+			submesh_skins,
+			rig,
+			joint_count,
+		});
 		self.models.insert(path.to_string(), Arc::clone(&loaded));
 		Ok(loaded)
 	}
@@ -275,12 +303,20 @@ impl AssetManager {
 			let spawned_entities: Vec<mochi_scene::Entity> = if let Some((asset_id, is_visible, cast_shadows)) = mesh_comp {
 				let mut spawned = Vec::new();
 				if let Some(Some(model)) = loaded_assets.get(asset_id as usize) {
-					for (mesh, mat) in &model.submeshes {
+					for (sub_idx, (mesh, mat)) in model.submeshes.iter().enumerate() {
 						let mut renderer = MeshRendererComponent::new(Arc::clone(mesh), Arc::clone(mat));
 						renderer.is_visible = is_visible;
 						renderer.cast_shadows = cast_shadows;
 
-						let entity = if let Some(jc) = model.joint_count {
+						let entity = if let (Some(rig), Some(skin_idx)) =
+							(&model.rig, model.submesh_skins.get(sub_idx).copied().flatten())
+						{
+							let jc = rig.skins.get(skin_idx).map(|s| s.joint_node_indices.len()).unwrap_or(0);
+							let mut skel = SkeletonComponent::new(jc);
+							let mut player = AnimationPlayerComponent::new(Arc::clone(rig), skin_idx);
+							player.evaluate(0.0, &mut skel);
+							scene.spawn((transform, renderer, skel, player))
+						} else if let Some(jc) = model.joint_count {
 							scene.spawn((transform, renderer, SkeletonComponent::new(jc)))
 						} else {
 							scene.spawn((transform, renderer))
@@ -622,4 +658,95 @@ fn decode_oct_snorm16(oct: [i16; 2]) -> [f32; 3] {
 	}
 	let len = (x * x + y * y + z * z).sqrt().max(1e-6);
 	[x / len, y / len, z / len]
+}
+
+fn build_skeleton_rig(reader: &MAssetReader<'_>) -> Option<Arc<SkeletonRig>> {
+	let meta = reader.meta();
+	if meta.skins.is_empty() {
+		return None;
+	}
+
+	let nodes: Vec<RigNode> = meta
+		.nodes
+		.iter()
+		.map(|n| RigNode {
+			name: n.name.clone(),
+			parent: n.parent.map(|p| p as usize),
+			translation: Vec3::new(n.translation[0], n.translation[1], n.translation[2]),
+			rotation: Quat::new(n.rotation[0], n.rotation[1], n.rotation[2], n.rotation[3]).normalize(),
+			scale: Vec3::new(n.scale[0], n.scale[1], n.scale[2]),
+		})
+		.collect();
+
+	let skins: Vec<RigSkin> = meta
+		.skins
+		.iter()
+		.map(|s| {
+			let joint_node_indices: Vec<usize> = s.joint_node_indices.iter().map(|&idx| idx as usize).collect();
+			let mut inverse_bind_matrices = Vec::with_capacity(joint_node_indices.len());
+			let bytes = reader.blob(s.inverse_bind_matrices);
+			for chunk in bytes.chunks_exact(48) {
+				let mut rows = [[0.0f32; 4]; 3];
+				for r in 0..3 {
+					for c in 0..4 {
+						let off = (r * 4 + c) * 4;
+						rows[r][c] = f32::from_le_bytes(chunk[off..off + 4].try_into().unwrap());
+					}
+				}
+				inverse_bind_matrices.push(mat3x4_to_mat4x4(rows));
+			}
+			RigSkin {
+				name: s.name.clone(),
+				joint_node_indices,
+				inverse_bind_matrices,
+			}
+		})
+		.collect();
+
+	let clips: Vec<AnimationClip> = meta
+		.animations
+		.iter()
+		.map(|a| {
+			let channels: Vec<AnimationChannel> = a
+				.channels
+				.iter()
+				.filter_map(|ch| {
+					let ts_bytes = reader.blob(ch.timestamps);
+					let val_bytes = reader.blob(ch.values);
+					let timestamps: Vec<f32> = ts_bytes
+						.chunks_exact(4)
+						.map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+						.collect();
+					let values: Vec<f32> = val_bytes
+						.chunks_exact(4)
+						.map(|c| f32::from_le_bytes(c.try_into().unwrap()))
+						.collect();
+					let path = match ch.path {
+						AnimationPath::Translation => AnimChannelPath::Translation,
+						AnimationPath::Rotation => AnimChannelPath::Rotation,
+						AnimationPath::Scale => AnimChannelPath::Scale,
+					};
+					let interpolation = match ch.interpolation {
+						AnimationInterpolation::Linear => AnimInterpolation::Linear,
+						AnimationInterpolation::Step => AnimInterpolation::Step,
+						AnimationInterpolation::CubicSpline => AnimInterpolation::CubicSpline,
+					};
+					Some(AnimationChannel {
+						node_index: ch.node_index as usize,
+						path,
+						interpolation,
+						timestamps,
+						values,
+					})
+				})
+				.collect();
+			AnimationClip {
+				name: a.name.clone(),
+				duration: a.duration,
+				channels,
+			}
+		})
+		.collect();
+
+	Some(Arc::new(SkeletonRig::new(nodes, skins, clips)))
 }

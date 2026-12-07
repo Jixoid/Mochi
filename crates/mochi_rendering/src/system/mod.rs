@@ -17,7 +17,7 @@ use crate::ClusterManager;
 use crate::Fsr3FrameGenPushConstants;
 use crate::FsrFrameGenManager;
 use crate::FullscreenBlitPushConstants;
-use crate::{DebugDraw, DebugDrawRenderer};
+use crate::{DebugDraw, DebugDrawRenderer, HudDraw, HudRenderer};
 use crate::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
 use crate::RenderQueue;
 use crate::{CASCADE_COUNT, MAX_SHADOW_CASTING_SPOT_LIGHTS, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, ShadowPushConstants};
@@ -136,6 +136,8 @@ pub struct RenderingSystem {
 	shadow_queue: RenderQueue,
 	debug_draw: DebugDraw,
 	debug_renderer: Option<DebugDrawRenderer>,
+	hud_draw: HudDraw,
+	hud_renderer: Option<HudRenderer>,
 	frame_index: u64,
 	// Kept last so all GPU resources owned by RenderingSystem drop before the RHI context.
 	gpu: Arc<rhi::GpuContext>,
@@ -196,6 +198,8 @@ impl RenderingSystem {
 			shadow_queue: RenderQueue::new(),
 			debug_draw: DebugDraw::new(),
 			debug_renderer: None,
+			hud_draw: HudDraw::new(),
+			hud_renderer: None,
 			frame_index: 0,
 			gpu,
 		})
@@ -212,6 +216,14 @@ impl RenderingSystem {
 
 	pub fn debug_draw_mut(&mut self) -> &mut DebugDraw {
 		&mut self.debug_draw
+	}
+
+	pub fn hud_draw(&self) -> &HudDraw {
+		&self.hud_draw
+	}
+
+	pub fn hud_draw_mut(&mut self) -> &mut HudDraw {
+		&mut self.hud_draw
 	}
 
 	pub fn init_pipeline(&mut self, color_format: Format, depth_format: Format, samples: rhi::MsaaSamples) {
@@ -305,6 +317,7 @@ impl RenderingSystem {
 		self.frame_gen_manager = Some(frame_gen_manager);
 
 		self.debug_renderer = Some(DebugDrawRenderer::new(pipemng, color_format, depth_format, samples));
+		self.hud_renderer = Some(HudRenderer::new(pipemng, color_format));
 
 		match ClusterManager::new(pipemng, alloc) {
 			Ok(cm) => {

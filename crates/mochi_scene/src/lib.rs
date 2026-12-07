@@ -10,9 +10,11 @@
 */
 
 
+pub mod animation;
 pub mod components;
 pub mod mesh;
 
+pub use animation::*;
 pub use components::*;
 pub use mesh::*;
 pub use hecs::Entity;
@@ -37,6 +39,16 @@ impl Scene {
 
 	pub fn set_ambient_color(&mut self, color: [f32; 4]) {
 		self.ambient_color = color;
+	}
+
+	/// Evaluates all `AnimationPlayerComponent`s and updates their `SkeletonComponent` joint matrices.
+	pub fn update_animations(&mut self, dt: f32) {
+		for (_entity, (player, skeleton)) in self
+			.world
+			.query_mut::<(&mut AnimationPlayerComponent, &mut SkeletonComponent)>()
+		{
+			player.evaluate(dt, skeleton);
+		}
 	}
 
 	pub fn world(&self) -> &hecs::World {

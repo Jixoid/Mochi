@@ -289,6 +289,38 @@ pub fun mochi_get_f32(entity: u64, key: &u8, key_len: u64, default_val: f32) -> 
 ![C, import]
 pub fun mochi_has_f32(entity: u64, key: &u8, key_len: u64) -> bool;
 
+// 2D HUD Overlay API
+![C, import]
+pub fun mochi_hud_screen_width() -> f32;
+
+![C, import]
+pub fun mochi_hud_screen_height() -> f32;
+
+![C, import]
+pub fun mochi_hud_rect(x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32);
+
+![C, import]
+pub fun mochi_hud_rect_outline(x: f32, y: f32, w: f32, h: f32, thickness: f32, r: f32, g: f32, b: f32, a: f32);
+
+![C, import]
+pub fun mochi_hud_text(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text: &u8, text_len: u64);
+
+![C, import]
+pub fun mochi_hud_text_shadow(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text: &u8, text_len: u64);
+
+![C, import]
+pub fun mochi_hud_int(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, val: i32);
+
+![C, import]
+pub fun mochi_hud_label_int(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, label: &u8, label_len: u64, val: i32);
+
+// Skeletal Animation & Orientation
+![C, import]
+pub fun mochi_play_anim(entity: u64, clip: &u8, clip_len: u64, looping: bool, speed: f32) -> bool;
+
+![C, import]
+pub fun mochi_look_at_xz(entity: u64, target: &Vec3);
+
 
 // ============================================================================
 // High-Level Ergonomic Wrappers (Entity / Input / Physics)
@@ -415,4 +447,44 @@ pub impl Entity {
 		let r = unsafe { key.ptr().^.& };
 		ret mochi_has_f32(self.^.id, r, 0_u64);
 	}
+
+	pub fun play_anim(&self, clip: &str, looping: bool, speed: f32) -> bool {
+		let r = unsafe { clip.ptr().^.& };
+		ret mochi_play_anim(self.^.id, r, 0_u64, looping, speed);
+	}
+
+	pub fun look_at_xz(&self, target: Vec3) {
+		mochi_look_at_xz(self.^.id, target.&);
+	}
+}
+
+// Ergonomic 2D HUD helpers
+pub fun hud_w() -> f32 { ret mochi_hud_screen_width(); }
+pub fun hud_h() -> f32 { ret mochi_hud_screen_height(); }
+
+pub fun hud_rect(x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32) {
+	mochi_hud_rect(x, y, w, h, r, g, b, a);
+}
+
+pub fun hud_outline(x: f32, y: f32, w: f32, h: f32, thick: f32, r: f32, g: f32, b: f32, a: f32) {
+	mochi_hud_rect_outline(x, y, w, h, thick, r, g, b, a);
+}
+
+pub fun hud_text(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text: &str) {
+	let ptr = unsafe { text.ptr().^.& };
+	mochi_hud_text(x, y, scale, r, g, b, a, ptr, 0_u64);
+}
+
+pub fun hud_text_shadow(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text: &str) {
+	let ptr = unsafe { text.ptr().^.& };
+	mochi_hud_text_shadow(x, y, scale, r, g, b, a, ptr, 0_u64);
+}
+
+pub fun hud_int(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, val: i32) {
+	mochi_hud_int(x, y, scale, r, g, b, a, val);
+}
+
+pub fun hud_label_int(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, label: &str, val: i32) {
+	let ptr = unsafe { label.ptr().^.& };
+	mochi_hud_label_int(x, y, scale, r, g, b, a, ptr, 0_u64, val);
 }

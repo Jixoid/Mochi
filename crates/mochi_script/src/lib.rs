@@ -76,12 +76,12 @@ impl ScriptSystem {
 				})
 			};
 			#[cfg(not(target_os = "android"))]
-			let loaded = if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("qw") {
-				LoadedQwScript::load(path)
-			} else if let Some(bytes) = read_asset(&compiled_rel) {
+			let loaded = if let Some(bytes) = read_asset(&compiled_rel) {
 				LoadedQwScript::load_compiled_bytes(&compiled_rel, &bytes)
 			} else if Path::new(&compiled_rel).is_file() {
 				LoadedQwScript::load_compiled_file(Path::new(&compiled_rel))
+			} else if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("qw") {
+				LoadedQwScript::load(path)
 			} else {
 				if self.missing_reported.insert(path_str.to_string()) {
 					mochi_error!("Script file not found: '{}' (also checked '{}')", path_str, compiled_rel);

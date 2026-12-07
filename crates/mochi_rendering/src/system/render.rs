@@ -224,6 +224,13 @@ impl RenderingSystem {
 		if let Some(dr) = &mut self.debug_renderer {
 			dr.upload(alloc, uploader, frame, &self.debug_draw);
 		}
+		if let Some(hr) = &mut self.hud_renderer {
+			if let Some(swapchain_target) = display.render_target(img_idx) {
+				let swapchain_format = swapchain_target.color_formats().first().copied().unwrap_or(Format::Undefined);
+				hr.ensure_format(pipemng, swapchain_format);
+			}
+			hr.upload(alloc, uploader, frame, &self.hud_draw);
+		}
 
 		let cmd = &mut self.cmd_buffers[frame];
 		cmd.begin();
@@ -830,6 +837,16 @@ impl RenderingSystem {
 					});
 				}
 
+				if !self.hud_draw.is_empty()
+					&& let Some(hr) = &self.hud_renderer
+					&& let Some(swapchain_target) = display.render_target(img_idx)
+				{
+					let hud_target = swapchain_target.preserve_color();
+					cmd.record_graphics(hud_target.as_ref(), |pass| {
+						hr.record(pass, width, height, frame);
+					});
+				}
+
 				cmd.end();
 				display.present(cmd.as_ref(), img_idx);
 
@@ -857,6 +874,16 @@ impl RenderingSystem {
 					});
 				}
 
+				if !self.hud_draw.is_empty()
+					&& let Some(hr) = &self.hud_renderer
+					&& let Some(swapchain_target) = display.render_target(img_idx)
+				{
+					let hud_target = swapchain_target.preserve_color();
+					cmd.record_graphics(hud_target.as_ref(), |pass| {
+						hr.record(pass, width, height, frame);
+					});
+				}
+
 				cmd.end();
 				display.present(cmd.as_ref(), img_idx);
 
@@ -865,9 +892,20 @@ impl RenderingSystem {
 				self.fg_curr_idx = 1 - self.fg_curr_idx;
 			}
 		} else {
+			if !self.hud_draw.is_empty()
+				&& let Some(hr) = &self.hud_renderer
+				&& let Some(swapchain_target) = display.render_target(img_idx)
+			{
+				let hud_target = swapchain_target.preserve_color();
+				cmd.record_graphics(hud_target.as_ref(), |pass| {
+					hr.record(pass, width, height, frame);
+				});
+			}
+
 			cmd.end();
 			display.present(cmd.as_ref(), img_idx);
 		}
 		self.debug_draw.clear();
+		self.hud_draw.clear();
 	}
 }

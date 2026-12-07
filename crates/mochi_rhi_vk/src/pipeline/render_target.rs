@@ -156,4 +156,18 @@ impl RenderTarget for VkRenderTarget {
 			final_layout: self.final_layout,
 		})
 	}
+
+	fn preserve_color(&self) -> Box<dyn RenderTarget> {
+		let mut colors = self.color.clone();
+		for c in &mut colors {
+			c.load_op = LoadOp::Load;
+		}
+		Box::new(Self {
+			extent: self.extent,
+			samples: self.samples,
+			color: colors,
+			depth: None,
+			final_layout: self.final_layout,
+		})
+	}
 }

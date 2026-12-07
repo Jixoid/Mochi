@@ -33,6 +33,7 @@ pub trait RenderTarget: AsAny + Send + Sync {
 
 	fn without_depth(&self) -> Box<dyn RenderTarget>;
 	fn clear_color(&self, color: [f32; 4]) -> Box<dyn RenderTarget>;
+	fn preserve_color(&self) -> Box<dyn RenderTarget>;
 }
 
 
