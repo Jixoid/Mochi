@@ -273,3 +273,146 @@ pub fun mochi_clone_entity(source_entity: u64, in_pos: &Vec3) -> u64;
 
 ![C, import]
 pub fun mochi_despawn_entity(entity: u64) -> bool;
+
+![C, import]
+pub fun mochi_set_tag(entity: u64, tag: &u8, tag_len: u64);
+
+![C, import]
+pub fun mochi_has_tag(entity: u64, tag: &u8, tag_len: u64) -> bool;
+
+![C, import]
+pub fun mochi_set_f32(entity: u64, key: &u8, key_len: u64, value: f32);
+
+![C, import]
+pub fun mochi_get_f32(entity: u64, key: &u8, key_len: u64, default_val: f32) -> f32;
+
+![C, import]
+pub fun mochi_has_f32(entity: u64, key: &u8, key_len: u64) -> bool;
+
+
+// ============================================================================
+// High-Level Ergonomic Wrappers (Entity / Input / Physics)
+// ============================================================================
+
+pub struct Entity {
+	pub id: u64;
+}
+
+pub impl Entity {
+	pub fun from_id(id: u64) -> Entity {
+		ret Entity{ id: id };
+	}
+
+	pub fun null() -> Entity {
+		ret Entity{ id: 0_u64 };
+	}
+
+	pub fun is_valid(&self) -> bool {
+		ret self.^.id != 0_u64;
+	}
+
+	pub fun find(name: &str) -> Entity {
+		let r = unsafe { name.ptr().^.& };
+		ret Entity{ id: mochi_find_entity_by_name(r, 0_u64) };
+	}
+
+	pub fun pos(&self) -> Vec3 {
+		var p = Vec3::zero();
+		mochi_get_position(self.^.id, p.&mut);
+		ret p;
+	}
+
+	pub fun set_pos(&self, p: Vec3) {
+		mochi_set_position(self.^.id, p.&);
+	}
+
+	pub fun set_body_pos(&self, p: Vec3) {
+		mochi_set_body_position(self.^.id, p.&);
+	}
+
+	pub fun vel(&self) -> Vec3 {
+		var v = Vec3::zero();
+		mochi_get_velocity(self.^.id, v.&mut);
+		ret v;
+	}
+
+	pub fun set_vel(&self, v: Vec3) {
+		mochi_set_velocity(self.^.id, v.&);
+	}
+
+	pub fun apply_impulse(&self, imp: Vec3) {
+		mochi_apply_impulse(self.^.id, imp.&);
+	}
+
+	pub fun apply_force(&self, force: Vec3) {
+		mochi_apply_force(self.^.id, force.&);
+	}
+
+	pub fun forward(&self) -> Vec3 {
+		var d = Vec3{ x: 0.0, y: 0.0, z: -1.0 };
+		mochi_get_forward(self.^.id, d.&mut);
+		ret d;
+	}
+
+	pub fun right(&self) -> Vec3 {
+		var d = Vec3{ x: 1.0, y: 0.0, z: 0.0 };
+		mochi_get_right(self.^.id, d.&mut);
+		ret d;
+	}
+
+	pub fun up(&self) -> Vec3 {
+		var d = Vec3{ x: 0.0, y: 1.0, z: 0.0 };
+		mochi_get_up(self.^.id, d.&mut);
+		ret d;
+	}
+
+	pub fun set_visible(&self, visible: bool) {
+		mochi_set_visible(self.^.id, visible);
+	}
+
+	pub fun set_fov(&self, fov_deg: f32) {
+		mochi_set_camera_fov(self.^.id, fov_deg);
+	}
+
+	pub fun fov(&self) -> f32 {
+		ret mochi_get_camera_fov(self.^.id);
+	}
+
+	pub fun set_light(&self, r: f32, g: f32, b: f32, intensity: f32) {
+		mochi_set_point_light_color(self.^.id, r, g, b);
+		mochi_set_point_light_intensity(self.^.id, intensity);
+	}
+
+	pub fun clone_at(&self, p: Vec3) -> Entity {
+		ret Entity{ id: mochi_clone_entity(self.^.id, p.&) };
+	}
+
+	pub fun despawn(&self) -> bool {
+		ret mochi_despawn_entity(self.^.id);
+	}
+
+	pub fun set_tag(&self, tag: &str) {
+		let r = unsafe { tag.ptr().^.& };
+		mochi_set_tag(self.^.id, r, 0_u64);
+	}
+
+	pub fun has_tag(&self, tag: &str) -> bool {
+		let r = unsafe { tag.ptr().^.& };
+		ret mochi_has_tag(self.^.id, r, 0_u64);
+	}
+
+	pub fun set_f32(&self, key: &str, value: f32) {
+		let r = unsafe { key.ptr().^.& };
+		mochi_set_f32(self.^.id, r, 0_u64, value);
+	}
+
+	pub fun get_f32(&self, key: &str, default_val: f32) -> f32 {
+		let r = unsafe { key.ptr().^.& };
+		ret mochi_get_f32(self.^.id, r, 0_u64, default_val);
+	}
+
+	pub fun has_f32(&self, key: &str) -> bool {
+		let r = unsafe { key.ptr().^.& };
+		ret mochi_has_f32(self.^.id, r, 0_u64);
+	}
+}

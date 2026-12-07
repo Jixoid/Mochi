@@ -24,6 +24,7 @@ static REVISION_COUNTER: AtomicU64 = AtomicU64::new(1);
 type OnStartFn = unsafe extern "C" fn(u64);
 type OnUpdateFn = unsafe extern "C" fn(u64, f32);
 type OnFixedUpdateFn = unsafe extern "C" fn(u64, f32);
+type OnCollisionFn = unsafe extern "C" fn(u64, u64);
 
 pub struct LoadedQwScript {
 	pub source_path: PathBuf,
@@ -34,6 +35,8 @@ pub struct LoadedQwScript {
 	on_start: Option<OnStartFn>,
 	on_update: Option<OnUpdateFn>,
 	on_fixed_update: Option<OnFixedUpdateFn>,
+	on_collision: Option<OnCollisionFn>,
+	on_trigger_enter: Option<OnCollisionFn>,
 }
 
 impl Drop for LoadedQwScript {
@@ -56,6 +59,8 @@ impl LoadedQwScript {
 			on_start: None,
 			on_update: None,
 			on_fixed_update: None,
+			on_collision: None,
+			on_trigger_enter: None,
 		}
 	}
 
@@ -64,6 +69,8 @@ impl LoadedQwScript {
 		let on_start = unsafe { lib.get::<OnStartFn>(b"on_start").ok().map(|s| *s) };
 		let on_update = unsafe { lib.get::<OnUpdateFn>(b"on_update").ok().map(|s| *s) };
 		let on_fixed_update = unsafe { lib.get::<OnFixedUpdateFn>(b"on_fixed_update").ok().map(|s| *s) };
+		let on_collision = unsafe { lib.get::<OnCollisionFn>(b"on_collision").ok().map(|s| *s) };
+		let on_trigger_enter = unsafe { lib.get::<OnCollisionFn>(b"on_trigger_enter").ok().map(|s| *s) };
 
 		mochi_log!(
 			"Loaded precompiled QW script '{}' (on_start: {}, on_update: {}, on_fixed_update: {})",
@@ -82,6 +89,8 @@ impl LoadedQwScript {
 			on_start,
 			on_update,
 			on_fixed_update,
+			on_collision,
+			on_trigger_enter,
 		})
 	}
 
@@ -107,6 +116,8 @@ impl LoadedQwScript {
 		let on_start = unsafe { lib.get::<OnStartFn>(b"on_start").ok().map(|s| *s) };
 		let on_update = unsafe { lib.get::<OnUpdateFn>(b"on_update").ok().map(|s| *s) };
 		let on_fixed_update = unsafe { lib.get::<OnFixedUpdateFn>(b"on_fixed_update").ok().map(|s| *s) };
+		let on_collision = unsafe { lib.get::<OnCollisionFn>(b"on_collision").ok().map(|s| *s) };
+		let on_trigger_enter = unsafe { lib.get::<OnCollisionFn>(b"on_trigger_enter").ok().map(|s| *s) };
 
 		mochi_log!(
 			"Loaded packed QW script '{name}' (on_start: {}, on_update: {}, on_fixed_update: {})",
@@ -124,6 +135,8 @@ impl LoadedQwScript {
 			on_start,
 			on_update,
 			on_fixed_update,
+			on_collision,
+			on_trigger_enter,
 		})
 	}
 
@@ -150,6 +163,8 @@ impl LoadedQwScript {
 
 		let on_update = unsafe { lib.get::<OnUpdateFn>(b"on_update").ok().map(|s| *s) };
 		let on_fixed_update = unsafe { lib.get::<OnFixedUpdateFn>(b"on_fixed_update").ok().map(|s| *s) };
+		let on_collision = unsafe { lib.get::<OnCollisionFn>(b"on_collision").ok().map(|s| *s) };
+		let on_trigger_enter = unsafe { lib.get::<OnCollisionFn>(b"on_trigger_enter").ok().map(|s| *s) };
 
 		mochi_log!(
 			"Loaded QW script '{}' (on_start: {}, on_update: {}, on_fixed_update: {})",
@@ -168,6 +183,8 @@ impl LoadedQwScript {
 			on_start,
 			on_update,
 			on_fixed_update,
+			on_collision,
+			on_trigger_enter,
 		})
 	}
 
@@ -215,6 +232,22 @@ impl LoadedQwScript {
 		if let Some(on_fixed_update) = self.on_fixed_update {
 			unsafe {
 				on_fixed_update(entity_id, dt);
+			}
+		}
+	}
+
+	pub fn call_collision(&self, entity_id: u64, other_id: u64) {
+		if let Some(on_collision) = self.on_collision {
+			unsafe {
+				on_collision(entity_id, other_id);
+			}
+		}
+	}
+
+	pub fn call_trigger_enter(&self, entity_id: u64, other_id: u64) {
+		if let Some(on_trigger_enter) = self.on_trigger_enter {
+			unsafe {
+				on_trigger_enter(entity_id, other_id);
 			}
 		}
 	}

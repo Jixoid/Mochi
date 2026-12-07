@@ -10,6 +10,7 @@
 */
 
 
+use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use mochi_material::MaterialInstance;
@@ -349,6 +350,36 @@ pub struct NameComponent(pub String);
 impl NameComponent {
 	pub fn new(name: impl Into<String>) -> Self {
 		Self(name.into())
+	}
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TagComponent(pub String);
+
+impl TagComponent {
+	pub fn new(tag: impl Into<String>) -> Self {
+		Self(tag.into())
+	}
+}
+
+/// Per-entity key-value numeric variables (e.g., `"hp"`, `"damage"`, `"team"`)
+/// accessible from scripts without coupling entities via global variables.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ScriptVarsComponent {
+	pub vars: HashMap<String, f32>,
+}
+
+impl ScriptVarsComponent {
+	pub fn new() -> Self {
+		Self { vars: HashMap::new() }
+	}
+
+	pub fn get(&self, key: &str) -> Option<f32> {
+		self.vars.get(key).copied()
+	}
+
+	pub fn set(&mut self, key: impl Into<String>, value: f32) {
+		self.vars.insert(key.into(), value);
 	}
 }
 

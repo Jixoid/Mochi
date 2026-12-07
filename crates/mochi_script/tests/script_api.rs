@@ -17,10 +17,11 @@ use mochi_phi_baryon::BaryonBackend;
 use mochi_scene::{CameraComponent, ColliderComponent, RigidBodyComponent, Scene, TransformComponent};
 use mochi_script::api::{
 	CRaycastHit, CVec3, ContextGuard, current_time_scale, mochi_clone_entity, mochi_despawn_entity,
-	mochi_find_entity_by_name, mochi_get_camera_fov, mochi_get_forward, mochi_get_position, mochi_get_time_scale,
-	mochi_overlap_sphere, mochi_play_sound, mochi_play_sound_3d, mochi_raycast_ignore, mochi_set_camera_fov,
-	mochi_set_point_light_color, mochi_set_time_scale, mochi_set_visible, mochi_sweep_capsule, mochi_trigger_hitstop,
-	take_requested_hitstop, take_requested_sounds,
+	mochi_find_entity_by_name, mochi_get_camera_fov, mochi_get_f32, mochi_get_forward, mochi_get_position,
+	mochi_get_time_scale, mochi_has_f32, mochi_has_tag, mochi_overlap_sphere, mochi_play_sound, mochi_play_sound_3d,
+	mochi_raycast_ignore, mochi_set_camera_fov, mochi_set_f32, mochi_set_point_light_color, mochi_set_tag,
+	mochi_set_time_scale, mochi_set_visible, mochi_sweep_capsule, mochi_trigger_hitstop, take_requested_hitstop,
+	take_requested_sounds,
 };
 
 
@@ -152,10 +153,21 @@ fn script_physics_queries_camera_and_clone_despawn() {
 	assert!(count >= 1);
 	assert!(found[..count].contains(&wall_id));
 
-	// Clone wall to new position and then despawn it
+	// Per-entity Tag & ScriptVars (inherited on clone!)
+	let tag = "enemy";
+	let hp_key = "hp";
+	mochi_set_tag(wall_id, tag.as_ptr(), tag.len());
+	assert!(mochi_has_tag(wall_id, tag.as_ptr(), tag.len()));
+	mochi_set_f32(wall_id, hp_key.as_ptr(), hp_key.len(), 75.0);
+	assert!(mochi_has_f32(wall_id, hp_key.as_ptr(), hp_key.len()));
+	assert!((mochi_get_f32(wall_id, hp_key.as_ptr(), hp_key.len(), 0.0) - 75.0).abs() < 1e-4);
+
+	// Clone wall to new position and verify inherited tag/vars, then despawn it
 	let clone_pos = CVec3 { x: 10.0, y: 2.0, z: 0.0 };
 	let cloned_id = mochi_clone_entity(wall_id, &clone_pos);
 	assert_ne!(cloned_id, 0);
+	assert!(mochi_has_tag(cloned_id, tag.as_ptr(), tag.len()));
+	assert!((mochi_get_f32(cloned_id, hp_key.as_ptr(), hp_key.len(), 0.0) - 75.0).abs() < 1e-4);
 	let mut out_pos = CVec3::default();
 	mochi_get_position(cloned_id, &mut out_pos);
 	assert!((out_pos.x - 10.0).abs() < 1e-4);

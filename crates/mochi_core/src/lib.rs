@@ -484,6 +484,11 @@ impl ApplicationHandler for EngineApp {
 							self.physics.step_direct(fixed_dt);
 							self.budget.phys_step_ns += t_phys.elapsed().as_nanos() as u64;
 
+							let t_ev = Instant::now();
+							self.script
+								.dispatch_physics_events(&mut self.scene, &mut self.physics, &self.input, time);
+							self.budget.script_ns += t_ev.elapsed().as_nanos() as u64;
+
 							self.fixed_accumulator -= fixed_dt;
 							steps += 1;
 						}

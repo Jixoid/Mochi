@@ -20,7 +20,7 @@ use mochi_input::Input;
 use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
 use mochi_scene::{
 	CameraComponent, ColliderComponent, MeshRendererComponent, NameComponent, PointLightComponent, RigidBodyComponent,
-	SpotLightComponent, TransformComponent,
+	ScriptVarsComponent, SpotLightComponent, TagComponent, TransformComponent,
 };
 use mochi_rhi::MsaaSamples;
 use mochi_rendering::AntiAliasingMode;
@@ -1275,6 +1275,8 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		let point_light = world.get::<&PointLightComponent>(src_entity).ok().map(|p| *p);
 		let spot_light = world.get::<&SpotLightComponent>(src_entity).ok().map(|s| *s);
 		let script_comp = world.get::<&ScriptComponent>(src_entity).ok().map(|s| (*s).clone());
+		let tag_comp = world.get::<&TagComponent>(src_entity).ok().map(|t| (*t).clone());
+		let vars_comp = world.get::<&ScriptVarsComponent>(src_entity).ok().map(|v| (*v).clone());
 		let rb_def = world.get::<&RigidBodyComponent>(src_entity).ok().map(|r| r.def.clone());
 		let col_def = world.get::<&ColliderComponent>(src_entity).ok().map(|c| c.def.clone());
 
@@ -1290,6 +1292,12 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		}
 		if let Some(sc) = script_comp {
 			let _ = world.insert_one(new_entity, sc);
+		}
+		if let Some(t) = tag_comp {
+			let _ = world.insert_one(new_entity, t);
+		}
+		if let Some(v) = vars_comp {
+			let _ = world.insert_one(new_entity, v);
 		}
 		if let Some(mut def) = rb_def {
 			def.position = tf.translation;
@@ -1334,6 +1342,118 @@ pub extern "C" fn mochi_despawn_entity(entity_id: u64) -> bool {
 			let _ = physics.destroy_body(rb.handle);
 		}
 		world.despawn(entity).is_ok()
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_tag(entity_id: u64, tag_ptr: *const u8, tag_len: usize) {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return;
+	};
+	let Some(tag) = decode_c_str(tag_ptr, tag_len) else {
+		return;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &mut *ctx.world.as_ptr() };
+			if world.contains(entity) {
+				let _ = world.insert_one(entity, TagComponent::new(tag));
+			}
+		}
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_has_tag(entity_id: u64, tag_ptr: *const u8, tag_len: usize) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	let Some(target) = decode_c_str(tag_ptr, tag_len) else {
+		return false;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return false;
+		};
+		let world = unsafe { &*ctx.world.as_ptr() };
+		world
+			.get::<&TagComponent>(entity)
+			.map(|t| t.0 == target)
+			.unwrap_or(false)
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_f32(entity_id: u64, key_ptr: *const u8, key_len: usize, value: f32) {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return;
+	};
+	let Some(key) = decode_c_str(key_ptr, key_len) else {
+		return;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &mut *ctx.world.as_ptr() };
+			if !world.contains(entity) {
+				return;
+			}
+			let updated = if let Ok(mut vars) = world.get::<&mut ScriptVarsComponent>(entity) {
+				vars.set(key.clone(), value);
+				true
+			} else {
+				false
+			};
+			if !updated {
+				let mut vars = ScriptVarsComponent::new();
+				vars.set(key, value);
+				let _ = world.insert_one(entity, vars);
+			}
+		}
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_get_f32(entity_id: u64, key_ptr: *const u8, key_len: usize, default_val: f32) -> f32 {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return default_val;
+	};
+	let Some(key) = decode_c_str(key_ptr, key_len) else {
+		return default_val;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return default_val;
+		};
+		let world = unsafe { &*ctx.world.as_ptr() };
+		world
+			.get::<&ScriptVarsComponent>(entity)
+			.ok()
+			.and_then(|v| v.get(&key))
+			.unwrap_or(default_val)
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_has_f32(entity_id: u64, key_ptr: *const u8, key_len: usize) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	let Some(key) = decode_c_str(key_ptr, key_len) else {
+		return false;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return false;
+		};
+		let world = unsafe { &*ctx.world.as_ptr() };
+		world
+			.get::<&ScriptVarsComponent>(entity)
+			.ok()
+			.and_then(|v| v.get(&key))
+			.is_some()
 	})
 }
 

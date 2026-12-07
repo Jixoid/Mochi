@@ -17,8 +17,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use serde::{Deserialize, Serialize};
 use mochi_input::Input;
-use mochi_phi::PhysicsWorld;
-use mochi_scene::Scene;
+use mochi_phi::{BodyHandle, PhysicsEvent, PhysicsWorld};
+use mochi_scene::{RigidBodyComponent, Scene};
 use hecs::Entity;
 use mochi_except::*;
 use qw::LoadedQwScript;
@@ -190,6 +190,70 @@ impl ScriptSystem {
 			}
 
 			script.call_update(entity_bits, dt);
+		}
+	}
+
+	pub fn dispatch_physics_events(
+		&mut self,
+		scene: &mut Scene,
+		physics: &mut PhysicsWorld,
+		input: &Input,
+		time: f32,
+	) {
+		let events = physics.events();
+		if events.is_empty() {
+			return;
+		}
+
+		// Map BodyHandle -> (Entity, Option<script_path>)
+		let mut body_to_entity: HashMap<BodyHandle, (Entity, Option<String>)> = HashMap::new();
+		for (entity, rb) in scene.world().query::<&RigidBodyComponent>().iter() {
+			if rb.handle.is_valid() {
+				let script_path = scene
+					.world()
+					.get::<&ScriptComponent>(entity)
+					.ok()
+					.filter(|s| s.is_active)
+					.map(|s| s.path.clone());
+				body_to_entity.insert(rb.handle, (entity, script_path));
+			}
+		}
+
+		let _guard = ContextGuard::new(scene.world_mut(), physics, input, time);
+
+		for ev in events {
+			let (is_trigger, body_a, body_b) = match ev {
+				PhysicsEvent::CollisionEnter { body_a, body_b } => (false, body_a, body_b),
+				PhysicsEvent::TriggerEnter { body_a, body_b } => (true, body_a, body_b),
+				PhysicsEvent::CollisionExit { .. } | PhysicsEvent::TriggerExit { .. } => continue,
+			};
+
+			let (Some((ent_a, path_a)), Some((ent_b, path_b))) = (body_to_entity.get(&body_a), body_to_entity.get(&body_b)) else {
+				continue;
+			};
+
+			let bits_a = ent_a.to_bits().get();
+			let bits_b = ent_b.to_bits().get();
+
+			if let Some(p) = path_a
+				&& let Some(script) = self.loaded_scripts.get(p)
+			{
+				if is_trigger {
+					script.call_trigger_enter(bits_a, bits_b);
+				} else {
+					script.call_collision(bits_a, bits_b);
+				}
+			}
+
+			if let Some(p) = path_b
+				&& let Some(script) = self.loaded_scripts.get(p)
+			{
+				if is_trigger {
+					script.call_trigger_enter(bits_b, bits_a);
+				} else {
+					script.call_collision(bits_b, bits_a);
+				}
+			}
 		}
 	}
 
