@@ -193,9 +193,13 @@ impl RenderingSystem {
 		let camera_frustum = crate::queue::Frustum::from_view_proj(&curr_vp);
 
 		// Extract packets for ShadowCaster pass (uncullable by camera frustum so off-screen casters still cast shadows)
-		self
-			.shadow_queue
-			.extract_from_scene(scene, PassKind::ShadowCaster, cam_transform.translation, None, &mut self.material_storage);
+		self.shadow_queue.extract_from_scene(
+			scene,
+			PassKind::ShadowCaster,
+			cam_transform.translation,
+			None,
+			&mut self.material_storage,
+		);
 
 		// Extract packets and sort for ForwardLit pass (with camera frustum culling)
 		self.render_queue.extract_from_scene(

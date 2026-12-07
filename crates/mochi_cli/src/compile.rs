@@ -73,12 +73,7 @@ impl CompileInfo {
 		let project_dir = ProjectConfig::find_project_root(proj_path.clone())
 			.unwrap_or_else(|| exit_panic!("cannot find `mochi.ron` in `{}`", proj_path.display()));
 
-		let stats = Self::compile_project_into(
-			&project_dir,
-			&project_dir.join("target"),
-			self.force,
-			self.texture_format.into(),
-		);
+		let stats = Self::compile_project_into(&project_dir, &project_dir.join("target"), self.force, self.texture_format.into());
 
 		eprintln!(
 			"{:>12} {} asset(s), {} scene(s), {} script(s) ({} up-to-date)",
@@ -95,12 +90,7 @@ impl CompileInfo {
 		Self::compile_project_into(project_dir, &project_dir.join("target"), force, TextureCompression::Bc7)
 	}
 
-	pub fn compile_project_into(
-		project_dir: &Path,
-		target_dir: &Path,
-		force: bool,
-		compression: TextureCompression,
-	) -> CompileStats {
+	pub fn compile_project_into(project_dir: &Path, target_dir: &Path, force: bool, compression: TextureCompression) -> CompileStats {
 		Self::compile_project_for_target(project_dir, target_dir, force, compression, ScriptTarget::Host)
 	}
 
@@ -111,8 +101,7 @@ impl CompileInfo {
 		compression: TextureCompression,
 		script_target: ScriptTarget<'_>,
 	) -> CompileStats {
-		fs::create_dir_all(target_dir)
-			.unwrap_or_else(|e| exit_panic!("could not create target directory (`{}`): {e}", target_dir.display()));
+		fs::create_dir_all(target_dir).unwrap_or_else(|e| exit_panic!("could not create target directory (`{}`): {e}", target_dir.display()));
 
 		let mut massets = Vec::new();
 		let mut mscenes = Vec::new();
@@ -160,8 +149,8 @@ impl CompileInfo {
 			}
 
 			eprintln!("{:>12} {}", "Compiling".cyan().bold(), out_rel.display());
-			let bytes = RawScene::compile_file(project_dir, src)
-				.unwrap_or_else(|e| exit_panic!("failed to compile scene `{}`: {e}", rel.display()));
+			let bytes =
+				RawScene::compile_file(project_dir, src).unwrap_or_else(|e| exit_panic!("failed to compile scene `{}`: {e}", rel.display()));
 			write_output(&out_path, &bytes);
 			stats.compiled_scenes += 1;
 		}
@@ -186,8 +175,7 @@ impl CompileInfo {
 			}
 
 			if let Some(parent) = out_path.parent() {
-				fs::create_dir_all(parent)
-					.unwrap_or_else(|e| exit_panic!("could not create directory `{}`: {e}", parent.display()));
+				fs::create_dir_all(parent).unwrap_or_else(|e| exit_panic!("could not create directory `{}`: {e}", parent.display()));
 			}
 
 			eprintln!("{:>12} {}", "Compiling".cyan().bold(), out_rel.display());
@@ -214,13 +202,7 @@ impl CompileInfo {
 }
 
 
-fn collect_sources(
-	project_dir: &Path,
-	dir: &Path,
-	massets: &mut Vec<PathBuf>,
-	mscenes: &mut Vec<PathBuf>,
-	scripts: &mut Vec<PathBuf>,
-) {
+fn collect_sources(project_dir: &Path, dir: &Path, massets: &mut Vec<PathBuf>, mscenes: &mut Vec<PathBuf>, scripts: &mut Vec<PathBuf>) {
 	let entries = match fs::read_dir(dir) {
 		Ok(e) => e,
 		Err(err) => exit_panic!("could not read directory `{}`: {err}", dir.display()),
@@ -266,9 +248,7 @@ fn is_up_to_date(src: &Path, out: &Path) -> bool {
 
 fn write_output(out_path: &Path, bytes: &[u8]) {
 	if let Some(parent) = out_path.parent() {
-		fs::create_dir_all(parent)
-			.unwrap_or_else(|e| exit_panic!("could not create directory `{}`: {e}", parent.display()));
+		fs::create_dir_all(parent).unwrap_or_else(|e| exit_panic!("could not create directory `{}`: {e}", parent.display()));
 	}
-	fs::write(out_path, bytes)
-		.unwrap_or_else(|e| exit_panic!("could not write `{}`: {e}", out_path.display()));
+	fs::write(out_path, bytes).unwrap_or_else(|e| exit_panic!("could not write `{}`: {e}", out_path.display()));
 }

@@ -43,11 +43,7 @@ fn sort_key_preserves_pass_priority_and_opaque_vs_transparent_depth_order() {
 #[test]
 fn frustum_handles_rotated_scaled_aabbs_and_non_identity_camera_views() {
 	// Camera at (10, 5, 10) looking at origin
-	let view = Mat4x4::look_at(
-		Vec3::new(10.0, 5.0, 10.0),
-		Vec3::new(0.0, 0.0, 0.0),
-		Vec3::new(0.0, 1.0, 0.0),
-	);
+	let view = Mat4x4::look_at(Vec3::new(10.0, 5.0, 10.0), Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
 	let proj = Mat4x4::perspective(60.0f32, 16.0 / 9.0, 0.1, 100.0);
 	let vp = (proj * view).to_array();
 	let frustum = Frustum::from_view_proj(&vp);

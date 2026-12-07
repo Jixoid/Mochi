@@ -10,8 +10,9 @@
 
 use std::sync::Arc;
 use mochi_rhi::{
-	self as rhi, BlendState, ColorAttachmentBuilder, Format, Image2Builder, LoadOp, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout,
-	PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder, ShaderBuilder, ShaderStage, StoreOp, VT, View2Builder,
+	self as rhi, BlendState, ColorAttachmentBuilder, Format, Image2Builder, LoadOp, PipelineGraphics, PipelineGraphicsBuilder,
+	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder, ShaderBuilder, ShaderStage, StoreOp, VT,
+	View2Builder,
 };
 
 
@@ -97,12 +98,10 @@ impl VelocityManager {
 			.build(alloc);
 		let view = View2Builder::new(image.as_ref(), Format::V2Float16).build(alloc);
 		let render_target = RenderTargetBuilder::new(width, height)
-			.colors(
-				&[ColorAttachmentBuilder::new(image.as_ref(), view.as_ref(), Format::V2Float16)
-					.load_op(LoadOp::Clear)
-					.store_op(StoreOp::Store)
-					.build()],
-			)
+			.colors(&[ColorAttachmentBuilder::new(image.as_ref(), view.as_ref(), Format::V2Float16)
+				.load_op(LoadOp::Clear)
+				.store_op(StoreOp::Store)
+				.build()])
 			.build(device);
 		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.sampler.as_ref());
 

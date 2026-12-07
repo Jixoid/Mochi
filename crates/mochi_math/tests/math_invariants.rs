@@ -52,11 +52,7 @@ fn mat4_inverse_roundtrip_for_affine_view_proj_and_singular_safety() {
 	assert_mat4_approx_eq(&(m_inv * m), &Mat4x4::IDENTITY, 1e-4, "affine M^-1 * M");
 
 	// Perspective * LookAt (full camera view_proj)
-	let view = Mat4x4::look_at(
-		Vec3::new(4.0, 3.0, 8.0),
-		Vec3::new(0.0, 1.0, 0.0),
-		Vec3::new(0.0, 1.0, 0.0),
-	);
+	let view = Mat4x4::look_at(Vec3::new(4.0, 3.0, 8.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
 	let proj = Mat4x4::perspective(60.0f32, 16.0 / 9.0, 0.1, 500.0);
 	let vp = proj * view;
 	let vp_inv = vp.inverse();
@@ -83,7 +79,12 @@ fn perspective_maps_vulkan_ndc_depth_zero_to_one_and_inverts_y() {
 	};
 
 	// Near plane center -> NDC (0, 0, 0)
-	assert_vec3_approx_eq(project_ndc(Vec3::new(0.0, 0.0, -near)), Vec3::new(0.0, 0.0, 0.0), 1e-5, "near plane");
+	assert_vec3_approx_eq(
+		project_ndc(Vec3::new(0.0, 0.0, -near)),
+		Vec3::new(0.0, 0.0, 0.0),
+		1e-5,
+		"near plane",
+	);
 
 	// Far plane center -> NDC (0, 0, 1)
 	assert_vec3_approx_eq(project_ndc(Vec3::new(0.0, 0.0, -far)), Vec3::new(0.0, 0.0, 1.0), 1e-5, "far plane");
@@ -98,11 +99,7 @@ fn perspective_maps_vulkan_ndc_depth_zero_to_one_and_inverts_y() {
 	);
 
 	// Unproject via inverse(proj * view) recovers exact world point
-	let view = Mat4x4::look_at(
-		Vec3::new(2.0, 3.0, 10.0),
-		Vec3::new(0.0, 0.0, 0.0),
-		Vec3::new(0.0, 1.0, 0.0),
-	);
+	let view = Mat4x4::look_at(Vec3::new(2.0, 3.0, 10.0), Vec3::new(0.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
 	let vp = proj * view;
 	let inv_vp = vp.inverse();
 
@@ -181,8 +178,7 @@ fn transform_point_matches_to_mat4_and_inverse_undoes_uniform_transform() {
 	assert_vec3_approx_eq(roundtrip, p, 1e-4, "uniform transform inverse roundtrip");
 
 	// Transform::looking_at points local -Z toward target
-	let cam = Transform::from_translation(Vec3::new(0.0, 2.0, 5.0))
-		.looking_at(Vec3::new(0.0, 2.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
+	let cam = Transform::from_translation(Vec3::new(0.0, 2.0, 5.0)).looking_at(Vec3::new(0.0, 2.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
 	let forward = cam.rotation.rotate(Vec3::new(0.0, 0.0, -1.0));
 	assert_vec3_approx_eq(forward, Vec3::new(0.0, 0.0, -1.0), 1e-4, "looking_at forward -Z");
 }
@@ -209,11 +205,7 @@ fn transform_inverse_handles_non_uniform_scale_and_zero_scale_guard() {
 	);
 
 	// Zero-scale component must NOT produce NaN or Inf
-	let degenerate = Transform::<f32>::new(
-		Vec3::new(1.0, 2.0, 3.0),
-		Quat::IDENTITY,
-		Vec3::new(2.0, 0.0, -4.0),
-	);
+	let degenerate = Transform::<f32>::new(Vec3::new(1.0, 2.0, 3.0), Quat::IDENTITY, Vec3::new(2.0, 0.0, -4.0));
 	let deg_inv = degenerate.inverse();
 	assert!(deg_inv.scale.x.is_finite() && deg_inv.scale.y.is_finite() && deg_inv.scale.z.is_finite());
 	assert!(deg_inv.translation.x.is_finite() && deg_inv.translation.y.is_finite() && deg_inv.translation.z.is_finite());

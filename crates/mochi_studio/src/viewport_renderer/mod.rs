@@ -366,14 +366,7 @@ impl StudioViewportBridge {
 
 			let nimbus_handle = to_nimbus_external_handle(handle);
 
-			match nimbus_device.import_external_texture(
-				nimbus_handle,
-				alloc_size,
-				width,
-				height,
-				NimbusFormat::V4Norm8U,
-				existing_tex_id,
-			) {
+			match nimbus_device.import_external_texture(nimbus_handle, alloc_size, width, height, NimbusFormat::V4Norm8U, existing_tex_id) {
 				Ok(imported) => {
 					if let Err(e) = imported.transition_to_shader_read(nimbus_cmdmng) {
 						mochi_error!("Imported image transition failed: {e}");

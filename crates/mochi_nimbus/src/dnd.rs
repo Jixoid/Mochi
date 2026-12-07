@@ -90,10 +90,7 @@ impl StudioDragPayload {
 			Self::EntityId(id) => (DND_KIND_ENTITY, format!("Entity #{id}")),
 			Self::ExternalFile(path) => (
 				DND_KIND_EXTERNAL_FILE,
-				path.file_name()
-					.and_then(|s| s.to_str())
-					.unwrap_or("File")
-					.to_string(),
+				path.file_name().and_then(|s| s.to_str()).unwrap_or("File").to_string(),
 			),
 		};
 

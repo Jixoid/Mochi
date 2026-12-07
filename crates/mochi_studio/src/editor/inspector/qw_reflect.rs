@@ -61,7 +61,9 @@ pub fn reflect_qw_properties(source: &str) -> Vec<ReflectedProperty> {
 		};
 
 		let Some((lhs, rhs)) = rest.split_once('=') else { continue };
-		let Some((name_part, type_part)) = lhs.split_once(':') else { continue };
+		let Some((name_part, type_part)) = lhs.split_once(':') else {
+			continue;
+		};
 		let name = name_part.trim();
 		let type_name = type_part.trim();
 		let val_str = rhs.trim();
@@ -84,10 +86,7 @@ pub fn reflect_qw_properties(source: &str) -> Vec<ReflectedProperty> {
 				_ => continue,
 			},
 			"string" => {
-				let unquoted = val_str
-					.strip_prefix('"')
-					.and_then(|s| s.strip_suffix('"'))
-					.unwrap_or(val_str);
+				let unquoted = val_str.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(val_str);
 				ReflectedValue::String(unquoted.to_string())
 			}
 			_ => continue,

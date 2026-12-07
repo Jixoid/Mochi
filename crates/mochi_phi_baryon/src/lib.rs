@@ -136,12 +136,8 @@ struct BodyEntry {
 
 pub struct BaryonBackend;
 
-impl PhiBackend for BaryonBackend {
-	fn name(&self) -> &'static str {
-		"baryon"
-	}
-
-	fn create_world(&self, config: &PhysicsConfig) -> PhiResult<Box<dyn PhiWorld>> {
+impl BaryonBackend {
+	pub fn create_world_with_threads(&self, config: &PhysicsConfig, threads: usize) -> PhiResult<Box<dyn PhiWorld>> {
 		let mut world = BaryonPhysicsWorld::new();
 		world.set_acceleration_field(to_baryon_vec3(config.gravity));
 
@@ -150,7 +146,7 @@ impl PhiBackend for BaryonBackend {
 		settings.max_sub_steps = config.max_substeps as usize;
 		settings.velocity_iterations = config.velocity_iterations as usize;
 		settings.position_iterations = config.position_iterations as usize;
-		settings.thread_count = 4;
+		settings.thread_count = threads.max(1);
 		world.set_settings(settings);
 
 		Ok(Box::new(BaryonWorld {
@@ -164,6 +160,17 @@ impl PhiBackend for BaryonBackend {
 			collider_to_body: HashMap::new(),
 			joints: HashMap::new(),
 		}))
+	}
+}
+
+impl PhiBackend for BaryonBackend {
+	fn name(&self) -> &'static str {
+		"baryon"
+	}
+
+	fn create_world(&self, config: &PhysicsConfig) -> PhiResult<Box<dyn PhiWorld>> {
+		let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+		self.create_world_with_threads(config, threads)
 	}
 }
 
@@ -332,7 +339,8 @@ impl BaryonWorld {
 		};
 
 		// Fast path: try BVH sweep first; if it doesn't hit the ignored body, return immediately.
-		if let Some(hit) = self.world.sweep_shape(shape, start_pose, dir, max_distance, mask) {
+		{
+			let hit = self.world.sweep_shape(shape, start_pose, dir, max_distance, mask)?;
 			if hit.body != Some(ignored_bh) {
 				let (body, collider) = hit
 					.body
@@ -346,8 +354,6 @@ impl BaryonWorld {
 					distance: hit.distance,
 				});
 			}
-		} else {
-			return None;
 		}
 
 		// Fallback when the closest hit was the ignored body: gather BVH candidates via swept AABB overlap_box.
@@ -359,9 +365,7 @@ impl BaryonWorld {
 		let box_center = (swept_aabb.min + swept_aabb.max) * 0.5;
 		let box_half_extents = (swept_aabb.max - swept_aabb.min) * 0.5;
 
-		let candidates = self
-			.world
-			.overlap_box(box_center, box_half_extents, BaryonQuat::IDENTITY, mask);
+		let candidates = self.world.overlap_box(box_center, box_half_extents, BaryonQuat::IDENTITY, mask);
 
 		let mut closest_dist = max_distance;
 		let mut best: Option<(BaryonBodyHandle, baryon::collision::SweepHit)> = None;
@@ -972,12 +976,21 @@ mod tests {
 
 		// Raycast ignoring self_body should hit wall behind it
 		let ray = Ray::new(Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0), 10.0);
-		let hit = world.raycast_filtered(&ray, Some(self_body)).expect("filtered raycast should hit wall");
+		let hit = world
+			.raycast_filtered(&ray, Some(self_body))
+			.expect("filtered raycast should hit wall");
 		assert_eq!(hit.body, wall);
 
 		// Sweep sphere from inside self_body ignoring self_body should hit wall
 		let sh = world
-			.sweep_sphere_filtered(Vec3::new(0.0, 1.0, 0.0), 0.3, Vec3::new(0.0, 0.0, 1.0), 10.0, u32::MAX, Some(self_body))
+			.sweep_sphere_filtered(
+				Vec3::new(0.0, 1.0, 0.0),
+				0.3,
+				Vec3::new(0.0, 0.0, 1.0),
+				10.0,
+				u32::MAX,
+				Some(self_body),
+			)
 			.expect("filtered sphere sweep should hit wall");
 		assert_eq!(sh.body, wall);
 

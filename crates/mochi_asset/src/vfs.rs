@@ -169,9 +169,7 @@ impl Vfs {
 		let meta_path = meta_path_for(&os_path);
 
 		let id = if let Ok(txt) = fs::read_to_string(&meta_path)
-			&& let Some(parsed) = txt
-				.lines()
-				.find_map(|l| l.trim().strip_prefix("id=").and_then(AssetId::parse_uuid))
+			&& let Some(parsed) = txt.lines().find_map(|l| l.trim().strip_prefix("id=").and_then(AssetId::parse_uuid))
 		{
 			parsed
 		} else {

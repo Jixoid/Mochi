@@ -33,13 +33,14 @@ const STUDIO_ICON_PNG: &[u8] = include_bytes!("../../../icon/output/linux/hicolo
 
 pub fn studio_window_icon() -> Option<WindowIcon> {
 	static ICON: OnceLock<Option<WindowIcon>> = OnceLock::new();
-	ICON.get_or_init(|| {
-		let img = image::load_from_memory_with_format(STUDIO_ICON_PNG, image::ImageFormat::Png).ok()?;
-		let rgba = img.to_rgba8();
-		let (w, h) = rgba.dimensions();
-		WindowIcon::from_rgba(rgba.into_raw(), w, h).ok()
-	})
-	.clone()
+	ICON
+		.get_or_init(|| {
+			let img = image::load_from_memory_with_format(STUDIO_ICON_PNG, image::ImageFormat::Png).ok()?;
+			let rgba = img.to_rgba8();
+			let (w, h) = rgba.dimensions();
+			WindowIcon::from_rgba(rgba.into_raw(), w, h).ok()
+		})
+		.clone()
 }
 
 pub fn studio_window_builder(title: impl Into<String>, width: u32, height: u32) -> WindowBuilder {

@@ -321,12 +321,7 @@ impl Input {
 		const KEY_D: u32 = 68;
 
 		let (rx, fy) = self.touch_move_axis;
-		let desired = [
-			(KEY_W, fy > 0.2),
-			(KEY_S, fy < -0.2),
-			(KEY_D, rx > 0.2),
-			(KEY_A, rx < -0.2),
-		];
+		let desired = [(KEY_W, fy > 0.2), (KEY_S, fy < -0.2), (KEY_D, rx > 0.2), (KEY_A, rx < -0.2)];
 
 		for (key, active) in desired {
 			if active {

@@ -83,10 +83,7 @@ pub(super) fn cook_gltf(
 				if let Some(&id) = orm_cache.get(&key) {
 					Some(id)
 				} else {
-					let (w, h, combined) = build_orm_rgba8(
-						occ_opt.map(|idx| &images[idx]),
-						mr_opt.map(|idx| &images[idx]),
-					);
+					let (w, h, combined) = build_orm_rgba8(occ_opt.map(|idx| &images[idx]), mr_opt.map(|idx| &images[idx]));
 					let id = push_rgba_texture(
 						writer,
 						format!("orm_{i}"),
@@ -183,16 +180,13 @@ pub(super) fn cook_gltf(
 				.map(|it| it.into_u32().collect())
 				.unwrap_or_else(|| (0..vcount as u32).collect());
 
-			let tangents: Vec<[f32; 4]> = reader
-				.read_tangents()
-				.map(|it| it.collect())
-				.unwrap_or_else(|| {
-					if raw.options.generate_tangents {
-						compute_tangents(&raw_positions, &normals, &uv0s, &indices)
-					} else {
-						vec![[1.0, 0.0, 0.0, 1.0]; vcount]
-					}
-				});
+			let tangents: Vec<[f32; 4]> = reader.read_tangents().map(|it| it.collect()).unwrap_or_else(|| {
+				if raw.options.generate_tangents {
+					compute_tangents(&raw_positions, &normals, &uv0s, &indices)
+				} else {
+					vec![[1.0, 0.0, 0.0, 1.0]; vcount]
+				}
+			});
 
 			let uv1s: Option<Vec<VertexUv1>> = reader
 				.read_tex_coords(1)
@@ -334,14 +328,8 @@ pub(super) fn cook_gltf(
 					AnimationPath::Translation,
 					it.flat_map(|v| [v[0] * raw.scale, v[1] * raw.scale, v[2] * raw.scale]).collect(),
 				),
-				gltf::animation::util::ReadOutputs::Rotations(it) => (
-					AnimationPath::Rotation,
-					it.into_f32().flatten().collect(),
-				),
-				gltf::animation::util::ReadOutputs::Scales(it) => (
-					AnimationPath::Scale,
-					it.flatten().collect(),
-				),
+				gltf::animation::util::ReadOutputs::Rotations(it) => (AnimationPath::Rotation, it.into_f32().flatten().collect()),
+				gltf::animation::util::ReadOutputs::Scales(it) => (AnimationPath::Scale, it.flatten().collect()),
 				gltf::animation::util::ReadOutputs::MorphTargetWeights(_) => continue,
 			};
 

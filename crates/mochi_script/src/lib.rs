@@ -53,11 +53,7 @@ impl ScriptSystem {
 		}
 	}
 
-	fn ensure_script_loaded(
-		&mut self,
-		path_str: &str,
-		read_asset: &impl Fn(&str) -> Option<Vec<u8>>,
-	) -> bool {
+	fn ensure_script_loaded(&mut self, path_str: &str, read_asset: &impl Fn(&str) -> Option<Vec<u8>>) -> bool {
 		let compiled_rel = Self::compiled_script_key(path_str);
 
 		if !self.loaded_scripts.contains_key(path_str) {
@@ -191,13 +187,7 @@ impl ScriptSystem {
 		}
 	}
 
-	pub fn dispatch_physics_events(
-		&mut self,
-		scene: &mut Scene,
-		physics: &mut PhysicsWorld,
-		input: &Input,
-		time: f32,
-	) {
+	pub fn dispatch_physics_events(&mut self, scene: &mut Scene, physics: &mut PhysicsWorld, input: &Input, time: f32) {
 		let events = physics.events();
 		if events.is_empty() {
 			return;

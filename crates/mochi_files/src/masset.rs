@@ -416,11 +416,7 @@ impl MAssetWriter {
 	}
 
 	pub fn add_skin(&mut self, name: impl Into<String>, joint_node_indices: Vec<u32>, inverse_bind_matrices: &[[[f32; 4]; 3]]) -> u32 {
-		assert_eq!(
-			joint_node_indices.len(),
-			inverse_bind_matrices.len(),
-			"skin joint count mismatch"
-		);
+		assert_eq!(joint_node_indices.len(), inverse_bind_matrices.len(), "skin joint count mismatch");
 		let ibm_slice = self.push_pod(inverse_bind_matrices, 16);
 		let index = self.meta.skins.len() as u32;
 		self.meta.skins.push(SkinDesc {

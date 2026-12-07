@@ -51,7 +51,7 @@ impl FrameBudget {
 		}
 		let n = self.samples as f64;
 		let to_ms = |ns: u64| (ns as f64 / n) / 1_000_000.0;
-		mochi_log!(
+		eprintln!(
 			"Frame budget ({fps} FPS): total={:.2}ms | phys_step={:.2}ms | phys_sync={:.3}ms ({} bodies) | script={:.2}ms | audio={:.3}ms | render={:.2}ms",
 			to_ms(self.total_ns),
 			to_ms(self.phys_step_ns),
@@ -65,6 +65,8 @@ impl FrameBudget {
 	}
 }
 
+
+type SetupSceneFn = Box<dyn FnOnce(&mut Scene, &dyn rhi::Allocator, &dyn rhi::Uploader, &mut RenderingSystem)>;
 
 pub struct EngineApp {
 	// WIN
@@ -84,6 +86,7 @@ pub struct EngineApp {
 	budget: FrameBudget,
 	profile_enabled: bool,
 	idle_cb: Option<Box<dyn FnMut(f32)>>,
+	setup_cb: Option<SetupSceneFn>,
 
 	// RHI
 	pub device: Arc<dyn rhi::Device>,
@@ -146,11 +149,16 @@ impl EngineApp {
 			(rhi, phi, ahi)
 		};
 
-		
+
 		// RHI
 		let (device, alloca, pipemng, cmdmng, uploader) = {
-			let device: Arc<dyn Device> = rhi.builder
-				.build("Mochi Engine", 0, 1, 0,
+			let device: Arc<dyn Device> = rhi
+				.builder
+				.build(
+					"Mochi Engine",
+					0,
+					1,
+					0,
 					DeviceOptions {
 						validation: config.rendering.validation,
 					},
@@ -183,7 +191,8 @@ impl EngineApp {
 
 		// PHI
 		let physics = {
-			PhysicsWorld::new(phi.builder.as_ref(), PhysicsConfig::default()).unwrap_or_else(|err| mochi_panic!("PHI: failed to initialize: {err}"))
+			PhysicsWorld::new(phi.builder.as_ref(), PhysicsConfig::default())
+				.unwrap_or_else(|err| mochi_panic!("PHI: failed to initialize: {err}"))
 		};
 
 		// AHI
@@ -193,13 +202,7 @@ impl EngineApp {
 
 
 		// SYS
-		let gpu = mochi_rhi::GpuContext::from_parts(
-			device.clone(),
-			alloca.clone(),
-			pipemng.clone(),
-			cmdmng.clone(),
-			uploader.clone(),
-		);
+		let gpu = mochi_rhi::GpuContext::from_parts(device.clone(), alloca.clone(), pipemng.clone(), cmdmng.clone(), uploader.clone());
 		let rendering = RenderingSystem::new(gpu).expect("failed to create RenderingSystem");
 		let script = ScriptSystem::new();
 
@@ -246,6 +249,7 @@ impl EngineApp {
 			budget: FrameBudget::default(),
 			profile_enabled,
 			idle_cb: None,
+			setup_cb: None,
 		}
 	}
 
@@ -361,6 +365,9 @@ impl ApplicationHandler for EngineApp {
 							display.msaa_samples(),
 						);
 
+						if let Some(cb) = self.setup_cb.take() {
+							cb(&mut self.scene, self.alloca.as_ref(), self.uploader.as_ref(), rendering);
+						}
 						let start_scene_rel = self
 							.config
 							.scene
@@ -368,25 +375,29 @@ impl ApplicationHandler for EngineApp {
 							.strip_suffix(".ron")
 							.unwrap_or(&self.config.scene.start_scene)
 							.to_string();
-						match self.assets.load_scene(
-							&start_scene_rel,
-							self.device.as_ref(),
-							self.alloca.as_ref(),
-							self.uploader.as_ref(),
-							rendering,
-							&mut self.scene,
-						) {
-							Ok(scene_data) => {
-								mochi_log!("Loaded compiled scene '{}' from '{}'", scene_data.name, start_scene_rel);
-								self.physics.set_gravity(mochi_math::Vec3::new(
-									scene_data.settings.gravity[0],
-									scene_data.settings.gravity[1],
-									scene_data.settings.gravity[2],
-								));
-								Self::register_scene_physics(&mut self.physics, &mut self.scene);
-							}
-							Err(err) => {
-								mochi_error!("Could not load scene '{start_scene_rel}': {err}");
+						if start_scene_rel.is_empty() {
+							Self::register_scene_physics(&mut self.physics, &mut self.scene);
+						} else {
+							match self.assets.load_scene(
+								&start_scene_rel,
+								self.device.as_ref(),
+								self.alloca.as_ref(),
+								self.uploader.as_ref(),
+								rendering,
+								&mut self.scene,
+							) {
+								Ok(scene_data) => {
+									mochi_log!("Loaded compiled scene '{}' from '{}'", scene_data.name, start_scene_rel);
+									self.physics.set_gravity(mochi_math::Vec3::new(
+										scene_data.settings.gravity[0],
+										scene_data.settings.gravity[1],
+										scene_data.settings.gravity[2],
+									));
+									Self::register_scene_physics(&mut self.physics, &mut self.scene);
+								}
+								Err(err) => {
+									mochi_error!("Could not load scene '{start_scene_rel}': {err}");
+								}
 							}
 						}
 					}
@@ -468,14 +479,11 @@ impl ApplicationHandler for EngineApp {
 						while self.fixed_accumulator >= fixed_dt && steps < max_substeps {
 							let t_script = Instant::now();
 							let assets = &self.assets;
-							self.script.fixed_update(
-								&mut self.scene,
-								&mut self.physics,
-								&self.input,
-								fixed_dt,
-								time,
-								|rel| assets.read_bytes(rel).ok(),
-							);
+							self
+								.script
+								.fixed_update(&mut self.scene, &mut self.physics, &self.input, fixed_dt, time, |rel| {
+									assets.read_bytes(rel).ok()
+								});
 							self.budget.script_ns += t_script.elapsed().as_nanos() as u64;
 
 							let t_phys = Instant::now();
@@ -483,7 +491,8 @@ impl ApplicationHandler for EngineApp {
 							self.budget.phys_step_ns += t_phys.elapsed().as_nanos() as u64;
 
 							let t_ev = Instant::now();
-							self.script
+							self
+								.script
 								.dispatch_physics_events(&mut self.scene, &mut self.physics, &self.input, time);
 							self.budget.script_ns += t_ev.elapsed().as_nanos() as u64;
 
@@ -521,8 +530,11 @@ impl ApplicationHandler for EngineApp {
 					}
 					let t_script = Instant::now();
 					let assets = &self.assets;
-					self.script
-						.update(&mut self.scene, &mut self.physics, &self.input, dt, time, |rel| assets.read_bytes(rel).ok());
+					self
+						.script
+						.update(&mut self.scene, &mut self.physics, &self.input, dt, time, |rel| {
+							assets.read_bytes(rel).ok()
+						});
 					self.scene.update_animations(sim_dt);
 					self.budget.script_ns += t_script.elapsed().as_nanos() as u64;
 
@@ -539,16 +551,11 @@ impl ApplicationHandler for EngineApp {
 						{
 							if look_dx.abs() > 1e-4 || look_dy.abs() > 1e-4 {
 								let sensitivity = 0.0045_f32;
-								let yaw = mochi_math::Quat::from_axis_angle(
-									mochi_math::Vec3::new(0.0, 1.0, 0.0),
-									mochi_math::Rad::new(-look_dx * sensitivity),
-								);
+								let yaw =
+									mochi_math::Quat::from_axis_angle(mochi_math::Vec3::new(0.0, 1.0, 0.0), mochi_math::Rad::new(-look_dx * sensitivity));
 								let r1 = (yaw * tf.rotation).normalize();
 								let local_right = r1 * mochi_math::Vec3::new(1.0, 0.0, 0.0);
-								let pitch = mochi_math::Quat::from_axis_angle(
-									local_right,
-									mochi_math::Rad::new(-look_dy * sensitivity),
-								);
+								let pitch = mochi_math::Quat::from_axis_angle(local_right, mochi_math::Rad::new(-look_dy * sensitivity));
 								let candidate = (pitch * r1).normalize();
 								// Clamp vertical look to avoid flipping past straight up/down
 								let cand_up = candidate * mochi_math::Vec3::new(0.0, 1.0, 0.0);
@@ -790,6 +797,10 @@ impl Engine {
 		self.app.set_idle(cb);
 	}
 
+	pub fn setup_scene(&mut self, f: impl FnOnce(&mut Scene, &dyn rhi::Allocator, &dyn rhi::Uploader, &mut RenderingSystem) + 'static) {
+		self.app.setup_cb = Some(Box::new(f));
+	}
+
 	pub fn run(mut self) -> Result<(), Box<dyn std::error::Error>> {
 		let event_loop = EventLoop::new()?;
 		event_loop.set_control_flow(ControlFlow::Poll);
@@ -798,10 +809,7 @@ impl Engine {
 	}
 
 	#[cfg(target_os = "android")]
-	pub fn run_android(
-		mut self,
-		android_app: winit::platform::android::activity::AndroidApp,
-	) -> Result<(), Box<dyn std::error::Error>> {
+	pub fn run_android(mut self, android_app: winit::platform::android::activity::AndroidApp) -> Result<(), Box<dyn std::error::Error>> {
 		use winit::platform::android::EventLoopBuilderExtAndroid;
 		let event_loop = EventLoop::builder().with_android_app(android_app).build()?;
 		event_loop.set_control_flow(ControlFlow::Poll);

@@ -237,21 +237,15 @@ fn workspace_test_scenes_and_assets_cook_and_roundtrip_cleanly() {
 
 	for (proj_rel, scene_rel) in scenes {
 		let proj = workspace_root.join(proj_rel);
-		let bytes = RawScene::compile_file(&proj, scene_rel)
-			.unwrap_or_else(|e| panic!("failed to compile {proj_rel}/{scene_rel}: {e}"));
-		let reader = MSceneReader::load(&bytes)
-			.unwrap_or_else(|e| panic!("failed to read cooked {proj_rel}/{scene_rel}: {e}"));
-		assert!(
-			!reader.data().entities.is_empty(),
-			"{proj_rel}/{scene_rel} cooked with 0 entities"
-		);
+		let bytes = RawScene::compile_file(&proj, scene_rel).unwrap_or_else(|e| panic!("failed to compile {proj_rel}/{scene_rel}: {e}"));
+		let reader = MSceneReader::load(&bytes).unwrap_or_else(|e| panic!("failed to read cooked {proj_rel}/{scene_rel}: {e}"));
+		assert!(!reader.data().entities.is_empty(), "{proj_rel}/{scene_rel} cooked with 0 entities");
 	}
 
 	// Smoke-cook a primitive and a GLB asset
 	let phys_proj = workspace_root.join("test/physics_test");
 	for asset_rel in ["models/cube.masset.ron", "models/duck.masset.ron"] {
-		let bytes = RawAsset::compile_file(&phys_proj, asset_rel)
-			.unwrap_or_else(|e| panic!("failed to compile {asset_rel}: {e}"));
+		let bytes = RawAsset::compile_file(&phys_proj, asset_rel).unwrap_or_else(|e| panic!("failed to compile {asset_rel}: {e}"));
 		let reader = MAssetReader::load(&bytes).unwrap();
 		assert!(!reader.meta().submeshes.is_empty(), "{asset_rel} cooked with 0 submeshes");
 		assert!(!reader.meta().materials.is_empty(), "{asset_rel} cooked with 0 materials");

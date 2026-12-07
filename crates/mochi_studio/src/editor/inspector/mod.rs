@@ -84,7 +84,13 @@ impl AddableComponent {
 			Self::Script => matches!(c, RawComponent::Script { .. }),
 			Self::RigidBody => matches!(c, RawComponent::RigidBody { .. }),
 			Self::Collider => matches!(c, RawComponent::Collider { .. }),
-			Self::SpringJoint => matches!(c, RawComponent::Joint { kind: JointKind::Spring { .. }, .. }),
+			Self::SpringJoint => matches!(
+				c,
+				RawComponent::Joint {
+					kind: JointKind::Spring { .. },
+					..
+				}
+			),
 		})
 	}
 

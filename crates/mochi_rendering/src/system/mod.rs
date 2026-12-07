@@ -155,7 +155,8 @@ impl RenderingSystem {
 		let mut cmd_buffers = Vec::with_capacity(Self::MAX_FRAMES_IN_FLIGHT as usize);
 		for _ in 0..Self::MAX_FRAMES_IN_FLIGHT {
 			cmd_buffers.push(
-				gpu.command_manager
+				gpu
+					.command_manager
 					.allocate_graphics_command()
 					.map_err(|e| format!("Failed to allocate graphics command: {e}"))?,
 			);
@@ -662,7 +663,6 @@ impl RenderingSystem {
 	pub fn material_storage_mut(&mut self) -> &mut MaterialStorage {
 		&mut self.material_storage
 	}
-
 }
 
 

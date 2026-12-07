@@ -244,7 +244,11 @@ fn find_keyframe_interval(timestamps: &[f32], t: f32) -> (usize, usize, f32) {
 	let i1 = timestamps.partition_point(|&ts| ts <= t).clamp(1, n - 1);
 	let i0 = i1 - 1;
 	let span = timestamps[i1] - timestamps[i0];
-	let alpha = if span > 1e-6 { ((t - timestamps[i0]) / span).clamp(0.0, 1.0) } else { 0.0 };
+	let alpha = if span > 1e-6 {
+		((t - timestamps[i0]) / span).clamp(0.0, 1.0)
+	} else {
+		0.0
+	};
 	(i0, i1, alpha)
 }
 

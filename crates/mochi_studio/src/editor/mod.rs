@@ -47,9 +47,7 @@ use project_settings::open_project_settings_dialog;
 #[cfg(not(target_os = "android"))]
 use project_settings::open_project_settings_window;
 use project_settings::{load_project_config, open_about_dialog};
-use state::{
-	CameraDragMode, EditorIds, EditorState, EntityPreset, HistoryStack, OrbitCameraState, entity_display_name, pick_entity_from_scene,
-};
+use state::{CameraDragMode, EditorIds, EditorState, EntityPreset, HistoryStack, OrbitCameraState, entity_display_name, pick_entity_from_scene};
 use viewport::{focus_selected_entity, sync_gizmo_camera, sync_gizmo_from_selection, update_header_and_status, update_viewport_hud};
 
 
@@ -139,7 +137,8 @@ pub fn open_editor(
 
 	// Dock VFS into its own separate Bottom-Left split pane below Hierarchy (Godot layout)
 	if let Some(dock) = tree.get_widget_mut::<nimbus::ext::dock::DockArea>(ids.dock_area) {
-		dock.root
+		dock
+			.root
 			.move_pane_to(ids.vfs_pane, ids.hierarchy_pane, nimbus::ext::dock::DockZone::Bottom);
 
 		// Restore persisted dock layout if present

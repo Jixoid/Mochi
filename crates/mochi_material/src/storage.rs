@@ -101,9 +101,8 @@ impl MaterialStorage {
 						let start = slot * stride;
 						let end = start + stride;
 						if end <= dst.len() {
-							let slot_bytes = unsafe {
-								std::slice::from_raw_parts(&self.gpu_data[slot] as *const PbrMaterialGpuData as *const u8, stride)
-							};
+							let slot_bytes =
+								unsafe { std::slice::from_raw_parts(&self.gpu_data[slot] as *const PbrMaterialGpuData as *const u8, stride) };
 							dst[start..end].copy_from_slice(slot_bytes);
 							min_offset = min_offset.min(start);
 							max_end = max_end.max(end);

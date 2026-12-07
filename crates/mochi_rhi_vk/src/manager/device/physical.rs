@@ -68,7 +68,8 @@ pub(crate) fn pick_physical_device(instance: &ash::Instance) -> RhiResult<Physic
 		}
 	}
 
-	best.map(|(_, sel)| sel)
+	best
+		.map(|(_, sel)| sel)
 		.ok_or_else(|| RhiError::InitializationFailed("No suitable Vulkan physical device found".into()))
 }
 

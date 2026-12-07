@@ -236,7 +236,8 @@ impl AssetManager {
 		scene: &mut Scene,
 	) -> Result<MSceneData, AssetError> {
 		let bytes = self.source.read(path)?;
-		self.load_scene_bytes_tracked(&bytes, device, alloc, uploader, rendering, scene)
+		self
+			.load_scene_bytes_tracked(&bytes, device, alloc, uploader, rendering, scene)
 			.map(|(data, _)| data)
 	}
 
@@ -306,9 +307,7 @@ impl AssetManager {
 						renderer.is_visible = is_visible;
 						renderer.cast_shadows = cast_shadows;
 
-						let entity = if let (Some(rig), Some(skin_idx)) =
-							(&model.rig, model.submesh_skins.get(sub_idx).copied().flatten())
-						{
+						let entity = if let (Some(rig), Some(skin_idx)) = (&model.rig, model.submesh_skins.get(sub_idx).copied().flatten()) {
 							let jc = rig.skins.get(skin_idx).map(|s| s.joint_node_indices.len()).unwrap_or(0);
 							let mut skel = SkeletonComponent::new(jc);
 							let mut player = AnimationPlayerComponent::new(Arc::clone(rig), skin_idx);
@@ -580,12 +579,7 @@ fn build_mesh_from_submesh(
 
 	let idx_bytes = reader.blob(sub.indices);
 	let indices: Vec<u32> = match sub.index_format {
-		IndexFormat::U16 => idx_bytes
-			.as_chunks::<2>()
-			.0
-			.iter()
-			.map(|&c| u16::from_le_bytes(c) as u32)
-			.collect(),
+		IndexFormat::U16 => idx_bytes.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c) as u32).collect(),
 		IndexFormat::U32 => idx_bytes.as_chunks::<4>().0.iter().map(|&c| u32::from_le_bytes(c)).collect(),
 	};
 
@@ -683,12 +677,12 @@ fn build_skeleton_rig(reader: &MAssetReader<'_>) -> Option<Arc<SkeletonRig>> {
 			let joint_node_indices: Vec<usize> = s.joint_node_indices.iter().map(|&idx| idx as usize).collect();
 			let mut inverse_bind_matrices = Vec::with_capacity(joint_node_indices.len());
 			let bytes = reader.blob(s.inverse_bind_matrices);
-			for chunk in bytes.chunks_exact(48) {
+			for chunk in bytes.as_chunks::<48>().0 {
 				let mut rows = [[0.0f32; 4]; 3];
-				for r in 0..3 {
-					for c in 0..4 {
+				for (r, row) in rows.iter_mut().enumerate() {
+					for (c, cell) in row.iter_mut().enumerate() {
 						let off = (r * 4 + c) * 4;
-						rows[r][c] = f32::from_le_bytes(chunk[off..off + 4].try_into().unwrap());
+						*cell = f32::from_le_bytes(chunk[off..off + 4].try_into().unwrap());
 					}
 				}
 				inverse_bind_matrices.push(mat3x4_to_mat4x4(rows));
@@ -708,17 +702,11 @@ fn build_skeleton_rig(reader: &MAssetReader<'_>) -> Option<Arc<SkeletonRig>> {
 			let channels: Vec<AnimationChannel> = a
 				.channels
 				.iter()
-				.filter_map(|ch| {
+				.map(|ch| {
 					let ts_bytes = reader.blob(ch.timestamps);
 					let val_bytes = reader.blob(ch.values);
-					let timestamps: Vec<f32> = ts_bytes
-						.chunks_exact(4)
-						.map(|c| f32::from_le_bytes(c.try_into().unwrap()))
-						.collect();
-					let values: Vec<f32> = val_bytes
-						.chunks_exact(4)
-						.map(|c| f32::from_le_bytes(c.try_into().unwrap()))
-						.collect();
+					let timestamps: Vec<f32> = ts_bytes.as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect();
+					let values: Vec<f32> = val_bytes.as_chunks::<4>().0.iter().copied().map(f32::from_le_bytes).collect();
 					let path = match ch.path {
 						AnimationPath::Translation => AnimChannelPath::Translation,
 						AnimationPath::Rotation => AnimChannelPath::Rotation,
@@ -729,13 +717,13 @@ fn build_skeleton_rig(reader: &MAssetReader<'_>) -> Option<Arc<SkeletonRig>> {
 						AnimationInterpolation::Step => AnimInterpolation::Step,
 						AnimationInterpolation::CubicSpline => AnimInterpolation::CubicSpline,
 					};
-					Some(AnimationChannel {
+					AnimationChannel {
 						node_index: ch.node_index as usize,
 						path,
 						interpolation,
 						timestamps,
 						values,
-					})
+					}
 				})
 				.collect();
 			AnimationClip {

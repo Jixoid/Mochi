@@ -93,23 +93,79 @@ fn build_primitive_geometry(kind: &PrimitiveKind, scale: f32) -> (Vec<Position>,
 		PrimitiveKind::Box { size } => {
 			let (hx, hy, hz) = (size[0] * 0.5, size[1] * 0.5, size[2] * 0.5);
 			// +Z
-			push_quad(&mut positions, &mut attrs, &mut indices, [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+			push_quad(
+				&mut positions,
+				&mut attrs,
+				&mut indices,
+				[[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]],
+				[0.0, 0.0, 1.0],
+				[1.0, 0.0, 0.0],
+			);
 			// -Z
-			push_quad(&mut positions, &mut attrs, &mut indices, [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]], [0.0, 0.0, -1.0], [-1.0, 0.0, 0.0]);
+			push_quad(
+				&mut positions,
+				&mut attrs,
+				&mut indices,
+				[[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]],
+				[0.0, 0.0, -1.0],
+				[-1.0, 0.0, 0.0],
+			);
 			// +Y
-			push_quad(&mut positions, &mut attrs, &mut indices, [[-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz]], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+			push_quad(
+				&mut positions,
+				&mut attrs,
+				&mut indices,
+				[[-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz]],
+				[0.0, 1.0, 0.0],
+				[1.0, 0.0, 0.0],
+			);
 			// -Y
-			push_quad(&mut positions, &mut attrs, &mut indices, [[-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz]], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]);
+			push_quad(
+				&mut positions,
+				&mut attrs,
+				&mut indices,
+				[[-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz]],
+				[0.0, -1.0, 0.0],
+				[1.0, 0.0, 0.0],
+			);
 			// +X
-			push_quad(&mut positions, &mut attrs, &mut indices, [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]], [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]);
+			push_quad(
+				&mut positions,
+				&mut attrs,
+				&mut indices,
+				[[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]],
+				[1.0, 0.0, 0.0],
+				[0.0, 0.0, -1.0],
+			);
 			// -X
-			push_quad(&mut positions, &mut attrs, &mut indices, [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+			push_quad(
+				&mut positions,
+				&mut attrs,
+				&mut indices,
+				[[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]],
+				[-1.0, 0.0, 0.0],
+				[0.0, 0.0, 1.0],
+			);
 		}
 		PrimitiveKind::Plane { size, double_sided } => {
 			let (hx, hz) = (size[0] * 0.5, size[1] * 0.5);
-			push_quad(&mut positions, &mut attrs, &mut indices, [[-hx, 0.0, hz], [hx, 0.0, hz], [hx, 0.0, -hz], [-hx, 0.0, -hz]], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+			push_quad(
+				&mut positions,
+				&mut attrs,
+				&mut indices,
+				[[-hx, 0.0, hz], [hx, 0.0, hz], [hx, 0.0, -hz], [-hx, 0.0, -hz]],
+				[0.0, 1.0, 0.0],
+				[1.0, 0.0, 0.0],
+			);
 			if double_sided {
-				push_quad(&mut positions, &mut attrs, &mut indices, [[-hx, 0.0, -hz], [hx, 0.0, -hz], [hx, 0.0, hz], [-hx, 0.0, hz]], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]);
+				push_quad(
+					&mut positions,
+					&mut attrs,
+					&mut indices,
+					[[-hx, 0.0, -hz], [hx, 0.0, -hz], [hx, 0.0, hz], [-hx, 0.0, hz]],
+					[0.0, -1.0, 0.0],
+					[1.0, 0.0, 0.0],
+				);
 			}
 		}
 		PrimitiveKind::Sphere { radius, segments, rings } => {
@@ -130,7 +186,9 @@ fn build_primitive_geometry(kind: &PrimitiveKind, scale: f32) -> (Vec<Position>,
 					let ny = cos_phi;
 					let nz = sin_phi * theta.sin();
 
-					positions.push(Position { pos: [nx * r, ny * r, nz * r] });
+					positions.push(Position {
+						pos: [nx * r, ny * r, nz * r],
+					});
 					attrs.push(VertexAttr {
 						normal_oct: encode_oct_snorm16([nx, ny, nz]),
 						tangent_oct: encode_oct_snorm16([-theta.sin(), 0.0, theta.cos()]),
@@ -163,11 +221,23 @@ fn build_primitive_geometry(kind: &PrimitiveKind, scale: f32) -> (Vec<Position>,
 				let n_oct = encode_oct_snorm16([ct, 0.0, st]);
 				let t_oct = encode_oct_snorm16([-st, 0.0, ct]);
 
-				positions.push(Position { pos: [ct * r, -hh, st * r] });
-				attrs.push(VertexAttr { normal_oct: n_oct, tangent_oct: t_oct, uv: [u, 0.0], color: [255, 255, 255, 255] });
+				positions.push(Position {
+					pos: [ct * r, -hh, st * r],
+				});
+				attrs.push(VertexAttr {
+					normal_oct: n_oct,
+					tangent_oct: t_oct,
+					uv: [u, 0.0],
+					color: [255, 255, 255, 255],
+				});
 
 				positions.push(Position { pos: [ct * r, hh, st * r] });
-				attrs.push(VertexAttr { normal_oct: n_oct, tangent_oct: t_oct, uv: [u, 1.0], color: [255, 255, 255, 255] });
+				attrs.push(VertexAttr {
+					normal_oct: n_oct,
+					tangent_oct: t_oct,
+					uv: [u, 1.0],
+					color: [255, 255, 255, 255],
+				});
 			}
 			for i in 0..segs {
 				let a = side_base + i * 2;
@@ -180,7 +250,12 @@ fn build_primitive_geometry(kind: &PrimitiveKind, scale: f32) -> (Vec<Position>,
 				let n_oct = encode_oct_snorm16([0.0, ny, 0.0]);
 				let t_oct = encode_oct_snorm16([1.0, 0.0, 0.0]);
 				positions.push(Position { pos: [0.0, y, 0.0] });
-				attrs.push(VertexAttr { normal_oct: n_oct, tangent_oct: t_oct, uv: [0.5, 0.5], color: [255, 255, 255, 255] });
+				attrs.push(VertexAttr {
+					normal_oct: n_oct,
+					tangent_oct: t_oct,
+					uv: [0.5, 0.5],
+					color: [255, 255, 255, 255],
+				});
 
 				for i in 0..=segs {
 					let theta = (i as f32 / segs as f32) * TAU;
@@ -291,11 +366,21 @@ pub(super) fn apply_material_overrides(
 			dst.alpha_mode = ov.alpha_mode;
 			dst.alpha_cutoff = ov.alpha_cutoff;
 			dst.double_sided = ov.double_sided;
-			if base_color_tex.is_some() { dst.base_color_texture = base_color_tex; }
-			if normal_tex.is_some() { dst.normal_texture = normal_tex; }
-			if mr_tex.is_some() { dst.metallic_roughness_texture = mr_tex; }
-			if occ_tex.is_some() { dst.occlusion_texture = occ_tex; }
-			if em_tex.is_some() { dst.emissive_texture = em_tex; }
+			if base_color_tex.is_some() {
+				dst.base_color_texture = base_color_tex;
+			}
+			if normal_tex.is_some() {
+				dst.normal_texture = normal_tex;
+			}
+			if mr_tex.is_some() {
+				dst.metallic_roughness_texture = mr_tex;
+			}
+			if occ_tex.is_some() {
+				dst.occlusion_texture = occ_tex;
+			}
+			if em_tex.is_some() {
+				dst.emissive_texture = em_tex;
+			}
 		} else {
 			materials.push(MaterialDesc {
 				name: ov.name.clone(),
@@ -339,10 +424,12 @@ fn load_optional_ext_tex(
 	let dyn_img = image::open(&path).map_err(|e| RawAssetError::Image(format!("{}: {e}", path.display())))?;
 	let rgba = dyn_img.to_rgba8();
 	let (w, h) = rgba.dimensions();
-	let tex_name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| rel.to_string());
+	let tex_name = path
+		.file_name()
+		.map(|n| n.to_string_lossy().to_string())
+		.unwrap_or_else(|| rel.to_string());
 	let idx = push_rgba_texture(writer, tex_name, w, h, srgb, rgba.as_raw(), generate_mipmaps, compression);
 
 	cache.insert(path, idx);
 	Ok(Some(idx))
 }
-

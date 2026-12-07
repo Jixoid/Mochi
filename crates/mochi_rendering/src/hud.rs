@@ -226,9 +226,7 @@ impl HudRenderer {
 			self.quad_capacities[frame] = new_cap;
 		}
 		if let Some(buf) = self.quad_buffers[frame].as_mut() {
-			let bytes = unsafe {
-				std::slice::from_raw_parts(draw.quads.as_ptr() as *const u8, std::mem::size_of_val(draw.quads.as_slice()))
-			};
+			let bytes = unsafe { std::slice::from_raw_parts(draw.quads.as_ptr() as *const u8, std::mem::size_of_val(draw.quads.as_slice())) };
 			UploadBufferBuilder::new(buf.as_mut(), bytes)
 				.time(TransferTime::Now)
 				.upload(uploader);

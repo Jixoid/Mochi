@@ -40,13 +40,7 @@ pub fn scan_project_assets(project_dir: &Path, filter_kind: Option<AssetKind>, q
 	items
 }
 
-fn collect_assets_recursive(
-	root: &Path,
-	dir: &Path,
-	filter_kind: Option<AssetKind>,
-	needle: &str,
-	out: &mut Vec<AssetBrowserItem>,
-) {
+fn collect_assets_recursive(root: &Path, dir: &Path, filter_kind: Option<AssetKind>, needle: &str, out: &mut Vec<AssetBrowserItem>) {
 	let Ok(rd) = fs::read_dir(dir) else { return };
 	for entry in rd.flatten() {
 		let path = entry.path();
@@ -63,11 +57,7 @@ fn collect_assets_recursive(
 			{
 				continue;
 			}
-			let rel = path
-				.strip_prefix(root)
-				.unwrap_or(&path)
-				.to_string_lossy()
-				.replace('\\', "/");
+			let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
 			let vfs_uri = format!("res://{rel}");
 			if !needle.is_empty() && !vfs_uri.to_lowercase().contains(needle) {
 				continue;
@@ -81,11 +71,7 @@ fn collect_assets_recursive(
 	}
 }
 
-pub fn import_dropped_file_into_project(
-	project_dir: &Path,
-	target_subdir_vfs: &str,
-	external_os_path: &Path,
-) -> Result<String, String> {
+pub fn import_dropped_file_into_project(project_dir: &Path, target_subdir_vfs: &str, external_os_path: &Path) -> Result<String, String> {
 	let mut vfs = Vfs::new(
 		project_dir.to_path_buf(),
 		project_dir.join("engine"),

@@ -138,7 +138,10 @@ fn mscene_rejects_truncation_and_invalid_entity_asset_script_references() {
 		transform: Transform::default(),
 		components: vec![],
 	});
-	assert!(matches!(MSceneReader::load(&self_parent.save()), Err(MSceneError::InvalidReference)));
+	assert!(matches!(
+		MSceneReader::load(&self_parent.save()),
+		Err(MSceneError::InvalidReference)
+	));
 
 	// Out-of-range script_id
 	let mut bad_script = MSceneWriter::new("BadScript");
@@ -175,8 +178,16 @@ fn mpak_page_aligns_huge_files_overwrites_duplicate_paths_and_handles_truncation
 	let slice_b = reader.get("b.bin").expect("b.bin must exist");
 	assert_eq!(slice_a, huge_a.as_slice());
 	assert_eq!(slice_b, huge_b.as_slice());
-	assert_eq!((slice_a.as_ptr() as usize - base_ptr) % 4096, 0, "huge file a.bin must be 4096-byte aligned");
-	assert_eq!((slice_b.as_ptr() as usize - base_ptr) % 4096, 0, "huge file b.bin must be 4096-byte aligned");
+	assert_eq!(
+		(slice_a.as_ptr() as usize - base_ptr) % 4096,
+		0,
+		"huge file a.bin must be 4096-byte aligned"
+	);
+	assert_eq!(
+		(slice_b.as_ptr() as usize - base_ptr) % 4096,
+		0,
+		"huge file b.bin must be 4096-byte aligned"
+	);
 	assert_eq!(reader.get("empty.txt"), Some(&[][..]));
 	assert_eq!(reader.get("missing.bin"), None);
 	assert_eq!(reader.entries().count(), 3);

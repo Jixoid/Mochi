@@ -592,8 +592,7 @@ pub(super) fn build_editor_methods(
 						if hit != guard.selected_index {
 							guard.selected_index = hit;
 							guard.vp_ctrl.set_selection(hit);
-							let label = hit
-								.and_then(|i| guard.scene.entities.get(i).map(|e| entity_display_name(e, i)));
+							let label = hit.and_then(|i| guard.scene.entities.get(i).map(|e| entity_display_name(e, i)));
 							(true, label)
 						} else {
 							(false, None)
@@ -919,5 +918,3 @@ pub(super) fn build_editor_methods(
 
 	methods
 }
-
-

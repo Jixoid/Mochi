@@ -12,7 +12,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use mochi::core::{
-	BackendInfo, ProjectConfig, available_ahi_backends, available_phi_backends, available_rhi_backends, resolve_ahi_info, resolve_phi_info, resolve_rhi_info, select_ahi_builder, select_phi_builder, select_rhi_builder,
+	BackendInfo, ProjectConfig, available_ahi_backends, available_phi_backends, available_rhi_backends, resolve_ahi_info, resolve_phi_info,
+	resolve_rhi_info, select_ahi_builder, select_phi_builder, select_rhi_builder,
 };
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::math::Color;

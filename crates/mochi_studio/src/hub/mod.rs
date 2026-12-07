@@ -156,9 +156,8 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 					.project_cards
 					.iter()
 					.map(|(id, entry)| {
-						let visible = needle.is_empty()
-							|| entry.name.to_lowercase().contains(&needle)
-							|| entry.path_or_uri.to_lowercase().contains(&needle);
+						let visible =
+							needle.is_empty() || entry.name.to_lowercase().contains(&needle) || entry.path_or_uri.to_lowercase().contains(&needle);
 						(*id, visible)
 					})
 					.collect()
@@ -294,9 +293,7 @@ pub(crate) fn reload_scene_lists(tree: &mut UiTree, state: &Arc<Mutex<HubState>>
 	let created_cards = populate_project_cards(tree, ids.scene_list, &reg.projects, state, tasks);
 
 	for (card_id, entry) in &created_cards {
-		let visible = needle.is_empty()
-			|| entry.name.to_lowercase().contains(&needle)
-			|| entry.path_or_uri.to_lowercase().contains(&needle);
+		let visible = needle.is_empty() || entry.name.to_lowercase().contains(&needle) || entry.path_or_uri.to_lowercase().contains(&needle);
 		tree.set_visible(*card_id, visible);
 	}
 
@@ -495,7 +492,11 @@ fn populate_project_cards(
 							relink_tasks.push_tree(move |tree| match res {
 								Ok(()) => reload_scene_lists(tree, &st, &tk),
 								Err(e) => {
-									Toast::builder().title("Bağlantı Hatası").message(e).kind(ToastKind::Error).show(tree);
+									Toast::builder()
+										.title("Bağlantı Hatası")
+										.message(e)
+										.kind(ToastKind::Error)
+										.show(tree);
 								}
 							});
 						}

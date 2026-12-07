@@ -41,10 +41,7 @@ impl Scene {
 
 	/// Evaluates all `AnimationPlayerComponent`s and updates their `SkeletonComponent` joint matrices.
 	pub fn update_animations(&mut self, dt: f32) {
-		for (_entity, (player, skeleton)) in self
-			.world
-			.query_mut::<(&mut AnimationPlayerComponent, &mut SkeletonComponent)>()
-		{
+		for (_entity, (player, skeleton)) in self.world.query_mut::<(&mut AnimationPlayerComponent, &mut SkeletonComponent)>() {
 			player.evaluate(dt, skeleton);
 		}
 	}
@@ -202,10 +199,16 @@ mod hierarchy_tests {
 
 		// Rotating (0, 0, -5) by +90 deg around Y gives (-5, 0, 0), plus root (10, 0, 0) = (5, 0, 0)
 		let child_pos = scene.world().get::<&GlobalTransformComponent>(child).unwrap().translation();
-		assert!((child_pos.x - 5.0).abs() < 1e-4 && child_pos.y.abs() < 1e-4 && child_pos.z.abs() < 1e-4, "got {child_pos:?}");
+		assert!(
+			(child_pos.x - 5.0).abs() < 1e-4 && child_pos.y.abs() < 1e-4 && child_pos.z.abs() < 1e-4,
+			"got {child_pos:?}"
+		);
 
 		let grand_pos = scene.world().get::<&GlobalTransformComponent>(grandchild).unwrap().translation();
-		assert!((grand_pos.x - 5.0).abs() < 1e-4 && (grand_pos.y - 2.0).abs() < 1e-4 && grand_pos.z.abs() < 1e-4, "got {grand_pos:?}");
+		assert!(
+			(grand_pos.x - 5.0).abs() < 1e-4 && (grand_pos.y - 2.0).abs() < 1e-4 && grand_pos.z.abs() < 1e-4,
+			"got {grand_pos:?}"
+		);
 
 		// Detaching child makes it a root again
 		scene.remove_parent(child);

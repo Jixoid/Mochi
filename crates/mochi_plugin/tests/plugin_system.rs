@@ -24,9 +24,7 @@ fn plugin_system_is_send_and_sync() {
 #[test]
 fn loading_missing_plugin_returns_file_not_found() {
 	let mut sys = PluginSystem::new();
-	let err = sys
-		.load_plugin(Path::new("definitely_does_not_exist_mochi_plugin.so"))
-		.unwrap_err();
+	let err = sys.load_plugin(Path::new("definitely_does_not_exist_mochi_plugin.so")).unwrap_err();
 	assert_eq!(err, Error::FileNotFound);
 }
 

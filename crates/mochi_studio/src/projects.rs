@@ -99,10 +99,7 @@ impl RecentProjectsRegistry {
 				.map(humanize_name)
 				.unwrap_or_else(|| "Mochi Projesi".to_string())
 		});
-		let now = SystemTime::now()
-			.duration_since(UNIX_EPOCH)
-			.map(|d| d.as_secs())
-			.unwrap_or(0);
+		let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
 
 		if let Some(existing) = self.projects.iter_mut().find(|p| p.path_or_uri == path_str) {
 			existing.name = name;
@@ -166,13 +163,10 @@ impl RecentProjectsRegistry {
 
 	pub fn filtered(&self, query: &str) -> Vec<&RecentProjectEntry> {
 		let needle = query.trim().to_lowercase();
-		self.projects
+		self
+			.projects
 			.iter()
-			.filter(|p| {
-				needle.is_empty()
-					|| p.name.to_lowercase().contains(&needle)
-					|| p.path_or_uri.to_lowercase().contains(&needle)
-			})
+			.filter(|p| needle.is_empty() || p.name.to_lowercase().contains(&needle) || p.path_or_uri.to_lowercase().contains(&needle))
 			.collect()
 	}
 }
@@ -376,11 +370,7 @@ pub fn launch_scene(entry: &SceneEntry, options: &LaunchOptions) {
 	mochi_log!("Başlatılıyor: {} ({})", entry.title, entry.display_path);
 
 	let mut cmd = Command::new(cli_bin);
-	cmd
-		.arg("debug")
-		.arg(&entry.project_dir)
-		.arg("--scene")
-		.arg(&entry.scene_path);
+	cmd.arg("debug").arg(&entry.project_dir).arg("--scene").arg(&entry.scene_path);
 
 	if options.validation {
 		cmd.arg("--validation");
@@ -464,13 +454,7 @@ pub fn launch_hub() {
 }
 
 
-pub fn init_project(
-	base_dir: &Path,
-	target_path: &str,
-	name: &str,
-	desc: &str,
-	no_git: bool,
-) -> Result<(String, PathBuf), String> {
+pub fn init_project(base_dir: &Path, target_path: &str, name: &str, desc: &str, no_git: bool) -> Result<(String, PathBuf), String> {
 	let trimmed_path = target_path.trim();
 	let path = if trimmed_path.is_empty() {
 		base_dir.to_path_buf()
@@ -482,13 +466,7 @@ pub fn init_project(
 	let name = Some(name.trim().to_string()).filter(|s| !s.is_empty());
 	let desc = Some(desc.trim().to_string()).filter(|s| !s.is_empty());
 
-	mochi_cli::init::InitInfo {
-		path,
-		name,
-		desc,
-		no_git,
-	}
-	.doit_safe()
+	mochi_cli::init::InitInfo { path, name, desc, no_git }.doit_safe()
 }
 
 

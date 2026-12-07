@@ -76,12 +76,10 @@ impl PackInfo {
 		if let Some(parent) = self.output.parent()
 			&& !parent.as_os_str().is_empty()
 		{
-			fs::create_dir_all(parent)
-				.unwrap_or_else(|e| exit_panic!("could not create output directory (`{}`): {e}", parent.display()));
+			fs::create_dir_all(parent).unwrap_or_else(|e| exit_panic!("could not create output directory (`{}`): {e}", parent.display()));
 		}
 
-		fs::write(&self.output, mpak.save())
-			.unwrap_or_else(|e| exit_panic!("could not write file (`{}`): {e}", self.output.display()));
+		fs::write(&self.output, mpak.save()).unwrap_or_else(|e| exit_panic!("could not write file (`{}`): {e}", self.output.display()));
 
 		eprintln!("{:>12}", "Finished".green().bold());
 	}
@@ -90,11 +88,9 @@ impl PackInfo {
 
 fn pack_compiled_scene(mpak: &mut MPakWriter, target_dir: &Path, scene_rel: &str) {
 	let scene_path = target_dir.join(scene_rel);
-	let scene_bytes = fs::read(&scene_path)
-		.unwrap_or_else(|e| exit_panic!("could not read compiled scene `{}`: {e}", scene_path.display()));
+	let scene_bytes = fs::read(&scene_path).unwrap_or_else(|e| exit_panic!("could not read compiled scene `{}`: {e}", scene_path.display()));
 
-	let reader = MSceneReader::load(&scene_bytes)
-		.unwrap_or_else(|e| exit_panic!("invalid compiled scene `{}`: {e}", scene_path.display()));
+	let reader = MSceneReader::load(&scene_bytes).unwrap_or_else(|e| exit_panic!("invalid compiled scene `{}`: {e}", scene_path.display()));
 
 	for asset_rel in &reader.data().assets {
 		push_file(mpak, target_dir, Path::new(asset_rel), true);
@@ -111,8 +107,7 @@ fn pack_compiled_scene(mpak: &mut MPakWriter, target_dir: &Path, scene_rel: &str
 
 fn push_file(mpak: &mut MPakWriter, base_dir: &Path, rel_path: &Path, huge: bool) {
 	let full = base_dir.join(rel_path);
-	let content = fs::read(&full)
-		.unwrap_or_else(|e| exit_panic!("could not read file (`{}`): {e}", full.display()));
+	let content = fs::read(&full).unwrap_or_else(|e| exit_panic!("could not read file (`{}`): {e}", full.display()));
 
 	let key = rel_path.to_string_lossy().replace('\\', "/");
 	if huge {

@@ -26,10 +26,7 @@ impl AudioSystem {
 	}
 
 	pub fn from_device(mut device: Box<dyn Device>) -> Self {
-		let mixer = Arc::new(Mutex::new(Mixer::with_output_format(
-			device.sample_rate(),
-			device.channels(),
-		)));
+		let mixer = Arc::new(Mutex::new(Mixer::with_output_format(device.sample_rate(), device.channels())));
 
 		let mixer_cb = Arc::clone(&mixer);
 		device.set_callback(Box::new(move |output, frame_count| {

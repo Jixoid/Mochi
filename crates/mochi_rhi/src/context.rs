@@ -11,8 +11,7 @@
 use std::sync::Arc;
 
 use crate::{
-	Allocator, Command, CommandManager, Device, DeviceBuilder, DeviceOptions, MsaaSamples, PipelineManager, RenderTarget, RhiResult,
-	Uploader,
+	Allocator, Command, CommandManager, Device, DeviceBuilder, DeviceOptions, MsaaSamples, PipelineManager, RenderTarget, RhiResult, Uploader,
 };
 
 
@@ -44,9 +43,7 @@ impl GpuContext {
 		let allocator: Arc<dyn Allocator> = device.create_allocator()?.into();
 		let pipeline_manager: Arc<dyn PipelineManager> = device.create_pipeline_manager()?.into();
 		let command_manager: Arc<dyn CommandManager> = device.create_command_manager()?.into();
-		let uploader: Arc<dyn Uploader> = device
-			.create_uploader(allocator.clone(), command_manager.clone())?
-			.into();
+		let uploader: Arc<dyn Uploader> = device.create_uploader(allocator.clone(), command_manager.clone())?.into();
 
 		device.init_descriptor_heap(allocator.as_ref());
 

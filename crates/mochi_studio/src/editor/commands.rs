@@ -310,7 +310,11 @@ pub fn open_scene_in_viewport_tab(state: &Arc<Mutex<EditorState>>, tasks: &TaskQ
 			push_console_log(tree, &st, "VFS", &msg);
 		}
 		Err(err) => {
-			Toast::builder().title("Sahne Açılamadı").message(err.clone()).kind(ToastKind::Error).show(tree);
+			Toast::builder()
+				.title("Sahne Açılamadı")
+				.message(err.clone())
+				.kind(ToastKind::Error)
+				.show(tree);
 			push_console_log(tree, &st, "ERR", &err);
 		}
 	});

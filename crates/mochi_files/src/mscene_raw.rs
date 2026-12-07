@@ -478,7 +478,11 @@ fn canonicalize_project_dir(project_dir: &Path) -> Result<PathBuf, RawSceneError
 
 fn ensure_relative_path(rel: &str) -> Result<&Path, RawSceneError> {
 	let p = Path::new(rel);
-	if p.is_absolute() || p.components().any(|c| matches!(c, PathComponent::Prefix(_) | PathComponent::RootDir)) {
+	if p.is_absolute()
+		|| p
+			.components()
+			.any(|c| matches!(c, PathComponent::Prefix(_) | PathComponent::RootDir))
+	{
 		return Err(RawSceneError::PathOutsideProject(rel.to_string()));
 	}
 	Ok(p)
@@ -521,8 +525,7 @@ fn normalize_project_ref(canon_root: &Path, base_dir: &Path, rel: &str) -> Resul
 	}
 
 	// Dosya henüz diskte üretilmemiş olabilir mantıksal sınır kontrolü yap
-	let normalized = normalize_lexical(canon_root, canon_root, rel_path)
-		.ok_or_else(|| RawSceneError::PathOutsideProject(rel.to_string()))?;
+	let normalized = normalize_lexical(canon_root, canon_root, rel_path).ok_or_else(|| RawSceneError::PathOutsideProject(rel.to_string()))?;
 	let stripped = normalized
 		.strip_prefix(canon_root)
 		.map_err(|_| RawSceneError::PathOutsideProject(rel.to_string()))?;
@@ -547,7 +550,8 @@ fn normalize_lexical(canon_root: &Path, base_dir: &Path, rel_path: &Path) -> Opt
 }
 
 fn to_posix(path: &Path) -> String {
-	path.components()
+	path
+		.components()
 		.filter_map(|c| match c {
 			PathComponent::Normal(s) => Some(s.to_string_lossy().into_owned()),
 			_ => None,

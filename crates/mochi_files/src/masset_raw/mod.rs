@@ -366,4 +366,3 @@ fn validate_gltf_external_uris(canon_root: &Path, gltf_path: &Path) -> Result<()
 
 	Ok(())
 }
-

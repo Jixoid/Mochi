@@ -376,13 +376,10 @@ pub fn compile_qw_script_for_android(
 	let mochi_dep_dir = ensure_engine_unit_for_target(Some(target))?;
 	let mochi_obj = mochi_dep_dir.join("out.o");
 
-	let obj_dir = output_so_path
-		.parent()
-		.unwrap_or_else(|| Path::new("."))
-		.join(format!(
-			".qw_obj_{}",
-			source_path.file_stem().and_then(|s| s.to_str()).unwrap_or("script")
-		));
+	let obj_dir = output_so_path.parent().unwrap_or_else(|| Path::new(".")).join(format!(
+		".qw_obj_{}",
+		source_path.file_stem().and_then(|s| s.to_str()).unwrap_or("script")
+	));
 	fs::create_dir_all(&obj_dir).map_err(|e| format!("Failed to create {}: {e}", obj_dir.display()))?;
 
 	let compile_out = Command::new("qw.debug")
@@ -412,10 +409,7 @@ pub fn compile_qw_script_for_android(
 	let runtime_dir = runtime_so
 		.parent()
 		.ok_or_else(|| format!("Invalid runtime_so path: {}", runtime_so.display()))?;
-	let runtime_name = runtime_so
-		.file_name()
-		.and_then(|n| n.to_str())
-		.unwrap_or("libmochi_runtime.so");
+	let runtime_name = runtime_so.file_name().and_then(|n| n.to_str()).unwrap_or("libmochi_runtime.so");
 
 	let link_out = Command::new(ld_lld)
 		.arg("-shared")

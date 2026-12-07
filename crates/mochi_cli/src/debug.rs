@@ -72,11 +72,7 @@ impl DebugInfo {
 			config.scene.start_scene = rel.to_string_lossy().replace('\\', "/");
 		}
 
-		let cooked_scene = config
-			.scene
-			.start_scene
-			.strip_suffix(".ron")
-			.unwrap_or(&config.scene.start_scene);
+		let cooked_scene = config.scene.start_scene.strip_suffix(".ron").unwrap_or(&config.scene.start_scene);
 		let compiled_scene_path = project_dir.join("target").join(cooked_scene);
 		if !compiled_scene_path.exists() {
 			exit_panic!("compiled scene not found: `{}`", compiled_scene_path.display());

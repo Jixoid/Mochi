@@ -106,12 +106,10 @@ impl ExportInfo {
 		// Prepare staging workspace
 		let stage_dir = target_dir.join("android_export");
 		let _ = fs::remove_dir_all(&stage_dir);
-		fs::create_dir_all(&stage_dir)
-			.unwrap_or_else(|e| exit_panic!("could not create staging dir `{}`: {e}", stage_dir.display()));
+		fs::create_dir_all(&stage_dir).unwrap_or_else(|e| exit_panic!("could not create staging dir `{}`: {e}", stage_dir.display()));
 
 		let game_mpak_path = stage_dir.join("game.mpak");
-		fs::write(&game_mpak_path, &mpak_bytes)
-			.unwrap_or_else(|e| exit_panic!("could not write staged game.mpak: {e}"));
+		fs::write(&game_mpak_path, &mpak_bytes).unwrap_or_else(|e| exit_panic!("could not write staged game.mpak: {e}"));
 
 		let package_id = self
 			.package_id
@@ -119,8 +117,7 @@ impl ExportInfo {
 
 		let manifest_path = stage_dir.join("AndroidManifest.xml");
 		let manifest_xml = generate_manifest(&package_id, &config.name, &config.version, self.api_level, sdk.platform_api);
-		fs::write(&manifest_path, manifest_xml)
-			.unwrap_or_else(|e| exit_panic!("could not write AndroidManifest.xml: {e}"));
+		fs::write(&manifest_path, manifest_xml).unwrap_or_else(|e| exit_panic!("could not write AndroidManifest.xml: {e}"));
 
 		// aapt2 link
 		eprintln!("{:>12} AndroidManifest.xml ({package_id})", "Linking".cyan().bold());
@@ -147,7 +144,11 @@ impl ExportInfo {
 			if !layer_so.is_file() {
 				exit_panic!("specified --validation-layer not found: '{}'", layer_so.display());
 			}
-			eprintln!("{:>12} Khronos Vulkan validation layer ({})", "Bundling".cyan().bold(), layer_so.display());
+			eprintln!(
+				"{:>12} Khronos Vulkan validation layer ({})",
+				"Bundling".cyan().bold(),
+				layer_so.display()
+			);
 			if libcxx_path.is_none() {
 				libcxx_path = sdk.find_libcxx_if_needed(layer_so, &self.abi);
 			}
@@ -210,8 +211,7 @@ impl ExportInfo {
 		if let Some(parent) = self.output.parent()
 			&& !parent.as_os_str().is_empty()
 		{
-			fs::create_dir_all(parent)
-				.unwrap_or_else(|e| exit_panic!("could not create output directory `{}`: {e}", parent.display()));
+			fs::create_dir_all(parent).unwrap_or_else(|e| exit_panic!("could not create output directory `{}`: {e}", parent.display()));
 		}
 
 		let idsig = PathBuf::from(format!("{}.idsig", self.output.display()));
@@ -262,13 +262,10 @@ impl ExportInfo {
 		}
 
 		let Some(ws) = workspace_root else {
-			exit_panic!(
-				"could not locate Mochi workspace to build `mochi_runtime`; pass `--runtime-so <path/to/libmochi_runtime.so>`"
-			);
+			exit_panic!("could not locate Mochi workspace to build `mochi_runtime`; pass `--runtime-so <path/to/libmochi_runtime.so>`");
 		};
 
-		fs::create_dir_all(&template_root)
-			.unwrap_or_else(|e| exit_panic!("could not create template dir `{}`: {e}", template_root.display()));
+		fs::create_dir_all(&template_root).unwrap_or_else(|e| exit_panic!("could not create template dir `{}`: {e}", template_root.display()));
 
 		eprintln!(
 			"{:>12} libmochi_runtime.so ({}, API {}) via cargo-ndk",
@@ -284,14 +281,7 @@ impl ExportInfo {
 			.env("ANDROID_SDK_ROOT", &sdk.home)
 			.env("ANDROID_NDK_HOME", &sdk.ndk_home)
 			.env("ANDROID_JAR", &sdk.platform_jar)
-			.args([
-				"ndk",
-				"-t",
-				&self.abi,
-				"-P",
-				&self.api_level.to_string(),
-				"-o",
-			])
+			.args(["ndk", "-t", &self.abi, "-P", &self.api_level.to_string(), "-o"])
 			.arg(&template_root)
 			.args(["build", "-p", "mochi_runtime", "--lib", "--release"]);
 
@@ -321,20 +311,16 @@ fn build_android_mpak(project_dir: &Path, target_dir: &Path, scene_rel: &str) ->
 	let mut mpak = MPakWriter::default();
 	let mut script_libs = Vec::new();
 
-	let config_bytes = fs::read(project_dir.join("mochi.ron"))
-		.unwrap_or_else(|e| exit_panic!("could not read mochi.ron: {e}"));
+	let config_bytes = fs::read(project_dir.join("mochi.ron")).unwrap_or_else(|e| exit_panic!("could not read mochi.ron: {e}"));
 	mpak.push("mochi.ron".to_string(), config_bytes);
 
 	let scene_path = target_dir.join(scene_rel);
-	let scene_bytes = fs::read(&scene_path)
-		.unwrap_or_else(|e| exit_panic!("could not read compiled scene `{}`: {e}", scene_path.display()));
-	let reader = MSceneReader::load(&scene_bytes)
-		.unwrap_or_else(|e| exit_panic!("invalid compiled scene `{}`: {e}", scene_path.display()));
+	let scene_bytes = fs::read(&scene_path).unwrap_or_else(|e| exit_panic!("could not read compiled scene `{}`: {e}", scene_path.display()));
+	let reader = MSceneReader::load(&scene_bytes).unwrap_or_else(|e| exit_panic!("invalid compiled scene `{}`: {e}", scene_path.display()));
 
 	for asset_rel in &reader.data().assets {
 		let full = target_dir.join(asset_rel);
-		let bytes = fs::read(&full)
-			.unwrap_or_else(|e| exit_panic!("could not read compiled asset `{}`: {e}", full.display()));
+		let bytes = fs::read(&full).unwrap_or_else(|e| exit_panic!("could not read compiled asset `{}`: {e}", full.display()));
 		mpak.push_huge(asset_rel.replace('\\', "/"), bytes);
 	}
 
@@ -342,8 +328,7 @@ fn build_android_mpak(project_dir: &Path, target_dir: &Path, scene_rel: &str) ->
 		let compiled_rel = Path::new(script_rel).with_extension("so");
 		let full = target_dir.join(&compiled_rel);
 		if full.is_file() {
-			let bytes = fs::read(&full)
-				.unwrap_or_else(|e| exit_panic!("could not read compiled Android script `{}`: {e}", full.display()));
+			let bytes = fs::read(&full).unwrap_or_else(|e| exit_panic!("could not read compiled Android script `{}`: {e}", full.display()));
 			mpak.push(compiled_rel.to_string_lossy().replace('\\', "/"), bytes);
 			let lib_name = mochi::script::ScriptSystem::android_script_lib_name(script_rel);
 			script_libs.push((lib_name, full));
@@ -622,9 +607,7 @@ fn latest_android_platform(platforms_dir: &Path) -> Option<(u32, PathBuf)> {
 
 
 fn run_checked(cmd: &mut Command, label: &str) {
-	let status = cmd
-		.status()
-		.unwrap_or_else(|e| exit_panic!("failed to execute {label}: {e}"));
+	let status = cmd.status().unwrap_or_else(|e| exit_panic!("failed to execute {label}: {e}"));
 	if !status.success() {
 		exit_panic!("{label} exited with status {status}");
 	}

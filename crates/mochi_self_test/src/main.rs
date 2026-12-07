@@ -50,25 +50,23 @@ fn self_test() -> Result<(), ()> {
 
 	run_step(5, "Android (arm64-v8a: mochi_studio, mochi_runtime)", check_android)?;
 
-	run_step(6, "Windows (x86_64-pc-windows-msvc: mochi_cli, mochi_studio, mochi_runtime)", check_windows)?;
+	run_step(
+		6,
+		"Windows (x86_64-pc-windows-msvc: mochi_cli, mochi_studio, mochi_runtime)",
+		check_windows,
+	)?;
 
 	run_step(7, "Cargo Deny (licenses & bans)", || {
 		cargo_cmd(&["deny", "check", "--hide-inclusion-graph"], &[])
 	})?;
 
-	run_step(8, "Cargo Audit (security advisories)", || {
-		cargo_cmd(&["audit"], &[])
-	})?;
+	run_step(8, "Cargo Audit (security advisories)", || cargo_cmd(&["audit"], &[]))?;
 
 	run_step(9, "Shader-SPIR-V Sync (res/shaders/)", check_shaders)?;
 
 
 	let elapsed = total_start.elapsed().as_secs_f64();
-	println!(
-		"\n{:>12} all {TOTAL_STEPS} stages in {:.2}s!",
-		"Passed".green().bold(),
-		elapsed
-	);
+	println!("\n{:>12} all {TOTAL_STEPS} stages in {:.2}s!", "Passed".green().bold(), elapsed);
 
 	Ok(())
 }
@@ -78,21 +76,11 @@ fn run_step(idx: usize, label: &str, f: impl FnOnce() -> Result<(), ()>) -> Resu
 	let start = Instant::now();
 	match f() {
 		Ok(()) => {
-			println!(
-				"{:>12} {} ({:.2}s)",
-				"OK".green().bold(),
-				label,
-				start.elapsed().as_secs_f64()
-			);
+			println!("{:>12} {} ({:.2}s)", "OK".green().bold(), label, start.elapsed().as_secs_f64());
 			Ok(())
 		}
 		Err(()) => {
-			eprintln!(
-				"{:>12} {} ({:.2}s)",
-				"FAILED".red().bold(),
-				label,
-				start.elapsed().as_secs_f64()
-			);
+			eprintln!("{:>12} {} ({:.2}s)", "FAILED".red().bold(), label, start.elapsed().as_secs_f64());
 			Err(())
 		}
 	}
@@ -120,11 +108,17 @@ fn cargo_cmd(args: &[&str], envs: &[(&str, String)]) -> Result<(), ()> {
 
 fn check_android() -> Result<(), ()> {
 	if !has_rustup_target("aarch64-linux-android") {
-		println!("{:>12} rustup target `aarch64-linux-android` not installed", "Skipped".yellow().bold());
+		println!(
+			"{:>12} rustup target `aarch64-linux-android` not installed",
+			"Skipped".yellow().bold()
+		);
 		return Ok(());
 	}
 
-	let has_ndk_subcmd = Command::new("cargo-ndk").arg("--version").output().is_ok_and(|o| o.status.success());
+	let has_ndk_subcmd = Command::new("cargo-ndk")
+		.arg("--version")
+		.output()
+		.is_ok_and(|o| o.status.success());
 	if !has_ndk_subcmd {
 		println!("{:>12} `cargo-ndk` not found in PATH", "Skipped".yellow().bold());
 		return Ok(());
@@ -146,14 +140,29 @@ fn check_android() -> Result<(), ()> {
 	];
 
 	cargo_cmd(
-		&["ndk", "-t", "arm64-v8a", "-P", "29", "check", "-p", "mochi_studio", "-p", "mochi_runtime", "--lib"],
+		&[
+			"ndk",
+			"-t",
+			"arm64-v8a",
+			"-P",
+			"29",
+			"check",
+			"-p",
+			"mochi_studio",
+			"-p",
+			"mochi_runtime",
+			"--lib",
+		],
 		&envs,
 	)
 }
 
 fn check_windows() -> Result<(), ()> {
 	if !has_rustup_target("x86_64-pc-windows-msvc") {
-		println!("{:>12} rustup target `x86_64-pc-windows-msvc` not installed", "Skipped".yellow().bold());
+		println!(
+			"{:>12} rustup target `x86_64-pc-windows-msvc` not installed",
+			"Skipped".yellow().bold()
+		);
 		return Ok(());
 	}
 
@@ -325,10 +334,7 @@ fn check_shaders() -> Result<(), ()> {
 	}
 
 	// If glslc is installed, verify every GLSL source compiles cleanly.
-	let has_glslc = Command::new("glslc")
-		.arg("--version")
-		.output()
-		.is_ok_and(|o| o.status.success());
+	let has_glslc = Command::new("glslc").arg("--version").output().is_ok_and(|o| o.status.success());
 
 	if has_glslc {
 		let tmp_out = env::temp_dir().join(format!("mochi_self_test_shader_{}.spv", std::process::id()));

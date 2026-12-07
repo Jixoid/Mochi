@@ -137,10 +137,7 @@ pub(super) fn push_rgba_texture(
 	match compression {
 		TextureCompression::Bc7 => {
 			let format = if srgb { TextureFormat::Bc7Srgb } else { TextureFormat::Bc7Unorm };
-			let compressed: Vec<Vec<u8>> = rgba_mips
-				.iter()
-				.map(|(w, h, data)| compress_rgba_bc7(*w, *h, data))
-				.collect();
+			let compressed: Vec<Vec<u8>> = rgba_mips.iter().map(|(w, h, data)| compress_rgba_bc7(*w, *h, data)).collect();
 			let refs: Vec<&[u8]> = compressed.iter().map(Vec::as_slice).collect();
 			return writer.add_texture(name, width, height, format, &refs);
 		}
@@ -163,7 +160,11 @@ pub(super) fn push_rgba_texture(
 	#[cfg(not(feature = "compress"))]
 	let _ = compression;
 
-	let format = if srgb { TextureFormat::Rgba8Srgb } else { TextureFormat::Rgba8Unorm };
+	let format = if srgb {
+		TextureFormat::Rgba8Srgb
+	} else {
+		TextureFormat::Rgba8Unorm
+	};
 	let refs: Vec<&[u8]> = rgba_mips.iter().map(|(_, _, b)| b.as_slice()).collect();
 	writer.add_texture(name, width, height, format, &refs)
 }
@@ -207,15 +208,8 @@ pub(super) fn compress_rgba_astc4x4(width: u32, height: u32, rgba: &[u8], srgb: 
 	} else {
 		ctt_astcenc::Profile::Ldr
 	};
-	let config = ctt_astcenc::config_init(
-		profile,
-		4,
-		4,
-		1,
-		ctt_astcenc::Preset::Fast,
-		ctt_astcenc::Flags::USE_DECODE_UNORM8,
-	)
-	.expect("astcenc config_init failed");
+	let config = ctt_astcenc::config_init(profile, 4, 4, 1, ctt_astcenc::Preset::Fast, ctt_astcenc::Flags::USE_DECODE_UNORM8)
+		.expect("astcenc config_init failed");
 	let mut ctx = ctt_astcenc::Context::new(&config).expect("astcenc context creation failed");
 
 	let mut slice_ptr = rgba.as_ptr() as *mut std::ffi::c_void;
@@ -231,7 +225,8 @@ pub(super) fn compress_rgba_astc4x4(width: u32, height: u32, rgba: &[u8], srgb: 
 	let blocks_y = height.div_ceil(4) as usize;
 	let mut out = vec![0u8; blocks_x * blocks_y * 16];
 
-	ctx.compress(&mut img, ctt_astcenc::Swizzle::default(), &mut out)
+	ctx
+		.compress(&mut img, ctt_astcenc::Swizzle::default(), &mut out)
 		.expect("astcenc compress failed");
 	out
 }

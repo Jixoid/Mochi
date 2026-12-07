@@ -30,10 +30,7 @@ fn pak_source_layered_overlays_override_in_order_and_preserve_base_entries() {
 		("scenes/main.mscene", b"base-scene"),
 		("models/cube.masset", b"base-cube"),
 	]);
-	let patch1 = make_pak(&[
-		("scenes/main.mscene", b"patch1-scene"),
-		("models/dlc.masset", b"patch1-dlc"),
-	]);
+	let patch1 = make_pak(&[("scenes/main.mscene", b"patch1-scene"), ("models/dlc.masset", b"patch1-dlc")]);
 	let patch2 = make_pak(&[("scenes/main.mscene", b"patch2-scene")]);
 
 	let src = PakSource::from_bytes_layered(vec![base, patch1, patch2]).expect("layered pak must load");
@@ -48,10 +45,7 @@ fn pak_source_layered_overlays_override_in_order_and_preserve_base_entries() {
 	assert_eq!(src.read("models/dlc.masset").unwrap(), b"patch1-dlc");
 	assert_eq!(src.read("scenes/main.mscene").unwrap(), b"patch2-scene");
 
-	assert!(matches!(
-		src.read("models/does_not_exist.masset"),
-		Err(AssetError::NotFound(_))
-	));
+	assert!(matches!(src.read("models/does_not_exist.masset"), Err(AssetError::NotFound(_))));
 }
 
 #[test]

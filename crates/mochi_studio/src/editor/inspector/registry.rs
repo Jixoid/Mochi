@@ -88,7 +88,8 @@ impl InspectorRegistry {
 		if selected.is_empty() {
 			return Vec::new();
 		}
-		self.inspectors
+		self
+			.inspectors
 			.iter()
 			.filter(|insp| selected.iter().all(|e| e.components.iter().any(|c| insp.matches(c))))
 			.map(|insp| insp.label())

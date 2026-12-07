@@ -70,7 +70,7 @@ impl From<MSceneError> for AssetError {
 pub trait AssetSource: Send + Sync {
 	fn read(&self, path: &str) -> Result<Vec<u8>, AssetError>;
 	fn exists(&self, path: &str) -> bool;
-	
+
 	fn root_dir(&self) -> Option<&Path> {
 		None
 	}

@@ -1,0 +1,13 @@
+[package]
+name = "mochi_phi_jolt"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+mochi_phi = { path = "../mochi_phi" }
+mochi_math = { path = "../mochi_math" }
+oxijolt = "1.6"
+
+[dev-dependencies]
+mochi_phi_baryon = { path = "../mochi_phi_baryon" }

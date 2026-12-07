@@ -276,8 +276,8 @@ pub(crate) fn create_logical_device(
 
 	let dynamic_rendering_khr = (caps.has_dynamic_rendering_khr && !caps.has_dynamic_rendering_core)
 		.then(|| ash::khr::dynamic_rendering::Device::new(instance, &device));
-	let synchronization2_khr = (caps.has_synchronization2_khr && !caps.has_synchronization2_core)
-		.then(|| ash::khr::synchronization2::Device::new(instance, &device));
+	let synchronization2_khr =
+		(caps.has_synchronization2_khr && !caps.has_synchronization2_core).then(|| ash::khr::synchronization2::Device::new(instance, &device));
 	let buffer_device_address_khr = (caps.has_buffer_device_address_khr && !caps.has_buffer_device_address_core)
 		.then(|| ash::khr::buffer_device_address::Device::new(instance, &device));
 	let debug_utils_device = has_debug_utils.then(|| ash::ext::debug_utils::Device::new(instance, &device));

@@ -36,10 +36,7 @@ pub struct ConsoleBuffer {
 
 impl ConsoleBuffer {
 	pub fn push(&mut self, level: &str, msg: &str) {
-		let module_tag = msg
-			.split_whitespace()
-			.find(|tok| tok.starts_with('@'))
-			.map(|s| s.to_string());
+		let module_tag = msg.split_whitespace().find(|tok| tok.starts_with('@')).map(|s| s.to_string());
 
 		if let Some(last) = self.entries.last_mut()
 			&& last.level == level
@@ -58,7 +55,8 @@ impl ConsoleBuffer {
 
 	pub fn filtered(&self) -> Vec<&ConsoleEntry> {
 		let needle = self.search_query.trim().to_lowercase();
-		self.entries
+		self
+			.entries
 			.iter()
 			.filter(|e| {
 				if let Some(ref lvl) = self.level_filter

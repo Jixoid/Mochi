@@ -1,0 +1,14 @@
+[package]
+name = "mochi_phi_physx"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+mochi_math = { path = "../mochi_math" }
+mochi_phi = { path = "../mochi_phi" }
+physx-sys = "0.11.5"
+
+[dev-dependencies]
+mochi_phi_baryon = { path = "../mochi_phi_baryon" }
+mochi_phi_jolt = { path = "../mochi_phi_jolt" }

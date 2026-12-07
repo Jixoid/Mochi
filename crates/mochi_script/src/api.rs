@@ -18,8 +18,7 @@ use mochi_input::Input;
 use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
 use mochi_scene::{
 	AnimationPlayerComponent, CameraComponent, Children, ColliderComponent, MeshRendererComponent, NameComponent, Parent,
-	PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent, SpotLightComponent, TagComponent,
-	TransformComponent,
+	PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent, SpotLightComponent, TagComponent, TransformComponent,
 };
 use mochi_rhi::MsaaSamples;
 use mochi_rendering::AntiAliasingMode;
@@ -1091,13 +1090,7 @@ pub extern "C" fn mochi_sweep_capsule(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn mochi_overlap_sphere(
-	center: *const CVec3,
-	radius: f32,
-	mask: u32,
-	out_entities: *mut u64,
-	max_count: usize,
-) -> usize {
+pub extern "C" fn mochi_overlap_sphere(center: *const CVec3, radius: f32, mask: u32, out_entities: *mut u64, max_count: usize) -> usize {
 	if center.is_null() || out_entities.is_null() || max_count == 0 {
 		return 0;
 	}
@@ -1253,23 +1246,18 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			return 0;
 		}
 
-		let mut tf = world
-			.get::<&TransformComponent>(src_entity)
-			.map(|t| *t)
-			.unwrap_or_default();
+		let mut tf = world.get::<&TransformComponent>(src_entity).map(|t| *t).unwrap_or_default();
 		if !in_pos.is_null() {
 			let p = unsafe { *in_pos };
 			tf.translation = mochi_math::Vec3::new(p.x, p.y, p.z);
 		}
 
-		let mesh_comp = world.get::<&MeshRendererComponent>(src_entity).ok().map(|m| {
-			MeshRendererComponent {
-				mesh: std::sync::Arc::clone(&m.mesh),
-				material: std::sync::Arc::clone(&m.material),
-				cast_shadows: m.cast_shadows,
-				receive_shadows: m.receive_shadows,
-				is_visible: true,
-			}
+		let mesh_comp = world.get::<&MeshRendererComponent>(src_entity).ok().map(|m| MeshRendererComponent {
+			mesh: std::sync::Arc::clone(&m.mesh),
+			material: std::sync::Arc::clone(&m.material),
+			cast_shadows: m.cast_shadows,
+			receive_shadows: m.receive_shadows,
+			is_visible: true,
 		});
 		let point_light = world.get::<&PointLightComponent>(src_entity).ok().map(|p| *p);
 		let spot_light = world.get::<&SpotLightComponent>(src_entity).ok().map(|s| *s);
@@ -1451,10 +1439,7 @@ pub extern "C" fn mochi_look_at_xz(entity_id: u64, target: *const CVec3) {
 			let dz = tgt.z - tf.translation.z;
 			if dx * dx + dz * dz > 1e-4 {
 				let yaw = dx.atan2(dz);
-				let q = mochi_math::Quat::from_axis_angle(
-					mochi_math::Vec3::new(0.0, 1.0, 0.0),
-					mochi_math::Rad::new(yaw),
-				);
+				let q = mochi_math::Quat::from_axis_angle(mochi_math::Vec3::new(0.0, 1.0, 0.0), mochi_math::Rad::new(yaw));
 				tf.rotation = q;
 				new_rot = Some(q);
 			}
@@ -1503,10 +1488,7 @@ pub extern "C" fn mochi_has_tag(entity_id: u64, tag_ptr: *const u8, tag_len: usi
 			return false;
 		};
 		let world = unsafe { &*ctx.world.as_ptr() };
-		world
-			.get::<&TagComponent>(entity)
-			.map(|t| t.0 == target)
-			.unwrap_or(false)
+		world.get::<&TagComponent>(entity).map(|t| t.0 == target).unwrap_or(false)
 	})
 }
 
@@ -1575,11 +1557,7 @@ pub extern "C" fn mochi_has_f32(entity_id: u64, key_ptr: *const u8, key_len: usi
 			return false;
 		};
 		let world = unsafe { &*ctx.world.as_ptr() };
-		world
-			.get::<&ScriptVarsComponent>(entity)
-			.ok()
-			.and_then(|v| v.get(&key))
-			.is_some()
+		world.get::<&ScriptVarsComponent>(entity).ok().and_then(|v| v.get(&key)).is_some()
 	})
 }
 
@@ -1665,17 +1643,7 @@ pub extern "C" fn mochi_hud_rect_outline(x: f32, y: f32, w: f32, h: f32, thickne
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn mochi_hud_text(
-	x: f32,
-	y: f32,
-	scale: f32,
-	r: f32,
-	g: f32,
-	b: f32,
-	a: f32,
-	text_ptr: *const u8,
-	text_len: usize,
-) {
+pub extern "C" fn mochi_hud_text(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text_ptr: *const u8, text_len: usize) {
 	let Some(text) = decode_c_str(text_ptr, text_len) else {
 		return;
 	};
@@ -1685,17 +1653,7 @@ pub extern "C" fn mochi_hud_text(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn mochi_hud_text_shadow(
-	x: f32,
-	y: f32,
-	scale: f32,
-	r: f32,
-	g: f32,
-	b: f32,
-	a: f32,
-	text_ptr: *const u8,
-	text_len: usize,
-) {
+pub extern "C" fn mochi_hud_text_shadow(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text_ptr: *const u8, text_len: usize) {
 	let Some(text) = decode_c_str(text_ptr, text_len) else {
 		return;
 	};

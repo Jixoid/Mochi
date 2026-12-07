@@ -87,8 +87,7 @@ impl MaterialEditorState {
 	}
 
 	pub fn to_ron_string(&self) -> Result<String, String> {
-		ron::ser::to_string_pretty(&self.asset, ron::ser::PrettyConfig::default())
-			.map_err(|e| format!("RON serileştirme hatası: {e}"))
+		ron::ser::to_string_pretty(&self.asset, ron::ser::PrettyConfig::default()).map_err(|e| format!("RON serileştirme hatası: {e}"))
 	}
 
 	pub fn save(&mut self) -> Result<(), String> {
@@ -128,7 +127,10 @@ where
 		(name, mat)
 	};
 
-	tree.insert_child(root, Text::builder().text(format!("Materyal Editörü — {title}")).font_size(15.0).build());
+	tree.insert_child(
+		root,
+		Text::builder().text(format!("Materyal Editörü — {title}")).font_size(15.0).build(),
+	);
 
 	// Base Color (RGBA)
 	let st_base = Arc::clone(&state);

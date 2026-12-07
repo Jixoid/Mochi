@@ -562,7 +562,8 @@ impl EditorState {
 	}
 
 	pub fn record_undo_merged(&mut self, merge_key: impl Into<String>, label: impl Into<String>) {
-		self.history
+		self
+			.history
 			.push_merged_snapshot(&self.scene, self.selected_index, merge_key, label);
 	}
 
@@ -624,21 +625,20 @@ impl EditorState {
 			std::mem::swap(&mut next.history, &mut self.history);
 		}
 		self.vp_ctrl.set_selection(self.selected_index);
-		self.vp_ctrl.update_camera(
-			self.camera.yaw_deg,
-			self.camera.pitch_deg,
-			self.camera.distance,
-			self.camera.target,
-		);
+		self
+			.vp_ctrl
+			.update_camera(self.camera.yaw_deg, self.camera.pitch_deg, self.camera.distance, self.camera.target);
 		self.reload_viewport_scene();
 		true
 	}
 
 	pub fn open_or_focus_scene(&mut self, scene_path: std::path::PathBuf) -> Result<String, String> {
 		let canon_target = std::fs::canonicalize(&scene_path).unwrap_or_else(|_| scene_path.clone());
-		if let Some(existing_idx) = self.open_scenes.iter().position(|t| {
-			std::fs::canonicalize(&t.entry.scene_path).unwrap_or_else(|_| t.entry.scene_path.clone()) == canon_target
-		}) {
+		if let Some(existing_idx) = self
+			.open_scenes
+			.iter()
+			.position(|t| std::fs::canonicalize(&t.entry.scene_path).unwrap_or_else(|_| t.entry.scene_path.clone()) == canon_target)
+		{
 			let title = self.open_scenes[existing_idx].entry.title.clone();
 			self.switch_to_scene_tab(existing_idx);
 			return Ok(format!("Sahne sekmesine geçildi: {title}"));
@@ -647,11 +647,7 @@ impl EditorState {
 		let raw_txt = std::fs::read_to_string(&scene_path).map_err(|e| format!("Sahne okunamadı: {e}"))?;
 		let parsed: RawScene = ron::from_str(&raw_txt).map_err(|e| format!("Geçersiz .mscene.ron: {e}"))?;
 		let title = if parsed.name.trim().is_empty() {
-			scene_path
-				.file_stem()
-				.and_then(|s| s.to_str())
-				.unwrap_or("Sahne")
-				.to_string()
+			scene_path.file_stem().and_then(|s| s.to_str()).unwrap_or("Sahne").to_string()
 		} else {
 			parsed.name.clone()
 		};

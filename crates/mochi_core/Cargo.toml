@@ -8,6 +8,9 @@ license.workspace = true
 default = []
 rhi_vulkan = ["dep:mochi_rhi_vk"]
 phi_baryon = ["dep:mochi_phi_baryon"]
+phi_jolt   = ["dep:mochi_phi_jolt"]
+phi_physx  = ["dep:mochi_phi_physx"]
+phi_dummy  = ["dep:mochi_phi_dummy"]
 ahi_cpal   = ["dep:mochi_ahi_cpal"]
 
 [dependencies]
@@ -29,6 +32,9 @@ mochi_ahi = { path = "../mochi_ahi" }
 mochi_ahi_cpal = { path = "../mochi_ahi_cpal", optional = true }
 mochi_phi = { path = "../mochi_phi" }
 mochi_phi_baryon = { path = "../mochi_phi_baryon", optional = true }
+mochi_phi_jolt = { path = "../mochi_phi_jolt", optional = true }
+mochi_phi_physx = { path = "../mochi_phi_physx", optional = true }
+mochi_phi_dummy = { path = "../mochi_phi_dummy", optional = true }
 mochi_except = { path = "../mochi_except" }
 
 [target.'cfg(target_os = "android")'.dependencies]

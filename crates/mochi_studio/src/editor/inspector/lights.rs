@@ -226,8 +226,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 				cast_shadows,
 			} => Some((color, intensity, radius, inner_cone_angle_deg, outer_cone_angle_deg, cast_shadows)),
 			_ => None,
-		})
-	{
+		}) {
 		let sec = insert_section(tree, parent, "Spot Light", true);
 
 		insert_vec3_field(
@@ -254,7 +253,15 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 					} = c
 					{
 						*color = val;
-						vp.update_spot_light(idx, *color, *intensity, *radius, *inner_cone_angle_deg, *outer_cone_angle_deg, *cast_shadows);
+						vp.update_spot_light(
+							idx,
+							*color,
+							*intensity,
+							*radius,
+							*inner_cone_angle_deg,
+							*outer_cone_angle_deg,
+							*cast_shadows,
+						);
 					}
 				}
 			},
@@ -283,7 +290,15 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 					} = c
 					{
 						*intensity = val.max(0.0);
-						vp.update_spot_light(idx, *color, *intensity, *radius, *inner_cone_angle_deg, *outer_cone_angle_deg, *cast_shadows);
+						vp.update_spot_light(
+							idx,
+							*color,
+							*intensity,
+							*radius,
+							*inner_cone_angle_deg,
+							*outer_cone_angle_deg,
+							*cast_shadows,
+						);
 					}
 				}
 			},
@@ -312,7 +327,15 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 					} = c
 					{
 						*radius = val.max(0.1);
-						vp.update_spot_light(idx, *color, *intensity, *radius, *inner_cone_angle_deg, *outer_cone_angle_deg, *cast_shadows);
+						vp.update_spot_light(
+							idx,
+							*color,
+							*intensity,
+							*radius,
+							*inner_cone_angle_deg,
+							*outer_cone_angle_deg,
+							*cast_shadows,
+						);
 					}
 				}
 			},
@@ -344,7 +367,15 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 						if *outer_cone_angle_deg < *inner_cone_angle_deg {
 							*outer_cone_angle_deg = *inner_cone_angle_deg;
 						}
-						vp.update_spot_light(idx, *color, *intensity, *radius, *inner_cone_angle_deg, *outer_cone_angle_deg, *cast_shadows);
+						vp.update_spot_light(
+							idx,
+							*color,
+							*intensity,
+							*radius,
+							*inner_cone_angle_deg,
+							*outer_cone_angle_deg,
+							*cast_shadows,
+						);
 					}
 				}
 			},
@@ -373,7 +404,15 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 					} = c
 					{
 						*outer_cone_angle_deg = val.clamp(*inner_cone_angle_deg, 89.0);
-						vp.update_spot_light(idx, *color, *intensity, *radius, *inner_cone_angle_deg, *outer_cone_angle_deg, *cast_shadows);
+						vp.update_spot_light(
+							idx,
+							*color,
+							*intensity,
+							*radius,
+							*inner_cone_angle_deg,
+							*outer_cone_angle_deg,
+							*cast_shadows,
+						);
 					}
 				}
 			},
@@ -398,7 +437,15 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 					} = c
 					{
 						*cast_shadows = checked;
-						vp.update_spot_light(idx, *color, *intensity, *radius, *inner_cone_angle_deg, *outer_cone_angle_deg, *cast_shadows);
+						vp.update_spot_light(
+							idx,
+							*color,
+							*intensity,
+							*radius,
+							*inner_cone_angle_deg,
+							*outer_cone_angle_deg,
+							*cast_shadows,
+						);
 					}
 				}
 			},

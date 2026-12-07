@@ -71,12 +71,7 @@ fn kind_filter(kind: AssetKind) -> (&'static str, &'static [&'static str]) {
 	}
 }
 
-pub fn insert_file_drop_field<F>(
-	tree: &mut UiTree,
-	parent: ObjectID,
-	cfg: FileDropFieldConfig<'_>,
-	on_changed: F,
-) -> ObjectID
+pub fn insert_file_drop_field<F>(tree: &mut UiTree, parent: ObjectID, cfg: FileDropFieldConfig<'_>, on_changed: F) -> ObjectID
 where
 	F: Fn(String) + Send + Sync + 'static,
 {

@@ -12,7 +12,6 @@ use super::*;
 
 
 impl RenderingSystem {
-
 	#[allow(clippy::too_many_arguments)]
 	pub fn render_to_target(
 		&mut self,
@@ -116,9 +115,13 @@ impl RenderingSystem {
 
 		let camera_frustum = crate::queue::Frustum::from_view_proj(&curr_vp);
 
-		self
-			.shadow_queue
-			.extract_from_scene(scene, PassKind::ShadowCaster, cam_transform.translation, None, &mut self.material_storage);
+		self.shadow_queue.extract_from_scene(
+			scene,
+			PassKind::ShadowCaster,
+			cam_transform.translation,
+			None,
+			&mut self.material_storage,
+		);
 		self.render_queue.extract_from_scene(
 			scene,
 			PassKind::ForwardLit,

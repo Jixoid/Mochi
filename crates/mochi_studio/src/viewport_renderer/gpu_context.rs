@@ -45,13 +45,7 @@ impl MochiGpuContext {
 			.into();
 		device.init_descriptor_heap(alloc.as_ref());
 
-		let gpu = mochi::rhi::GpuContext::from_parts(
-			device.clone(),
-			alloc.clone(),
-			pipemng.clone(),
-			cmdmng.clone(),
-			uploader.clone(),
-		);
+		let gpu = mochi::rhi::GpuContext::from_parts(device.clone(), alloc.clone(), pipemng.clone(), cmdmng.clone(), uploader.clone());
 		let mut rendering = RenderingSystem::new(gpu)?;
 		rendering.init_pipeline(MochiFormat::V4Norm8U, MochiFormat::Depth32f, MsaaSamples::Off);
 

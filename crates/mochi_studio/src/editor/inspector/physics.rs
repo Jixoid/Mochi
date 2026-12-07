@@ -21,13 +21,7 @@ use super::fields::{
 };
 
 
-pub fn build_physics_sections(
-	tree: &mut UiTree,
-	parent: ObjectID,
-	entity: &RawEntity,
-	state: &Arc<Mutex<EditorState>>,
-	tasks: &TaskQueue,
-) {
+pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEntity, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	if let Some((body_type, mass, linear_damping, angular_damping, gravity_scale, use_ccd)) =
 		entity.components.iter().find_map(|c| match *c {
 			RawComponent::RigidBody {
@@ -39,8 +33,7 @@ pub fn build_physics_sections(
 				use_ccd,
 			} => Some((body_type, mass, linear_damping, angular_damping, gravity_scale, use_ccd)),
 			_ => None,
-		})
-	{
+		}) {
 		let sec = insert_section(tree, parent, "RigidBody (Fizik)", true);
 
 		let body_types = ["Dynamic", "Static", "Kinematic"];
@@ -202,10 +195,7 @@ pub fn build_physics_sections(
 			|e, _idx, _vp, label| {
 				let next = match label.to_lowercase().as_str() {
 					"sphere" => ColliderShape::Sphere { radius: 0.5 },
-					"capsule" => ColliderShape::Capsule {
-						radius: 0.5,
-						height: 1.0,
-					},
+					"capsule" => ColliderShape::Capsule { radius: 0.5, height: 1.0 },
 					_ => ColliderShape::Box {
 						half_extents: [0.5, 0.5, 0.5],
 					},
@@ -385,8 +375,7 @@ pub fn build_physics_sections(
 				*damping,
 			)),
 			_ => None,
-		})
-	{
+		}) {
 		let sec = insert_section(tree, parent, "Spring Joint", true);
 
 		insert_edit_field(
@@ -535,8 +524,15 @@ pub fn build_physics_sections(
 		);
 
 		insert_remove_component_button(tree, sec, "Spring Joint", false, Arc::clone(state), tasks.clone(), |e| {
-			e.components
-				.retain(|c| !matches!(c, RawComponent::Joint { kind: JointKind::Spring { .. }, .. }));
+			e.components.retain(|c| {
+				!matches!(
+					c,
+					RawComponent::Joint {
+						kind: JointKind::Spring { .. },
+						..
+					}
+				)
+			});
 		});
 	}
 }

@@ -56,7 +56,12 @@ impl RenderQueue {
 
 		for (_entity, (transform, global_tf, renderer, skeleton)) in scene
 			.world()
-			.query::<(&TransformComponent, Option<&GlobalTransformComponent>, &MeshRendererComponent, Option<&SkeletonComponent>)>()
+			.query::<(
+				&TransformComponent,
+				Option<&GlobalTransformComponent>,
+				&MeshRendererComponent,
+				Option<&SkeletonComponent>,
+			)>()
 			.iter()
 		{
 			if !renderer.is_visible {

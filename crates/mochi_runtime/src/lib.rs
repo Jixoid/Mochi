@@ -29,10 +29,7 @@ fn promote_runtime_symbols_global() {
 #[cfg(target_os = "android")]
 fn has_khronos_validation_layer() -> bool {
 	unsafe {
-		let handle = libc::dlopen(
-			c"libVkLayer_khronos_validation.so".as_ptr(),
-			libc::RTLD_LAZY | libc::RTLD_LOCAL,
-		);
+		let handle = libc::dlopen(c"libVkLayer_khronos_validation.so".as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL);
 		if !handle.is_null() {
 			libc::dlclose(handle);
 			true

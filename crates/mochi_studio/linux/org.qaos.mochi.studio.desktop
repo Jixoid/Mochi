@@ -2,7 +2,7 @@
 Type=Application
 Name=Mochi Studio
 Comment=Mochi Engine Studio
-Exec=mochi_studio %F
+Exec=mochi-studio %F
 Icon=org.qaos.mochi.studio
 Terminal=false
 Categories=Development;Graphics;3DGraphics;

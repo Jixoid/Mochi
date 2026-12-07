@@ -181,9 +181,7 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 			ctx.scene = Scene::new();
 			ctx.entity_map.clear();
 
-			let root = project_root
-				.or_else(|| scene_dir.clone())
-				.unwrap_or_else(|| PathBuf::from("."));
+			let root = project_root.or_else(|| scene_dir.clone()).unwrap_or_else(|| PathBuf::from("."));
 			let base = scene_dir.unwrap_or_else(|| root.clone());
 			let target_dir = root.join("target");
 
@@ -405,11 +403,7 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 
 		if should_step_physics && let Some(phys) = pie_physics.as_mut() {
 			phys.step(step_dt);
-			for (_entity, (transform, rb)) in ctx
-				.scene
-				.world_mut()
-				.query_mut::<(&mut TransformComponent, &RigidBodyComponent)>()
-			{
+			for (_entity, (transform, rb)) in ctx.scene.world_mut().query_mut::<(&mut TransformComponent, &RigidBodyComponent)>() {
 				if rb.handle.is_valid()
 					&& let Ok((pos, rot)) = phys.body_transform(rb.handle)
 				{

@@ -29,8 +29,7 @@ pub struct InitInfo {
 impl InitInfo {
 	pub fn doit_safe(self) -> Result<(String, PathBuf), String> {
 		if !self.path.exists() {
-			fs::create_dir_all(&self.path)
-				.map_err(|e| format!("folder could not be created (\"{}\"): {e}", self.path.display()))?;
+			fs::create_dir_all(&self.path).map_err(|e| format!("folder could not be created (\"{}\"): {e}", self.path.display()))?;
 		}
 
 		if !self.path.is_dir() {
@@ -70,14 +69,12 @@ impl InitInfo {
 		})
 		.map_err(|e| format!("cannot serialize config for '{}': {e}", self.path.display()))?;
 
-		fs::write(self.path.join("mochi.ron"), mochi_conf)
-			.map_err(|e| format!("could not write mochi config: {e}"))?;
+		fs::write(self.path.join("mochi.ron"), mochi_conf).map_err(|e| format!("could not write mochi config: {e}"))?;
 
 
 		// Scenes
 		let scenes_dir = self.path.join("scenes");
-		fs::create_dir_all(&scenes_dir)
-			.map_err(|e| format!("the 'scenes/' directory could not be created: {e}"))?;
+		fs::create_dir_all(&scenes_dir).map_err(|e| format!("the 'scenes/' directory could not be created: {e}"))?;
 
 		let main_scene = ron::ser::to_string_pretty(
 			&RawScene {
@@ -131,8 +128,7 @@ impl InitInfo {
 
 		// Create scripts/ directory with main.qw
 		let scripts_dir = self.path.join("scripts");
-		fs::create_dir_all(&scripts_dir)
-			.map_err(|e| format!("the 'scripts/' directory could not be created: {e}"))?;
+		fs::create_dir_all(&scripts_dir).map_err(|e| format!("the 'scripts/' directory could not be created: {e}"))?;
 
 		let main_qw = "\
 use mochi::*;
@@ -148,8 +144,7 @@ pub fun on_update(entity: u64, dt: f32) {
 }
 ";
 
-		fs::write(scripts_dir.join("main.qw"), main_qw)
-			.map_err(|e| format!("the 'scripts/main.qw' file could not be written: {e}"))?;
+		fs::write(scripts_dir.join("main.qw"), main_qw).map_err(|e| format!("the 'scripts/main.qw' file could not be written: {e}"))?;
 
 		// Git init
 		if !self.no_git {

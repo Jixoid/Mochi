@@ -9,7 +9,7 @@
 
 
 use mochi_rhi::DeviceBuilder as RhiDeviceBuilder;
-use mochi_phi::PhiBackend    as PhiDeviceBuilder;
+use mochi_phi::PhiBackend as PhiDeviceBuilder;
 use mochi_ahi::DeviceBuilder as AhiDeviceBuilder;
 use mochi_except::{mochi_panic, mochi_warn};
 
@@ -25,7 +25,7 @@ pub fn available_rhi_backends() -> Vec<BackendInfo<dyn RhiDeviceBuilder>> {
 		#[cfg(feature = "rhi_vulkan")]
 		BackendInfo {
 			id: "vulkan",
-			builder: Box::new(mochi_rhi_vk::VkDeviceBuilder{})
+			builder: Box::new(mochi_rhi_vk::VkDeviceBuilder {}),
 		},
 	]
 }
@@ -35,7 +35,22 @@ pub fn available_phi_backends() -> Vec<BackendInfo<dyn PhiDeviceBuilder>> {
 		#[cfg(feature = "phi_baryon")]
 		BackendInfo {
 			id: "baryon",
-			builder: Box::new(mochi_phi_baryon::BaryonBackend{}),
+			builder: Box::new(mochi_phi_baryon::BaryonBackend {}),
+		},
+		#[cfg(feature = "phi_jolt")]
+		BackendInfo {
+			id: "jolt",
+			builder: Box::new(mochi_phi_jolt::JoltBackend {}),
+		},
+		#[cfg(feature = "phi_physx")]
+		BackendInfo {
+			id: "physx",
+			builder: Box::new(mochi_phi_physx::PhysXBackend {}),
+		},
+		#[cfg(feature = "phi_dummy")]
+		BackendInfo {
+			id: "dummy",
+			builder: Box::new(mochi_phi_dummy::DummyBackend {}),
 		},
 	]
 }
@@ -45,7 +60,7 @@ pub fn available_ahi_backends() -> Vec<BackendInfo<dyn AhiDeviceBuilder>> {
 		#[cfg(feature = "ahi_cpal")]
 		BackendInfo {
 			id: "cpal",
-			builder: Box::new(mochi_ahi_cpal::CpalDeviceBuilder{}),
+			builder: Box::new(mochi_ahi_cpal::CpalDeviceBuilder {}),
 		},
 	]
 }
@@ -55,9 +70,7 @@ pub fn resolve_rhi_info(requested: Option<&str>) -> Option<BackendInfo<dyn RhiDe
 	let list = available_rhi_backends();
 	if let Some(req) = requested {
 		let norm = req.trim().to_ascii_lowercase();
-		if let Some(found) = list.into_iter()
-			.find(|b| b.id == norm)
-		{
+		if let Some(found) = list.into_iter().find(|b| b.id == norm) {
 			return Some(found);
 		}
 	}
@@ -68,9 +81,7 @@ pub fn resolve_phi_info(requested: Option<&str>) -> Option<BackendInfo<dyn PhiDe
 	let list = available_phi_backends();
 	if let Some(req) = requested {
 		let norm = req.trim().to_ascii_lowercase();
-		if let Some(found) = list.into_iter()
-			.find(|b| b.id == norm)
-		{
+		if let Some(found) = list.into_iter().find(|b| b.id == norm) {
 			return Some(found);
 		}
 	}
@@ -81,9 +92,7 @@ pub fn resolve_ahi_info(requested: Option<&str>) -> Option<BackendInfo<dyn AhiDe
 	let list = available_ahi_backends();
 	if let Some(req) = requested {
 		let norm = req.trim().to_ascii_lowercase();
-		if let Some(found) = list.into_iter()
-			.find(|b| b.id == norm)
-		{
+		if let Some(found) = list.into_iter().find(|b| b.id == norm) {
 			return Some(found);
 		}
 	}
@@ -105,8 +114,8 @@ pub fn select_rhi_builder(requested: Option<&str>) -> BackendInfo<dyn RhiDeviceB
 	if let Some(requested) = requested {
 		mochi_warn!("RHI: \"{requested}\" backend is not found, falling back to default");
 	}
-	
-  available_rhi_backends().into_iter().next().unwrap()
+
+	available_rhi_backends().into_iter().next().unwrap()
 }
 
 pub fn select_phi_builder(requested: Option<&str>) -> BackendInfo<dyn PhiDeviceBuilder> {
@@ -123,7 +132,7 @@ pub fn select_phi_builder(requested: Option<&str>) -> BackendInfo<dyn PhiDeviceB
 	if let Some(requested) = requested {
 		mochi_warn!("PHI: \"{requested}\" backend is not found, falling back to default");
 	}
-	
+
 	available_phi_backends().into_iter().next().unwrap()
 }
 
@@ -141,6 +150,6 @@ pub fn select_ahi_builder(requested: Option<&str>) -> BackendInfo<dyn AhiDeviceB
 	if let Some(requested) = requested {
 		mochi_warn!("AHI: \"{requested}\" backend is not found, falling back to default");
 	}
-	
+
 	available_ahi_backends().into_iter().next().unwrap()
 }

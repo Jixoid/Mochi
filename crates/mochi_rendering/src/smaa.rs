@@ -452,13 +452,14 @@ impl SmaaManager {
 		let neighbor_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_FRAG_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA neighbor frag shader");
-		self.neighbor_pipeline = PipelineGraphicsBuilder::new(self.neighbor_layout.as_ref(), vec![neighbor_vert.as_ref(), neighbor_frag.as_ref()])
-			.polygon_mode(rhi::PolygonMode::Fill)
-			.topology(rhi::PrimitiveTopology::TriangleList)
-			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
-			.samples(rhi::MsaaSamples::Off)
-			.build(pipemng)
-			.expect("Failed to recreate SMAA neighbor pipeline");
+		self.neighbor_pipeline =
+			PipelineGraphicsBuilder::new(self.neighbor_layout.as_ref(), vec![neighbor_vert.as_ref(), neighbor_frag.as_ref()])
+				.polygon_mode(rhi::PolygonMode::Fill)
+				.topology(rhi::PrimitiveTopology::TriangleList)
+				.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
+				.samples(rhi::MsaaSamples::Off)
+				.build(pipemng)
+				.expect("Failed to recreate SMAA neighbor pipeline");
 
 		let neighbor_reproject_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_REPROJECT_FRAG_SPV, "main")
 			.build(pipemng)

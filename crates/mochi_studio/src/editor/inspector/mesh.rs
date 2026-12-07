@@ -58,9 +58,7 @@ pub fn build_mesh_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntit
 		|e, idx, vp, checked| {
 			for c in &mut e.components {
 				if let RawComponent::Mesh {
-					is_visible,
-					cast_shadows,
-					..
+					is_visible, cast_shadows, ..
 				} = c
 				{
 					*is_visible = checked;
@@ -80,9 +78,7 @@ pub fn build_mesh_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntit
 		|e, idx, vp, checked| {
 			for c in &mut e.components {
 				if let RawComponent::Mesh {
-					is_visible,
-					cast_shadows,
-					..
+					is_visible, cast_shadows, ..
 				} = c
 				{
 					*cast_shadows = checked;
