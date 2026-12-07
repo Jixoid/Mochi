@@ -1,6 +1,8 @@
 # Mochi
 
-QAOS çatısı altında Rust ile geliştirilen bir 3D oyun motoru. Mochi; Vulkan tabanlı bir render katmanını, modüler sahne ve varlık yapısını, yerleşik fizik ve ses desteğini ve Nimbus ile geliştirilen görsel editörü (**Mochi Studio**) bir araya getirir.
+Rust ile geliştirilen bir 3D oyun motoru. Mochi; Vulkan tabanlı bir render katmanını, modüler sahne ve varlık hattını, değiştirilebilir fizik ve 3D ses arka uçlarını, QW script desteğini ve Nimbus ile geliştirilen görsel editörü (**Mochi Studio**) bir araya getirir.
+
+Oynanabilir demolar: [MochiDemos](https://github.com/Jixoid/MochiDemos)
 
 Diğer diller: [en](README.md)
 
@@ -8,51 +10,73 @@ Diğer diller: [en](README.md)
 
 ## Neler Sunuyor?
 
-- **3D Görüntüleme:** Yönsel, nokta ve spot ışıklar, gölgeler ve yapılandırılabilir kenar yumuşatma seçenekleriyle Vulkan tabanlı fiziksel render.
-- **Sahne ve Varlıklar:** Varlık-bileşen (ECS) tabanlı sahne yapısı, glTF/GLB model içe aktarma ve okunabilir `.ron` proje/sahne dosyaları.
-- **Mochi Studio:** Projeleri yönetmek, sahneleri incelemek ve 3D önizleme yapmak için Nimbus ile geliştirilen görsel editör.
-- **Fizik, Ses ve Script:** Yerleşik fizik simülasyonu, platformlar arası ses çıkışı ve script desteği.
-- **Komut Satırı Araçları:** Yeni proje oluşturmak, model içe aktarmak, sahne çalıştırmak veya editörü açmak için basit CLI komutları.
+- **3D Görüntüleme ve Animasyon:** Yönsel, nokta ve spot ışıklar, gölgeler, yapılandırılabilir kenar yumuşatma (MSAA / SMAA / FSR), iskelet animasyonu ve 2D HUD katmanıyla Vulkan tabanlı fiziksel render (PBR).
+- **Sahne ve Varlıklar:** Varlık-bileşen (ECS) tabanlı sahne yapısı, glTF/GLB model içe aktarma, okunabilir `.ron` proje/sahne dosyaları ile BC7/ASTC doku sıkıştırmalı derlenmiş ikili varlık/paket hattı (`.masset`, `.mscene`, `.mpak`, VFS).
+- **Mochi Studio:** Canlı 3D viewport, transform gizmo'ları, bileşen denetçisi, varlık tarayıcı ve konsol içeren, Nimbus ile geliştirilmiş görsel editör ve proje yöneticisi.
+- **Modüler Fizik, Ses ve Script:**
+  - **Fizik (PHI):** `--backend-phi` ile seçilebilen değiştirilebilir arka uçlar — **Baryon** *(varsayılan, saf Rust)*, **Jolt Physics**, **NVIDIA PhysX** ve **Dummy**.
+  - **Ses (AHI):** `cpal` tabanlı, platformlar arası 3D konumsal ses çıkışı.
+  - **Script:** Sahne, fizik, HUD ve ses API'leriyle yerleşik **QW** script dili desteği.
+- **Komut Satırı Araçları:** Yeni proje oluşturmak, varlıkları derlemek, sahne çalıştırmak, `.mpak` paketlemek, dışa aktarmak veya Mochi Studio'yu açmak için sade CLI komutları.
 
 ---
 
 ## Başlangıç
 
+> **Gereksinimler:** Rust araç zinciri, Vulkan destekli GPU/sürücü ve varsayılan Jolt/PhysX arka uçları için `cmake` + C++ derleyici (`clang++` veya `g++`).
+
 Mochi Studio'yu açmak için:
 
 ```bash
-cargo run -- studio
+mochi studio
 ```
 
-Bir projeyi veya sahneyi çalıştırmak için:
+Bir projeyi doğrudan çalıştırmak için (isteğe bağlı fizik arka ucu seçimiyle):
 
 ```bash
-cargo run -- run proje/yolu
+mochi debug proje/yolu
+mochi debug proje/yolu --backend-phi jolt
+```
+
+Paketlenmiş bir `.mpak` arşivini çalıştırmak için:
+
+```bash
+mochi run oyun.mpak
 ```
 
 Yeni bir proje oluşturmak için:
 
 ```bash
-cargo run -- init yeni_proje
+mochi init yeni_proje
 ```
 
 ---
 
-## Görseller
+## Görseller ve Demolar
 
-![Mochi Studio](images/MochiStudio.png)
-*Mochi Studio.*
+### Motor ve Editör
+
+![Mochi Studio](images/MochiStudioEditor.png)
+*Mochi Studio — 3D viewport, gizmo'lar, hiyerarşi ve bileşen denetçisi.*
 
 ![Damaged Helmet](images/DamagedHelmet.png)
 *PBR render testi.*
+
+### Demo Oyunlar
+
+![Corridor Loop](images/CorridorLoop.png)
+*Corridor Loop — atmosferik birinci şahıs anomali demosu ([MochiDemos](https://github.com/Jixoid/MochiDemos)).*
+
+![Overdrive Arena](images/OverdriveArena.png)
+*Overdrive Arena — fizik ve HUD destekli hızlı tempolu arena shooter demosu ([MochiDemos](https://github.com/Jixoid/MochiDemos)).*
 
 ---
 
 ## Lisans
 
-Bu proje GNU Genel Kamu Lisansı sürüm 3 (GPL3) altında lisanslanmıştır.
+Bu proje GNU Genel Kamu Lisansı sürüm 3 (GPL-3.0-only) altında lisanslanmıştır.
 
-Telif Hakkı (c) 2025-2026 Kadir Aydın.
+Telif Hakkı Kadir Aydın.
 
 ---
 

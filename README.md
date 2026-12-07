@@ -1,6 +1,8 @@
 # Mochi
 
-A 3D game engine written in Rust, developed under QAOS. Mochi brings together a Vulkan-based renderer, a modular scene and asset workflow, built-in physics and audio, and a visual editor (**Mochi Studio**) powered by Nimbus.
+A 3D game engine written in Rust. Mochi brings together a Vulkan-based renderer, a modular scene and asset pipeline, pluggable physics and spatial audio backends, QW scripting, and a visual editor (**Mochi Studio**) powered by Nimbus.
+
+Playable demos: [MochiDemos](https://github.com/Jixoid/MochiDemos)
 
 Other languages: [tr](README.tr.md)
 
@@ -8,51 +10,73 @@ Other languages: [tr](README.tr.md)
 
 ## What's Inside
 
-- **3D Rendering:** Physically-based rendering on Vulkan with directional, point, and spot lights, shadows, and configurable anti-aliasing.
-- **Scenes & Assets:** Entity-component scenes, glTF/GLB model importing, and readable `.ron` files for projects and scenes.
-- **Mochi Studio:** A visual editor and project hub built with Nimbus for browsing projects, inspecting scenes, and previewing 3D viewports.
-- **Physics, Audio & Scripting:** Built-in physics simulation, cross-platform audio playback, and scripting support.
-- **CLI Workflow:** Simple commands to create projects, import assets, run scenes, or launch the editor.
+- **3D Rendering & Animation:** Physically-based rendering on Vulkan with directional, point, and spot lights, shadows, configurable anti-aliasing (MSAA / SMAA / FSR), skeletal animation, and a 2D HUD overlay pass.
+- **Scenes & Assets:** Entity-component (ECS) scenes, glTF/GLB model importing, readable `.ron` project/scene files, and a compiled binary pipeline (`.masset`, `.mscene`, `.mpak`) with BC7/ASTC texture compression and VFS support.
+- **Mochi Studio:** A visual editor and project hub built with Nimbus featuring a live 3D viewport, transform gizmos, component inspector, asset browser, and console.
+- **Modular Physics, Audio & Scripting:**
+  - **Physics (PHI):** Pluggable backends selectable via `--backend-phi` — **Baryon** *(default, pure Rust)*, **Jolt Physics**, **NVIDIA PhysX**, and **Dummy**.
+  - **Audio (AHI):** Cross-platform 3D spatial audio powered by `cpal`.
+  - **Scripting:** Built-in **QW** scripting with scene, physics, HUD, and audio APIs.
+- **CLI Workflow:** Simple commands to initialize projects, compile assets, run/debug scenes, package `.mpak` archives, export builds, or launch Mochi Studio.
 
 ---
 
 ## Getting Started
 
+> **Requirements:** Rust toolchain, Vulkan-capable GPU/driver, and `cmake` + a C++ compiler (`clang++` or `g++`) when building with the default Jolt and PhysX backends.
+
 Launch Mochi Studio:
 
 ```bash
-cargo run -- studio
+mochi studio
 ```
 
-Run a project or scene:
+Run a project directly in debug mode (with optional physics backend override):
 
 ```bash
-cargo run -- run path/to/project
+mochi debug path/to/project
+mochi debug path/to/project --backend-phi jolt
+```
+
+Run a packaged `.mpak` archive:
+
+```bash
+mochi run path/to/game.mpak
 ```
 
 Create a new project:
 
 ```bash
-cargo run -- init my_project
+mochi init my_project
 ```
 
 ---
 
-## Visuals
+## Visuals & Demos
 
-![Mochi Studio](images/MochiStudio.png)
-*Mochi Studio.*
+### Engine & Editor
+
+![Mochi Studio](images/MochiStudioEditor.png)
+*Mochi Studio — 3D viewport, gizmos, hierarchy, and inspector.*
 
 ![Damaged Helmet](images/DamagedHelmet.png)
 *PBR rendering test.*
+
+### Demo Games
+
+![Corridor Loop](images/CorridorLoop.png)
+*Corridor Loop — atmospheric first-person anomaly demo ([MochiDemos](https://github.com/Jixoid/MochiDemos)).*
+
+![Overdrive Arena](images/OverdriveArena.png)
+*Overdrive Arena — fast-paced arena shooter demo with physics and HUD ([MochiDemos](https://github.com/Jixoid/MochiDemos)).*
 
 ---
 
 ## License
 
-This project is licensed under the GNU General Public License version 3 (GPL3).
+This project is licensed under the GNU General Public License version 3 (GPL-3.0-only).
 
-Copyright (c) 2025-2026 Kadir Aydın.
+Copyright Kadir Aydın.
 
 ---
 
