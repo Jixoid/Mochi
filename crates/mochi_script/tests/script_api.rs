@@ -10,8 +10,17 @@
 */
 
 
+use mochi_input::Input;
+use mochi_math::Vec3;
+use mochi_phi::{BodyDef, ColliderDef, ColliderShape, PhysicsConfig, PhysicsWorld};
+use mochi_phi_baryon::BaryonBackend;
+use mochi_scene::{CameraComponent, ColliderComponent, RigidBodyComponent, Scene, TransformComponent};
 use mochi_script::api::{
-	mochi_find_entity_by_name, mochi_play_sound, mochi_set_point_light_color, mochi_set_visible, take_requested_sounds,
+	CRaycastHit, CVec3, ContextGuard, current_time_scale, mochi_clone_entity, mochi_despawn_entity,
+	mochi_find_entity_by_name, mochi_get_camera_fov, mochi_get_forward, mochi_get_position, mochi_get_time_scale,
+	mochi_overlap_sphere, mochi_play_sound, mochi_play_sound_3d, mochi_raycast_ignore, mochi_set_camera_fov,
+	mochi_set_point_light_color, mochi_set_time_scale, mochi_set_visible, mochi_sweep_capsule, mochi_trigger_hitstop,
+	take_requested_hitstop, take_requested_sounds,
 };
 
 
@@ -44,4 +53,112 @@ fn script_scene_abi_is_safe_without_active_scene_context() {
 	assert_eq!(mochi_find_entity_by_name(std::ptr::null(), 0), 0);
 	mochi_set_visible(42, false);
 	mochi_set_point_light_color(42, 1.0, 0.5, 0.25);
+}
+
+#[test]
+fn script_play_sound_3d_and_time_hitstop() {
+	let _ = take_requested_sounds();
+	let _ = take_requested_hitstop();
+
+	let path = "audio/parry.wav";
+	let pos = CVec3 { x: 1.0, y: 2.0, z: 3.0 };
+	mochi_play_sound_3d(path.as_ptr(), path.len(), &pos, 1.5);
+	let requests = take_requested_sounds();
+	assert_eq!(requests.len(), 1);
+	assert_eq!(requests[0].path, "audio/parry.wav");
+	assert_eq!(requests[0].position, Some(Vec3::new(1.0, 2.0, 3.0)));
+
+	mochi_set_time_scale(0.5);
+	assert!((mochi_get_time_scale() - 0.5).abs() < 1e-6);
+	assert!((current_time_scale() - 0.5).abs() < 1e-6);
+	mochi_set_time_scale(1.0);
+
+	mochi_trigger_hitstop(0.05);
+	mochi_trigger_hitstop(0.08);
+	mochi_trigger_hitstop(0.02);
+	let hs = take_requested_hitstop();
+	assert!((hs - 0.08).abs() < 1e-6);
+	assert!((take_requested_hitstop() - 0.0).abs() < 1e-6);
+}
+
+#[test]
+fn script_physics_queries_camera_and_clone_despawn() {
+	let mut scene = Scene::new();
+	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let input = Input::new();
+
+	// Spawn player entity with capsule body + camera
+	let player_def = BodyDef::kinematic().with_position(Vec3::new(0.0, 1.0, 0.0));
+	let player_handle = physics.create_body(&player_def).unwrap();
+	let player_col_def = ColliderDef::new(ColliderShape::capsule(0.4, 1.0));
+	let player_col = physics.add_collider(player_handle, &player_col_def).unwrap();
+	let player = scene.world_mut().spawn((
+		TransformComponent::new(Vec3::new(0.0, 1.0, 0.0)),
+		CameraComponent::default(),
+		RigidBodyComponent {
+			def: player_def,
+			handle: player_handle,
+		},
+		ColliderComponent {
+			def: player_col_def,
+			handle: player_col,
+		},
+	));
+
+	// Spawn wall entity behind player along -Z (forward)
+	let wall_def = BodyDef::static_body().with_position(Vec3::new(0.0, 1.0, -5.0));
+	let wall_handle = physics.create_body(&wall_def).unwrap();
+	let wall_col_def = ColliderDef::new(ColliderShape::box_shape(2.0, 2.0, 0.5));
+	let wall_col = physics.add_collider(wall_handle, &wall_col_def).unwrap();
+	let wall = scene.world_mut().spawn((
+		TransformComponent::new(Vec3::new(0.0, 1.0, -5.0)),
+		RigidBodyComponent {
+			def: wall_def,
+			handle: wall_handle,
+		},
+		ColliderComponent {
+			def: wall_col_def,
+			handle: wall_col,
+		},
+	));
+
+	let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 1.0);
+
+	// Camera FOV + forward vector
+	let player_id = player.to_bits().get();
+	let wall_id = wall.to_bits().get();
+	mochi_set_camera_fov(player_id, 105.0);
+	assert!((mochi_get_camera_fov(player_id) - 105.0).abs() < 1e-4);
+
+	let mut fwd = CVec3::default();
+	mochi_get_forward(player_id, &mut fwd);
+	assert!((fwd.z + 1.0).abs() < 1e-4);
+
+	// Filtered raycast ignoring player hits wall
+	let origin = CVec3 { x: 0.0, y: 1.0, z: 0.0 };
+	let mut hit = CRaycastHit::default();
+	assert!(mochi_raycast_ignore(&origin, &fwd, 10.0, u32::MAX, player_id, &mut hit));
+	assert_eq!(hit.entity, wall_id);
+
+	// Filtered capsule sweep ignoring player hits wall
+	let mut sweep = CRaycastHit::default();
+	assert!(mochi_sweep_capsule(&origin, 0.4, 1.0, &fwd, 10.0, u32::MAX, player_id, &mut sweep));
+	assert_eq!(sweep.entity, wall_id);
+
+	// Overlap sphere around wall finds wall
+	let wall_center = CVec3 { x: 0.0, y: 1.0, z: -5.0 };
+	let mut found = [0u64; 4];
+	let count = mochi_overlap_sphere(&wall_center, 1.5, u32::MAX, found.as_mut_ptr(), found.len());
+	assert!(count >= 1);
+	assert!(found[..count].contains(&wall_id));
+
+	// Clone wall to new position and then despawn it
+	let clone_pos = CVec3 { x: 10.0, y: 2.0, z: 0.0 };
+	let cloned_id = mochi_clone_entity(wall_id, &clone_pos);
+	assert_ne!(cloned_id, 0);
+	let mut out_pos = CVec3::default();
+	mochi_get_position(cloned_id, &mut out_pos);
+	assert!((out_pos.x - 10.0).abs() < 1e-4);
+	assert!(mochi_despawn_entity(cloned_id));
+	assert!(!mochi_despawn_entity(cloned_id));
 }

@@ -100,8 +100,66 @@ pub trait PhiWorld: AsAny + Send + Sync {
 
 	fn raycast_all(&self, ray: &Ray) -> Vec<RaycastHit>;
 
+	fn raycast_filtered(&self, ray: &Ray, ignore_body: Option<BodyHandle>) -> Option<RaycastHit> {
+		match ignore_body {
+			Some(ignored) if ignored.is_valid() => self.raycast_all(ray).into_iter().find(|hit| hit.body != ignored),
+			_ => self.raycast(ray),
+		}
+	}
+
 	fn sweep_sphere(&self, _origin: Vec3<f32>, _radius: f32, _direction: Vec3<f32>, _max_distance: f32, _mask: u32) -> Option<SweepHit> {
 		None
+	}
+
+	fn sweep_sphere_filtered(
+		&self,
+		origin: Vec3<f32>,
+		radius: f32,
+		direction: Vec3<f32>,
+		max_distance: f32,
+		mask: u32,
+		ignore_body: Option<BodyHandle>,
+	) -> Option<SweepHit> {
+		let hit = self.sweep_sphere(origin, radius, direction, max_distance, mask)?;
+		if ignore_body.is_some_and(|ignored| ignored.is_valid() && hit.body == ignored) {
+			None
+		} else {
+			Some(hit)
+		}
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	fn sweep_capsule(
+		&self,
+		_origin: Vec3<f32>,
+		_radius: f32,
+		_height: f32,
+		_rotation: Quat<f32>,
+		_direction: Vec3<f32>,
+		_max_distance: f32,
+		_mask: u32,
+	) -> Option<SweepHit> {
+		None
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	fn sweep_capsule_filtered(
+		&self,
+		origin: Vec3<f32>,
+		radius: f32,
+		height: f32,
+		rotation: Quat<f32>,
+		direction: Vec3<f32>,
+		max_distance: f32,
+		mask: u32,
+		ignore_body: Option<BodyHandle>,
+	) -> Option<SweepHit> {
+		let hit = self.sweep_capsule(origin, radius, height, rotation, direction, max_distance, mask)?;
+		if ignore_body.is_some_and(|ignored| ignored.is_valid() && hit.body == ignored) {
+			None
+		} else {
+			Some(hit)
+		}
 	}
 
 	fn overlap_sphere(&self, _center: Vec3<f32>, _radius: f32, _mask: u32) -> Vec<BodyHandle> {

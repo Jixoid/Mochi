@@ -95,6 +95,10 @@ impl Input {
 		self.mouse_buttons_just_pressed.contains(&button)
 	}
 
+	pub fn is_mouse_button_just_released(&self, button: u8) -> bool {
+		self.mouse_buttons_just_released.contains(&button)
+	}
+
 	pub fn mouse_position(&self) -> (f32, f32) {
 		self.mouse_position
 	}

@@ -1,6 +1,6 @@
 /*
 	Mochi Engine QW API Bindings
-	Copyright (c) 2025-2026 by Kadir Aydın.
+	Copyright Kadir Aydın.
 */
 
 
@@ -8,6 +8,71 @@ pub struct Vec3 {
 	pub x: f32;
 	pub y: f32;
 	pub z: f32;
+}
+
+pub impl Vec3 {
+	pub fun zero() -> Vec3 {
+		ret Vec3{ x: 0.0, y: 0.0, z: 0.0 };
+	}
+
+	pub fun len(&self) -> f32 {
+		let v = self.^;
+		ret (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
+	}
+
+	pub fun dot(&self, other: Vec3) -> f32 {
+		let v = self.^;
+		ret v.x * other.x + v.y * other.y + v.z * other.z;
+	}
+
+	pub fun dist(&self, other: Vec3) -> f32 {
+		let v = self.^;
+		let dx = v.x - other.x;
+		let dy = v.y - other.y;
+		let dz = v.z - other.z;
+		ret (dx * dx + dy * dy + dz * dz).sqrt();
+	}
+
+	pub fun normalized(&self) -> Vec3 {
+		let v = self.^;
+		let l = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
+		if l > 0.0001 {
+			ret Vec3{ x: v.x / l, y: v.y / l, z: v.z / l };
+		}
+		ret Vec3{ x: 0.0, y: 0.0, z: 0.0 };
+	}
+}
+
+pub impl Vec3: core::ops::Sub<Vec3> {
+	type Output = Vec3;
+
+	fun sub(self, other: Vec3) -> Vec3 {
+		ret Vec3{ x: self.x - other.x, y: self.y - other.y, z: self.z - other.z };
+	}
+}
+
+pub impl Vec3: core::ops::Add<Vec3> {
+	type Output = Vec3;
+	
+	fun add(self, other: Vec3) -> Vec3 {
+		ret Vec3{ x: self.x + other.x, y: self.y + other.y, z: self.z + other.z };
+	}
+}
+
+pub impl Vec3: core::ops::Mul<f32> {
+	type Output = Vec3;
+	
+	pub fun mul(self, s: f32) -> Vec3 {
+		ret Vec3{ x: self.x * s, y: self.y * s, z: self.z * s };
+	}
+}
+
+
+pub struct RaycastHit {
+	pub entity: u64;
+	pub point: Vec3;
+	pub normal: Vec3;
+	pub distance: f32;
 }
 
 
@@ -123,6 +188,9 @@ pub fun mochi_set_visible(entity: u64, visible: bool);
 pub fun mochi_play_sound(path: &u8, path_len: u64, volume: f32);
 
 ![C, import]
+pub fun mochi_play_sound_3d(path: &u8, path_len: u64, pos: &Vec3, volume: f32);
+
+![C, import]
 pub fun mochi_set_cursor_captured(captured: bool);
 
 ![C, import]
@@ -133,3 +201,75 @@ pub fun mochi_toggle_cursor_capture();
 
 ![C, import]
 pub fun mochi_quit();
+
+![C, import]
+pub fun mochi_is_key_just_released(keycode: i32) -> bool;
+
+![C, import]
+pub fun mochi_is_mouse_button_just_pressed(button: i32) -> bool;
+
+![C, import]
+pub fun mochi_is_mouse_button_just_released(button: i32) -> bool;
+
+![C, import]
+pub fun mochi_get_forward(entity: u64, out_dir: &mut Vec3);
+
+![C, import]
+pub fun mochi_get_right(entity: u64, out_dir: &mut Vec3);
+
+![C, import]
+pub fun mochi_get_up(entity: u64, out_dir: &mut Vec3);
+
+![C, import]
+pub fun mochi_get_camera_fov(entity: u64) -> f32;
+
+![C, import]
+pub fun mochi_set_camera_fov(entity: u64, fov_deg: f32);
+
+![C, import]
+pub fun mochi_set_time_scale(scale: f32);
+
+![C, import]
+pub fun mochi_get_time_scale() -> f32;
+
+![C, import]
+pub fun mochi_trigger_hitstop(seconds: f32);
+
+![C, import]
+pub fun mochi_is_hitstop_active() -> bool;
+
+![C, import]
+pub fun mochi_raycast(origin: &Vec3, direction: &Vec3, max_distance: f32, mask: u32, out_hit: &mut RaycastHit) -> bool;
+
+![C, import]
+pub fun mochi_raycast_ignore(origin: &Vec3, direction: &Vec3, max_distance: f32, mask: u32, ignore_entity: u64, out_hit: &mut RaycastHit) -> bool;
+
+![C, import]
+pub fun mochi_sweep_sphere(origin: &Vec3, radius: f32, direction: &Vec3, max_distance: f32, mask: u32, ignore_entity: u64, out_hit: &mut RaycastHit) -> bool;
+
+![C, import]
+pub fun mochi_sweep_capsule(origin: &Vec3, radius: f32, height: f32, direction: &Vec3, max_distance: f32, mask: u32, ignore_entity: u64, out_hit: &mut RaycastHit) -> bool;
+
+![C, import]
+pub fun mochi_overlap_sphere(center: &Vec3, radius: f32, mask: u32, out_entities: &mut u64, max_count: u64) -> u64;
+
+![C, import]
+pub fun mochi_apply_impulse(entity: u64, impulse: &Vec3);
+
+![C, import]
+pub fun mochi_apply_force(entity: u64, force: &Vec3);
+
+![C, import]
+pub fun mochi_set_velocity(entity: u64, linear: &Vec3);
+
+![C, import]
+pub fun mochi_get_velocity(entity: u64, out_linear: &mut Vec3);
+
+![C, import]
+pub fun mochi_set_body_position(entity: u64, in_pos: &Vec3);
+
+![C, import]
+pub fun mochi_clone_entity(source_entity: u64, in_pos: &Vec3) -> u64;
+
+![C, import]
+pub fun mochi_despawn_entity(entity: u64) -> bool;

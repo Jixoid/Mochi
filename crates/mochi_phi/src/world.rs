@@ -219,8 +219,59 @@ impl PhysicsWorld {
 		self.inner.raycast_all(ray)
 	}
 
+	pub fn raycast_filtered(&self, ray: &Ray, ignore_body: Option<BodyHandle>) -> Option<RaycastHit> {
+		self.inner.raycast_filtered(ray, ignore_body)
+	}
+
 	pub fn sweep_sphere(&self, origin: Vec3<f32>, radius: f32, direction: Vec3<f32>, max_distance: f32, mask: u32) -> Option<SweepHit> {
 		self.inner.sweep_sphere(origin, radius, direction, max_distance, mask)
+	}
+
+	pub fn sweep_sphere_filtered(
+		&self,
+		origin: Vec3<f32>,
+		radius: f32,
+		direction: Vec3<f32>,
+		max_distance: f32,
+		mask: u32,
+		ignore_body: Option<BodyHandle>,
+	) -> Option<SweepHit> {
+		self
+			.inner
+			.sweep_sphere_filtered(origin, radius, direction, max_distance, mask, ignore_body)
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	pub fn sweep_capsule(
+		&self,
+		origin: Vec3<f32>,
+		radius: f32,
+		height: f32,
+		rotation: Quat<f32>,
+		direction: Vec3<f32>,
+		max_distance: f32,
+		mask: u32,
+	) -> Option<SweepHit> {
+		self
+			.inner
+			.sweep_capsule(origin, radius, height, rotation, direction, max_distance, mask)
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	pub fn sweep_capsule_filtered(
+		&self,
+		origin: Vec3<f32>,
+		radius: f32,
+		height: f32,
+		rotation: Quat<f32>,
+		direction: Vec3<f32>,
+		max_distance: f32,
+		mask: u32,
+		ignore_body: Option<BodyHandle>,
+	) -> Option<SweepHit> {
+		self
+			.inner
+			.sweep_capsule_filtered(origin, radius, height, rotation, direction, max_distance, mask, ignore_body)
 	}
 
 	pub fn overlap_sphere(&self, center: Vec3<f32>, radius: f32, mask: u32) -> Vec<BodyHandle> {

@@ -23,6 +23,7 @@ static REVISION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 type OnStartFn = unsafe extern "C" fn(u64);
 type OnUpdateFn = unsafe extern "C" fn(u64, f32);
+type OnFixedUpdateFn = unsafe extern "C" fn(u64, f32);
 
 pub struct LoadedQwScript {
 	pub source_path: PathBuf,
@@ -32,6 +33,7 @@ pub struct LoadedQwScript {
 	_lib: Option<Library>,
 	on_start: Option<OnStartFn>,
 	on_update: Option<OnUpdateFn>,
+	on_fixed_update: Option<OnFixedUpdateFn>,
 }
 
 impl Drop for LoadedQwScript {
@@ -53,6 +55,7 @@ impl LoadedQwScript {
 			_lib: None,
 			on_start: None,
 			on_update: None,
+			on_fixed_update: None,
 		}
 	}
 
@@ -60,12 +63,14 @@ impl LoadedQwScript {
 		let lib = unsafe { Library::new(so_path).map_err(|e| format!("Failed to load dynamic library {}: {e}", so_path.display()))? };
 		let on_start = unsafe { lib.get::<OnStartFn>(b"on_start").ok().map(|s| *s) };
 		let on_update = unsafe { lib.get::<OnUpdateFn>(b"on_update").ok().map(|s| *s) };
+		let on_fixed_update = unsafe { lib.get::<OnFixedUpdateFn>(b"on_fixed_update").ok().map(|s| *s) };
 
 		mochi_log!(
-			"Loaded precompiled QW script '{}' (on_start: {}, on_update: {})",
+			"Loaded precompiled QW script '{}' (on_start: {}, on_update: {}, on_fixed_update: {})",
 			so_path.display(),
 			on_start.is_some(),
-			on_update.is_some()
+			on_update.is_some(),
+			on_fixed_update.is_some()
 		);
 
 		Ok(Self {
@@ -76,6 +81,7 @@ impl LoadedQwScript {
 			_lib: Some(lib),
 			on_start,
 			on_update,
+			on_fixed_update,
 		})
 	}
 
@@ -100,11 +106,13 @@ impl LoadedQwScript {
 
 		let on_start = unsafe { lib.get::<OnStartFn>(b"on_start").ok().map(|s| *s) };
 		let on_update = unsafe { lib.get::<OnUpdateFn>(b"on_update").ok().map(|s| *s) };
+		let on_fixed_update = unsafe { lib.get::<OnFixedUpdateFn>(b"on_fixed_update").ok().map(|s| *s) };
 
 		mochi_log!(
-			"Loaded packed QW script '{name}' (on_start: {}, on_update: {})",
+			"Loaded packed QW script '{name}' (on_start: {}, on_update: {}, on_fixed_update: {})",
 			on_start.is_some(),
-			on_update.is_some()
+			on_update.is_some(),
+			on_fixed_update.is_some()
 		);
 
 		Ok(Self {
@@ -115,6 +123,7 @@ impl LoadedQwScript {
 			_lib: Some(lib),
 			on_start,
 			on_update,
+			on_fixed_update,
 		})
 	}
 
@@ -140,12 +149,14 @@ impl LoadedQwScript {
 		let on_start = unsafe { lib.get::<OnStartFn>(b"on_start").ok().map(|s| *s) };
 
 		let on_update = unsafe { lib.get::<OnUpdateFn>(b"on_update").ok().map(|s| *s) };
+		let on_fixed_update = unsafe { lib.get::<OnFixedUpdateFn>(b"on_fixed_update").ok().map(|s| *s) };
 
 		mochi_log!(
-			"Loaded QW script '{}' (on_start: {}, on_update: {})",
+			"Loaded QW script '{}' (on_start: {}, on_update: {}, on_fixed_update: {})",
 			source_path.display(),
 			on_start.is_some(),
-			on_update.is_some()
+			on_update.is_some(),
+			on_fixed_update.is_some()
 		);
 
 		Ok(Self {
@@ -156,6 +167,7 @@ impl LoadedQwScript {
 			_lib: Some(lib),
 			on_start,
 			on_update,
+			on_fixed_update,
 		})
 	}
 
@@ -199,8 +211,20 @@ impl LoadedQwScript {
 		}
 	}
 
+	pub fn call_fixed_update(&self, entity_id: u64, dt: f32) {
+		if let Some(on_fixed_update) = self.on_fixed_update {
+			unsafe {
+				on_fixed_update(entity_id, dt);
+			}
+		}
+	}
+
 	pub fn has_update(&self) -> bool {
 		self.on_update.is_some()
+	}
+
+	pub fn has_fixed_update(&self) -> bool {
+		self.on_fixed_update.is_some()
 	}
 }
 

@@ -13,7 +13,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use baryon::collision::{CollisionEvent, CompoundChild, StaticMeshData};
+use baryon::collision::{CollisionEvent, CompoundChild, NarrowPhase, StaticMeshData};
 use baryon::handles::{BodyHandle as BaryonBodyHandle, JointHandle as BaryonJointHandle, PhysicsError};
 use baryon::math::{Pose as BaryonPose, Quat as BaryonQuat, Vec3 as BaryonVec3};
 use baryon::{
@@ -295,6 +295,103 @@ impl BaryonWorld {
 		} else {
 			(BodyHandle::INVALID, ColliderHandle::INVALID)
 		}
+	}
+	fn sweep_shape_filtered_internal(
+		&self,
+		shape: &BaryonShape,
+		start_pose: &BaryonPose,
+		direction: Vec3<f32>,
+		max_distance: f32,
+		mask: u32,
+		ignore_body: Option<BodyHandle>,
+	) -> Option<SweepHit> {
+		if !max_distance.is_finite() || max_distance <= 0.0 || mask == 0 {
+			return None;
+		}
+		let dir_len = direction.length();
+		if !dir_len.is_finite() || dir_len <= 1e-6 {
+			return None;
+		}
+		let dir = to_baryon_vec3(direction / dir_len);
+
+		let ignored_baryon = ignore_body
+			.filter(|b| b.is_valid())
+			.and_then(|b| self.bodies.get(&b).map(|e| e.baryon));
+
+		let Some(ignored_bh) = ignored_baryon else {
+			let hit = self.world.sweep_shape(shape, start_pose, dir, max_distance, mask)?;
+			let (body, collider) = hit
+				.body
+				.map(|bh| self.first_collider_for_baryon(bh))
+				.unwrap_or((BodyHandle::INVALID, ColliderHandle::INVALID));
+			return Some(SweepHit {
+				body,
+				collider,
+				point: from_baryon_vec3(hit.point),
+				normal: from_baryon_vec3(hit.normal),
+				distance: hit.distance,
+			});
+		};
+
+		// Fast path: try BVH sweep first; if it doesn't hit the ignored body, return immediately.
+		if let Some(hit) = self.world.sweep_shape(shape, start_pose, dir, max_distance, mask) {
+			if hit.body != Some(ignored_bh) {
+				let (body, collider) = hit
+					.body
+					.map(|bh| self.first_collider_for_baryon(bh))
+					.unwrap_or((BodyHandle::INVALID, ColliderHandle::INVALID));
+				return Some(SweepHit {
+					body,
+					collider,
+					point: from_baryon_vec3(hit.point),
+					normal: from_baryon_vec3(hit.normal),
+					distance: hit.distance,
+				});
+			}
+		} else {
+			return None;
+		}
+
+		// Fallback when the closest hit was the ignored body: gather BVH candidates via swept AABB overlap_box.
+		let local_aabb = shape.compute_local_aabb();
+		let start_aabb = local_aabb.transform_by_pose(start_pose);
+		let end_pose = BaryonPose::new(start_pose.position + dir * max_distance, start_pose.orientation);
+		let end_aabb = local_aabb.transform_by_pose(&end_pose);
+		let swept_aabb = start_aabb.merged(&end_aabb).expanded(BaryonVec3::splat(0.05));
+		let box_center = (swept_aabb.min + swept_aabb.max) * 0.5;
+		let box_half_extents = (swept_aabb.max - swept_aabb.min) * 0.5;
+
+		let candidates = self
+			.world
+			.overlap_box(box_center, box_half_extents, BaryonQuat::IDENTITY, mask);
+
+		let mut closest_dist = max_distance;
+		let mut best: Option<(BaryonBodyHandle, baryon::collision::SweepHit)> = None;
+
+		for bh in candidates {
+			if bh == ignored_bh {
+				continue;
+			}
+			let Ok(view) = self.world.body(bh) else {
+				continue;
+			};
+			if let Some(hit) = NarrowPhase::sweep_shape(shape, start_pose, dir, closest_dist, &view.collider.shape, view.pose)
+				&& hit.distance < closest_dist
+			{
+				closest_dist = hit.distance;
+				best = Some((bh, hit));
+			}
+		}
+
+		let (bh, hit) = best?;
+		let (body, collider) = self.first_collider_for_baryon(bh);
+		Some(SweepHit {
+			body,
+			collider,
+			point: from_baryon_vec3(hit.point),
+			normal: from_baryon_vec3(hit.normal),
+			distance: hit.distance,
+		})
 	}
 }
 
@@ -589,6 +686,84 @@ impl PhiWorld for BaryonWorld {
 		})
 	}
 
+	fn sweep_sphere_filtered(
+		&self,
+		origin: Vec3<f32>,
+		radius: f32,
+		direction: Vec3<f32>,
+		max_distance: f32,
+		mask: u32,
+		ignore_body: Option<BodyHandle>,
+	) -> Option<SweepHit> {
+		if !radius.is_finite() || radius <= 0.0 {
+			return None;
+		}
+		self.sweep_shape_filtered_internal(
+			&BaryonShape::Sphere { radius },
+			&BaryonPose::from_position(to_baryon_vec3(origin)),
+			direction,
+			max_distance,
+			mask,
+			ignore_body,
+		)
+	}
+
+	fn sweep_capsule(
+		&self,
+		origin: Vec3<f32>,
+		radius: f32,
+		height: f32,
+		rotation: Quat<f32>,
+		direction: Vec3<f32>,
+		max_distance: f32,
+		mask: u32,
+	) -> Option<SweepHit> {
+		let hit = self.world.sweep_capsule(
+			to_baryon_vec3(origin),
+			radius,
+			height,
+			to_baryon_quat(rotation),
+			to_baryon_vec3(direction),
+			max_distance,
+			mask,
+		)?;
+		let (body, collider) = hit
+			.body
+			.map(|bh| self.first_collider_for_baryon(bh))
+			.unwrap_or((BodyHandle::INVALID, ColliderHandle::INVALID));
+		Some(SweepHit {
+			body,
+			collider,
+			point: from_baryon_vec3(hit.point),
+			normal: from_baryon_vec3(hit.normal),
+			distance: hit.distance,
+		})
+	}
+
+	fn sweep_capsule_filtered(
+		&self,
+		origin: Vec3<f32>,
+		radius: f32,
+		height: f32,
+		rotation: Quat<f32>,
+		direction: Vec3<f32>,
+		max_distance: f32,
+		mask: u32,
+		ignore_body: Option<BodyHandle>,
+	) -> Option<SweepHit> {
+		if !radius.is_finite() || !height.is_finite() || radius <= 0.0 || height < 0.0 {
+			return None;
+		}
+		self.sweep_shape_filtered_internal(
+			&BaryonShape::Capsule { radius, height },
+			&BaryonPose::new(to_baryon_vec3(origin), to_baryon_quat(rotation)),
+			direction,
+			max_distance,
+			mask,
+			ignore_body,
+		)
+	}
+
 	fn overlap_sphere(&self, center: Vec3<f32>, radius: f32, mask: u32) -> Vec<BodyHandle> {
 		self
 			.world
@@ -777,5 +952,50 @@ mod tests {
 		let (pos_b, _) = world.body_transform(b).unwrap();
 		let dist = (pos_b - pos_a).length();
 		assert!((dist - 2.0).abs() < 0.25, "expected distance ~2.0, got {dist}");
+	}
+
+	#[test]
+	fn test_baryon_filtered_queries_and_sweep_capsule() {
+		let mut world = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+
+		let self_body = world
+			.create_body(&BodyDef::kinematic().with_position(Vec3::new(0.0, 1.0, 0.0)))
+			.unwrap();
+		world
+			.add_collider(self_body, &ColliderDef::new(ColliderShape::capsule(0.4, 1.0)))
+			.unwrap();
+
+		let wall = world
+			.create_body(&BodyDef::static_body().with_position(Vec3::new(0.0, 1.0, 5.0)))
+			.unwrap();
+		world
+			.add_collider(wall, &ColliderDef::new(ColliderShape::box_shape(2.0, 2.0, 0.5)))
+			.unwrap();
+
+		// Raycast ignoring self_body should hit wall behind it
+		let ray = Ray::new(Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, 0.0, 1.0), 10.0);
+		let hit = world.raycast_filtered(&ray, Some(self_body)).expect("filtered raycast should hit wall");
+		assert_eq!(hit.body, wall);
+
+		// Sweep sphere from inside self_body ignoring self_body should hit wall
+		let sh = world
+			.sweep_sphere_filtered(Vec3::new(0.0, 1.0, 0.0), 0.3, Vec3::new(0.0, 0.0, 1.0), 10.0, u32::MAX, Some(self_body))
+			.expect("filtered sphere sweep should hit wall");
+		assert_eq!(sh.body, wall);
+
+		// Sweep capsule from inside self_body ignoring self_body should hit wall
+		let ch = world
+			.sweep_capsule_filtered(
+				Vec3::new(0.0, 1.0, 0.0),
+				0.4,
+				1.0,
+				Quat::IDENTITY,
+				Vec3::new(0.0, 0.0, 1.0),
+				10.0,
+				u32::MAX,
+				Some(self_body),
+			)
+			.expect("filtered capsule sweep should hit wall");
+		assert_eq!(ch.body, wall);
 	}
 }

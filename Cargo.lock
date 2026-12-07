@@ -1916,6 +1916,7 @@ dependencies = [
  "mochi_input",
  "mochi_math",
  "mochi_phi",
+ "mochi_phi_baryon",
  "mochi_rendering",
  "mochi_rhi",
  "mochi_scene",

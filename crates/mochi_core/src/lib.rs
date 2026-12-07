@@ -81,6 +81,8 @@ pub struct EngineApp {
 	last_real_fps: u32,
 	last_display_fps: u32,
 	frame_count: u64,
+	hitstop_remaining: f32,
+	fixed_accumulator: f32,
 	budget: FrameBudget,
 	profile_enabled: bool,
 	idle_cb: Option<Box<dyn FnMut(f32)>>,
@@ -241,6 +243,8 @@ impl EngineApp {
 			last_real_fps: 0,
 			last_display_fps: 0,
 			frame_count: 0,
+			hitstop_remaining: 0.0,
+			fixed_accumulator: 0.0,
 			budget: FrameBudget::default(),
 			profile_enabled,
 			idle_cb: None,
@@ -443,9 +447,50 @@ impl ApplicationHandler for EngineApp {
 						cb(dt);
 					}
 
-					let t_phys = Instant::now();
-					self.physics.step(dt);
-					self.budget.phys_step_ns += t_phys.elapsed().as_nanos() as u64;
+					let req_hitstop = mochi_script::api::take_requested_hitstop();
+					if req_hitstop > 0.0 {
+						self.hitstop_remaining = self.hitstop_remaining.max(req_hitstop);
+					}
+					let hitstop_active = if self.hitstop_remaining > 0.0 {
+						self.hitstop_remaining = (self.hitstop_remaining - dt).max(0.0);
+						true
+					} else {
+						false
+					};
+					mochi_script::api::set_hitstop_active(hitstop_active);
+
+					let time_scale = mochi_script::api::current_time_scale();
+					let sim_dt = if hitstop_active { 0.0 } else { dt.min(0.1) * time_scale };
+
+					let fixed_dt = self.physics.config().fixed_timestep;
+					let max_substeps = self.physics.config().max_substeps;
+					if sim_dt > 0.0 && fixed_dt > 0.0 {
+						self.fixed_accumulator += sim_dt;
+						let mut steps = 0u32;
+						while self.fixed_accumulator >= fixed_dt && steps < max_substeps {
+							let t_script = Instant::now();
+							let assets = &self.assets;
+							self.script.fixed_update(
+								&mut self.scene,
+								&mut self.physics,
+								&self.input,
+								fixed_dt,
+								time,
+								|rel| assets.read_bytes(rel).ok(),
+							);
+							self.budget.script_ns += t_script.elapsed().as_nanos() as u64;
+
+							let t_phys = Instant::now();
+							self.physics.step_direct(fixed_dt);
+							self.budget.phys_step_ns += t_phys.elapsed().as_nanos() as u64;
+
+							self.fixed_accumulator -= fixed_dt;
+							steps += 1;
+						}
+						if steps >= max_substeps {
+							self.fixed_accumulator = 0.0;
+						}
+					}
 
 					let t_sync = Instant::now();
 					let mut synced_bodies = 0u32;
@@ -455,6 +500,7 @@ impl ApplicationHandler for EngineApp {
 						.query_mut::<(&mut mochi_scene::TransformComponent, &mochi_scene::RigidBodyComponent)>()
 					{
 						if rb.handle.is_valid()
+							&& rb.def.body_type == mochi_phi::BodyType::Dynamic
 							&& let Ok((pos, rot)) = self.physics.body_transform(rb.handle)
 						{
 							transform.0.translation = pos;
@@ -465,7 +511,7 @@ impl ApplicationHandler for EngineApp {
 					self.budget.phys_sync_ns += t_sync.elapsed().as_nanos() as u64;
 					self.budget.phys_synced_bodies = synced_bodies;
 
-					// Execute QW scripts on active entities
+					// Execute QW scripts on active entities (unscaled dt so camera/HUD/input stay responsive during hitstop)
 					let t_script = Instant::now();
 					let assets = &self.assets;
 					self.script
@@ -532,7 +578,11 @@ impl ApplicationHandler for EngineApp {
 							}
 						};
 						if let Some(clip) = clip {
-							self.audio.play_one_shot(clip, req.volume);
+							if let Some(pos) = req.position {
+								self.audio.play_one_shot_3d(clip, pos, req.volume);
+							} else {
+								self.audio.play_one_shot(clip, req.volume);
+							}
 						}
 					}
 				}
@@ -604,6 +654,11 @@ impl ApplicationHandler for EngineApp {
 				}
 
 				let t_audio = Instant::now();
+				if let Some((_cam_entity, cam_tf, _cam)) = self.scene.active_camera() {
+					let forward = cam_tf.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
+					let up = cam_tf.rotation * mochi_math::Vec3::new(0.0, 1.0, 0.0);
+					self.audio.set_listener_transform(cam_tf.translation, forward, up);
+				}
 				self.audio.update();
 				self.budget.audio_ns += t_audio.elapsed().as_nanos() as u64;
 

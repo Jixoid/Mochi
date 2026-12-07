@@ -55,6 +55,95 @@ impl ScriptSystem {
 		}
 	}
 
+	fn ensure_script_loaded(
+		&mut self,
+		path_str: &str,
+		read_asset: &impl Fn(&str) -> Option<Vec<u8>>,
+	) -> bool {
+		let compiled_rel = Self::compiled_script_key(path_str);
+
+		if !self.loaded_scripts.contains_key(path_str) {
+			let path = Path::new(path_str);
+			#[cfg(target_os = "android")]
+			let loaded = {
+				let native_lib = Self::android_script_lib_name(path_str);
+				LoadedQwScript::load_compiled_file(Path::new(&native_lib)).or_else(|_| {
+					if let Some(bytes) = read_asset(&compiled_rel) {
+						LoadedQwScript::load_compiled_bytes(&compiled_rel, &bytes)
+					} else {
+						Err(format!("Android native script '{native_lib}' not found"))
+					}
+				})
+			};
+			#[cfg(not(target_os = "android"))]
+			let loaded = if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("qw") {
+				LoadedQwScript::load(path)
+			} else if let Some(bytes) = read_asset(&compiled_rel) {
+				LoadedQwScript::load_compiled_bytes(&compiled_rel, &bytes)
+			} else if Path::new(&compiled_rel).is_file() {
+				LoadedQwScript::load_compiled_file(Path::new(&compiled_rel))
+			} else {
+				if self.missing_reported.insert(path_str.to_string()) {
+					mochi_error!("Script file not found: '{}' (also checked '{}')", path_str, compiled_rel);
+				}
+				return false;
+			};
+
+			let script = match loaded {
+				Ok(s) => s,
+				Err(err) => {
+					mochi_error!("Failed to load script '{}': {err}", path_str);
+					LoadedQwScript::empty(Path::new(path_str))
+				}
+			};
+			self.loaded_scripts.insert(path_str.to_string(), script);
+		}
+
+		true
+	}
+
+	pub fn fixed_update(
+		&mut self,
+		scene: &mut Scene,
+		physics: &mut PhysicsWorld,
+		input: &Input,
+		fixed_dt: f32,
+		time: f32,
+		read_asset: impl Fn(&str) -> Option<Vec<u8>>,
+	) {
+		self.started_entities.retain(|e| scene.world().contains(*e));
+
+		let mut script_entities = Vec::new();
+		for (entity, script) in scene.world().query::<&ScriptComponent>().iter() {
+			if script.is_active {
+				script_entities.push((entity, script.path.clone()));
+			}
+		}
+
+		if script_entities.is_empty() {
+			return;
+		}
+
+		let _guard = ContextGuard::new(scene.world_mut(), physics, input, time);
+
+		for (entity, path_str) in script_entities {
+			if !self.ensure_script_loaded(&path_str, &read_asset) {
+				continue;
+			}
+			let Some(script) = self.loaded_scripts.get_mut(&path_str) else {
+				continue;
+			};
+
+			let entity_bits = entity.to_bits().get();
+			if !self.started_entities.contains(&entity) {
+				script.call_start(entity_bits);
+				self.started_entities.insert(entity);
+			}
+
+			script.call_fixed_update(entity_bits, fixed_dt);
+		}
+	}
+
 	pub fn update(
 		&mut self,
 		scene: &mut Scene,
@@ -64,6 +153,8 @@ impl ScriptSystem {
 		time: f32,
 		read_asset: impl Fn(&str) -> Option<Vec<u8>>,
 	) {
+		self.started_entities.retain(|e| scene.world().contains(*e));
+
 		// Collect entities with scripts to avoid borrow conflicts
 		let mut script_entities = Vec::new();
 		for (entity, script) in scene.world().query::<&ScriptComponent>().iter() {
@@ -80,43 +171,8 @@ impl ScriptSystem {
 		let _guard = ContextGuard::new(scene.world_mut(), physics, input, time);
 
 		for (entity, path_str) in script_entities {
-			let compiled_rel = Self::compiled_script_key(&path_str);
-
-			if !self.loaded_scripts.contains_key(&path_str) {
-				let path = Path::new(&path_str);
-				#[cfg(target_os = "android")]
-				let loaded = {
-					let native_lib = Self::android_script_lib_name(&path_str);
-					LoadedQwScript::load_compiled_file(Path::new(&native_lib)).or_else(|_| {
-						if let Some(bytes) = read_asset(&compiled_rel) {
-							LoadedQwScript::load_compiled_bytes(&compiled_rel, &bytes)
-						} else {
-							Err(format!("Android native script '{native_lib}' not found"))
-						}
-					})
-				};
-				#[cfg(not(target_os = "android"))]
-				let loaded = if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("qw") {
-					LoadedQwScript::load(path)
-				} else if let Some(bytes) = read_asset(&compiled_rel) {
-					LoadedQwScript::load_compiled_bytes(&compiled_rel, &bytes)
-				} else if Path::new(&compiled_rel).is_file() {
-					LoadedQwScript::load_compiled_file(Path::new(&compiled_rel))
-				} else {
-					if self.missing_reported.insert(path_str.clone()) {
-						mochi_error!("Script file not found: '{}' (also checked '{}')", path_str, compiled_rel);
-					}
-					continue;
-				};
-
-				let script = match loaded {
-					Ok(s) => s,
-					Err(err) => {
-						mochi_error!("Failed to load script '{}': {err}", path_str);
-						LoadedQwScript::empty(Path::new(&path_str))
-					}
-				};
-				self.loaded_scripts.insert(path_str.clone(), script);
+			if !self.ensure_script_loaded(&path_str, &read_asset) {
+				continue;
 			}
 
 			let Some(script) = self.loaded_scripts.get_mut(&path_str) else {
@@ -147,7 +203,7 @@ impl ScriptSystem {
 		self
 			.loaded_scripts
 			.get(&comp.path)
-			.is_some_and(LoadedQwScript::has_update)
+			.is_some_and(|s| s.has_update() || s.has_fixed_update())
 	}
 
 	pub fn compiled_script_key(script_path: &str) -> String {

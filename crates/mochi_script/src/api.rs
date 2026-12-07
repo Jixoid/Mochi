@@ -17,10 +17,14 @@ use std::ffi::CStr;
 use std::ptr::NonNull;
 use std::sync::Mutex;
 use mochi_input::Input;
-use mochi_phi::{PhysicsWorld, Ray};
-use mochi_scene::{MeshRendererComponent, NameComponent, PointLightComponent, RigidBodyComponent, SpotLightComponent, TransformComponent};
+use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
+use mochi_scene::{
+	CameraComponent, ColliderComponent, MeshRendererComponent, NameComponent, PointLightComponent, RigidBodyComponent,
+	SpotLightComponent, TransformComponent,
+};
 use mochi_rhi::MsaaSamples;
 use mochi_rendering::AntiAliasingMode;
+use crate::ScriptComponent;
 
 
 #[repr(C)]
@@ -210,11 +214,47 @@ pub extern "C" fn mochi_is_key_just_pressed(keycode: i32) -> bool {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn mochi_is_key_just_released(keycode: i32) -> bool {
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let input = unsafe { ctx.input.as_ref() };
+			input.is_key_just_released(keycode as u32)
+		} else {
+			false
+		}
+	})
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn mochi_is_mouse_button_down(button: i32) -> bool {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let input = unsafe { ctx.input.as_ref() };
 			input.is_mouse_button_down(button as u8)
+		} else {
+			false
+		}
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_is_mouse_button_just_pressed(button: i32) -> bool {
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let input = unsafe { ctx.input.as_ref() };
+			input.is_mouse_button_just_pressed(button as u8)
+		} else {
+			false
+		}
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_is_mouse_button_just_released(button: i32) -> bool {
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let input = unsafe { ctx.input.as_ref() };
+			input.is_mouse_button_just_released(button as u8)
 		} else {
 			false
 		}
@@ -268,6 +308,131 @@ pub extern "C" fn mochi_set_camera_speed(speed: f32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_time() -> f32 {
 	CURRENT_CONTEXT.with(|ctx| ctx.borrow().as_ref().map(|c| c.time).unwrap_or(0.0))
+}
+
+static TIME_SCALE_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1.0f32.to_bits());
+static REQUESTED_HITSTOP_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0.0f32.to_bits());
+static HITSTOP_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn current_time_scale() -> f32 {
+	f32::from_bits(TIME_SCALE_BITS.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+pub fn take_requested_hitstop() -> f32 {
+	f32::from_bits(REQUESTED_HITSTOP_BITS.swap(0.0f32.to_bits(), std::sync::atomic::Ordering::AcqRel))
+}
+
+pub fn set_hitstop_active(active: bool) {
+	HITSTOP_ACTIVE.store(active, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_time_scale(scale: f32) {
+	let clamped = if scale.is_finite() { scale.clamp(0.0, 4.0) } else { 1.0 };
+	TIME_SCALE_BITS.store(clamped.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_get_time_scale() -> f32 {
+	current_time_scale()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_trigger_hitstop(seconds: f32) {
+	if !seconds.is_finite() || seconds <= 0.0 {
+		return;
+	}
+	let clamped = seconds.clamp(0.0, 2.0);
+	let mut prev = f32::from_bits(REQUESTED_HITSTOP_BITS.load(std::sync::atomic::Ordering::Relaxed));
+	while clamped > prev {
+		match REQUESTED_HITSTOP_BITS.compare_exchange_weak(
+			prev.to_bits(),
+			clamped.to_bits(),
+			std::sync::atomic::Ordering::AcqRel,
+			std::sync::atomic::Ordering::Relaxed,
+		) {
+			Ok(_) => break,
+			Err(actual) => prev = f32::from_bits(actual),
+		}
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_is_hitstop_active() -> bool {
+	HITSTOP_ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_get_forward(entity_id: u64, out_dir: *mut CVec3) {
+	if out_dir.is_null() {
+		return;
+	}
+	with_transform(entity_id, |t| {
+		let f = t.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
+		unsafe {
+			*out_dir = CVec3 { x: f.x, y: f.y, z: f.z };
+		}
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_get_right(entity_id: u64, out_dir: *mut CVec3) {
+	if out_dir.is_null() {
+		return;
+	}
+	with_transform(entity_id, |t| {
+		let r = t.rotation * mochi_math::Vec3::new(1.0, 0.0, 0.0);
+		unsafe {
+			*out_dir = CVec3 { x: r.x, y: r.y, z: r.z };
+		}
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_get_up(entity_id: u64, out_dir: *mut CVec3) {
+	if out_dir.is_null() {
+		return;
+	}
+	with_transform(entity_id, |t| {
+		let u = t.rotation * mochi_math::Vec3::new(0.0, 1.0, 0.0);
+		unsafe {
+			*out_dir = CVec3 { x: u.x, y: u.y, z: u.z };
+		}
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_get_camera_fov(entity_id: u64) -> f32 {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return 60.0;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &*ctx.world.as_ptr() };
+			if let Ok(cam) = world.get::<&CameraComponent>(entity) {
+				return cam.fov_deg;
+			}
+		}
+		60.0
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_camera_fov(entity_id: u64, fov_deg: f32) {
+	if !fov_deg.is_finite() {
+		return;
+	}
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &mut *ctx.world.as_ptr() };
+			if let Ok(mut cam) = world.get::<&mut CameraComponent>(entity) {
+				cam.fov_deg = fov_deg.clamp(20.0, 150.0);
+			}
+		}
+	});
 }
 
 static REQUESTED_MSAA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -740,12 +905,266 @@ pub extern "C" fn mochi_get_velocity(entity_id: u64, out_linear: *mut CVec3) {
 }
 
 
-// Entity lookup, visibility, point light color & sound C-ABI
+fn find_entity_for_body(world: &hecs::World, body: BodyHandle) -> u64 {
+	if !body.is_valid() {
+		return 0;
+	}
+	for (entity, rb) in world.query::<&RigidBodyComponent>().iter() {
+		if rb.handle == body {
+			return entity.to_bits().get();
+		}
+	}
+	0
+}
+
+fn body_handle_for_entity(world: &hecs::World, entity_id: u64) -> Option<BodyHandle> {
+	if entity_id == 0 {
+		return None;
+	}
+	let entity = hecs::Entity::from_bits(entity_id)?;
+	let rb = world.get::<&RigidBodyComponent>(entity).ok()?;
+	rb.handle.is_valid().then_some(rb.handle)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_raycast_ignore(
+	origin: *const CVec3,
+	direction: *const CVec3,
+	max_distance: f32,
+	mask: u32,
+	ignore_entity_id: u64,
+	out_hit: *mut CRaycastHit,
+) -> bool {
+	if origin.is_null() || direction.is_null() || out_hit.is_null() {
+		return false;
+	}
+	let o = unsafe { *origin };
+	let d = unsafe { *direction };
+	let ray = Ray::new(
+		mochi_math::Vec3::new(o.x, o.y, o.z),
+		mochi_math::Vec3::new(d.x, d.y, d.z),
+		max_distance,
+	)
+	.with_mask(mask);
+
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return false;
+		};
+		let world = unsafe { &*ctx.world.as_ptr() };
+		let ignore_body = body_handle_for_entity(world, ignore_entity_id);
+		let physics = unsafe { &*ctx.physics.as_ptr() };
+		let Some(hit) = physics.raycast_filtered(&ray, ignore_body) else {
+			return false;
+		};
+		let hit_entity_bits = find_entity_for_body(world, hit.body);
+		unsafe {
+			*out_hit = CRaycastHit {
+				entity: hit_entity_bits,
+				point: CVec3 {
+					x: hit.point.x,
+					y: hit.point.y,
+					z: hit.point.z,
+				},
+				normal: CVec3 {
+					x: hit.normal.x,
+					y: hit.normal.y,
+					z: hit.normal.z,
+				},
+				distance: hit.distance,
+			};
+		}
+		true
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_sweep_sphere(
+	origin: *const CVec3,
+	radius: f32,
+	direction: *const CVec3,
+	max_distance: f32,
+	mask: u32,
+	ignore_entity_id: u64,
+	out_hit: *mut CRaycastHit,
+) -> bool {
+	if origin.is_null() || direction.is_null() || out_hit.is_null() {
+		return false;
+	}
+	let o = unsafe { *origin };
+	let d = unsafe { *direction };
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return false;
+		};
+		let world = unsafe { &*ctx.world.as_ptr() };
+		let ignore_body = body_handle_for_entity(world, ignore_entity_id);
+		let physics = unsafe { &*ctx.physics.as_ptr() };
+		let Some(hit) = physics.sweep_sphere_filtered(
+			mochi_math::Vec3::new(o.x, o.y, o.z),
+			radius,
+			mochi_math::Vec3::new(d.x, d.y, d.z),
+			max_distance,
+			mask,
+			ignore_body,
+		) else {
+			return false;
+		};
+		let hit_entity_bits = find_entity_for_body(world, hit.body);
+		unsafe {
+			*out_hit = CRaycastHit {
+				entity: hit_entity_bits,
+				point: CVec3 {
+					x: hit.point.x,
+					y: hit.point.y,
+					z: hit.point.z,
+				},
+				normal: CVec3 {
+					x: hit.normal.x,
+					y: hit.normal.y,
+					z: hit.normal.z,
+				},
+				distance: hit.distance,
+			};
+		}
+		true
+	})
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn mochi_sweep_capsule(
+	origin: *const CVec3,
+	radius: f32,
+	height: f32,
+	direction: *const CVec3,
+	max_distance: f32,
+	mask: u32,
+	ignore_entity_id: u64,
+	out_hit: *mut CRaycastHit,
+) -> bool {
+	if origin.is_null() || direction.is_null() || out_hit.is_null() {
+		return false;
+	}
+	let o = unsafe { *origin };
+	let d = unsafe { *direction };
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return false;
+		};
+		let world = unsafe { &*ctx.world.as_ptr() };
+		let ignore_body = body_handle_for_entity(world, ignore_entity_id);
+		let physics = unsafe { &*ctx.physics.as_ptr() };
+		let Some(hit) = physics.sweep_capsule_filtered(
+			mochi_math::Vec3::new(o.x, o.y, o.z),
+			radius,
+			height,
+			mochi_math::Quat::IDENTITY,
+			mochi_math::Vec3::new(d.x, d.y, d.z),
+			max_distance,
+			mask,
+			ignore_body,
+		) else {
+			return false;
+		};
+		let hit_entity_bits = find_entity_for_body(world, hit.body);
+		unsafe {
+			*out_hit = CRaycastHit {
+				entity: hit_entity_bits,
+				point: CVec3 {
+					x: hit.point.x,
+					y: hit.point.y,
+					z: hit.point.z,
+				},
+				normal: CVec3 {
+					x: hit.normal.x,
+					y: hit.normal.y,
+					z: hit.normal.z,
+				},
+				distance: hit.distance,
+			};
+		}
+		true
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_overlap_sphere(
+	center: *const CVec3,
+	radius: f32,
+	mask: u32,
+	out_entities: *mut u64,
+	max_count: usize,
+) -> usize {
+	if center.is_null() || out_entities.is_null() || max_count == 0 {
+		return 0;
+	}
+	let c = unsafe { *center };
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return 0;
+		};
+		let world = unsafe { &*ctx.world.as_ptr() };
+		let physics = unsafe { &*ctx.physics.as_ptr() };
+		let bodies = physics.overlap_sphere(mochi_math::Vec3::new(c.x, c.y, c.z), radius, mask);
+		let mut count = 0usize;
+		for body in bodies {
+			if count >= max_count {
+				break;
+			}
+			let entity_bits = find_entity_for_body(world, body);
+			if entity_bits != 0 {
+				unsafe {
+					*out_entities.add(count) = entity_bits;
+				}
+				count += 1;
+			}
+		}
+		count
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_body_position(entity_id: u64, in_pos: *const CVec3) {
+	if in_pos.is_null() {
+		return;
+	}
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return;
+	};
+	let pos = unsafe { *in_pos };
+	let new_pos = mochi_math::Vec3::new(pos.x, pos.y, pos.z);
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &mut *ctx.world.as_ptr() };
+			let rot = if let Ok(mut tf) = world.get::<&mut TransformComponent>(entity) {
+				tf.translation = new_pos;
+				tf.rotation
+			} else {
+				mochi_math::Quat::IDENTITY
+			};
+			if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
+				&& rb.handle.is_valid()
+			{
+				let physics = unsafe { &mut *ctx.physics.as_ptr() };
+				let _ = physics.set_body_transform(rb.handle, new_pos, rot);
+			}
+		}
+	});
+}
+
+
+// Entity lookup, lifecycle, visibility, point light color & sound C-ABI
 
 #[derive(Clone, Debug)]
 pub struct SoundPlayRequest {
 	pub path: String,
 	pub volume: f32,
+	pub position: Option<mochi_math::Vec3<f32>>,
 }
 
 static REQUESTED_SOUNDS: Mutex<Vec<SoundPlayRequest>> = Mutex::new(Vec::new());
@@ -821,6 +1240,104 @@ pub extern "C" fn mochi_set_point_light_color(entity_id: u64, r: f32, g: f32, b:
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3) -> u64 {
+	let Some(src_entity) = hecs::Entity::from_bits(source_entity_id) else {
+		return 0;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return 0;
+		};
+		let world = unsafe { &mut *ctx.world.as_ptr() };
+		if !world.contains(src_entity) {
+			return 0;
+		}
+
+		let mut tf = world
+			.get::<&TransformComponent>(src_entity)
+			.map(|t| *t)
+			.unwrap_or_default();
+		if !in_pos.is_null() {
+			let p = unsafe { *in_pos };
+			tf.translation = mochi_math::Vec3::new(p.x, p.y, p.z);
+		}
+
+		let mesh_comp = world.get::<&MeshRendererComponent>(src_entity).ok().map(|m| {
+			MeshRendererComponent {
+				mesh: std::sync::Arc::clone(&m.mesh),
+				material: std::sync::Arc::clone(&m.material),
+				cast_shadows: m.cast_shadows,
+				receive_shadows: m.receive_shadows,
+				is_visible: true,
+			}
+		});
+		let point_light = world.get::<&PointLightComponent>(src_entity).ok().map(|p| *p);
+		let spot_light = world.get::<&SpotLightComponent>(src_entity).ok().map(|s| *s);
+		let script_comp = world.get::<&ScriptComponent>(src_entity).ok().map(|s| (*s).clone());
+		let rb_def = world.get::<&RigidBodyComponent>(src_entity).ok().map(|r| r.def.clone());
+		let col_def = world.get::<&ColliderComponent>(src_entity).ok().map(|c| c.def.clone());
+
+		let new_entity = world.spawn((tf,));
+		if let Some(m) = mesh_comp {
+			let _ = world.insert_one(new_entity, m);
+		}
+		if let Some(pl) = point_light {
+			let _ = world.insert_one(new_entity, pl);
+		}
+		if let Some(sl) = spot_light {
+			let _ = world.insert_one(new_entity, sl);
+		}
+		if let Some(sc) = script_comp {
+			let _ = world.insert_one(new_entity, sc);
+		}
+		if let Some(mut def) = rb_def {
+			def.position = tf.translation;
+			def.rotation = tf.rotation;
+			let physics = unsafe { &mut *ctx.physics.as_ptr() };
+			let mut rb = RigidBodyComponent::new(def.clone());
+			if let Ok(handle) = physics.create_body(&def) {
+				rb.handle = handle;
+				if let Some(cdef) = col_def {
+					let mut col = ColliderComponent::new(cdef.clone());
+					if let Ok(col_handle) = physics.add_collider(handle, &cdef) {
+						col.handle = col_handle;
+					}
+					let _ = world.insert_one(new_entity, col);
+				}
+			}
+			let _ = world.insert_one(new_entity, rb);
+		}
+
+		new_entity.to_bits().get()
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_despawn_entity(entity_id: u64) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return false;
+		};
+		let world = unsafe { &mut *ctx.world.as_ptr() };
+		if !world.contains(entity) {
+			return false;
+		}
+		if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
+			&& rb.handle.is_valid()
+		{
+			let physics = unsafe { &mut *ctx.physics.as_ptr() };
+			let _ = physics.destroy_body(rb.handle);
+		}
+		world.despawn(entity).is_ok()
+	})
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn mochi_play_sound(path_ptr: *const u8, path_len: usize, volume: f32) {
 	let Some(path) = decode_c_str(path_ptr, path_len) else {
 		return;
@@ -832,6 +1349,25 @@ pub extern "C" fn mochi_play_sound(path_ptr: *const u8, path_len: usize, volume:
 		queue.push(SoundPlayRequest {
 			path,
 			volume: volume.clamp(0.0, 4.0),
+			position: None,
+		});
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_play_sound_3d(path_ptr: *const u8, path_len: usize, pos: *const CVec3, volume: f32) {
+	let Some(path) = decode_c_str(path_ptr, path_len) else {
+		return;
+	};
+	if path.is_empty() || pos.is_null() {
+		return;
+	}
+	let p = unsafe { *pos };
+	if let Ok(mut queue) = REQUESTED_SOUNDS.lock() {
+		queue.push(SoundPlayRequest {
+			path,
+			volume: volume.clamp(0.0, 4.0),
+			position: Some(mochi_math::Vec3::new(p.x, p.y, p.z)),
 		});
 	}
 }
