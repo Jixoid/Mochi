@@ -474,7 +474,7 @@ impl ExportableTarget for ExportableImage {
 					.get_memory_win32_handle(&get_info)
 					.map_err(|e| RhiError::BackendError(format!("Failed to export win32 handle: {e}")))?
 			};
-			Ok(ExternalMemoryHandle::OpaqueWin32(handle as isize))
+			Ok(ExternalMemoryHandle::OpaqueWin32(handle))
 		}
 
 		#[cfg(not(any(unix, windows)))]

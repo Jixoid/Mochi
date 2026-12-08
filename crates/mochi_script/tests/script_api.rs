@@ -8,6 +8,8 @@
 // Copyright Kadir Aydın
 
 
+use std::sync::Mutex;
+
 use mochi_input::Input;
 use mochi_math::Vec3;
 use mochi_phi::{BodyDef, ColliderDef, ColliderShape, PhysicsConfig, PhysicsWorld};
@@ -22,8 +24,12 @@ use mochi_script::api::{
 };
 
 
+static GLOBAL_STATE_LOCK: Mutex<()> = Mutex::new(());
+
 #[test]
 fn script_play_sound_queues_and_clamps_volume() {
+	let _lock = GLOBAL_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
 	// Drain any prior requests
 	let _ = take_requested_sounds();
 
@@ -55,6 +61,8 @@ fn script_scene_abi_is_safe_without_active_scene_context() {
 
 #[test]
 fn script_play_sound_3d_and_time_hitstop() {
+	let _lock = GLOBAL_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
 	let _ = take_requested_sounds();
 	let _ = take_requested_hitstop();
 

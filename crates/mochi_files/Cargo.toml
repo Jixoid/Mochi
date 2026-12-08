@@ -10,7 +10,7 @@ raw = ["dep:ron", "dep:gltf", "dep:image"]
 compress = ["raw", "dep:intel_tex_2", "dep:ctt-astcenc"]
 
 [dependencies]
-postcard = { version = "1.2.0", features = ["use-std"] }
+postcard = { version = "1.2.0", default-features = false, features = ["use-std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 ron = { version = "0.8", optional = true }
 gltf = { version = "1.4.1", features = ["image", "guess_mime_type"], optional = true }

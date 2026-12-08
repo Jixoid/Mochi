@@ -1,5 +1,9 @@
 # Mochi
 
+[![CI](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml)
+[![Lisans](https://img.shields.io/github/license/Jixoid/Mochi)](LICENSE)
+![Rust](https://img.shields.io/badge/rust-nightly-orange?logo=rust)
+
 Rust ile geliştirilen bir 3D oyun motoru. Mochi; Vulkan tabanlı bir render katmanını, modüler sahne ve varlık hattını, değiştirilebilir fizik ve 3D ses arka uçlarını, QW script desteğini ve Nimbus ile geliştirilen görsel editörü (**Mochi Studio**) bir araya getirir.
 
 Oynanabilir demolar: [MochiDemos](https://github.com/Jixoid/MochiDemos)

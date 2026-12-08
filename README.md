@@ -1,5 +1,9 @@
 # Mochi
 
+[![CI](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml)
+[![License](https://img.shields.io/github/license/Jixoid/Mochi)](LICENSE)
+![Rust](https://img.shields.io/badge/rust-nightly-orange?logo=rust)
+
 A 3D game engine written in Rust. Mochi brings together a Vulkan-based renderer, a modular scene and asset pipeline, pluggable physics and spatial audio backends, QW scripting, and a visual editor (**Mochi Studio**) powered by Nimbus.
 
 Playable demos: [MochiDemos](https://github.com/Jixoid/MochiDemos)
