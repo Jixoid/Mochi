@@ -27,9 +27,10 @@ use nimbus::theme::{ElevationTokens, Monet, RadiusTokens, StrokeTokens, Theme};
 use crate::projects::{LaunchOptions, SceneEntry};
 use crate::viewport_renderer::StudioViewportBridge;
 
+
 pub const STUDIO_APP_ID: &str = "org.qaos.mochi.studio";
 
-const STUDIO_ICON_PNG: &[u8] = include_bytes!("../../../icon/output/linux/hicolor/256x256/apps/mochi.png");
+const STUDIO_ICON_PNG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mochi_icon_256.png"));
 
 pub fn studio_window_icon() -> Option<WindowIcon> {
 	static ICON: OnceLock<Option<WindowIcon>> = OnceLock::new();

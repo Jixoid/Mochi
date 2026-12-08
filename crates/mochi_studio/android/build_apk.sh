@@ -11,6 +11,8 @@ API_LEVEL=29
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.2.13676358}"
+export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+export MOCHI_ANDROID_RES_OUT="$OUT_DIR/res"
 
 BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
 PLATFORM_JAR="$ANDROID_HOME/platforms/android-36/android.jar"
@@ -91,7 +93,11 @@ rm -f "$UNALIGNED_APK" "$ALIGNED_APK" "$FINAL_APK" "$FINAL_APK.idsig" "$RES_ZIP"
 
 AAPT2_RES_ARGS=()
 if [[ -d "$ANDROID_DIR/res" ]]; then
-    "$AAPT2" compile --dir "$ANDROID_DIR/res" -o "$RES_ZIP"
+    mkdir -p "$MOCHI_ANDROID_RES_OUT"
+    cp -rf "$ANDROID_DIR/res/"* "$MOCHI_ANDROID_RES_OUT/"
+fi
+if [[ -d "$MOCHI_ANDROID_RES_OUT" ]]; then
+    "$AAPT2" compile --dir "$MOCHI_ANDROID_RES_OUT" -o "$RES_ZIP"
     AAPT2_RES_ARGS+=("$RES_ZIP")
 fi
 

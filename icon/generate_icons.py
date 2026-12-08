@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Multi-platform icon generator for Mochi (Logo.png).
+Multi-platform icon generator for Mochi (logo.png).
 
 Generates ready-to-use icons adhering to platform transparency, safe-zone,
 format, and size requirements:
@@ -391,12 +391,12 @@ def generate_web(src: Image.Image, out_dir: Path, bg_color: tuple[int, int, int]
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate multi-platform icons from Logo.png")
+    parser = argparse.ArgumentParser(description="Generate multi-platform icons from logo.png")
     parser.add_argument(
         "--input",
         type=Path,
-        default=Path(__file__).parent / "Logo.png",
-        help="Path to source RGBA PNG (default: ./Logo.png)",
+        default=Path(__file__).parent / "logo.png",
+        help="Path to source RGBA PNG (default: ./logo.png)",
     )
     parser.add_argument(
         "--output",

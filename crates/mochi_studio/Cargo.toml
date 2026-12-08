@@ -20,6 +20,9 @@ mochi_files = { path = "../mochi_files", features = ["raw"] }
 mochi_phi_baryon = { path = "../mochi_phi_baryon" }
 mochi_rhi_vk = { path = "../mochi_rhi_vk" }
 
+[build-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "0.30", features = ["android-native-activity"] }
 

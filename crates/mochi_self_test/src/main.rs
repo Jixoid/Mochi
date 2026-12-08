@@ -115,8 +115,9 @@ fn check_android() -> Result<(), ()> {
 		return Ok(());
 	}
 
-	let has_ndk_subcmd = Command::new("cargo-ndk")
-		.arg("--version")
+	let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+	let has_ndk_subcmd = Command::new(&cargo)
+		.args(["ndk", "--version"])
 		.output()
 		.is_ok_and(|o| o.status.success());
 	if !has_ndk_subcmd {
@@ -136,6 +137,7 @@ fn check_android() -> Result<(), ()> {
 		("ANDROID_HOME", sdk_home.to_string_lossy().into_owned()),
 		("ANDROID_SDK_ROOT", sdk_home.to_string_lossy().into_owned()),
 		("ANDROID_NDK_HOME", ndk_home.to_string_lossy().into_owned()),
+		("ANDROID_NDK_ROOT", ndk_home.to_string_lossy().into_owned()),
 		("ANDROID_JAR", android_jar.to_string_lossy().into_owned()),
 	];
 
