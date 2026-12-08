@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 license.workspace = true
 
+[[bin]]
+name = "mochi-studio"
+path = "src/main.rs"
+
 [lib]
 name = "mochi_studio"
 crate-type = ["cdylib", "rlib"]

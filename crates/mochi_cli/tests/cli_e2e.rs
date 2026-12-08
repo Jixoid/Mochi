@@ -3,7 +3,7 @@
 // This file is licensed under the GNU General Public License version 3 only (GPLv3).
 //
 // You should have received a copy of the GNU General Public License
-// along with QW. If not, see <https://www.gnu.org/licenses/>.
+// along with Mochi. If not, see <https://www.gnu.org/licenses/>.
 //
 // Copyright Kadir Aydın
 
@@ -45,7 +45,7 @@ impl Drop for TempDir {
 }
 
 fn run_cli(args: &[&str]) -> Output {
-	Command::new(env!("CARGO_BIN_EXE_mochi_cli"))
+	Command::new(env!("CARGO_BIN_EXE_mochi"))
 		.args(args)
 		.output()
 		.expect("failed to spawn mochi_cli binary")

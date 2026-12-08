@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 license.workspace = true
 
+[[bin]]
+name = "mochi"
+path = "src/main.rs"
+
 [features]
 default = ["compress"]
 compress = ["mochi_files/compress"]
