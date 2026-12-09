@@ -17,7 +17,8 @@ use mochi_files::masset::{
 	AlphaMode, AnimationInterpolation, AnimationPath, IndexFormat, MAssetReader, Position, SubmeshDesc, TextureFormat, VertexAttr,
 	VertexSkin, VertexUv1,
 };
-use mochi_files::mscene::{BodyType, ColliderShape, Component, JointKind, MSceneData, MSceneReader};
+use mochi_files::mprefab::{MPrefabData, MPrefabReader};
+use mochi_files::mscene::{BodyType, ColliderShape, Component, EntityRecord, JointKind, MSceneData, MSceneReader};
 use mochi_material::{MaterialInstance, PbrProperties};
 use mochi_math::{Quat, Transform, Vec3, Vec4};
 use mochi_rendering::RenderingSystem;
@@ -351,9 +352,94 @@ impl AssetManager {
 			rendering.set_hdri_equirect_tex(None);
 		}
 
+		let spawned_map = self.spawn_entity_records(
+			&data.assets,
+			&data.scripts,
+			&data.entities,
+			None,
+			device,
+			alloc,
+			uploader,
+			rendering,
+			scene,
+		);
+
+		Ok((data, spawned_map))
+	}
+
+	/// Loads a cooked `.mprefab` from VFS and instantiates it into `scene` at `(position, rotation)`.
+	/// Returns `(root_entity, all_spawned_entities)`.
+	#[allow(clippy::too_many_arguments)]
+	pub fn instantiate_prefab(
+		&mut self,
+		path: &str,
+		position: Vec3<f32>,
+		rotation: Quat<f32>,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+		scene: &mut Scene,
+	) -> Result<(mochi_scene::Entity, Vec<mochi_scene::Entity>), AssetError> {
+		let cooked_path = path
+			.strip_suffix(".mprefab.ron")
+			.map(|s| format!("{s}.mprefab"))
+			.unwrap_or_else(|| path.to_string());
+		let bytes = self.source.read(&cooked_path)?;
+		self.instantiate_prefab_bytes(&bytes, position, rotation, device, alloc, uploader, rendering, scene)
+	}
+
+	/// Instantiates an in-memory binary `.mprefab` into `scene` at `(position, rotation)`.
+	#[allow(clippy::too_many_arguments)]
+	pub fn instantiate_prefab_bytes(
+		&mut self,
+		bytes: &[u8],
+		position: Vec3<f32>,
+		rotation: Quat<f32>,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+		scene: &mut Scene,
+	) -> Result<(mochi_scene::Entity, Vec<mochi_scene::Entity>), AssetError> {
+		let reader = MPrefabReader::load(bytes)?;
+		let data: MPrefabData = reader.data().clone();
+		let spawned_map = self.spawn_entity_records(
+			&data.assets,
+			&data.scripts,
+			&data.entities,
+			Some((position, rotation)),
+			device,
+			alloc,
+			uploader,
+			rendering,
+			scene,
+		);
+
+		let all_entities: Vec<mochi_scene::Entity> = spawned_map.iter().flatten().copied().collect();
+		let root = spawned_map
+			.first()
+			.and_then(|v| v.first().copied())
+			.ok_or_else(|| AssetError::Runtime(format!("Prefab '{}' spawned no root entity", data.name)))?;
+		Ok((root, all_entities))
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	fn spawn_entity_records(
+		&mut self,
+		assets: &[String],
+		scripts: &[String],
+		entities: &[EntityRecord],
+		root_override: Option<(Vec3<f32>, Quat<f32>)>,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+		scene: &mut Scene,
+	) -> Vec<Vec<mochi_scene::Entity>> {
 		// Asset ön-tablosundaki tüm modelleri yükle ve önbelleğe al
-		let mut loaded_assets: Vec<Option<Arc<LoadedModel>>> = Vec::with_capacity(data.assets.len());
-		for asset_path in &data.assets {
+		let mut loaded_assets: Vec<Option<Arc<LoadedModel>>> = Vec::with_capacity(assets.len());
+		for asset_path in assets {
 			match self.load_model(asset_path, device, alloc, uploader, rendering) {
 				Ok(model) => loaded_assets.push(Some(model)),
 				Err(err) => {
@@ -363,11 +449,11 @@ impl AssetManager {
 			}
 		}
 
-		let mut spawned_map: Vec<Vec<mochi_scene::Entity>> = Vec::with_capacity(data.entities.len());
+		let mut spawned_map: Vec<Vec<mochi_scene::Entity>> = Vec::with_capacity(entities.len());
 
 		// Entity'leri sahneye spawn et
-		for entity_rec in &data.entities {
-			let transform = TransformComponent(Transform {
+		for (rec_idx, entity_rec) in entities.iter().enumerate() {
+			let mut transform = TransformComponent(Transform {
 				translation: Vec3::new(
 					entity_rec.transform.translation[0],
 					entity_rec.transform.translation[1],
@@ -385,6 +471,13 @@ impl AssetManager {
 					entity_rec.transform.scale[2],
 				),
 			});
+
+			if rec_idx == 0
+				&& let Some((pos, rot)) = root_override
+			{
+				transform.0.translation = pos;
+				transform.0.rotation = rot;
+			}
 
 			let mesh_comp = entity_rec.components.iter().find_map(|c| match *c {
 				Component::MeshRenderer {
@@ -490,7 +583,7 @@ impl AssetManager {
 							);
 						}
 						Component::Script { script_id, is_active } => {
-							if let Some(script_rel) = data.scripts.get(*script_id as usize) {
+							if let Some(script_rel) = scripts.get(*script_id as usize) {
 								let script_path = match self.source.root_dir() {
 									Some(root) => root.join(script_rel).to_string_lossy().to_string(),
 									None => script_rel.clone(),
@@ -567,8 +660,7 @@ impl AssetManager {
 								damping,
 							} = *kind
 							{
-								let target_name = data
-									.entities
+								let target_name = entities
 									.get(*target_entity as usize)
 									.map(|e| e.name.clone())
 									.unwrap_or_default();
@@ -596,7 +688,7 @@ impl AssetManager {
 		}
 
 		// Wire Parent/Children hierarchy from EntityRecord::parent and compute initial GlobalTransformComponents
-		for (idx, entity_rec) in data.entities.iter().enumerate() {
+		for (idx, entity_rec) in entities.iter().enumerate() {
 			if let Some(parent_idx) = entity_rec.parent
 				&& let Some(parent_entity) = spawned_map.get(parent_idx as usize).and_then(|v| v.first().copied())
 				&& let Some(children) = spawned_map.get(idx)
@@ -608,7 +700,7 @@ impl AssetManager {
 		}
 		scene.propagate_transforms();
 
-		Ok((data, spawned_map))
+		spawned_map
 	}
 }
 

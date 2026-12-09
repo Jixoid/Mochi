@@ -620,6 +620,51 @@ pub extern "C" fn mochi_set_ssao(enabled: bool, radius: f32, intensity: f32) {
 	});
 }
 
+#[derive(Debug, Clone)]
+pub enum SceneRequest {
+	SpawnPrefab {
+		path: String,
+		position: [f32; 3],
+		rotation: [f32; 4],
+	},
+	LoadScene(String),
+}
+
+static REQUESTED_SCENE_OPS: Mutex<Vec<SceneRequest>> = Mutex::new(Vec::new());
+
+pub fn take_requested_scene_ops() -> Vec<SceneRequest> {
+	let mut guard = REQUESTED_SCENE_OPS.lock().unwrap();
+	std::mem::take(&mut *guard)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_spawn_prefab(
+	path_ptr: *const u8,
+	path_len: usize,
+	px: f32,
+	py: f32,
+	pz: f32,
+	rx: f32,
+	ry: f32,
+	rz: f32,
+	rw: f32,
+) {
+	if let Some(path) = decode_c_str(path_ptr, path_len) {
+		REQUESTED_SCENE_OPS.lock().unwrap().push(SceneRequest::SpawnPrefab {
+			path,
+			position: [px, py, pz],
+			rotation: [rx, ry, rz, rw],
+		});
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_load_scene(path_ptr: *const u8, path_len: usize) {
+	if let Some(path) = decode_c_str(path_ptr, path_len) {
+		REQUESTED_SCENE_OPS.lock().unwrap().push(SceneRequest::LoadScene(path));
+	}
+}
+
 static REQUESTED_CURSOR_CAPTURE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 static CURRENT_CURSOR_CAPTURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use mochi_files::masset::MAssetError;
 use mochi_files::mpak::{MPakReader, MpakError};
+use mochi_files::mprefab::MPrefabError;
 use mochi_files::mscene::MSceneError;
 
 
@@ -24,6 +25,7 @@ pub enum AssetError {
 	Pak(MpakError),
 	Asset(MAssetError),
 	Scene(MSceneError),
+	Prefab(MPrefabError),
 	Runtime(String),
 }
 
@@ -35,6 +37,7 @@ impl std::fmt::Display for AssetError {
 			Self::Pak(e) => write!(f, "mpak error: {e}"),
 			Self::Asset(e) => write!(f, "masset error: {e}"),
 			Self::Scene(e) => write!(f, "mscene error: {e}"),
+			Self::Prefab(e) => write!(f, "mprefab error: {e}"),
 			Self::Runtime(msg) => write!(f, "asset runtime error: {msg}"),
 		}
 	}
@@ -63,6 +66,12 @@ impl From<MAssetError> for AssetError {
 impl From<MSceneError> for AssetError {
 	fn from(e: MSceneError) -> Self {
 		Self::Scene(e)
+	}
+}
+
+impl From<MPrefabError> for AssetError {
+	fn from(e: MPrefabError) -> Self {
+		Self::Prefab(e)
 	}
 }
 

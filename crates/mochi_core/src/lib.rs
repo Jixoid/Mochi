@@ -697,6 +697,72 @@ impl ApplicationHandler for EngineApp {
 					}
 				}
 
+				for scene_op in mochi_script::api::take_requested_scene_ops() {
+					match scene_op {
+						mochi_script::api::SceneRequest::SpawnPrefab {
+							path,
+							position,
+							rotation,
+						} => {
+							let pos = mochi_math::Vec3::new(position[0], position[1], position[2]);
+							let rot = mochi_math::Quat::new(rotation[0], rotation[1], rotation[2], rotation[3]);
+							match self.assets.instantiate_prefab(
+								&path,
+								pos,
+								rot,
+								self.device.as_ref(),
+								self.alloca.as_ref(),
+								self.uploader.as_ref(),
+								&mut self.rendering,
+								&mut self.scene,
+							) {
+								Ok((_root, _spawned)) => {
+									Self::register_scene_physics(&mut self.physics, &mut self.scene);
+								}
+								Err(err) => {
+									mochi_error!("Could not spawn prefab '{path}': {err}");
+								}
+							}
+						}
+						mochi_script::api::SceneRequest::LoadScene(path) => {
+							let scene_rel = path.strip_suffix(".ron").unwrap_or(&path).to_string();
+							self.device.wait_idle();
+							let handles: Vec<_> = self
+								.scene
+								.world()
+								.query::<&mochi_scene::RigidBodyComponent>()
+								.iter()
+								.filter_map(|(_, rb)| rb.handle.is_valid().then_some(rb.handle))
+								.collect();
+							for h in handles {
+								let _ = self.physics.destroy_body(h);
+							}
+							self.scene = Scene::new();
+							match self.assets.load_scene(
+								&scene_rel,
+								self.device.as_ref(),
+								self.alloca.as_ref(),
+								self.uploader.as_ref(),
+								&mut self.rendering,
+								&mut self.scene,
+							) {
+								Ok(scene_data) => {
+									mochi_log!("Loaded scene '{}' from '{}'", scene_data.name, scene_rel);
+									self.physics.set_gravity(mochi_math::Vec3::new(
+										scene_data.settings.gravity[0],
+										scene_data.settings.gravity[1],
+										scene_data.settings.gravity[2],
+									));
+									Self::register_scene_physics(&mut self.physics, &mut self.scene);
+								}
+								Err(err) => {
+									mochi_error!("Could not load scene '{scene_rel}': {err}");
+								}
+							}
+						}
+					}
+				}
+
 				if !is_fg_present {
 					self.real_fps_counter += 1;
 				}

@@ -155,13 +155,14 @@ fn build_vfs_tree_children(root: &Path, dir: &Path) -> Vec<TreeItem> {
 
 	for (name, path) in files {
 		let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+		let is_prefab = name.ends_with(".mprefab.ron");
 		let kind = AssetKind::from_path(&path);
-		out.push(
-			TreeItem::new(name)
-				.with_id(format!("file:res://{rel}"))
-				.badge(kind.badge())
-				.color(asset_kind_color(kind)),
-		);
+		let (badge, color) = if is_prefab {
+			("PREFAB", DColor::from(Color::rgb(0.32, 0.86, 0.78)))
+		} else {
+			(kind.badge(), asset_kind_color(kind))
+		};
+		out.push(TreeItem::new(name).with_id(format!("file:res://{rel}")).badge(badge).color(color));
 	}
 
 	out

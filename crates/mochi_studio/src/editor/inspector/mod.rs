@@ -246,6 +246,60 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 				.build(),
 		);
 		tree.set_anchor(dup_id, Some(Anchor::TopFill));
+
+		let state_prefab = Arc::clone(state);
+		let tasks_prefab = tasks.clone();
+		let prefab_btn = tree.insert_child(
+			gen_sec,
+			Button::builder()
+				.text("Prefab Olarak Kaydet (.mprefab.ron)")
+				.font_size(12.0)
+				.variant(ButtonVariant::Outlined)
+				.on_click(move || {
+					let res: Result<String, String> = {
+						let guard = state_prefab.lock().unwrap();
+						let Some(ent) = guard.scene.entities.get(idx).cloned() else {
+							return;
+						};
+						let raw_name = if ent.name.trim().is_empty() {
+							format!("entity_{idx}")
+						} else {
+							ent.name.clone()
+						};
+						let safe_stem: String = raw_name
+							.chars()
+							.map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+							.collect();
+						let prefab = mochi_files::mprefab_raw::RawPrefab {
+							name: raw_name,
+							root: ent,
+						};
+						let prefabs_dir = guard.entry.project_dir.join("prefabs");
+						let out_path = prefabs_dir.join(format!("{safe_stem}.mprefab.ron"));
+						std::fs::create_dir_all(&prefabs_dir)
+							.map_err(|e| format!("prefabs/ klasörü oluşturulamadı: {e}"))
+							.and_then(|()| {
+								ron::ser::to_string_pretty(&prefab, ron::ser::PrettyConfig::default())
+									.map_err(|e| format!("Prefab serileştirilemedi: {e}"))
+							})
+							.and_then(|txt| std::fs::write(&out_path, txt).map_err(|e| format!("Prefab yazılamadı: {e}")))
+							.map(|()| format!("prefabs/{safe_stem}.mprefab.ron"))
+					};
+					let st = Arc::clone(&state_prefab);
+					tasks_prefab.push_tree(move |tree| match res {
+						Ok(rel) => {
+							super::asset_browser::populate_asset_browser(tree, &st);
+							push_console_log(tree, &st, "INFO", &format!("Prefab kaydedildi: {rel}"));
+							update_header_and_status(tree, &st, Some(format!("Prefab kaydedildi: {rel}")));
+						}
+						Err(err) => {
+							push_console_log(tree, &st, "ERROR", &err);
+						}
+					});
+				})
+				.build(),
+		);
+		tree.set_anchor(prefab_btn, Some(Anchor::TopFill));
 	}
 
 	// Modular Component Sections

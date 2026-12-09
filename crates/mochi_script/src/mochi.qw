@@ -170,6 +170,12 @@ pub fun mochi_set_sun_angles(elevation_deg: f32, azimuth_deg: f32);
 pub fun mochi_set_ssao(enabled: bool, radius: f32, intensity: f32);
 
 ![C, import]
+pub fun mochi_spawn_prefab(path: &u8, path_len: u64, px: f32, py: f32, pz: f32, rx: f32, ry: f32, rz: f32, rw: f32);
+
+![C, import]
+pub fun mochi_load_scene(path: &u8, path_len: u64);
+
+![C, import]
 pub fun mochi_has_spot_light(entity: u64) -> bool;
 
 ![C, import]

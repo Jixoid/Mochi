@@ -15,6 +15,7 @@ use std::time::SystemTime;
 use clap::ValueEnum;
 use mochi::core::ProjectConfig;
 use mochi_files::masset_raw::{RawAsset, TextureCompression};
+use mochi_files::mprefab_raw::RawPrefab;
 use mochi_files::mscene_raw::RawScene;
 use owo_colors::OwoColorize;
 
@@ -59,6 +60,7 @@ pub struct CompileInfo {
 pub struct CompileStats {
 	pub compiled_assets: usize,
 	pub compiled_scenes: usize,
+	pub compiled_prefabs: usize,
 	pub copied_scripts: usize,
 	pub skipped: usize,
 }
@@ -76,10 +78,11 @@ impl CompileInfo {
 		let stats = Self::compile_project_into(&project_dir, &project_dir.join("target"), self.force, self.texture_format.into());
 
 		eprintln!(
-			"{:>12} {} asset(s), {} scene(s), {} script(s) ({} up-to-date)",
+			"{:>12} {} asset(s), {} scene(s), {} prefab(s), {} script(s) ({} up-to-date)",
 			"Finished".green().bold(),
 			stats.compiled_assets,
 			stats.compiled_scenes,
+			stats.compiled_prefabs,
 			stats.copied_scripts,
 			stats.skipped
 		);
@@ -105,16 +108,19 @@ impl CompileInfo {
 
 		let mut massets = Vec::new();
 		let mut mscenes = Vec::new();
+		let mut mprefabs = Vec::new();
 		let mut scripts = Vec::new();
 
-		collect_sources(project_dir, project_dir, &mut massets, &mut mscenes, &mut scripts);
+		collect_sources(project_dir, project_dir, &mut massets, &mut mscenes, &mut mprefabs, &mut scripts);
 		massets.sort();
 		mscenes.sort();
+		mprefabs.sort();
 		scripts.sort();
 
 		let mut stats = CompileStats {
 			compiled_assets: 0,
 			compiled_scenes: 0,
+			compiled_prefabs: 0,
 			copied_scripts: 0,
 			skipped: 0,
 		};
@@ -153,6 +159,24 @@ impl CompileInfo {
 				RawScene::compile_file(project_dir, src).unwrap_or_else(|e| exit_panic!("failed to compile scene `{}`: {e}", rel.display()));
 			write_output(&out_path, &bytes);
 			stats.compiled_scenes += 1;
+		}
+
+		// Prefabs (.mprefab.ron -> target/<rel>.mprefab)
+		for src in &mprefabs {
+			let rel = src.strip_prefix(project_dir).unwrap_or(src);
+			let out_rel = strip_ron_suffix(rel);
+			let out_path = target_dir.join(&out_rel);
+
+			if !force && is_up_to_date(src, &out_path) {
+				stats.skipped += 1;
+				continue;
+			}
+
+			eprintln!("{:>12} {}", "Compiling".cyan().bold(), out_rel.display());
+			let bytes = RawPrefab::compile_file(project_dir, src)
+				.unwrap_or_else(|e| exit_panic!("failed to compile prefab `{}`: {e}", rel.display()));
+			write_output(&out_path, &bytes);
+			stats.compiled_prefabs += 1;
 		}
 
 		// Scripts (.qw -> target/<rel>.so / .dll)
@@ -202,7 +226,14 @@ impl CompileInfo {
 }
 
 
-fn collect_sources(project_dir: &Path, dir: &Path, massets: &mut Vec<PathBuf>, mscenes: &mut Vec<PathBuf>, scripts: &mut Vec<PathBuf>) {
+fn collect_sources(
+	project_dir: &Path,
+	dir: &Path,
+	massets: &mut Vec<PathBuf>,
+	mscenes: &mut Vec<PathBuf>,
+	mprefabs: &mut Vec<PathBuf>,
+	scripts: &mut Vec<PathBuf>,
+) {
 	let entries = match fs::read_dir(dir) {
 		Ok(e) => e,
 		Err(err) => exit_panic!("could not read directory `{}`: {err}", dir.display()),
@@ -218,11 +249,13 @@ fn collect_sources(project_dir: &Path, dir: &Path, massets: &mut Vec<PathBuf>, m
 			if (dir == project_dir && name == "target") || name.starts_with('.') {
 				continue;
 			}
-			collect_sources(project_dir, &path, massets, mscenes, scripts);
+			collect_sources(project_dir, &path, massets, mscenes, mprefabs, scripts);
 		} else if name.ends_with(".masset.ron") {
 			massets.push(path);
 		} else if name.ends_with(".mscene.ron") {
 			mscenes.push(path);
+		} else if name.ends_with(".mprefab.ron") {
+			mprefabs.push(path);
 		} else if name.ends_with(".qw") {
 			scripts.push(path);
 		}

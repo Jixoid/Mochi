@@ -495,6 +495,40 @@ pub(super) fn build_editor_methods(
 					super::commands::open_scene_in_viewport_tab(&state, &tasks, os_path);
 					return;
 				}
+				if parsed.rel.ends_with(".mprefab.ron") {
+					let spawn_res: Result<String, String> = std::fs::read_to_string(&os_path)
+						.map_err(|e| format!("Prefab okunamadı: {e}"))
+						.and_then(|src| {
+							ron::from_str::<mochi_files::mprefab_raw::RawPrefab>(&src)
+								.map_err(|e| format!("Geçersiz .mprefab.ron: {e}"))
+						})
+						.map(|prefab| {
+							let label = prefab.name.clone();
+							let mut guard = state.lock().unwrap();
+							guard.record_undo(format!("Prefab Ekle: {label}"));
+							let new_idx = guard.scene.entities.len();
+							guard.scene.entities.push(prefab.root);
+							guard.selected_index = Some(new_idx);
+							guard.dirty = true;
+							guard.reload_viewport_scene();
+							label
+						});
+					let st = Arc::clone(&state);
+					let tk = tasks.clone();
+					tasks.push_tree(move |tree| match spawn_res {
+						Ok(label) => {
+							super::hierarchy::rebuild_hierarchy(tree, &st);
+							super::inspector::rebuild_inspector(tree, &st, &tk);
+							super::viewport::sync_gizmo_from_selection(tree, &st);
+							super::viewport::update_header_and_status(tree, &st, Some(format!("Prefab sahneye eklendi: {label}")));
+							super::console::push_console_log(tree, &st, "INFO", &format!("Prefab sahneye eklendi: {label}"));
+						}
+						Err(err) => {
+							super::console::push_console_log(tree, &st, "ERROR", &err);
+						}
+					});
+					return;
+				}
 				let msg = format!("Seçili VFS varlığı: {vfs_uri} [{}]", kind.badge());
 				let st = Arc::clone(&state);
 				tasks.push_tree(move |tree| {

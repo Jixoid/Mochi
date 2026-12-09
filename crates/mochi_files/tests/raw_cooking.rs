@@ -301,3 +301,41 @@ fn hdri_asset_cooks_radiance_hdr_to_rgba16f_masset() {
 	assert_eq!(tex.height, 2);
 	assert_eq!(reader.blob(tex.data).len(), 2 * 2 * 8);
 }
+
+#[test]
+fn prefab_ron_cooks_hierarchy_and_roundtrips_binary() {
+	let tmp = TempDir::new("prefab_cook");
+	fs::create_dir_all(tmp.path().join("prefabs")).unwrap();
+	fs::create_dir_all(tmp.path().join("models")).unwrap();
+	fs::write(tmp.path().join("models/crate.masset.ron"), "").unwrap();
+
+	let prefab_ron = r#"RawPrefab(
+		name: "ExplosiveCrate",
+		root: (
+			name: "CrateRoot",
+			components: [
+				Mesh(asset: "models/crate.masset.ron"),
+			],
+			children: [
+				(
+					name: "SparkLight",
+					components: [
+						PointLight(color: (1.0, 0.5, 0.1), intensity: 5.0, radius: 4.0),
+					],
+				),
+			],
+		),
+	)"#;
+
+	let bytes = mochi_files::mprefab_raw::RawPrefab::compile_str(tmp.path(), tmp.path().join("prefabs"), prefab_ron).unwrap();
+	let reader = mochi_files::mprefab::MPrefabReader::load(&bytes).unwrap();
+	let data = reader.data();
+
+	assert_eq!(data.name, "ExplosiveCrate");
+	assert_eq!(data.entities.len(), 2);
+	assert_eq!(data.entities[0].name, "CrateRoot");
+	assert_eq!(data.entities[0].parent, None);
+	assert_eq!(data.entities[1].name, "SparkLight");
+	assert_eq!(data.entities[1].parent, Some(0));
+	assert_eq!(data.assets, vec!["models/crate.masset".to_string()]);
+}
