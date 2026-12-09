@@ -81,6 +81,13 @@ impl RenderingSystem {
 			(0, 0, 0)
 		};
 
+		let sky_settings = scene.sky().clone();
+		let (ibl_ids, ibl_params) = self
+			.environment
+			.as_ref()
+			.map(|env| env.ibl_gpu_data(&sky_settings))
+			.unwrap_or(([0; 4], [0.0; 4]));
+
 		self.frame_index += 1;
 		let (curr_vp, curr_jitter) = self.frame_buffers[frame].update(
 			alloc,
@@ -105,6 +112,8 @@ impl RenderingSystem {
 			0.0,
 			self.prev_view_proj,
 			self.prev_jitter,
+			ibl_ids,
+			ibl_params,
 		);
 		self.prev_view_proj = Some(curr_vp);
 		self.prev_jitter = curr_jitter;
@@ -141,6 +150,9 @@ impl RenderingSystem {
 		self.ensure_offscreen_target(width, height, HDR_COLOR_FORMAT, depth_fmt, rhi::MsaaSamples::Off, frame);
 		if let Some(pp) = &mut self.post_process {
 			pp.update_output_format(pipemng, color_fmt);
+		}
+		if let Some(env) = &mut self.environment {
+			env.ensure_skybox_pipeline(pipemng, depth_fmt, rhi::MsaaSamples::Off);
 		}
 
 		let has_debug = self.debug_draw.draw_grid || !self.debug_draw.is_empty();
@@ -237,6 +249,11 @@ impl RenderingSystem {
 			cm.cull_lights(cmd.as_mut(), scene_addr, frame);
 		}
 
+		// Bake BRDF LUT (once) and Sky/IBL cubemaps (only when sky/sun changes)
+		if let Some(env) = &mut self.environment {
+			env.bake_if_needed(cmd.as_mut(), device, scene);
+		}
+
 		// Main ForwardLit render pass into the HDR offscreen target (RGBA16F), then Bloom + Tonemap -> target
 		let linear_clear = srgb_to_linear_rgba([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
 		if let Some(offscreen) = &self.offscreen_targets[frame] {
@@ -263,7 +280,16 @@ impl RenderingSystem {
 				.build(device);
 
 			cmd.record_graphics(scene_target.as_ref(), |pass| {
-				Self::record_scene_packets(pass, width, height, &self.render_queue, scene_addr, material_addr);
+				Self::record_scene_packets_with_sky(
+					pass,
+					width,
+					height,
+					&self.render_queue,
+					scene_addr,
+					material_addr,
+					self.environment.as_ref(),
+					&sky_settings,
+				);
 			});
 
 			if let Some(pp) = &mut self.post_process {
@@ -357,52 +383,82 @@ impl RenderingSystem {
 		self.hud_draw.clear();
 	}
 
-	pub(super) fn record_scene_packets(
+	#[allow(clippy::too_many_arguments)]
+	pub(super) fn record_scene_packets_with_sky(
 		pass: &mut dyn rhi::RecordGraphics,
 		width: u32,
 		height: u32,
 		render_queue: &RenderQueue,
 		scene_addr: u64,
 		material_addr: u64,
+		environment: Option<&EnvironmentManager>,
+		sky: &mochi_scene::SkySettings,
 	) {
 		pass.set_viewport_and_scissor(width, height);
 
+		// Opaque packets
 		let mut currently_bound_pipeline_id: Option<u16> = None;
-
 		for packet in &render_queue.packets {
-			let template = packet.material.template();
-			let template_id = template.id();
-
-			if currently_bound_pipeline_id != Some(template_id)
-				&& let Some(pipeline) = template.pipeline(PassKind::ForwardLit)
-			{
-				pass.bind_pipeline(pipeline.as_ref());
-				currently_bound_pipeline_id = Some(template_id);
+			if matches!(packet.material.blend_mode(), BlendMode::Transparent | BlendMode::Additive) {
+				continue;
 			}
+			Self::draw_packet(pass, packet, scene_addr, material_addr, &mut currently_bound_pipeline_id);
+		}
 
-			let pc = ObjectPushConstants {
-				model: packet.model_matrix,
-				scene_addr,
-				vertex_addr: packet.vertex_buffer_addr,
-				material_addr,
-				joint_addr: packet.joint_buffer_addr,
-				material_id: packet.material_id,
-				flags: 0,
-				_pad: [0, 0],
-			};
+		// Skybox (depth LessOrEqual, z = 1.0, drawn after opaque for early-Z culling and before transparent for alpha blending)
+		if let Some(env) = environment {
+			env.record_skybox(pass, width, height, scene_addr, sky);
+		}
 
-			pass.push_constant(rhi::ShaderStage::Vertex | rhi::ShaderStage::Pixel, 0, &pc);
+		// Transparent / Additive packets
+		let mut currently_bound_pipeline_id: Option<u16> = None;
+		for packet in &render_queue.packets {
+			if !matches!(packet.material.blend_mode(), BlendMode::Transparent | BlendMode::Additive) {
+				continue;
+			}
+			Self::draw_packet(pass, packet, scene_addr, material_addr, &mut currently_bound_pipeline_id);
+		}
+	}
 
-			if packet.is_indexed && packet.index_count > 0 {
-				if let Some(index_buf) = packet.mesh.index_buffer() {
-					pass.bind_index_buffer(index_buf, 0, rhi::IndexType::Uint32);
-					pass.draw_indexed(packet.index_count, 1, 0, 0, 0);
-				} else {
-					pass.draw(packet.vertex_count, 1, 0, 0);
-				}
+	fn draw_packet(
+		pass: &mut dyn rhi::RecordGraphics,
+		packet: &crate::RenderPacket,
+		scene_addr: u64,
+		material_addr: u64,
+		currently_bound_pipeline_id: &mut Option<u16>,
+	) {
+		let template = packet.material.template();
+		let template_id = template.id();
+
+		if *currently_bound_pipeline_id != Some(template_id)
+			&& let Some(pipeline) = template.pipeline(PassKind::ForwardLit)
+		{
+			pass.bind_pipeline(pipeline.as_ref());
+			*currently_bound_pipeline_id = Some(template_id);
+		}
+
+		let pc = ObjectPushConstants {
+			model: packet.model_matrix,
+			scene_addr,
+			vertex_addr: packet.vertex_buffer_addr,
+			material_addr,
+			joint_addr: packet.joint_buffer_addr,
+			material_id: packet.material_id,
+			flags: 0,
+			_pad: [0, 0],
+		};
+
+		pass.push_constant(rhi::ShaderStage::Vertex | rhi::ShaderStage::Pixel, 0, &pc);
+
+		if packet.is_indexed && packet.index_count > 0 {
+			if let Some(index_buf) = packet.mesh.index_buffer() {
+				pass.bind_index_buffer(index_buf, 0, rhi::IndexType::Uint32);
+				pass.draw_indexed(packet.index_count, 1, 0, 0, 0);
 			} else {
 				pass.draw(packet.vertex_count, 1, 0, 0);
 			}
+		} else {
+			pass.draw(packet.vertex_count, 1, 0, 0);
 		}
 	}
 }

@@ -379,7 +379,7 @@ impl PostProcessManager {
 			return None;
 		}
 
-		// 1. Downsample chain (src -> mip 0 -> mip 1 -> ... -> mip N-1)
+		// Downsample chain (src -> mip 0 -> mip 1 -> ... -> mip N-1)
 		let mut cur_src_tex = hdr_tex_id;
 		let mut cur_src_w = src_width;
 		let mut cur_src_h = src_height;
@@ -417,7 +417,7 @@ impl PostProcessManager {
 			cur_src_h = mip.height;
 		}
 
-		// 2. Upsample chain with additive blending (mip N-1 -> mip N-2 -> ... -> mip 0)
+		// Upsample chain with additive blending (mip N-1 -> mip N-2 -> ... -> mip 0)
 		for idx in (1..self.bloom_mips.len()).rev() {
 			let src_mip = &self.bloom_mips[idx];
 			let dst_mip = &self.bloom_mips[idx - 1];

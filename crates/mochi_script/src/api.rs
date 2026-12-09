@@ -518,6 +518,13 @@ pub enum PostProcessRequest {
 		intensity: f32,
 		smoothness: f32,
 	},
+	SkyMode(mochi_scene::SkyMode),
+	IblIntensity(f32),
+	SkyRotation(f32),
+	SunAngles {
+		elevation_deg: f32,
+		azimuth_deg: f32,
+	},
 }
 
 static REQUESTED_POST_PROCESS: std::sync::Mutex<Vec<PostProcessRequest>> = std::sync::Mutex::new(Vec::new());
@@ -570,6 +577,38 @@ pub extern "C" fn mochi_set_vignette(intensity: f32, smoothness: f32) {
 	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::Vignette {
 		intensity: intensity.clamp(0.0, 1.0),
 		smoothness: smoothness.clamp(0.01, 1.0),
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_sky_mode(mode: i32) {
+	REQUESTED_POST_PROCESS
+		.lock()
+		.unwrap()
+		.push(PostProcessRequest::SkyMode(mochi_scene::SkyMode::from_i32(mode)));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_ibl_intensity(intensity: f32) {
+	REQUESTED_POST_PROCESS
+		.lock()
+		.unwrap()
+		.push(PostProcessRequest::IblIntensity(intensity.max(0.0)));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_sky_rotation(deg: f32) {
+	REQUESTED_POST_PROCESS
+		.lock()
+		.unwrap()
+		.push(PostProcessRequest::SkyRotation(deg));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_sun_angles(elevation_deg: f32, azimuth_deg: f32) {
+	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::SunAngles {
+		elevation_deg,
+		azimuth_deg,
 	});
 }
 

@@ -155,6 +155,18 @@ pub fun mochi_set_color_grading(contrast: f32, saturation: f32, temperature: f32
 pub fun mochi_set_vignette(intensity: f32, smoothness: f32);
 
 ![C, import]
+pub fun mochi_set_sky_mode(mode: i32);
+
+![C, import]
+pub fun mochi_set_ibl_intensity(intensity: f32);
+
+![C, import]
+pub fun mochi_set_sky_rotation(deg: f32);
+
+![C, import]
+pub fun mochi_set_sun_angles(elevation_deg: f32, azimuth_deg: f32);
+
+![C, import]
 pub fun mochi_has_spot_light(entity: u64) -> bool;
 
 ![C, import]

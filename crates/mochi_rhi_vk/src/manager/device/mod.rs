@@ -249,4 +249,18 @@ impl VkDevice {
 			heap.update_raw(self.inner.device(), id, view, sampler);
 		}
 	}
+
+	pub fn write_cubemap_descriptor(&self, view: &VkView2, sampler: &VkSampler2) -> u32 {
+		if let Some(heap) = &self.inner.bindless_heap {
+			heap.write_cubemap_raw(self.inner.device(), view.handle(), sampler.handle())
+		} else {
+			0
+		}
+	}
+
+	pub fn update_cubemap_descriptor(&self, id: u32, view: &VkView2, sampler: &VkSampler2) {
+		if let Some(heap) = &self.inner.bindless_heap {
+			heap.update_cubemap_raw(self.inner.device(), id, view.handle(), sampler.handle());
+		}
+	}
 }

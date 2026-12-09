@@ -83,6 +83,42 @@ impl AssetManager {
 		self.models.clear();
 	}
 
+	/// Loads a cooked `.masset` HDRI environment texture (`TextureFormat::Rgba16F`) into the GPU texture heap.
+	pub fn load_hdri_texture(
+		&mut self,
+		path: &str,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+	) -> Result<u32, AssetError> {
+		let bytes = self.source.read(path)?;
+		let reader = MAssetReader::load(&bytes)?;
+		let meta = reader.meta();
+		let tex = meta
+			.textures
+			.first()
+			.ok_or_else(|| AssetError::Runtime(format!("HDRI asset '{path}' contains no textures")))?;
+		let data = reader.blob(tex.data);
+		let rhi_fmt = match tex.format {
+			TextureFormat::Rgba8Unorm => rhi::Format::RGBA8_UNORM,
+			TextureFormat::Rgba8Srgb => rhi::Format::RGBA8_SRGB,
+			TextureFormat::Rg8Unorm => rhi::Format::V2Norm8U,
+			TextureFormat::R8Unorm => rhi::Format::Norm8U,
+			TextureFormat::Bc5Unorm => rhi::Format::Bc5Unorm,
+			TextureFormat::Bc7Unorm => rhi::Format::Bc7Unorm,
+			TextureFormat::Bc7Srgb => rhi::Format::Bc7Srgb,
+			TextureFormat::Astc4x4Unorm => rhi::Format::Astc4x4Unorm,
+			TextureFormat::Astc4x4Srgb => rhi::Format::Astc4x4Srgb,
+			TextureFormat::Rgba16F => rhi::Format::V4Float16,
+		};
+		let tex_mng = rendering
+			.texture_manager_mut()
+			.ok_or_else(|| AssetError::Runtime("TextureManager not initialized".into()))?;
+		let id = tex_mng.load_texture_mips(device, alloc, uploader, tex.width, tex.height, rhi_fmt, &[data]);
+		Ok(id)
+	}
+
 	/// .masset
 	pub fn load_model(
 		&mut self,
@@ -139,6 +175,7 @@ impl AssetManager {
 					TextureFormat::Bc7Srgb => rhi::Format::Bc7Srgb,
 					TextureFormat::Astc4x4Unorm => rhi::Format::Astc4x4Unorm,
 					TextureFormat::Astc4x4Srgb => rhi::Format::Astc4x4Srgb,
+					TextureFormat::Rgba16F => rhi::Format::V4Float16,
 				};
 
 				let id = tex_mng.load_texture_mips(device, alloc, uploader, tex.width, tex.height, rhi_fmt, &mip_slices);
@@ -276,6 +313,39 @@ impl AssetManager {
 			vignette_intensity: pp.vignette_intensity,
 			vignette_smoothness: pp.vignette_smoothness,
 		});
+
+		let sky = &data.settings.sky;
+		scene.set_sky(mochi_scene::SkySettings {
+			mode: match sky.mode {
+				mochi_files::mscene::SkyMode::SolidColor => mochi_scene::SkyMode::SolidColor,
+				mochi_files::mscene::SkyMode::Procedural => mochi_scene::SkyMode::Procedural,
+				mochi_files::mscene::SkyMode::Hdri => mochi_scene::SkyMode::Hdri,
+			},
+			hdri_path: sky.hdri_path.clone(),
+			ibl_intensity: sky.ibl_intensity,
+			sky_intensity: sky.sky_intensity,
+			rotation_deg: sky.rotation_deg,
+			sync_with_directional_light: sky.sync_with_directional_light,
+			sun_elevation_deg: sky.sun_elevation_deg,
+			sun_azimuth_deg: sky.sun_azimuth_deg,
+			sun_intensity: sky.sun_intensity,
+			sun_size_deg: sky.sun_size_deg,
+			rayleigh_scale: sky.rayleigh_scale,
+			mie_scale: sky.mie_scale,
+			ground_color: sky.ground_color,
+		});
+
+		if sky.mode == mochi_files::mscene::SkyMode::Hdri && !sky.hdri_path.is_empty() {
+			match self.load_hdri_texture(&sky.hdri_path, device, alloc, uploader, rendering) {
+				Ok(tex_id) => rendering.set_hdri_equirect_tex(Some(tex_id)),
+				Err(err) => {
+					mochi_error!("Failed to load HDRI environment '{}': {err}", sky.hdri_path);
+					rendering.set_hdri_equirect_tex(None);
+				}
+			}
+		} else {
+			rendering.set_hdri_equirect_tex(None);
+		}
 
 		// Asset ön-tablosundaki tüm modelleri yükle ve önbelleğe al
 		let mut loaded_assets: Vec<Option<Arc<LoadedModel>>> = Vec::with_capacity(data.assets.len());

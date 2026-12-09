@@ -68,6 +68,7 @@ pub struct RawAsset {
 pub enum AssetSource {
 	File(String),
 	Primitive(PrimitiveKind),
+	Hdri(String),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -275,11 +276,23 @@ fn compile_raw_with_root(
 
 	match &raw.source {
 		AssetSource::File(rel_path) => {
-			let gltf_path = resolve_relative_in_project(canon_root, canon_base, rel_path)?;
-			cook_gltf(canon_root, &gltf_path, raw, compression, &mut writer, &mut ext_tex_cache)?;
+			let resolved = resolve_relative_in_project(canon_root, canon_base, rel_path)?;
+			let is_hdri = resolved
+				.extension()
+				.and_then(|e| e.to_str())
+				.is_some_and(|e| e.eq_ignore_ascii_case("hdr"));
+			if is_hdri {
+				texture::cook_hdri(&resolved, &raw.name, &mut writer)?;
+			} else {
+				cook_gltf(canon_root, &resolved, raw, compression, &mut writer, &mut ext_tex_cache)?;
+			}
 		}
 		AssetSource::Primitive(kind) => {
 			cook_primitive(canon_root, canon_base, kind, raw, compression, &mut writer, &mut ext_tex_cache)?;
+		}
+		AssetSource::Hdri(rel_path) => {
+			let hdri_path = resolve_relative_in_project(canon_root, canon_base, rel_path)?;
+			texture::cook_hdri(&hdri_path, &raw.name, &mut writer)?;
 		}
 	}
 

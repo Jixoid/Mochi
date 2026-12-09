@@ -73,10 +73,12 @@ pub struct SceneFrameData {
 	pub cascade_shadow_ids: [[u32; 4]; MAX_DIRECTIONAL_LIGHTS],
 	pub prev_view_proj: [f32; 16],
 	pub jitter: [f32; 4],
+	pub ibl_ids: [u32; 4],
+	pub ibl_params: [f32; 4],
 }
 
 const _: () = {
-	assert!(std::mem::size_of::<SceneFrameData>() == 1696);
+	assert!(std::mem::size_of::<SceneFrameData>() == 1728);
 	assert!(std::mem::offset_of!(SceneFrameData, cluster_grid_address) == 288);
 	assert!(std::mem::offset_of!(SceneFrameData, point_light_index_list_address) == 296);
 	assert!(std::mem::offset_of!(SceneFrameData, spot_light_index_list_address) == 304);
@@ -95,6 +97,8 @@ const _: () = {
 	assert!(std::mem::offset_of!(SceneFrameData, cascade_shadow_ids) == 1552);
 	assert!(std::mem::offset_of!(SceneFrameData, prev_view_proj) == 1616);
 	assert!(std::mem::offset_of!(SceneFrameData, jitter) == 1680);
+	assert!(std::mem::offset_of!(SceneFrameData, ibl_ids) == 1696);
+	assert!(std::mem::offset_of!(SceneFrameData, ibl_params) == 1712);
 };
 
 impl Default for SceneFrameData {
@@ -127,6 +131,8 @@ impl Default for SceneFrameData {
 			cascade_shadow_ids: [[0; 4]; MAX_DIRECTIONAL_LIGHTS],
 			prev_view_proj: identity_mat,
 			jitter: [0.0; 4],
+			ibl_ids: [0; 4],
+			ibl_params: [1.0, 4.0, 0.0, 0.0],
 		}
 	}
 }
@@ -185,6 +191,8 @@ impl SceneFrameBuffer {
 		mip_bias: f32,
 		prev_view_proj: Option<[f32; 16]>,
 		prev_jitter: [f32; 2],
+		ibl_ids: [u32; 4],
+		ibl_params: [f32; 4],
 	) -> ([f32; 16], [f32; 2]) {
 		let view = camera.view_matrix(camera_transform);
 		let mut proj = camera.projection_matrix(aspect);
@@ -357,6 +365,8 @@ impl SceneFrameBuffer {
 			cascade_shadow_ids,
 			prev_view_proj: prev_vp,
 			jitter: jitter_data,
+			ibl_ids,
+			ibl_params,
 		};
 
 		let buffer_size = std::mem::size_of::<SceneFrameData>() as u64;

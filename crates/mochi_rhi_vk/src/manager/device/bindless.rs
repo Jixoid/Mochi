@@ -15,6 +15,7 @@ use mochi_rhi::{RhiError, RhiResult};
 
 
 const MAX_BINDLESS_TEXTURES: u32 = 4096;
+const MAX_BINDLESS_CUBEMAPS: u32 = 256;
 
 
 pub struct VkBindlessHeap {
@@ -22,20 +23,30 @@ pub struct VkBindlessHeap {
 	pub pool: vk::DescriptorPool,
 	pub set: vk::DescriptorSet,
 	pub next_id: Mutex<u32>,
+	pub next_cubemap_id: Mutex<u32>,
 }
 
 impl VkBindlessHeap {
 	pub(crate) fn new(device: &ash::Device) -> RhiResult<Self> {
-		let binding = vk::DescriptorSetLayoutBinding::default()
+		let tex_binding = vk::DescriptorSetLayoutBinding::default()
 			.binding(0)
 			.descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
 			.descriptor_count(MAX_BINDLESS_TEXTURES)
 			.stage_flags(vk::ShaderStageFlags::ALL);
 
-		let binding_flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND];
+		let cube_binding = vk::DescriptorSetLayoutBinding::default()
+			.binding(1)
+			.descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
+			.descriptor_count(MAX_BINDLESS_CUBEMAPS)
+			.stage_flags(vk::ShaderStageFlags::ALL);
+
+		let binding_flags = [
+			vk::DescriptorBindingFlags::PARTIALLY_BOUND | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND,
+			vk::DescriptorBindingFlags::PARTIALLY_BOUND | vk::DescriptorBindingFlags::UPDATE_AFTER_BIND,
+		];
 		let mut binding_flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&binding_flags);
 
-		let bindings = [binding];
+		let bindings = [tex_binding, cube_binding];
 		let layout_info = vk::DescriptorSetLayoutCreateInfo::default()
 			.flags(vk::DescriptorSetLayoutCreateFlags::UPDATE_AFTER_BIND_POOL)
 			.bindings(&bindings)
@@ -49,7 +60,7 @@ impl VkBindlessHeap {
 
 		let pool_size = [vk::DescriptorPoolSize::default()
 			.ty(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-			.descriptor_count(MAX_BINDLESS_TEXTURES)];
+			.descriptor_count(MAX_BINDLESS_TEXTURES + MAX_BINDLESS_CUBEMAPS)];
 
 		let pool_info = vk::DescriptorPoolCreateInfo::default()
 			.flags(vk::DescriptorPoolCreateFlags::UPDATE_AFTER_BIND)
@@ -78,6 +89,7 @@ impl VkBindlessHeap {
 			pool,
 			set: sets[0],
 			next_id: Mutex::new(0),
+			next_cubemap_id: Mutex::new(0),
 		})
 	}
 
@@ -91,6 +103,23 @@ impl VkBindlessHeap {
 	}
 
 	pub(crate) fn update_raw(&self, device: &ash::Device, id: u32, view: vk::ImageView, sampler: vk::Sampler) {
+		self.update_binding_raw(device, 0, id, view, sampler);
+	}
+
+	pub(crate) fn write_cubemap_raw(&self, device: &ash::Device, view: vk::ImageView, sampler: vk::Sampler) -> u32 {
+		let mut lock = self.next_cubemap_id.lock().unwrap();
+		let id = *lock;
+		*lock += 1;
+		drop(lock);
+		self.update_cubemap_raw(device, id, view, sampler);
+		id
+	}
+
+	pub(crate) fn update_cubemap_raw(&self, device: &ash::Device, id: u32, view: vk::ImageView, sampler: vk::Sampler) {
+		self.update_binding_raw(device, 1, id, view, sampler);
+	}
+
+	fn update_binding_raw(&self, device: &ash::Device, binding: u32, id: u32, view: vk::ImageView, sampler: vk::Sampler) {
 		let image_info = [vk::DescriptorImageInfo::default()
 			.sampler(sampler)
 			.image_view(view)
@@ -98,7 +127,7 @@ impl VkBindlessHeap {
 
 		let write = [vk::WriteDescriptorSet::default()
 			.dst_set(self.set)
-			.dst_binding(0)
+			.dst_binding(binding)
 			.dst_array_element(id)
 			.descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
 			.image_info(&image_info)];

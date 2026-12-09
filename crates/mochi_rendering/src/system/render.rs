@@ -156,7 +156,14 @@ impl RenderingSystem {
 			0.0
 		};
 
-		// Update frame scene buffer (Camera + Dynamic Lights + Shadows + MipBias)
+		let sky_settings = scene.sky().clone();
+		let (ibl_ids, ibl_params) = self
+			.environment
+			.as_ref()
+			.map(|env| env.ibl_gpu_data(&sky_settings))
+			.unwrap_or(([0; 4], [0.0; 4]));
+
+		// Update frame scene buffer (Camera + Dynamic Lights + Shadows + MipBias + IBL)
 		let (curr_vp, curr_jitter) = self.frame_buffers[frame].update(
 			alloc,
 			uploader,
@@ -180,6 +187,8 @@ impl RenderingSystem {
 			mip_bias,
 			self.prev_view_proj,
 			self.prev_jitter,
+			ibl_ids,
+			ibl_params,
 		);
 		self.prev_view_proj = Some(curr_vp);
 		self.prev_jitter = curr_jitter;
@@ -226,6 +235,9 @@ impl RenderingSystem {
 
 		if let Some(pp) = &mut self.post_process {
 			pp.update_output_format(pipemng, swapchain_format);
+		}
+		if let Some(env) = &mut self.environment {
+			env.ensure_skybox_pipeline(pipemng, swapchain_depth_fmt, msaa_samples);
 		}
 
 		let scene_addr = self.frame_buffers[frame].address();
@@ -334,10 +346,15 @@ impl RenderingSystem {
 			cm.cull_lights(cmd.as_mut(), scene_addr, frame);
 		}
 
+		// Bake BRDF LUT (once) and Sky/IBL cubemaps (only when sky/sun changes)
+		if let Some(env) = &mut self.environment {
+			env.bake_if_needed(cmd.as_mut(), device, scene);
+		}
+
 		let linear_clear = srgb_to_linear_rgba([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
 
 		if let Some(offscreen) = &self.offscreen_targets[frame] {
-			// 1. Main ForwardLit Scene Pass into HDR Offscreen Target (RGBA16F)
+			// Main ForwardLit Scene Pass into HDR Offscreen Target (RGBA16F)
 			let target_builder = if let Some(msaa) = &offscreen.msaa_attachments {
 				RenderTargetBuilder::new(target_w, target_h)
 					.samples(offscreen.msaa_samples)
@@ -381,10 +398,19 @@ impl RenderingSystem {
 
 			let scene_target = target_builder.build(device);
 			cmd.record_graphics(scene_target.as_ref(), |pass| {
-				Self::record_scene_packets(pass, target_w, target_h, &self.render_queue, scene_addr, material_addr);
+				Self::record_scene_packets_with_sky(
+					pass,
+					target_w,
+					target_h,
+					&self.render_queue,
+					scene_addr,
+					material_addr,
+					self.environment.as_ref(),
+					&sky_settings,
+				);
 			});
 
-			// 2. On-demand Velocity Buffer generation (only if active mode or Frame Gen requires it)
+			// On-demand Velocity Buffer generation (only if active mode or Frame Gen requires it)
 			if self.aa_mode.needs_velocity() || self.frame_gen_enabled {
 				if let Some(vm) = &mut self.velocity_manager {
 					vm.ensure_target(device, alloc, target_w, target_h, frame);
@@ -414,7 +440,7 @@ impl RenderingSystem {
 				.map(|vt| vt.descriptor_id)
 				.unwrap_or(0);
 
-			// 3. HDR Temporal AA / Upscaling (TAA & FSR3 run in linear HDR with Karis weighting)
+			// HDR Temporal AA / Upscaling (TAA & FSR3 run in linear HDR with Karis weighting)
 			let (hdr_tex_id, hdr_w, hdr_h) = if self.aa_mode.is_taa()
 				&& let Some(taa) = &mut self.taa_manager
 			{
@@ -510,7 +536,7 @@ impl RenderingSystem {
 				(offscreen.descriptor_id, target_w, target_h)
 			};
 
-			// 4. Prepare Frame Gen target (if enabled)
+			// Prepare Frame Gen target (if enabled)
 			if self.frame_gen_enabled
 				&& let Some(fg) = &mut self.frame_gen_manager
 			{
@@ -539,7 +565,7 @@ impl RenderingSystem {
 			};
 			let final_output_target = owned_fg_target.as_deref().or_else(|| display.render_target(img_idx));
 
-			// 5. HDR Bloom + Tonemap / Color Grading + Post-LDR AA & Debug Overlay
+			// HDR Bloom + Tonemap / Color Grading + Post-LDR AA & Debug Overlay
 			if let Some(pp) = &mut self.post_process {
 				let bloom_tex_id = pp.record_bloom(cmd.as_mut(), device, alloc, hdr_tex_id, hdr_w, hdr_h, &pp_settings);
 

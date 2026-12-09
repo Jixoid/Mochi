@@ -14,7 +14,10 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::mscene::{BodyType, ColliderShape, Component, EntityRecord, JointKind, MSceneWriter, PostProcessSettings, SceneSettings, Tonemapper, Transform};
+use crate::mscene::{
+	BodyType, ColliderShape, Component, EntityRecord, JointKind, MSceneWriter, PostProcessSettings, SceneSettings, SkyMode, SkySettings,
+	Tonemapper, Transform,
+};
 
 
 fn default_true() -> bool {
@@ -187,6 +190,97 @@ impl From<&RawPostProcessSettings> for PostProcessSettings {
 	}
 }
 
+fn default_sun_elevation() -> f32 {
+	35.0
+}
+
+fn default_sun_azimuth() -> f32 {
+	135.0
+}
+
+fn default_sun_intensity() -> f32 {
+	20.0
+}
+
+fn default_sun_size() -> f32 {
+	1.5
+}
+
+fn default_ground_color() -> [f32; 3] {
+	[0.15, 0.14, 0.13]
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct RawSkySettings {
+	#[serde(default)]
+	pub mode: SkyMode,
+	#[serde(default)]
+	pub hdri_path: String,
+	#[serde(default = "default_one")]
+	pub ibl_intensity: f32,
+	#[serde(default = "default_one")]
+	pub sky_intensity: f32,
+	#[serde(default)]
+	pub rotation_deg: f32,
+	#[serde(default = "default_true")]
+	pub sync_with_directional_light: bool,
+	#[serde(default = "default_sun_elevation")]
+	pub sun_elevation_deg: f32,
+	#[serde(default = "default_sun_azimuth")]
+	pub sun_azimuth_deg: f32,
+	#[serde(default = "default_sun_intensity")]
+	pub sun_intensity: f32,
+	#[serde(default = "default_sun_size")]
+	pub sun_size_deg: f32,
+	#[serde(default = "default_one")]
+	pub rayleigh_scale: f32,
+	#[serde(default = "default_one")]
+	pub mie_scale: f32,
+	#[serde(default = "default_ground_color")]
+	pub ground_color: [f32; 3],
+}
+
+impl Default for RawSkySettings {
+	fn default() -> Self {
+		let d = SkySettings::default();
+		Self {
+			mode: d.mode,
+			hdri_path: d.hdri_path,
+			ibl_intensity: d.ibl_intensity,
+			sky_intensity: d.sky_intensity,
+			rotation_deg: d.rotation_deg,
+			sync_with_directional_light: d.sync_with_directional_light,
+			sun_elevation_deg: d.sun_elevation_deg,
+			sun_azimuth_deg: d.sun_azimuth_deg,
+			sun_intensity: d.sun_intensity,
+			sun_size_deg: d.sun_size_deg,
+			rayleigh_scale: d.rayleigh_scale,
+			mie_scale: d.mie_scale,
+			ground_color: d.ground_color,
+		}
+	}
+}
+
+impl From<&RawSkySettings> for SkySettings {
+	fn from(s: &RawSkySettings) -> Self {
+		Self {
+			mode: s.mode,
+			hdri_path: s.hdri_path.clone(),
+			ibl_intensity: s.ibl_intensity,
+			sky_intensity: s.sky_intensity,
+			rotation_deg: s.rotation_deg,
+			sync_with_directional_light: s.sync_with_directional_light,
+			sun_elevation_deg: s.sun_elevation_deg,
+			sun_azimuth_deg: s.sun_azimuth_deg,
+			sun_intensity: s.sun_intensity,
+			sun_size_deg: s.sun_size_deg,
+			rayleigh_scale: s.rayleigh_scale,
+			mie_scale: s.mie_scale,
+			ground_color: s.ground_color,
+		}
+	}
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct RawSceneSettings {
 	#[serde(default = "default_gravity")]
@@ -195,6 +289,8 @@ pub struct RawSceneSettings {
 	pub ambient_color: [f32; 4],
 	#[serde(default)]
 	pub post_process: RawPostProcessSettings,
+	#[serde(default)]
+	pub sky: RawSkySettings,
 }
 
 impl Default for RawSceneSettings {
@@ -203,6 +299,7 @@ impl Default for RawSceneSettings {
 			gravity: default_gravity(),
 			ambient_color: default_ambient(),
 			post_process: RawPostProcessSettings::default(),
+			sky: RawSkySettings::default(),
 		}
 	}
 }
@@ -213,6 +310,7 @@ impl From<&RawSceneSettings> for SceneSettings {
 			gravity: s.gravity,
 			ambient_color: s.ambient_color,
 			post_process: PostProcessSettings::from(&s.post_process),
+			sky: SkySettings::from(&s.sky),
 		}
 	}
 }

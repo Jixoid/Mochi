@@ -368,3 +368,49 @@ pub(super) fn pack_weights_u8(w: [f32; 4]) -> [u8; 4] {
 		((w[3] / sum).clamp(0.0, 1.0) * 255.0).round() as u8,
 	]
 }
+
+/// Converts a finite f32 value to IEEE-754 binary16 (half-float) bits.
+pub(super) fn f32_to_f16(value: f32) -> u16 {
+	let clamped = if value.is_finite() { value.clamp(-65504.0, 65504.0) } else { 0.0 };
+	let bits = clamped.to_bits();
+	let sign = ((bits >> 16) & 0x8000) as u16;
+	let exp = ((bits >> 23) & 0xFF) as i32 - 127;
+	let frac = bits & 0x007F_FFFF;
+
+	if exp < -24 {
+		return sign;
+	}
+	if exp < -14 {
+		let shift = (-14 - exp) as u32;
+		let sub = (frac | 0x0080_0000) >> (shift + 13);
+		return sign | (sub as u16);
+	}
+	if exp > 15 {
+		return sign | 0x7BFF;
+	}
+	let h_exp = ((exp + 15) as u16) << 10;
+	let h_frac = (frac >> 13) as u16;
+	sign | h_exp | h_frac
+}
+
+/// Cooks a Radiance `.hdr` (and in the future `.exr`) environment image into a linear RGBA16F texture inside `.masset`.
+pub(super) fn cook_hdri(hdri_path: &Path, name: &str, writer: &mut MAssetWriter) -> Result<u32, RawAssetError> {
+	let dyn_img = image::open(hdri_path).map_err(|e| RawAssetError::Image(format!("{}: {e}", hdri_path.display())))?;
+	let rgb32 = dyn_img.into_rgb32f();
+	let (width, height) = rgb32.dimensions();
+
+	let one_f16 = f32_to_f16(1.0).to_le_bytes();
+	let mut rgba16_bytes = Vec::with_capacity((width as usize) * (height as usize) * 8);
+	for px in rgb32.pixels() {
+		let r = f32_to_f16(px.0[0].max(0.0)).to_le_bytes();
+		let g = f32_to_f16(px.0[1].max(0.0)).to_le_bytes();
+		let b = f32_to_f16(px.0[2].max(0.0)).to_le_bytes();
+		rgba16_bytes.extend_from_slice(&r);
+		rgba16_bytes.extend_from_slice(&g);
+		rgba16_bytes.extend_from_slice(&b);
+		rgba16_bytes.extend_from_slice(&one_f16);
+	}
+
+	let tex_id = writer.add_texture(name, width, height, TextureFormat::Rgba16F, &[&rgba16_bytes]);
+	Ok(tex_id)
+}

@@ -110,6 +110,7 @@ pub enum TextureFormat {
 	Bc7Srgb,
 	Astc4x4Unorm,
 	Astc4x4Srgb,
+	Rgba16F,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]

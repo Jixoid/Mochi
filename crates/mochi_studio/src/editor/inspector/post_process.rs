@@ -10,10 +10,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use mochi_files::mscene::{PostProcessSettings, Tonemapper};
-use mochi_files::mscene_raw::RawPostProcessSettings;
+use mochi_files::mscene::{PostProcessSettings, SkyMode, SkySettings, Tonemapper};
+use mochi_files::mscene_raw::{RawPostProcessSettings, RawSkySettings};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
-use nimbus::ui::{ComboBox, FloatSpinBox, Switch};
+use nimbus::ui::{ComboBox, Edit, FloatSpinBox, Switch};
 
 use super::super::state::EditorState;
 use super::super::viewport::update_header_and_status;
@@ -278,4 +278,245 @@ pub fn build_scene_post_process_section(
 		tasks.clone(),
 		|p, v| p.vignette_smoothness = v.clamp(0.01, 1.0),
 	);
+
+	build_scene_sky_section(tree, parent, state, tasks);
+}
+
+const SKY_MODES: [(SkyMode, &str); 3] = [
+	(SkyMode::Procedural, "Procedural (Atmosfer)"),
+	(SkyMode::Hdri, "HDRI (.masset)"),
+	(SkyMode::SolidColor, "Solid Color (Kapalı)"),
+];
+
+#[allow(clippy::too_many_arguments)]
+fn insert_sky_float<F>(
+	tree: &mut UiTree,
+	parent: ObjectID,
+	label: &str,
+	value: f32,
+	min: f32,
+	max: f32,
+	step: f32,
+	state: Arc<Mutex<EditorState>>,
+	tasks: TaskQueue,
+	apply: F,
+) where
+	F: Fn(&mut RawSkySettings, f32) + Send + Sync + 'static,
+{
+	insert_label(tree, parent, label);
+	let spin = tree.insert_child(
+		parent,
+		FloatSpinBox::builder()
+			.value(value as f64)
+			.min(min as f64)
+			.max(max as f64)
+			.step(step as f64)
+			.decimals(2)
+			.on_changed(move |v: f64| {
+				{
+					let mut guard = state.lock().unwrap();
+					apply(&mut guard.scene.settings.sky, v as f32);
+					guard.dirty = true;
+					let sky = SkySettings::from(&guard.scene.settings.sky);
+					guard.vp_ctrl.update_sky(sky);
+				}
+				let state_inner = Arc::clone(&state);
+				tasks.push_tree(move |tree| {
+					update_header_and_status(tree, &state_inner, None);
+				});
+			})
+			.build(),
+	);
+	tree.set_anchor(spin, Some(Anchor::TopFill));
+}
+
+fn build_scene_sky_section(
+	tree: &mut UiTree,
+	parent: ObjectID,
+	state: &Arc<Mutex<EditorState>>,
+	tasks: &TaskQueue,
+) {
+	let sky = state.lock().unwrap().scene.settings.sky.clone();
+	let sec = insert_section(tree, parent, "Gökyüzü & IBL", true);
+
+	let selected_mode = SKY_MODES.iter().position(|(m, _)| *m == sky.mode).unwrap_or(0);
+	let mode_labels: Vec<&str> = SKY_MODES.iter().map(|(_, name)| *name).collect();
+	{
+		let state_m = Arc::clone(state);
+		let tasks_m = tasks.clone();
+		let cb_id = tree.insert_child(
+			sec,
+			ComboBox::builder()
+				.title("Gökyüzü Modu")
+				.items(mode_labels)
+				.selected(selected_mode)
+				.on_changed(move |sel: usize, _label: String| {
+					{
+						let mut guard = state_m.lock().unwrap();
+						if let Some((mode, _)) = SKY_MODES.get(sel) {
+							guard.scene.settings.sky.mode = *mode;
+							guard.dirty = true;
+							let sky = SkySettings::from(&guard.scene.settings.sky);
+							guard.vp_ctrl.update_sky(sky);
+						}
+					}
+					let state_inner = Arc::clone(&state_m);
+					tasks_m.push_tree(move |tree| {
+						update_header_and_status(tree, &state_inner, None);
+					});
+				})
+				.build(),
+		);
+		tree.set_anchor(cb_id, Some(Anchor::TopFill));
+	}
+
+	insert_sky_float(
+		tree,
+		sec,
+		"IBL Intensity",
+		sky.ibl_intensity,
+		0.0,
+		10.0,
+		0.05,
+		Arc::clone(state),
+		tasks.clone(),
+		|s, v| s.ibl_intensity = v.max(0.0),
+	);
+	insert_sky_float(
+		tree,
+		sec,
+		"Sky Intensity",
+		sky.sky_intensity,
+		0.0,
+		10.0,
+		0.05,
+		Arc::clone(state),
+		tasks.clone(),
+		|s, v| s.sky_intensity = v.max(0.0),
+	);
+	insert_sky_float(
+		tree,
+		sec,
+		"Rotation (°)",
+		sky.rotation_deg,
+		-360.0,
+		360.0,
+		5.0,
+		Arc::clone(state),
+		tasks.clone(),
+		|s, v| s.rotation_deg = v,
+	);
+
+	{
+		let state_s = Arc::clone(state);
+		let tasks_s = tasks.clone();
+		let sw = tree.insert_child(
+			sec,
+			Switch::builder()
+				.text("Güneş Işığıyla Senkronize")
+				.checked(sky.sync_with_directional_light)
+				.on_changed(move |checked: bool| {
+					{
+						let mut guard = state_s.lock().unwrap();
+						guard.scene.settings.sky.sync_with_directional_light = checked;
+						guard.dirty = true;
+						let sky = SkySettings::from(&guard.scene.settings.sky);
+						guard.vp_ctrl.update_sky(sky);
+					}
+					let state_inner = Arc::clone(&state_s);
+					tasks_s.push_tree(move |tree| {
+						update_header_and_status(tree, &state_inner, None);
+					});
+				})
+				.build(),
+		);
+		tree.set_anchor(sw, Some(Anchor::TopFill));
+	}
+
+	insert_sky_float(
+		tree,
+		sec,
+		"Sun Elevation (°)",
+		sky.sun_elevation_deg,
+		-30.0,
+		90.0,
+		2.0,
+		Arc::clone(state),
+		tasks.clone(),
+		|s, v| s.sun_elevation_deg = v.clamp(-30.0, 90.0),
+	);
+	insert_sky_float(
+		tree,
+		sec,
+		"Sun Azimuth (°)",
+		sky.sun_azimuth_deg,
+		-180.0,
+		180.0,
+		5.0,
+		Arc::clone(state),
+		tasks.clone(),
+		|s, v| s.sun_azimuth_deg = v,
+	);
+	insert_sky_float(
+		tree,
+		sec,
+		"Sun Intensity",
+		sky.sun_intensity,
+		0.0,
+		100.0,
+		1.0,
+		Arc::clone(state),
+		tasks.clone(),
+		|s, v| s.sun_intensity = v.max(0.0),
+	);
+	insert_sky_float(
+		tree,
+		sec,
+		"Rayleigh Scale",
+		sky.rayleigh_scale,
+		0.05,
+		4.0,
+		0.05,
+		Arc::clone(state),
+		tasks.clone(),
+		|s, v| s.rayleigh_scale = v.max(0.05),
+	);
+	insert_sky_float(
+		tree,
+		sec,
+		"Mie Scale",
+		sky.mie_scale,
+		0.0,
+		4.0,
+		0.05,
+		Arc::clone(state),
+		tasks.clone(),
+		|s, v| s.mie_scale = v.max(0.0),
+	);
+
+	{
+		let state_h = Arc::clone(state);
+		let tasks_h = tasks.clone();
+		let edit_id = tree.insert_child(
+			sec,
+			Edit::builder()
+				.title("HDRI Asset (.masset)")
+				.text(sky.hdri_path)
+				.on_changed(move |new_path: String| {
+					{
+						let mut guard = state_h.lock().unwrap();
+						guard.scene.settings.sky.hdri_path = new_path;
+						guard.dirty = true;
+						let sky = SkySettings::from(&guard.scene.settings.sky);
+						guard.vp_ctrl.update_sky(sky);
+					}
+					let state_inner = Arc::clone(&state_h);
+					tasks_h.push_tree(move |tree| {
+						update_header_and_status(tree, &state_inner, None);
+					});
+				})
+				.build(),
+		);
+		tree.set_anchor(edit_id, Some(Anchor::TopFill));
+	}
 }

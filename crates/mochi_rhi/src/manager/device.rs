@@ -45,6 +45,9 @@ pub trait Device: AsAny + Send + Sync {
 	fn write_texture_descriptor(&self, view: &dyn View2, sampler: &dyn Sampler2) -> u32;
 	fn update_texture_descriptor(&self, id: u32, view: &dyn View2, sampler: &dyn Sampler2);
 
+	fn write_cubemap_descriptor(&self, view: &dyn View2, sampler: &dyn Sampler2) -> u32;
+	fn update_cubemap_descriptor(&self, id: u32, view: &dyn View2, sampler: &dyn Sampler2);
+
 	fn create_exportable_target(&self, width: u32, height: u32, format: Format) -> RhiResult<Box<dyn ExportableTarget>>;
 
 	fn import_external_texture(

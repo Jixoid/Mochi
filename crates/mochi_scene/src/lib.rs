@@ -87,10 +87,72 @@ impl Default for PostProcessSettings {
 }
 
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(i32)]
+pub enum SkyMode {
+	SolidColor = 0,
+	#[default]
+	Procedural = 1,
+	Hdri = 2,
+}
+
+impl SkyMode {
+	pub fn from_i32(val: i32) -> Self {
+		match val {
+			0 => Self::SolidColor,
+			2 => Self::Hdri,
+			_ => Self::Procedural,
+		}
+	}
+
+	pub fn to_i32(self) -> i32 {
+		self as i32
+	}
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkySettings {
+	pub mode: SkyMode,
+	pub hdri_path: String,
+	pub ibl_intensity: f32,
+	pub sky_intensity: f32,
+	pub rotation_deg: f32,
+	pub sync_with_directional_light: bool,
+	pub sun_elevation_deg: f32,
+	pub sun_azimuth_deg: f32,
+	pub sun_intensity: f32,
+	pub sun_size_deg: f32,
+	pub rayleigh_scale: f32,
+	pub mie_scale: f32,
+	pub ground_color: [f32; 3],
+}
+
+impl Default for SkySettings {
+	fn default() -> Self {
+		Self {
+			mode: SkyMode::Procedural,
+			hdri_path: String::new(),
+			ibl_intensity: 1.0,
+			sky_intensity: 1.0,
+			rotation_deg: 0.0,
+			sync_with_directional_light: true,
+			sun_elevation_deg: 35.0,
+			sun_azimuth_deg: 135.0,
+			sun_intensity: 20.0,
+			sun_size_deg: 1.5,
+			rayleigh_scale: 1.0,
+			mie_scale: 1.0,
+			ground_color: [0.15, 0.14, 0.13],
+		}
+	}
+}
+
+
 pub struct Scene {
 	world: hecs::World,
 	ambient_color: [f32; 4],
 	post_process: PostProcessSettings,
+	sky: SkySettings,
 }
 
 impl Scene {
@@ -99,6 +161,7 @@ impl Scene {
 			world: hecs::World::new(),
 			ambient_color: [0.03, 0.03, 0.03, 1.0],
 			post_process: PostProcessSettings::default(),
+			sky: SkySettings::default(),
 		}
 	}
 
@@ -120,6 +183,18 @@ impl Scene {
 
 	pub fn set_post_process(&mut self, settings: PostProcessSettings) {
 		self.post_process = settings;
+	}
+
+	pub fn sky(&self) -> &SkySettings {
+		&self.sky
+	}
+
+	pub fn sky_mut(&mut self) -> &mut SkySettings {
+		&mut self.sky
+	}
+
+	pub fn set_sky(&mut self, settings: SkySettings) {
+		self.sky = settings;
 	}
 
 	/// Evaluates all `AnimationPlayerComponent`s and updates their `SkeletonComponent` joint matrices.

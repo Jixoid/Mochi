@@ -15,7 +15,7 @@ use crate::ClusterManager;
 use crate::Fsr3FrameGenPushConstants;
 use crate::FsrFrameGenManager;
 use crate::FullscreenBlitPushConstants;
-use crate::{DebugDraw, DebugDrawRenderer, HDR_COLOR_FORMAT, HudDraw, HudRenderer, PostProcessManager, srgb_to_linear_rgba};
+use crate::{DebugDraw, DebugDrawRenderer, EnvironmentManager, HDR_COLOR_FORMAT, HudDraw, HudRenderer, PostProcessManager, srgb_to_linear_rgba};
 use crate::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
 use crate::RenderQueue;
 use crate::{CASCADE_COUNT, MAX_SHADOW_CASTING_SPOT_LIGHTS, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, ShadowPushConstants};
@@ -124,6 +124,7 @@ pub struct RenderingSystem {
 	fsr_manager: Option<FsrManager>,
 	frame_gen_manager: Option<FsrFrameGenManager>,
 	post_process: Option<PostProcessManager>,
+	environment: Option<EnvironmentManager>,
 	frame_gen_enabled: bool,
 	frame_gen_phase: FrameGenPhase,
 	fg_curr_idx: usize,
@@ -188,6 +189,7 @@ impl RenderingSystem {
 			fsr_manager: None,
 			frame_gen_manager: None,
 			post_process: None,
+			environment: None,
 			frame_gen_enabled: false,
 			frame_gen_phase: FrameGenPhase::Generate,
 			fg_curr_idx: 0,
@@ -225,6 +227,12 @@ impl RenderingSystem {
 
 	pub fn hud_draw_mut(&mut self) -> &mut HudDraw {
 		&mut self.hud_draw
+	}
+
+	pub fn set_hdri_equirect_tex(&mut self, tex_id: Option<u32>) {
+		if let Some(env) = &mut self.environment {
+			env.set_hdri_equirect_tex(tex_id);
+		}
 	}
 
 	pub fn init_pipeline(&mut self, color_format: Format, depth_format: Format, samples: rhi::MsaaSamples) {
@@ -319,6 +327,9 @@ impl RenderingSystem {
 
 		let post_process = PostProcessManager::new(pipemng, alloc, color_format);
 		self.post_process = Some(post_process);
+
+		let environment = EnvironmentManager::new(device, alloc, pipemng, depth_format, samples);
+		self.environment = Some(environment);
 
 		self.debug_renderer = Some(DebugDrawRenderer::new(pipemng, color_format, depth_format, rhi::MsaaSamples::Off));
 		self.hud_renderer = Some(HudRenderer::new(pipemng, color_format));

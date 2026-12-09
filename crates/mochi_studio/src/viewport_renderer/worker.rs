@@ -360,6 +360,28 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 					});
 					needs_render = true;
 				}
+				RenderCommand::UpdateSky(sky) => {
+					ctx.scene.set_sky(mochi::scene::SkySettings {
+						mode: match sky.mode {
+							mochi_files::mscene::SkyMode::SolidColor => mochi::scene::SkyMode::SolidColor,
+							mochi_files::mscene::SkyMode::Procedural => mochi::scene::SkyMode::Procedural,
+							mochi_files::mscene::SkyMode::Hdri => mochi::scene::SkyMode::Hdri,
+						},
+						hdri_path: sky.hdri_path.clone(),
+						ibl_intensity: sky.ibl_intensity,
+						sky_intensity: sky.sky_intensity,
+						rotation_deg: sky.rotation_deg,
+						sync_with_directional_light: sky.sync_with_directional_light,
+						sun_elevation_deg: sky.sun_elevation_deg,
+						sun_azimuth_deg: sky.sun_azimuth_deg,
+						sun_intensity: sky.sun_intensity,
+						sun_size_deg: sky.sun_size_deg,
+						rayleigh_scale: sky.rayleigh_scale,
+						mie_scale: sky.mie_scale,
+						ground_color: sky.ground_color,
+					});
+					needs_render = true;
+				}
 				RenderCommand::SetPlayPaused(paused) => {
 					is_paused = paused;
 					needs_render = true;

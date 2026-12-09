@@ -642,15 +642,15 @@ impl ApplicationHandler for EngineApp {
 				}
 
 				for req_pp in mochi_script::api::take_requested_post_process() {
-					let pp = self.scene.post_process_mut();
 					match req_pp {
-						mochi_script::api::PostProcessRequest::Tonemapper(t) => pp.tonemapper = t,
-						mochi_script::api::PostProcessRequest::Exposure(e) => pp.exposure = e,
+						mochi_script::api::PostProcessRequest::Tonemapper(t) => self.scene.post_process_mut().tonemapper = t,
+						mochi_script::api::PostProcessRequest::Exposure(e) => self.scene.post_process_mut().exposure = e,
 						mochi_script::api::PostProcessRequest::Bloom {
 							enabled,
 							threshold,
 							intensity,
 						} => {
+							let pp = self.scene.post_process_mut();
 							pp.bloom_enabled = enabled;
 							pp.bloom_threshold = threshold;
 							pp.bloom_intensity = intensity;
@@ -661,14 +661,28 @@ impl ApplicationHandler for EngineApp {
 							temperature,
 							tint,
 						} => {
+							let pp = self.scene.post_process_mut();
 							pp.contrast = contrast;
 							pp.saturation = saturation;
 							pp.temperature = temperature;
 							pp.tint = tint;
 						}
 						mochi_script::api::PostProcessRequest::Vignette { intensity, smoothness } => {
+							let pp = self.scene.post_process_mut();
 							pp.vignette_intensity = intensity;
 							pp.vignette_smoothness = smoothness;
+						}
+						mochi_script::api::PostProcessRequest::SkyMode(mode) => self.scene.sky_mut().mode = mode,
+						mochi_script::api::PostProcessRequest::IblIntensity(i) => self.scene.sky_mut().ibl_intensity = i,
+						mochi_script::api::PostProcessRequest::SkyRotation(deg) => self.scene.sky_mut().rotation_deg = deg,
+						mochi_script::api::PostProcessRequest::SunAngles {
+							elevation_deg,
+							azimuth_deg,
+						} => {
+							let sky = self.scene.sky_mut();
+							sky.sync_with_directional_light = false;
+							sky.sun_elevation_deg = elevation_deg;
+							sky.sun_azimuth_deg = azimuth_deg;
 						}
 					}
 				}

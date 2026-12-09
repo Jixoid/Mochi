@@ -17,6 +17,7 @@
 
 
 layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 1) uniform samplerCube u_cubemaps[];
 
 
 struct DirectionalLight {
@@ -88,6 +89,8 @@ layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
 	uvec4 cascade_shadow_ids[4];
 	mat4 prev_view_proj;
 	vec4 jitter;
+	uvec4 ibl_ids;    // x=irradiance_cube_id, y=prefilter_cube_id, z=brdf_lut_tex_id, w=ibl_flags (bit 0 = enabled)
+	vec4 ibl_params;  // x=ibl_intensity, y=ibl_max_lod, z=sky_rotation_rad, w=unused
 };
 
 struct PbrMaterialData {
@@ -158,6 +161,16 @@ float geometry_smith(vec3 N, vec3 V, vec3 L, float roughness) {
 
 vec3 fresnel_schlick(float cos_theta, vec3 F0) {
 	return F0 + (1.0 - F0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
+}
+
+vec3 fresnel_schlick_roughness(float cos_theta, vec3 F0, float roughness) {
+	return F0 + (max(vec3(1.0 - roughness), F0) - F0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
+}
+
+vec3 rotate_y(vec3 v, float angle) {
+	float c = cos(angle);
+	float s = sin(angle);
+	return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
 }
 
 float sample_shadow_bilinear(uint tex_id, vec2 uv, float current_depth, float bias, vec2 tex_size) {
@@ -505,10 +518,32 @@ void main() {
 	}
 
 	float is_trans = step(albedo.a, 0.999);
-	vec3 ambient = scene.ambient_color.rgb * albedo.rgb * occlusion * mix(1.0, albedo.a, is_trans);
+	float NdotV = max(dot(N, V), 0.0);
+	vec3 ambient;
+	if ((scene.ibl_ids.w & 1u) != 0u) {
+		vec3 F_ibl = fresnel_schlick_roughness(NdotV, F0, roughness);
+		vec3 kS_ibl = F_ibl;
+		vec3 kD_ibl = (vec3(1.0) - kS_ibl) * (1.0 - metallic);
+		vec3 kD_ibl_eff = mix(kD_ibl, kD_ibl * albedo.a, is_trans);
+
+		float rot = scene.ibl_params.z;
+		vec3 N_env = rotate_y(N, rot);
+		vec3 R_env = rotate_y(reflect(-V, N), rot);
+
+		vec3 irradiance = max(texture(u_cubemaps[nonuniformEXT(scene.ibl_ids.x)], N_env).rgb, vec3(0.0));
+		vec3 diffuse_ibl = irradiance * albedo.rgb;
+
+		float lod = roughness * scene.ibl_params.y;
+		vec3 prefiltered = max(textureLod(u_cubemaps[nonuniformEXT(scene.ibl_ids.y)], R_env, lod).rgb, vec3(0.0));
+		vec2 brdf = texture(u_textures[nonuniformEXT(scene.ibl_ids.z)], vec2(NdotV, roughness)).rg;
+		vec3 specular_ibl = prefiltered * (F_ibl * brdf.x + brdf.y);
+
+		ambient = (kD_ibl_eff * diffuse_ibl + specular_ibl) * occlusion * scene.ibl_params.x;
+	} else {
+		ambient = scene.ambient_color.rgb * albedo.rgb * occlusion * mix(1.0, albedo.a, is_trans);
+	}
 	vec3 color = max(ambient + Lo + emissive, vec3(0.0));
 
-	float NdotV = max(dot(N, V), 0.0);
 	float fresnel_factor = pow(1.0 - NdotV, 5.0);
 	float final_alpha = mix(albedo.a, clamp(albedo.a + (1.0 - albedo.a) * fresnel_factor * (1.0 - roughness), 0.0, 1.0), is_trans);
 

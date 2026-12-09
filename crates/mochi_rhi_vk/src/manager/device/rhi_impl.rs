@@ -111,6 +111,24 @@ impl Device for VkDevice {
 		VkDevice::update_texture_descriptor(self, id, vk_view, vk_sampler);
 	}
 
+	fn write_cubemap_descriptor(&self, view: &dyn View2, sampler: &dyn Sampler2) -> u32 {
+		let vk_view = view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type");
+		let vk_sampler = sampler
+			.as_any()
+			.downcast_ref::<VkSampler2>()
+			.expect("Invalid Sampler2 backend type");
+		VkDevice::write_cubemap_descriptor(self, vk_view, vk_sampler)
+	}
+
+	fn update_cubemap_descriptor(&self, id: u32, view: &dyn View2, sampler: &dyn Sampler2) {
+		let vk_view = view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type");
+		let vk_sampler = sampler
+			.as_any()
+			.downcast_ref::<VkSampler2>()
+			.expect("Invalid Sampler2 backend type");
+		VkDevice::update_cubemap_descriptor(self, id, vk_view, vk_sampler);
+	}
+
 	fn create_exportable_target(&self, width: u32, height: u32, format: Format) -> RhiResult<Box<dyn ExportableTarget>> {
 		#[cfg(any(unix, windows))]
 		{

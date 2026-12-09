@@ -79,11 +79,57 @@ impl Default for PostProcessSettings {
 	}
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SkyMode {
+	SolidColor,
+	#[default]
+	Procedural,
+	Hdri,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct SkySettings {
+	pub mode: SkyMode,
+	pub hdri_path: String,
+	pub ibl_intensity: f32,
+	pub sky_intensity: f32,
+	pub rotation_deg: f32,
+	pub sync_with_directional_light: bool,
+	pub sun_elevation_deg: f32,
+	pub sun_azimuth_deg: f32,
+	pub sun_intensity: f32,
+	pub sun_size_deg: f32,
+	pub rayleigh_scale: f32,
+	pub mie_scale: f32,
+	pub ground_color: [f32; 3],
+}
+
+impl Default for SkySettings {
+	fn default() -> Self {
+		Self {
+			mode: SkyMode::Procedural,
+			hdri_path: String::new(),
+			ibl_intensity: 1.0,
+			sky_intensity: 1.0,
+			rotation_deg: 0.0,
+			sync_with_directional_light: true,
+			sun_elevation_deg: 35.0,
+			sun_azimuth_deg: 135.0,
+			sun_intensity: 20.0,
+			sun_size_deg: 1.5,
+			rayleigh_scale: 1.0,
+			mie_scale: 1.0,
+			ground_color: [0.15, 0.14, 0.13],
+		}
+	}
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct SceneSettings {
 	pub gravity: [f32; 3],
 	pub ambient_color: [f32; 4],
 	pub post_process: PostProcessSettings,
+	pub sky: SkySettings,
 }
 
 impl Default for SceneSettings {
@@ -92,6 +138,7 @@ impl Default for SceneSettings {
 			gravity: [0.0, -9.81, 0.0],
 			ambient_color: [0.03, 0.03, 0.03, 1.0],
 			post_process: PostProcessSettings::default(),
+			sky: SkySettings::default(),
 		}
 	}
 }
