@@ -228,6 +228,9 @@ pub(super) fn build_editor_methods(
 			"CreatePhysicsCube" => {
 				add_entity_preset(&state, &tasks, EntityPreset::PhysicsCube);
 			}
+			"CreateParticleEmitter" => {
+				add_entity_preset(&state, &tasks, EntityPreset::ParticleEmitter);
+			}
 			"EditDuplicateEntity" => duplicate_selected_entity(&state, &tasks),
 			"EditDeleteEntity" => delete_selected_entity(&state, &tasks),
 			"ViewFocusSelected" => {

@@ -67,6 +67,23 @@ float sd_spot_light_icon(vec2 p) {
 	return min(min(head, inner_ray), min(min(left_edge, right_edge), base_arc));
 }
 
+float sd_particle_emitter_icon(vec2 p) {
+	float base = sd_segment(p, vec2(-0.30, -0.36), vec2(0.30, -0.36)) - 0.045;
+	float nozzle = sd_box(p - vec2(0.0, -0.26), vec2(0.09, 0.07)) - 0.02;
+	float d = min(base, nozzle);
+	const vec3 dots[5] = vec3[5](
+		vec3( 0.00,  0.36, 0.085),
+		vec3(-0.26,  0.18, 0.070),
+		vec3( 0.26,  0.18, 0.070),
+		vec3(-0.12, -0.02, 0.060),
+		vec3( 0.13,  0.04, 0.055)
+	);
+	for (int i = 0; i < 5; i++) {
+		d = min(d, length(p - dots[i].xy) - dots[i].z);
+	}
+	return d;
+}
+
 
 void main() {
 	float r = length(in_uv);
@@ -86,8 +103,10 @@ void main() {
 		icon_d = sd_directional_light_icon(in_uv);
 	} else if (in_icon_kind == 2u) {
 		icon_d = sd_point_light_icon(in_uv);
-	} else {
+	} else if (in_icon_kind == 3u) {
 		icon_d = sd_spot_light_icon(in_uv);
+	} else {
+		icon_d = sd_particle_emitter_icon(in_uv);
 	}
 
 	float icon_mask = 1.0 - smoothstep(-aa, aa, icon_d);

@@ -414,6 +414,7 @@ pub enum EntityPreset {
 	SpotLight,
 	Camera,
 	PhysicsCube,
+	ParticleEmitter,
 }
 
 impl EntityPreset {
@@ -480,6 +481,15 @@ impl EntityPreset {
 					is_active: false,
 					clear_color: [0.04, 0.05, 0.08, 1.0],
 				}],
+				..Default::default()
+			},
+			Self::ParticleEmitter => RawEntity {
+				name: format!("ParticleEmitter_{index:02}"),
+				transform: RawTransform {
+					translation: [0.0, 0.5, 0.0],
+					..Default::default()
+				},
+				components: vec![RawComponent::default_particle_emitter()],
 				..Default::default()
 			},
 			Self::PhysicsCube => RawEntity {
@@ -721,6 +731,8 @@ pub fn entity_badge_and_color(entity: &RawEntity) -> (&'static str, DColor) {
 		)
 	}) {
 		("Light", DColor::from(Color::new(0.95, 0.79, 0.30, 1.0)))
+	} else if entity.components.iter().any(|c| matches!(c, RawComponent::ParticleEmitter { .. })) {
+		("FX", DColor::from(Color::new(0.98, 0.56, 0.24, 1.0)))
 	} else if entity.components.iter().any(|c| matches!(c, RawComponent::RigidBody { .. })) {
 		("Phys", DColor::from(Color::new(0.32, 0.72, 0.41, 1.0)))
 	} else if entity.components.iter().any(|c| matches!(c, RawComponent::Mesh { .. })) {

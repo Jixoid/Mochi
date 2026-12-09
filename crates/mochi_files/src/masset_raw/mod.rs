@@ -28,6 +28,10 @@ mod texture;
 use gltf_cook::cook_gltf;
 use primitive::cook_primitive;
 
+/// Plain image files cooked as a single sRGB texture asset
+const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "tga", "bmp"];
+
+
 fn default_one() -> f32 {
 	1.0
 }
@@ -281,8 +285,14 @@ fn compile_raw_with_root(
 				.extension()
 				.and_then(|e| e.to_str())
 				.is_some_and(|e| e.eq_ignore_ascii_case("hdr"));
+			let is_image = resolved
+				.extension()
+				.and_then(|e| e.to_str())
+				.is_some_and(|e| IMAGE_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)));
 			if is_hdri {
 				texture::cook_hdri(&resolved, &raw.name, &mut writer)?;
+			} else if is_image {
+				texture::cook_image(&resolved, raw.options.generate_mipmaps, compression, &mut writer)?;
 			} else {
 				cook_gltf(canon_root, &resolved, raw, compression, &mut writer, &mut ext_tex_cache)?;
 			}

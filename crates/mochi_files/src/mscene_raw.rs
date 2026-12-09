@@ -15,8 +15,8 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::mscene::{
-	BodyType, ColliderShape, Component, EntityRecord, JointKind, MSceneWriter, PostProcessSettings, SceneSettings, SkyMode, SkySettings,
-	Tonemapper, Transform,
+	BodyType, ColliderShape, Component, EntityRecord, JointKind, MSceneWriter, ParticleBlendMode, ParticleEmitterDesc,
+	ParticleSimulationSpace, PostProcessSettings, SceneSettings, SkyMode, SkySettings, Tonemapper, Transform,
 };
 
 
@@ -78,6 +78,46 @@ fn default_gravity() -> [f32; 3] {
 
 fn default_ambient() -> [f32; 4] {
 	[0.03, 0.03, 0.03, 1.0]
+}
+
+fn default_particle_duration() -> f32 {
+	ParticleEmitterDesc::default().duration
+}
+
+fn default_particle_max() -> u32 {
+	ParticleEmitterDesc::default().max_particles
+}
+
+fn default_particle_rate() -> f32 {
+	ParticleEmitterDesc::default().spawn_rate
+}
+
+fn default_particle_range() -> [f32; 2] {
+	ParticleEmitterDesc::default().lifetime
+}
+
+fn default_particle_spread() -> f32 {
+	ParticleEmitterDesc::default().spread_angle_deg
+}
+
+fn default_particle_start_size() -> f32 {
+	ParticleEmitterDesc::default().start_size
+}
+
+fn default_particle_end_size() -> f32 {
+	ParticleEmitterDesc::default().end_size
+}
+
+fn default_particle_start_color() -> [f32; 4] {
+	ParticleEmitterDesc::default().start_color
+}
+
+fn default_particle_end_color() -> [f32; 4] {
+	ParticleEmitterDesc::default().end_color
+}
+
+fn default_particle_soft_fade() -> f32 {
+	ParticleEmitterDesc::default().soft_fade_distance
 }
 
 
@@ -417,6 +457,145 @@ pub enum RawComponent {
 		local_anchor_b: [f32; 3],
 		kind: JointKind,
 	},
+	ParticleEmitter {
+		#[serde(default = "default_true")]
+		autoplay: bool,
+		#[serde(default = "default_true")]
+		looping: bool,
+		#[serde(default = "default_particle_duration")]
+		duration: f32,
+		#[serde(default = "default_particle_max")]
+		max_particles: u32,
+		#[serde(default = "default_particle_rate")]
+		spawn_rate: f32,
+		#[serde(default)]
+		burst_count: u32,
+		/// `(min, max)` seconds
+		#[serde(default = "default_particle_range")]
+		lifetime: [f32; 2],
+		/// `(min, max)` units per second
+		#[serde(default = "default_particle_range")]
+		speed: [f32; 2],
+		#[serde(default = "default_particle_spread")]
+		spread_angle_deg: f32,
+		#[serde(default)]
+		emit_radius: f32,
+		#[serde(default)]
+		gravity_scale: f32,
+		#[serde(default)]
+		drag: f32,
+		#[serde(default = "default_particle_start_size")]
+		start_size: f32,
+		#[serde(default = "default_particle_end_size")]
+		end_size: f32,
+		#[serde(default = "default_particle_start_color")]
+		start_color: [f32; 4],
+		#[serde(default = "default_particle_end_color")]
+		end_color: [f32; 4],
+		#[serde(default = "default_one")]
+		intensity: f32,
+		#[serde(default)]
+		blend_mode: ParticleBlendMode,
+		#[serde(default)]
+		simulation_space: ParticleSimulationSpace,
+		#[serde(default = "default_particle_soft_fade")]
+		soft_fade_distance: f32,
+		/// Project-relative texture asset (`.masset.ron`, e.g. `File("smoke.png")`); empty = procedural soft disc
+		#[serde(default)]
+		texture: String,
+		#[serde(default)]
+		seed: u32,
+	},
+}
+
+impl RawComponent {
+	/// Default particle emitter (same values as an empty `ParticleEmitter()` in RON).
+	pub fn default_particle_emitter() -> Self {
+		Self::from_particle_desc(ParticleEmitterDesc::default())
+	}
+
+	/// Builds a `ParticleEmitter` component from emitter settings (`texture` is kept as a raw project path).
+	pub fn from_particle_desc(d: ParticleEmitterDesc) -> Self {
+		Self::ParticleEmitter {
+			autoplay: d.autoplay,
+			looping: d.looping,
+			duration: d.duration,
+			max_particles: d.max_particles,
+			spawn_rate: d.spawn_rate,
+			burst_count: d.burst_count,
+			lifetime: d.lifetime,
+			speed: d.speed,
+			spread_angle_deg: d.spread_angle_deg,
+			emit_radius: d.emit_radius,
+			gravity_scale: d.gravity_scale,
+			drag: d.drag,
+			start_size: d.start_size,
+			end_size: d.end_size,
+			start_color: d.start_color,
+			end_color: d.end_color,
+			intensity: d.intensity,
+			blend_mode: d.blend_mode,
+			simulation_space: d.simulation_space,
+			soft_fade_distance: d.soft_fade_distance,
+			texture: d.texture,
+			seed: d.seed,
+		}
+	}
+
+	/// Emitter settings of a `ParticleEmitter` component (`texture` is the raw, un-normalized path).
+	pub fn to_particle_desc(&self) -> Option<ParticleEmitterDesc> {
+		let Self::ParticleEmitter {
+			autoplay,
+			looping,
+			duration,
+			max_particles,
+			spawn_rate,
+			burst_count,
+			lifetime,
+			speed,
+			spread_angle_deg,
+			emit_radius,
+			gravity_scale,
+			drag,
+			start_size,
+			end_size,
+			start_color,
+			end_color,
+			intensity,
+			blend_mode,
+			simulation_space,
+			soft_fade_distance,
+			texture,
+			seed,
+		} = self
+		else {
+			return None;
+		};
+		Some(ParticleEmitterDesc {
+			autoplay: *autoplay,
+			looping: *looping,
+			duration: *duration,
+			max_particles: *max_particles,
+			spawn_rate: *spawn_rate,
+			burst_count: *burst_count,
+			lifetime: *lifetime,
+			speed: *speed,
+			spread_angle_deg: *spread_angle_deg,
+			emit_radius: *emit_radius,
+			gravity_scale: *gravity_scale,
+			drag: *drag,
+			start_size: *start_size,
+			end_size: *end_size,
+			start_color: *start_color,
+			end_color: *end_color,
+			intensity: *intensity,
+			blend_mode: *blend_mode,
+			simulation_space: *simulation_space,
+			soft_fade_distance: *soft_fade_distance,
+			texture: texture.clone(),
+			seed: *seed,
+		})
+	}
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
@@ -658,6 +837,17 @@ fn compile_raw_with_root(canon_root: &Path, canon_base: &Path, raw: &RawScene) -
 						local_anchor_b: *local_anchor_b,
 						kind: *kind,
 					}
+				}
+				RawComponent::ParticleEmitter { .. } => {
+					let mut desc = raw_comp.to_particle_desc().expect("ParticleEmitter variant");
+					if !desc.texture.is_empty() {
+						let normalized = normalize_project_ref(canon_root, canon_base, &desc.texture)?;
+						desc.texture = normalized
+							.strip_suffix(".masset.ron")
+							.map(|stem| format!("{stem}.masset"))
+							.unwrap_or(normalized);
+					}
+					Component::ParticleEmitter(desc)
 				}
 			};
 			components.push(comp);

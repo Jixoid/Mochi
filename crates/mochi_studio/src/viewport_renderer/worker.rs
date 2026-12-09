@@ -30,9 +30,11 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 	let mut pie_snapshot: Vec<(Entity, Transform<f32>)> = Vec::new();
 	let start_time = Instant::now();
 	let mut last_frame_time = start_time;
+	// Live particles keep the viewport animating even outside Play-in-Editor.
+	let mut particles_animating = false;
 
 	loop {
-		let first_cmd = if is_playing && !is_paused && active {
+		let first_cmd = if ((is_playing && !is_paused) || particles_animating) && active {
 			match cmd_rx.recv_timeout(Duration::from_millis(16)) {
 				Ok(cmd) => Some(cmd),
 				Err(RecvTimeoutError::Timeout) => None,
@@ -57,7 +59,7 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 		let mut pending_scene: Option<(RawScene, Option<PathBuf>, Option<PathBuf>)> = None;
 		let mut pending_playing: Option<bool> = None;
 		let mut delta_cmds: Vec<RenderCommand> = Vec::new();
-		let mut needs_render = is_playing;
+		let mut needs_render = is_playing || particles_animating;
 		let mut shutdown = false;
 
 		for cmd in batch {
@@ -198,6 +200,15 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 						if !hdri_rel.is_empty() {
 							assets_to_cook.push(hdri_rel.clone());
 						}
+						for rec in &reader.data().entities {
+							for comp in &rec.components {
+								if let mochi_files::mscene::Component::ParticleEmitter(desc) = comp
+									&& !desc.texture.is_empty()
+								{
+									assets_to_cook.push(desc.texture.clone());
+								}
+							}
+						}
 						for asset_rel in &assets_to_cook {
 							let cooked = target_dir.join(asset_rel);
 							if !cooked.exists() {
@@ -313,6 +324,32 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 								sl.inner_cone_angle_deg = inner_cone_angle_deg;
 								sl.outer_cone_angle_deg = outer_cone_angle_deg;
 								sl.cast_shadows = cast_shadows;
+							}
+						}
+						needs_render = true;
+					}
+				}
+				RenderCommand::UpdateParticleEmitter { index, desc } => {
+					if let Some(entities) = ctx.entity_map.get(index) {
+						let mut settings = mochi::asset::particle_settings_from_desc(&desc);
+						for &entity in entities {
+							if let Ok(mut emitter) = ctx.scene.world_mut().get::<&mut ParticleEmitterComponent>(entity) {
+								// Texture changes go through a scene reload (cooking + GPU upload)
+								settings.texture = emitter.settings.texture.clone();
+								emitter.settings = settings.clone();
+								if !emitter.is_alive() && emitter.settings.autoplay {
+									emitter.restart();
+								}
+							}
+						}
+						needs_render = true;
+					}
+				}
+				RenderCommand::RestartParticleEmitter { index } => {
+					if let Some(entities) = ctx.entity_map.get(index) {
+						for &entity in entities {
+							if let Ok(mut emitter) = ctx.scene.world_mut().get::<&mut ParticleEmitterComponent>(entity) {
+								emitter.restart();
 							}
 						}
 						needs_render = true;
@@ -456,6 +493,7 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 				match PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()) {
 					Ok(mut world) => {
 						register_pie_physics(&mut world, &mut ctx.scene);
+						reset_scene_particles(&mut ctx.scene);
 						pie_physics = Some(world);
 						is_playing = true;
 						last_frame_time = Instant::now();
@@ -471,6 +509,7 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 				restore_scene_transforms(&mut ctx.scene, &pie_snapshot);
 				pie_snapshot.clear();
 				reset_scene_physics_handles(&mut ctx.scene);
+				reset_scene_particles(&mut ctx.scene);
 				is_playing = false;
 				is_paused = false;
 				step_once = false;
@@ -539,6 +578,19 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 		};
 
 		ctx.scene.propagate_transforms();
+		// Edit mode: always preview (finished autoplay emitters loop); PIE: follow pause/step like physics.
+		if !is_playing {
+			loop_finished_particle_previews(&mut ctx.scene);
+			ctx.scene.update_particles(dt);
+		} else if should_step_physics {
+			ctx.scene.update_particles(step_dt);
+		}
+		particles_animating = ctx
+			.scene
+			.world()
+			.query::<&ParticleEmitterComponent>()
+			.iter()
+			.any(|(_, e)| e.is_alive());
 		let selected_entities = selected_index
 			.and_then(|i| ctx.entity_map.get(i))
 			.map(|v| v.as_slice())
@@ -565,6 +617,28 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 	// Explicitly drop MochiGpuContext on the worker thread before exiting
 	drop(mochi);
 }
+
+/// Restarts autoplay emitters and clears the rest (scene start / Play-in-Editor transitions).
+fn reset_scene_particles(scene: &mut Scene) {
+	for (_entity, emitter) in scene.world_mut().query_mut::<&mut ParticleEmitterComponent>() {
+		if emitter.settings.autoplay {
+			emitter.restart();
+		} else {
+			emitter.stop(true);
+		}
+	}
+}
+
+
+/// Editor preview: one-shot autoplay emitters restart once all their particles have died.
+fn loop_finished_particle_previews(scene: &mut Scene) {
+	for (_entity, emitter) in scene.world_mut().query_mut::<&mut ParticleEmitterComponent>() {
+		if emitter.settings.autoplay && !emitter.is_alive() {
+			emitter.restart();
+		}
+	}
+}
+
 
 fn raw_to_transform(t: &RawTransform) -> Transform<f32> {
 	Transform {

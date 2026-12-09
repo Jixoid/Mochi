@@ -188,6 +188,75 @@ pub enum JointKind {
 	},
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ParticleBlendMode {
+	#[default]
+	Additive,
+	AlphaBlend,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ParticleSimulationSpace {
+	#[default]
+	World,
+	Local,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct ParticleEmitterDesc {
+	pub autoplay: bool,
+	pub looping: bool,
+	pub duration: f32,
+	pub max_particles: u32,
+	pub spawn_rate: f32,
+	pub burst_count: u32,
+	pub lifetime: [f32; 2],
+	pub speed: [f32; 2],
+	pub spread_angle_deg: f32,
+	pub emit_radius: f32,
+	pub gravity_scale: f32,
+	pub drag: f32,
+	pub start_size: f32,
+	pub end_size: f32,
+	pub start_color: [f32; 4],
+	pub end_color: [f32; 4],
+	pub intensity: f32,
+	pub blend_mode: ParticleBlendMode,
+	pub simulation_space: ParticleSimulationSpace,
+	pub soft_fade_distance: f32,
+	pub texture: String,
+	pub seed: u32,
+}
+
+impl Default for ParticleEmitterDesc {
+	fn default() -> Self {
+		Self {
+			autoplay: true,
+			looping: true,
+			duration: 5.0,
+			max_particles: 512,
+			spawn_rate: 20.0,
+			burst_count: 0,
+			lifetime: [1.0, 2.0],
+			speed: [1.0, 2.0],
+			spread_angle_deg: 25.0,
+			emit_radius: 0.0,
+			gravity_scale: 0.0,
+			drag: 0.0,
+			start_size: 0.2,
+			end_size: 0.05,
+			start_color: [1.0, 1.0, 1.0, 1.0],
+			end_color: [1.0, 1.0, 1.0, 0.0],
+			intensity: 1.0,
+			blend_mode: ParticleBlendMode::Additive,
+			simulation_space: ParticleSimulationSpace::World,
+			soft_fade_distance: 0.25,
+			texture: String::new(),
+			seed: 0,
+		}
+	}
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub enum Component {
 	Camera {
@@ -248,6 +317,7 @@ pub enum Component {
 		local_anchor_b: [f32; 3],
 		kind: JointKind,
 	},
+	ParticleEmitter(ParticleEmitterDesc),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

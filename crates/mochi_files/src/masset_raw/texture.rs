@@ -393,6 +393,30 @@ pub(super) fn f32_to_f16(value: f32) -> u16 {
 	sign | h_exp | h_frac
 }
 
+/// Cooks a plain image file into a single sRGB RGBA8 (optionally block-compressed) texture.
+pub(super) fn cook_image(
+	path: &Path,
+	generate_mipmaps: bool,
+	compression: TextureCompression,
+	writer: &mut MAssetWriter,
+) -> Result<u32, RawAssetError> {
+	let rgba = image::open(path)
+		.map_err(|e| RawAssetError::Image(format!("{}: {e}", path.display())))?
+		.to_rgba8();
+	let (w, h) = rgba.dimensions();
+	let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+	Ok(push_rgba_texture(
+		writer,
+		name,
+		w,
+		h,
+		true,
+		rgba.as_raw(),
+		generate_mipmaps,
+		compression,
+	))
+}
+
 /// Cooks a Radiance `.hdr` (and in the future `.exr`) environment image into a linear RGBA16F texture inside `.masset`.
 pub(super) fn cook_hdri(hdri_path: &Path, name: &str, writer: &mut MAssetWriter) -> Result<u32, RawAssetError> {
 	let dyn_img = image::open(hdri_path).map_err(|e| RawAssetError::Image(format!("{}: {e}", hdri_path.display())))?;

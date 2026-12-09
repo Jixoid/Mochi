@@ -25,8 +25,8 @@ use mochi::rhi::{
 	Image2Builder, ImageUsage, MsaaSamples, PipelineManager as MochiPipelineManager, Uploader as MochiUploader, View2Builder,
 };
 use mochi::scene::{
-	CameraComponent, ColliderComponent, DirectionalLightComponent, Entity, MeshRendererComponent, NameComponent, PointLightComponent,
-	RigidBodyComponent, Scene, SpotLightComponent, SpringJointsComponent, TransformComponent,
+	CameraComponent, ColliderComponent, DirectionalLightComponent, Entity, MeshRendererComponent, NameComponent, ParticleEmitterComponent,
+	PointLightComponent, RigidBodyComponent, Scene, SpotLightComponent, SpringJointsComponent, TransformComponent,
 };
 use mochi_files::masset_raw::RawAsset;
 use mochi_files::mscene::MSceneReader;
@@ -95,6 +95,14 @@ pub enum RenderCommand {
 		index: usize,
 		is_visible: bool,
 		cast_shadows: bool,
+	},
+	/// Live emitter settings edit; the texture and the live particle pool are kept.
+	UpdateParticleEmitter {
+		index: usize,
+		desc: mochi_files::mscene::ParticleEmitterDesc,
+	},
+	RestartParticleEmitter {
+		index: usize,
 	},
 	AddEntity {
 		transform: RawTransform,
@@ -229,6 +237,14 @@ impl ViewportController {
 			is_visible,
 			cast_shadows,
 		});
+	}
+
+	pub fn update_particle_emitter(&self, index: usize, desc: mochi_files::mscene::ParticleEmitterDesc) {
+		let _ = self.cmd_tx.send(RenderCommand::UpdateParticleEmitter { index, desc });
+	}
+
+	pub fn restart_particle_emitter(&self, index: usize) {
+		let _ = self.cmd_tx.send(RenderCommand::RestartParticleEmitter { index });
 	}
 
 	pub fn add_entity(&self, transform: RawTransform) {

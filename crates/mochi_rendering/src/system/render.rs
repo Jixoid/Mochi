@@ -266,6 +266,9 @@ impl RenderingSystem {
 			hr.ensure_format(pipemng, swapchain_format);
 			hr.upload(alloc, uploader, frame, &self.hud_draw);
 		}
+		if let Some(pr) = &mut self.particle_renderer {
+			pr.upload(alloc, uploader, frame, scene, cam_transform.translation);
+		}
 
 		let cmd = &mut self.cmd_buffers[frame];
 		cmd.begin();
@@ -422,6 +425,10 @@ impl RenderingSystem {
 					&sky_settings,
 				);
 			});
+
+			if let Some(pr) = &self.particle_renderer {
+				pr.record(cmd.as_mut(), device, frame, offscreen, target_w, target_h, scene_addr);
+			}
 
 			// On-demand Velocity Buffer generation (only if active mode or Frame Gen requires it)
 			if self.aa_mode.needs_velocity() || self.frame_gen_enabled {

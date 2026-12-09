@@ -12,13 +12,13 @@ Diğer diller: [en](README.md)
 
 ## Neler Sunuyor?
 
-- **3D Görüntüleme ve Animasyon:** Yönsel/nokta/spot ışıklar, gölgeler, Procedural/HDRI Gökyüzü, Split-Sum IBL, Forward+ SSAO, Bloom, ACES/AgX/Reinhard/Neutral tonemapping, color grading, yapılandırılabilir kenar yumuşatma (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen), iskelet animasyonu ve 2D HUD katmanıyla Vulkan tabanlı lineer HDR fiziksel render (PBR).
+- **3D Görüntüleme ve Animasyon:** Yönsel/nokta/spot ışıklar, gölgeler, Procedural/HDRI Gökyüzü, Split-Sum IBL, Forward+ SSAO, Bloom, ACES/AgX/Reinhard/Neutral tonemapping, color grading, HDR parçacık sistemleri (additive/alpha blend, yumuşak parçacıklar), yapılandırılabilir kenar yumuşatma (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen), iskelet animasyonu ve 2D HUD katmanıyla Vulkan tabanlı lineer HDR fiziksel render (PBR).
 - **Sahne ve Varlıklar:** Varlık-bileşen (ECS) tabanlı sahne yapısı, glTF/GLB model içe aktarma, okunabilir `.ron` proje/sahne dosyaları ile BC7/ASTC doku sıkıştırmalı derlenmiş ikili varlık/paket hattı (`.masset`, `.mscene`, `.mpak`, VFS).
-- **Mochi Studio:** Canlı 3D viewport, transform gizmo'ları, bileşen denetçisi, varlık tarayıcı ve konsol içeren, Nimbus ile geliştirilmiş görsel editör ve proje yöneticisi.
+- **Mochi Studio:** Parçacık önizlemeli canlı 3D viewport, transform gizmo'ları, bileşen denetçisi, varlık tarayıcı ve konsol içeren, Nimbus ile geliştirilmiş görsel editör ve proje yöneticisi.
 - **Modüler Fizik, Ses ve Script:**
   - **Fizik (PHI):** `--backend-phi` ile seçilebilen değiştirilebilir arka uçlar — **Baryon** *(varsayılan, saf Rust)*, **Jolt Physics**, **NVIDIA PhysX** ve **Dummy**.
   - **Ses (AHI):** `cpal` tabanlı, platformlar arası 3D konumsal ses çıkışı.
-  - **Script:** Sahne, fizik, HUD ve ses API'leriyle yerleşik **[QW](https://github.com/Jixoid/QW)** script dili desteği.
+  - **Script:** Sahne, fizik, parçacık, HUD ve ses API'leriyle yerleşik **[QW](https://github.com/Jixoid/QW)** script dili desteği.
 - **Komut Satırı Araçları:** Yeni proje oluşturmak, varlıkları derlemek, sahne çalıştırmak, `.mpak` paketlemek, dışa aktarmak veya Mochi Studio'yu açmak için sade CLI komutları.
 
 ---

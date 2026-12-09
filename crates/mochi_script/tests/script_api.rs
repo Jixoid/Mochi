@@ -14,12 +14,16 @@ use mochi_input::Input;
 use mochi_math::Vec3;
 use mochi_phi::{BodyDef, ColliderDef, ColliderShape, PhysicsConfig, PhysicsWorld};
 use mochi_phi_baryon::BaryonBackend;
-use mochi_scene::{CameraComponent, ColliderComponent, RigidBodyComponent, Scene, TransformComponent};
+use mochi_scene::{
+	CameraComponent, ColliderComponent, ParticleEmitterComponent, ParticleEmitterSettings, RigidBodyComponent, Scene, TransformComponent,
+};
 use mochi_script::ScriptSystem;
 use mochi_script::api::{
 	CRaycastHit, CVec3, ContextGuard, current_time_scale, mochi_clone_entity, mochi_despawn_entity, mochi_find_entity_by_name,
 	mochi_get_camera_fov, mochi_get_f32, mochi_get_forward, mochi_get_position, mochi_get_time_scale, mochi_has_f32, mochi_has_tag,
 	mochi_overlap_sphere, mochi_play_sound, mochi_play_sound_3d, mochi_raycast_ignore, mochi_set_camera_fov, mochi_set_f32,
+	mochi_has_particle_emitter, mochi_particle_burst, mochi_particle_count, mochi_particle_is_playing, mochi_particle_play,
+	mochi_particle_restart, mochi_particle_set_intensity, mochi_particle_set_rate, mochi_particle_set_start_color, mochi_particle_stop,
 	mochi_set_point_light_color, mochi_set_tag, mochi_set_time_scale, mochi_set_visible, mochi_sweep_capsule, mochi_trigger_hitstop,
 	take_requested_hitstop, take_requested_sounds,
 };
@@ -191,4 +195,72 @@ fn script_physics_queries_camera_and_clone_despawn() {
 
 	let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 1.0);
 	assert!(!mochi_despawn_entity(cloned_id));
+}
+
+#[test]
+fn script_particle_emitter_controls() {
+	let mut scene = Scene::new();
+	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let input = Input::new();
+
+	let emitter = scene.world_mut().spawn((
+		TransformComponent::default(),
+		ParticleEmitterComponent::new(ParticleEmitterSettings {
+			autoplay: false,
+			spawn_rate: 0.0,
+			lifetime: [10.0, 10.0],
+			seed: 7,
+			..Default::default()
+		}),
+	));
+	let plain = scene.world_mut().spawn((TransformComponent::default(),));
+	let id = emitter.to_bits().get();
+	let plain_id = plain.to_bits().get();
+
+	{
+		let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 0.0);
+		assert!(mochi_has_particle_emitter(id));
+		assert!(!mochi_has_particle_emitter(plain_id));
+		assert!(!mochi_particle_is_playing(id));
+
+		// Calls on entities without an emitter are safe no-ops
+		mochi_particle_burst(plain_id, 10);
+		assert_eq!(mochi_particle_count(plain_id), 0);
+
+		// Burst emits even while stopped
+		mochi_particle_burst(id, 5);
+		mochi_particle_set_start_color(id, 4.0, 1.0, 0.5, 1.0);
+		mochi_particle_set_intensity(id, 2.0);
+	}
+	scene.update_particles(0.016);
+
+	{
+		let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 0.0);
+		assert_eq!(mochi_particle_count(id), 5);
+
+		mochi_particle_set_rate(id, 100.0);
+		mochi_particle_play(id);
+		assert!(mochi_particle_is_playing(id));
+	}
+	scene.update_particles(0.1);
+
+	{
+		let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 0.0);
+		assert!(mochi_particle_count(id) >= 14, "5 burst + ~10 from rate");
+
+		mochi_particle_stop(id, false);
+		assert!(!mochi_particle_is_playing(id));
+		assert!(mochi_particle_count(id) > 0, "stop without clear keeps live particles");
+
+		mochi_particle_stop(id, true);
+		assert_eq!(mochi_particle_count(id), 0);
+
+		mochi_particle_restart(id);
+		assert!(mochi_particle_is_playing(id));
+	}
+
+	let e = scene.world().get::<&ParticleEmitterComponent>(emitter).unwrap();
+	assert_eq!(e.settings.start_color, [4.0, 1.0, 0.5, 1.0]);
+	assert_eq!(e.settings.intensity, 2.0);
+	assert_eq!(e.settings.spawn_rate, 100.0);
 }

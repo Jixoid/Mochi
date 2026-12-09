@@ -214,6 +214,40 @@ pub fun mochi_set_point_light_radius(entity: u64, radius: f32);
 ![C, import]
 pub fun mochi_set_point_light_color(entity: u64, r: f32, g: f32, b: f32);
 
+// Particle Emitter
+![C, import]
+pub fun mochi_has_particle_emitter(entity: u64) -> bool;
+
+![C, import]
+pub fun mochi_particle_play(entity: u64);
+
+![C, import]
+pub fun mochi_particle_stop(entity: u64, clear: bool);
+
+![C, import]
+pub fun mochi_particle_restart(entity: u64);
+
+![C, import]
+pub fun mochi_particle_burst(entity: u64, count: u32);
+
+![C, import]
+pub fun mochi_particle_is_playing(entity: u64) -> bool;
+
+![C, import]
+pub fun mochi_particle_count(entity: u64) -> u32;
+
+![C, import]
+pub fun mochi_particle_set_rate(entity: u64, rate: f32);
+
+![C, import]
+pub fun mochi_particle_set_start_color(entity: u64, r: f32, g: f32, b: f32, a: f32);
+
+![C, import]
+pub fun mochi_particle_set_end_color(entity: u64, r: f32, g: f32, b: f32, a: f32);
+
+![C, import]
+pub fun mochi_particle_set_intensity(entity: u64, intensity: f32);
+
 ![C, import]
 pub fun mochi_find_entity_by_name(name: &u8, name_len: u64) -> u64;
 
@@ -491,6 +525,22 @@ pub impl Entity {
 
 	pub fun look_at_xz(&self, target: Vec3) {
 		mochi_look_at_xz(self.^.id, target.&);
+	}
+
+	pub fun particle_play(&self) {
+		mochi_particle_play(self.^.id);
+	}
+
+	pub fun particle_stop(&self, clear: bool) {
+		mochi_particle_stop(self.^.id, clear);
+	}
+
+	pub fun particle_burst(&self, count: u32) {
+		mochi_particle_burst(self.^.id, count);
+	}
+
+	pub fun particle_is_playing(&self) -> bool {
+		ret mochi_particle_is_playing(self.^.id);
 	}
 }
 

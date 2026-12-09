@@ -11,10 +11,12 @@
 pub mod animation;
 pub mod components;
 pub mod mesh;
+pub mod particles;
 
 pub use animation::*;
 pub use components::*;
 pub use mesh::*;
+pub use particles::*;
 pub use hecs::Entity;
 
 
@@ -209,6 +211,21 @@ impl Scene {
 	pub fn update_animations(&mut self, dt: f32) {
 		for (_entity, (player, skeleton)) in self.world.query_mut::<(&mut AnimationPlayerComponent, &mut SkeletonComponent)>() {
 			player.evaluate(dt, skeleton);
+		}
+	}
+
+	/// Advances all `ParticleEmitterComponent`s using their entity's world transform
+	pub fn update_particles(&mut self, dt: f32) {
+		for (_entity, (emitter, global, local)) in self.world.query_mut::<(
+			&mut ParticleEmitterComponent,
+			Option<&GlobalTransformComponent>,
+			Option<&TransformComponent>,
+		)>() {
+			let matrix = global
+				.map(GlobalTransformComponent::matrix)
+				.or_else(|| local.map(TransformComponent::matrix))
+				.unwrap_or(mochi_math::Mat4x4::IDENTITY);
+			emitter.update(dt, matrix);
 		}
 	}
 

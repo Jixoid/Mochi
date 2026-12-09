@@ -536,6 +536,7 @@ impl ApplicationHandler for EngineApp {
 							assets.read_bytes(rel).ok()
 						});
 					self.scene.update_animations(sim_dt);
+					self.scene.update_particles(sim_dt);
 					self.budget.script_ns += t_script.elapsed().as_nanos() as u64;
 
 					// Built-in Android dual-zone touch camera controls when no camera script is driving it:

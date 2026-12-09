@@ -14,11 +14,14 @@ use std::sync::Arc;
 
 use mochi_except::*;
 use mochi_files::masset::{
-	AlphaMode, AnimationInterpolation, AnimationPath, IndexFormat, MAssetReader, Position, SubmeshDesc, TextureFormat, VertexAttr,
-	VertexSkin, VertexUv1,
+	AlphaMode, AnimationInterpolation, AnimationPath, IndexFormat, MAssetReader, Position, SubmeshDesc, TextureDesc, TextureFormat,
+	VertexAttr, VertexSkin, VertexUv1,
 };
 use mochi_files::mprefab::{MPrefabData, MPrefabReader};
-use mochi_files::mscene::{BodyType, ColliderShape, Component, EntityRecord, JointKind, MSceneData, MSceneReader};
+use mochi_files::mscene::{
+	BodyType, ColliderShape, Component, EntityRecord, JointKind, MSceneData, MSceneReader, ParticleBlendMode, ParticleEmitterDesc,
+	ParticleSimulationSpace,
+};
 use mochi_material::{MaterialInstance, PbrProperties};
 use mochi_math::{Quat, Transform, Vec3, Vec4};
 use mochi_rendering::RenderingSystem;
@@ -26,8 +29,8 @@ use mochi_rhi as rhi;
 use mochi_scene::{
 	AnimChannelPath, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayerComponent, BodyDef, CameraComponent,
 	ColliderComponent, ColliderDef, DirectionalLightComponent, Mesh, MeshRendererComponent, NameComponent, PhysicsMaterial,
-	PointLightComponent, RigNode, RigSkin, RigidBodyComponent, Scene, SkeletonComponent, SkeletonRig, SpotLightComponent,
-	SpringJointComponent, SpringJointsComponent, TransformComponent, Vertex, mat3x4_to_mat4x4,
+	ParticleEmitterComponent, ParticleEmitterSettings, PointLightComponent, RigNode, RigSkin, RigidBodyComponent, Scene, SkeletonComponent,
+	SkeletonRig, SpotLightComponent, SpringJointComponent, SpringJointsComponent, TransformComponent, Vertex, mat3x4_to_mat4x4,
 };
 use mochi_script::{ScriptComponent, ScriptSlot};
 
@@ -46,6 +49,7 @@ pub struct LoadedModel {
 pub struct AssetManager {
 	source: Box<dyn AssetSource>,
 	models: HashMap<String, Arc<LoadedModel>>,
+	textures: HashMap<String, u32>,
 }
 
 impl AssetManager {
@@ -69,6 +73,7 @@ impl AssetManager {
 		Self {
 			source,
 			models: HashMap::new(),
+			textures: HashMap::new(),
 		}
 	}
 
@@ -82,6 +87,36 @@ impl AssetManager {
 
 	pub fn clear_cache(&mut self) {
 		self.models.clear();
+		self.textures.clear();
+	}
+
+	pub fn load_texture(
+		&mut self,
+		path: &str,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+	) -> Result<u32, AssetError> {
+		if let Some(&id) = self.textures.get(path) {
+			return Ok(id);
+		}
+		let bytes = self.source.read(path)?;
+		let reader = MAssetReader::load(&bytes)?;
+		let tex = reader
+			.meta()
+			.textures
+			.first()
+			.ok_or_else(|| AssetError::Runtime(format!("Texture asset '{path}' contains no textures")))?;
+		let data = reader.blob(tex.data);
+		let mips = texture_mip_slices(tex, data);
+		let tex_mng = rendering
+			.texture_manager_mut()
+			.ok_or_else(|| AssetError::Runtime("TextureManager not initialized".into()))?;
+		let format = texture_format_to_rhi(tex.format);
+		let id = tex_mng.load_texture_mips(device, alloc, uploader, tex.width, tex.height, format, &mips);
+		self.textures.insert(path.to_string(), id);
+		Ok(id)
 	}
 
 	/// Loads a cooked `.masset` HDRI environment texture (`TextureFormat::Rgba16F`) into the GPU texture heap.
@@ -101,18 +136,7 @@ impl AssetManager {
 			.first()
 			.ok_or_else(|| AssetError::Runtime(format!("HDRI asset '{path}' contains no textures")))?;
 		let data = reader.blob(tex.data);
-		let rhi_fmt = match tex.format {
-			TextureFormat::Rgba8Unorm => rhi::Format::RGBA8_UNORM,
-			TextureFormat::Rgba8Srgb => rhi::Format::RGBA8_SRGB,
-			TextureFormat::Rg8Unorm => rhi::Format::V2Norm8U,
-			TextureFormat::R8Unorm => rhi::Format::Norm8U,
-			TextureFormat::Bc5Unorm => rhi::Format::Bc5Unorm,
-			TextureFormat::Bc7Unorm => rhi::Format::Bc7Unorm,
-			TextureFormat::Bc7Srgb => rhi::Format::Bc7Srgb,
-			TextureFormat::Astc4x4Unorm => rhi::Format::Astc4x4Unorm,
-			TextureFormat::Astc4x4Srgb => rhi::Format::Astc4x4Srgb,
-			TextureFormat::Rgba16F => rhi::Format::V4Float16,
-		};
+		let rhi_fmt = texture_format_to_rhi(tex.format);
 		let tex_mng = rendering
 			.texture_manager_mut()
 			.ok_or_else(|| AssetError::Runtime("TextureManager not initialized".into()))?;
@@ -149,35 +173,9 @@ impl AssetManager {
 		if let Some(tex_mng) = rendering.texture_manager_mut() {
 			for tex in &meta.textures {
 				let data = reader.blob(tex.data);
-				let mut mip_slices: Vec<&[u8]> = Vec::with_capacity(tex.mip_offsets.len().max(1));
-				if tex.mip_offsets.is_empty() {
-					mip_slices.push(data);
-				} else {
-					for i in 0..tex.mip_offsets.len() {
-						let start = (tex.mip_offsets[i] as usize).min(data.len());
-						let end = tex
-							.mip_offsets
-							.get(i + 1)
-							.map(|&off| (off as usize).min(data.len()))
-							.unwrap_or(data.len());
-						if start < end {
-							mip_slices.push(&data[start..end]);
-						}
-					}
-				}
+				let mip_slices = texture_mip_slices(tex, data);
 
-				let rhi_fmt = match tex.format {
-					TextureFormat::Rgba8Unorm => rhi::Format::RGBA8_UNORM,
-					TextureFormat::Rgba8Srgb => rhi::Format::RGBA8_SRGB,
-					TextureFormat::Rg8Unorm => rhi::Format::V2Norm8U,
-					TextureFormat::R8Unorm => rhi::Format::Norm8U,
-					TextureFormat::Bc5Unorm => rhi::Format::Bc5Unorm,
-					TextureFormat::Bc7Unorm => rhi::Format::Bc7Unorm,
-					TextureFormat::Bc7Srgb => rhi::Format::Bc7Srgb,
-					TextureFormat::Astc4x4Unorm => rhi::Format::Astc4x4Unorm,
-					TextureFormat::Astc4x4Srgb => rhi::Format::Astc4x4Srgb,
-					TextureFormat::Rgba16F => rhi::Format::V4Float16,
-				};
+				let rhi_fmt = texture_format_to_rhi(tex.format);
 
 				let id = tex_mng.load_texture_mips(device, alloc, uploader, tex.width, tex.height, rhi_fmt, &mip_slices);
 				tex_ids.push(id);
@@ -678,6 +676,16 @@ impl AssetManager {
 								});
 							}
 						}
+						Component::ParticleEmitter(desc) => {
+							let mut emitter = ParticleEmitterComponent::new(particle_settings_from_desc(desc));
+							if !desc.texture.is_empty() {
+								match self.load_texture(&desc.texture, device, alloc, uploader, rendering) {
+									Ok(id) => emitter.texture_id = Some(id),
+									Err(err) => mochi_error!("Failed to load particle texture '{}': {err}", desc.texture),
+								}
+							}
+							let _ = scene.world_mut().insert_one(entity, emitter);
+						}
 						Component::MeshRenderer { .. } => {}
 					}
 				}
@@ -926,4 +934,72 @@ fn build_skeleton_rig(reader: &MAssetReader<'_>) -> Option<Arc<SkeletonRig>> {
 		.collect();
 
 	Some(Arc::new(SkeletonRig::new(nodes, skins, clips)))
+}
+
+
+fn texture_format_to_rhi(format: TextureFormat) -> rhi::Format {
+	match format {
+		TextureFormat::Rgba8Unorm => rhi::Format::RGBA8_UNORM,
+		TextureFormat::Rgba8Srgb => rhi::Format::RGBA8_SRGB,
+		TextureFormat::Rg8Unorm => rhi::Format::V2Norm8U,
+		TextureFormat::R8Unorm => rhi::Format::Norm8U,
+		TextureFormat::Bc5Unorm => rhi::Format::Bc5Unorm,
+		TextureFormat::Bc7Unorm => rhi::Format::Bc7Unorm,
+		TextureFormat::Bc7Srgb => rhi::Format::Bc7Srgb,
+		TextureFormat::Astc4x4Unorm => rhi::Format::Astc4x4Unorm,
+		TextureFormat::Astc4x4Srgb => rhi::Format::Astc4x4Srgb,
+		TextureFormat::Rgba16F => rhi::Format::V4Float16,
+	}
+}
+
+fn texture_mip_slices<'a>(tex: &TextureDesc, data: &'a [u8]) -> Vec<&'a [u8]> {
+	if tex.mip_offsets.is_empty() {
+		return vec![data];
+	}
+	let mut mips = Vec::with_capacity(tex.mip_offsets.len());
+	for i in 0..tex.mip_offsets.len() {
+		let start = (tex.mip_offsets[i] as usize).min(data.len());
+		let end = tex
+			.mip_offsets
+			.get(i + 1)
+			.map(|&off| (off as usize).min(data.len()))
+			.unwrap_or(data.len());
+		if start < end {
+			mips.push(&data[start..end]);
+		}
+	}
+	mips
+}
+
+pub fn particle_settings_from_desc(desc: &ParticleEmitterDesc) -> ParticleEmitterSettings {
+	ParticleEmitterSettings {
+		autoplay: desc.autoplay,
+		looping: desc.looping,
+		duration: desc.duration,
+		max_particles: desc.max_particles,
+		spawn_rate: desc.spawn_rate,
+		burst_count: desc.burst_count,
+		lifetime: desc.lifetime,
+		speed: desc.speed,
+		spread_angle_deg: desc.spread_angle_deg,
+		emit_radius: desc.emit_radius,
+		gravity_scale: desc.gravity_scale,
+		drag: desc.drag,
+		start_size: desc.start_size,
+		end_size: desc.end_size,
+		start_color: desc.start_color,
+		end_color: desc.end_color,
+		intensity: desc.intensity,
+		blend_mode: match desc.blend_mode {
+			ParticleBlendMode::Additive => mochi_scene::ParticleBlendMode::Additive,
+			ParticleBlendMode::AlphaBlend => mochi_scene::ParticleBlendMode::AlphaBlend,
+		},
+		simulation_space: match desc.simulation_space {
+			ParticleSimulationSpace::World => mochi_scene::ParticleSimulationSpace::World,
+			ParticleSimulationSpace::Local => mochi_scene::ParticleSimulationSpace::Local,
+		},
+		soft_fade_distance: desc.soft_fade_distance,
+		texture: desc.texture.clone(),
+		seed: desc.seed,
+	}
 }

@@ -1,0 +1,51 @@
+use mochi::*;
+
+
+// Demo controls: B = spark burst, F = toggle fire + smoke, R = restart smoke
+pub struct ParticleControl {
+	pub fire: u64;
+	pub sparks: u64;
+	pub smoke: u64;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<ParticleControl>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<ParticleControl>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut ParticleControl, entity: u64) {
+	this.^ = ParticleControl{ fire: 0_u64, sparks: 0_u64, smoke: 0_u64 };
+}
+
+![C, export]
+pub fun on_start(this: &mut ParticleControl, entity: u64) {
+	this.^.fire = Entity::find("Fire").id;
+	this.^.sparks = Entity::find("Sparks").id;
+	this.^.smoke = Entity::find("Smoke").id;
+}
+
+![C, export]
+pub fun on_update(this: &mut ParticleControl, entity: u64, dt: f32) {
+	if mochi_is_key_just_pressed(66) { // 'B' - Spark burst
+		mochi_particle_burst(this.^.sparks, 80_u32);
+	}
+
+	if mochi_is_key_just_pressed(70) { // 'F' - Toggle fire + smoke
+		let fire = Entity::from_id(this.^.fire);
+		if fire.particle_is_playing() {
+			fire.particle_stop(false);
+			mochi_particle_stop(this.^.smoke, false);
+			mochi_set_point_light_intensity(this.^.fire, 0.0);
+		} else {
+			fire.particle_play();
+			mochi_particle_play(this.^.smoke);
+			mochi_set_point_light_intensity(this.^.fire, 6.0);
+		}
+	}
+
+	if mochi_is_key_just_pressed(82) { // 'R' - Restart smoke
+		mochi_particle_restart(this.^.smoke);
+	}
+}

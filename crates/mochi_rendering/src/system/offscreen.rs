@@ -175,6 +175,9 @@ impl RenderingSystem {
 			hr.ensure_format(pipemng, color_fmt);
 			hr.upload(alloc, uploader, frame, &self.hud_draw);
 		}
+		if let Some(pr) = &mut self.particle_renderer {
+			pr.upload(alloc, uploader, frame, scene, cam_transform.translation);
+		}
 
 		let cmd = &mut self.cmd_buffers[frame];
 		cmd.begin();
@@ -307,6 +310,10 @@ impl RenderingSystem {
 					&sky_settings,
 				);
 			});
+
+			if let Some(pr) = &self.particle_renderer {
+				pr.record(cmd.as_mut(), device, frame, offscreen, width, height, scene_addr);
+			}
 
 			if let Some(pp) = &mut self.post_process {
 				let bloom_tex_id = pp.record_bloom(cmd.as_mut(), device, alloc, offscreen.descriptor_id, width, height, &pp_settings);

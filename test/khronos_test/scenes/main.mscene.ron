@@ -17,6 +17,10 @@
             tint: 0.0,
             vignette_intensity: 0.0,
             vignette_smoothness: 0.5,
+            ssao_enabled: true,
+            ssao_radius: 0.5,
+            ssao_bias: 0.025,
+            ssao_intensity: 1.2,
         ),
         sky: (
             mode: Procedural,

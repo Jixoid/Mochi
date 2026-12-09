@@ -12,6 +12,7 @@ mod camera;
 pub mod fields;
 mod lights;
 mod mesh;
+mod particles;
 mod physics;
 mod post_process;
 pub mod qw_reflect;
@@ -46,10 +47,11 @@ enum AddableComponent {
 	RigidBody,
 	Collider,
 	SpringJoint,
+	ParticleEmitter,
 }
 
 impl AddableComponent {
-	const ALL: [Self; 9] = [
+	const ALL: [Self; 10] = [
 		Self::MeshRenderer,
 		Self::DirectionalLight,
 		Self::PointLight,
@@ -58,6 +60,7 @@ impl AddableComponent {
 		Self::RigidBody,
 		Self::Collider,
 		Self::SpringJoint,
+		Self::ParticleEmitter,
 		Self::Script,
 	];
 
@@ -72,6 +75,7 @@ impl AddableComponent {
 			Self::RigidBody => "RigidBody",
 			Self::Collider => "Collider",
 			Self::SpringJoint => "Spring Joint",
+			Self::ParticleEmitter => "Particle Emitter",
 		}
 	}
 
@@ -85,6 +89,7 @@ impl AddableComponent {
 			Self::Script => false,
 			Self::RigidBody => matches!(c, RawComponent::RigidBody { .. }),
 			Self::Collider => matches!(c, RawComponent::Collider { .. }),
+			Self::ParticleEmitter => matches!(c, RawComponent::ParticleEmitter { .. }),
 			Self::SpringJoint => matches!(
 				c,
 				RawComponent::Joint {
@@ -105,6 +110,7 @@ impl AddableComponent {
 				| Self::RigidBody
 				| Self::Collider
 				| Self::SpringJoint
+				| Self::ParticleEmitter
 		)
 	}
 
@@ -171,6 +177,7 @@ impl AddableComponent {
 					damping: 5.0,
 				},
 			},
+			Self::ParticleEmitter => RawComponent::default_particle_emitter(),
 		};
 		e.components.push(comp);
 	}
@@ -309,6 +316,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	mesh::build_mesh_section(tree, ids.inspector_content, &entity, state, tasks);
 	script::build_script_section(tree, ids.inspector_content, &entity, state, tasks);
 	physics::build_physics_sections(tree, ids.inspector_content, &entity, state, tasks);
+	particles::build_particle_emitter_section(tree, ids.inspector_content, &entity, state, tasks);
 
 	// "+ Bileşen Ekle" section for missing components
 	build_add_component_section(tree, ids.inspector_content, &entity, state, tasks);

@@ -16,8 +16,8 @@ use crate::Fsr3FrameGenPushConstants;
 use crate::FsrFrameGenManager;
 use crate::FullscreenBlitPushConstants;
 use crate::{
-	DebugDraw, DebugDrawRenderer, EnvironmentManager, HDR_COLOR_FORMAT, HudDraw, HudRenderer, PostProcessManager, SsaoManager,
-	srgb_to_linear_rgba,
+	DebugDraw, DebugDrawRenderer, EnvironmentManager, HDR_COLOR_FORMAT, HudDraw, HudRenderer, ParticleRenderer, PostProcessManager,
+	SsaoManager, srgb_to_linear_rgba,
 };
 use crate::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
 use crate::RenderQueue;
@@ -129,6 +129,7 @@ pub struct RenderingSystem {
 	post_process: Option<PostProcessManager>,
 	environment: Option<EnvironmentManager>,
 	ssao: Option<SsaoManager>,
+	particle_renderer: Option<ParticleRenderer>,
 	frame_gen_enabled: bool,
 	frame_gen_phase: FrameGenPhase,
 	fg_curr_idx: usize,
@@ -195,6 +196,7 @@ impl RenderingSystem {
 			post_process: None,
 			environment: None,
 			ssao: None,
+			particle_renderer: None,
 			frame_gen_enabled: false,
 			frame_gen_phase: FrameGenPhase::Generate,
 			fg_curr_idx: 0,
@@ -338,6 +340,7 @@ impl RenderingSystem {
 
 		let ssao = SsaoManager::new(pipemng, alloc);
 		self.ssao = Some(ssao);
+		self.particle_renderer = Some(ParticleRenderer::new(pipemng));
 
 		self.debug_renderer = Some(DebugDrawRenderer::new(pipemng, color_format, depth_format, rhi::MsaaSamples::Off));
 		self.hud_renderer = Some(HudRenderer::new(pipemng, color_format));

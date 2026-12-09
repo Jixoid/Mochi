@@ -72,6 +72,7 @@ pub enum DebugIconKind {
 	DirectionalLight = 1,
 	PointLight = 2,
 	SpotLight = 3,
+	ParticleEmitter = 4,
 }
 
 

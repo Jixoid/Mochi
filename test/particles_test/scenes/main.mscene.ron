@@ -1,0 +1,133 @@
+(
+	name: "ParticlesScene",
+	settings: (
+		ambient_color: (0.02, 0.02, 0.03, 1.0),
+		post_process: (
+			tonemapper: Aces,
+			exposure: 1.0,
+			bloom_enabled: true,
+			bloom_threshold: 1.0,
+			bloom_soft_knee: 0.5,
+			bloom_intensity: 0.08,
+			bloom_radius: 1.0,
+			ssao_enabled: true,
+		),
+		sky: (
+			mode: Procedural,
+			sun_elevation_deg: 6.0,
+			sun_azimuth_deg: 135.0,
+			sun_intensity: 6.0,
+		),
+	),
+	entities: [
+		(
+			name: "MainCamera",
+			transform: (
+				translation: (0.0, 3.0, 9.0),
+				rotation: (-0.1305262, 0.0, 0.0, 0.9914449),
+			),
+			components: [
+				Camera(fov_deg: 60.0),
+				Script(path: "scripts/free_cam.qw"),
+				Script(path: "scripts/particle_control.qw"),
+			],
+		),
+		(
+			name: "SunLight",
+			components: [
+				DirectionalLight(color: (1.0, 0.8, 0.6), intensity: 0.4, direction: (0.5, -0.4, 0.4)),
+			],
+		),
+		(
+			name: "Floor",
+			transform: (scale: (10.0, 1.0, 10.0)),
+			components: [Mesh(asset: "models/floor.masset.ron")],
+		),
+		(
+			name: "Crate",
+			transform: (translation: (2.5, 0.6, 0.0)),
+			components: [Mesh(asset: "models/cube.masset.ron")],
+		),
+		(
+			name: "Fire",
+			transform: (translation: (-1.5, 0.0, 0.0)),
+			components: [
+				PointLight(color: (1.0, 0.45, 0.15), intensity: 6.0, radius: 6.0),
+				ParticleEmitter(
+					max_particles: 600,
+					spawn_rate: 160.0,
+					lifetime: (0.5, 1.1),
+					speed: (0.8, 1.8),
+					spread_angle_deg: 12.0,
+					emit_radius: 0.35,
+					drag: 0.5,
+					start_size: 0.55,
+					end_size: 0.08,
+					start_color: (1.0, 0.35, 0.08, 1.0),
+					end_color: (0.6, 0.08, 0.02, 0.0),
+					intensity: 4.0,
+					soft_fade_distance: 0.3,
+				),
+			],
+		),
+		(
+			name: "Sparks",
+			transform: (translation: (-1.5, 0.2, 0.0)),
+			components: [
+				ParticleEmitter(
+					spawn_rate: 25.0,
+					lifetime: (0.8, 1.6),
+					speed: (3.0, 6.0),
+					spread_angle_deg: 30.0,
+					gravity_scale: 0.8,
+					start_size: 0.07,
+					end_size: 0.02,
+					start_color: (1.0, 0.6, 0.2, 1.0),
+					end_color: (1.0, 0.2, 0.05, 0.0),
+					intensity: 8.0,
+					soft_fade_distance: 0.0,
+				),
+			],
+		),
+		(
+			name: "Smoke",
+			transform: (translation: (-1.5, 1.2, 0.0)),
+			components: [
+				ParticleEmitter(
+					spawn_rate: 12.0,
+					lifetime: (3.0, 5.0),
+					speed: (0.5, 1.0),
+					spread_angle_deg: 18.0,
+					emit_radius: 0.2,
+					start_size: 0.6,
+					end_size: 2.8,
+					start_color: (0.25, 0.24, 0.23, 0.55),
+					end_color: (0.4, 0.4, 0.4, 0.0),
+					blend_mode: AlphaBlend,
+					soft_fade_distance: 0.5,
+					texture: "../textures/smoke.masset.ron",
+				),
+			],
+		),
+		(
+			name: "CrateSteam",
+			transform: (translation: (2.5, 0.2, 0.0)),
+			components: [
+				ParticleEmitter(
+					spawn_rate: 40.0,
+					lifetime: (1.0, 1.5),
+					speed: (0.4, 0.8),
+					spread_angle_deg: 60.0,
+					emit_radius: 0.9,
+					start_size: 0.8,
+					end_size: 1.4,
+					start_color: (0.3, 0.7, 1.0, 0.35),
+					end_color: (0.3, 0.7, 1.0, 0.0),
+					intensity: 2.0,
+					blend_mode: AlphaBlend,
+					soft_fade_distance: 0.6,
+				),
+			],
+		),
+	],
+)

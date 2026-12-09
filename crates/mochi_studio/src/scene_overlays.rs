@@ -11,8 +11,8 @@
 use mochi::math::{Quat, Vec3};
 use mochi::rendering::{DebugDraw, DebugIconKind};
 use mochi::scene::{
-	CameraComponent, ColliderComponent, ColliderShape, DirectionalLightComponent, Entity, PointLightComponent, Scene, SpotLightComponent,
-	TransformComponent,
+	CameraComponent, ColliderComponent, ColliderShape, DirectionalLightComponent, Entity, GlobalTransformComponent, ParticleEmitterComponent,
+	PointLightComponent, Scene, SpotLightComponent, TransformComponent,
 };
 
 
@@ -110,6 +110,37 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 				);
 			} else {
 				debug.ray(tf.translation, dir, 1.5, light_tint(light.color, 0.40));
+			}
+		}
+	}
+
+	if options.show_gizmos {
+		// Particle Emitters (icon + emission cone along local +Y and spawn disc when selected)
+		for (entity, (emitter, global)) in scene
+			.world()
+			.query::<(&ParticleEmitterComponent, &GlobalTransformComponent)>()
+			.iter()
+		{
+			let sel = is_selected(entity);
+			let origin = global.translation();
+			let color = if sel { [1.0, 0.62, 0.28, 1.0] } else { [0.98, 0.56, 0.24, 0.85] };
+			debug.billboard(origin, if sel { 1.15 } else { 0.95 }, color, DebugIconKind::ParticleEmitter);
+
+			if sel {
+				let m = global.matrix();
+				let axis = |j: usize| {
+					let v = Vec3::new(m.rows[0][j], m.rows[1][j], m.rows[2][j]);
+					let len = (v.x * v.x + v.y * v.y + v.z * v.z).sqrt();
+					if len > 1e-6 { v / len } else { Vec3::new(0.0, 1.0, 0.0) }
+				};
+				let (x_axis, up, z_axis) = (axis(0), axis(1), axis(2));
+				let s = &emitter.settings;
+				let reach = (s.speed[0].max(s.speed[1]) * s.lifetime[0].max(s.lifetime[1]) * 0.5).clamp(0.5, 6.0);
+				let half_angle = s.spread_angle_deg.clamp(0.5, 89.0);
+				debug.wire_cone(origin, up, reach, half_angle, 20, [1.0, 0.62, 0.28, 0.75]);
+				if s.emit_radius > 1e-3 {
+					debug.wire_circle(origin, x_axis, z_axis, s.emit_radius, 32, [1.0, 0.62, 0.28, 0.9]);
+				}
 			}
 		}
 	}

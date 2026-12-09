@@ -18,7 +18,8 @@ use mochi_input::Input;
 use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
 use mochi_scene::{
 	AnimationPlayerComponent, CameraComponent, Children, ColliderComponent, MeshRendererComponent, NameComponent, Parent,
-	PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent, SpotLightComponent, TagComponent, TransformComponent,
+	ParticleEmitterComponent, PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent, SpotLightComponent,
+	TagComponent, TransformComponent,
 };
 use mochi_rhi::MsaaSamples;
 use mochi_rendering::AntiAliasingMode;
@@ -899,6 +900,85 @@ pub extern "C" fn mochi_set_point_light_radius(entity_id: u64, radius: f32) {
 }
 
 
+// Particle Emitter Component API
+
+/// Runs `f` on the entity's `ParticleEmitterComponent`, returning `default` when the entity,
+/// the component or the script context is missing.
+fn with_particle_emitter<R>(entity_id: u64, default: R, f: impl FnOnce(&mut ParticleEmitterComponent) -> R) -> R {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return default;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &mut *ctx.world.as_ptr() };
+			if let Ok(mut emitter) = world.get::<&mut ParticleEmitterComponent>(entity) {
+				return f(&mut emitter);
+			}
+		}
+		default
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_has_particle_emitter(entity_id: u64) -> bool {
+	with_particle_emitter(entity_id, false, |_| true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_particle_play(entity_id: u64) {
+	with_particle_emitter(entity_id, (), |e| e.play());
+}
+
+/// Stops emission; with `clear`, live particles are removed immediately.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_particle_stop(entity_id: u64, clear: bool) {
+	with_particle_emitter(entity_id, (), |e| e.stop(clear));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_particle_restart(entity_id: u64) {
+	with_particle_emitter(entity_id, (), |e| e.restart());
+}
+
+/// Emits `count` particles on the next update, even when the emitter is stopped.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_particle_burst(entity_id: u64, count: u32) {
+	with_particle_emitter(entity_id, (), |e| e.burst(count));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_particle_is_playing(entity_id: u64) -> bool {
+	with_particle_emitter(entity_id, false, |e| e.is_playing())
+}
+
+/// Number of live particles.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_particle_count(entity_id: u64) -> u32 {
+	with_particle_emitter(entity_id, 0, |e| e.particles().len() as u32)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_particle_set_rate(entity_id: u64, rate: f32) {
+	with_particle_emitter(entity_id, (), |e| e.settings.spawn_rate = rate.max(0.0));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_particle_set_start_color(entity_id: u64, r: f32, g: f32, b: f32, a: f32) {
+	with_particle_emitter(entity_id, (), |e| e.settings.start_color = [r, g, b, a]);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_particle_set_end_color(entity_id: u64, r: f32, g: f32, b: f32, a: f32) {
+	with_particle_emitter(entity_id, (), |e| e.settings.end_color = [r, g, b, a]);
+}
+
+/// HDR multiplier applied to particle RGB (values > 1 feed Bloom).
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_particle_set_intensity(entity_id: u64, intensity: f32) {
+	with_particle_emitter(entity_id, (), |e| e.settings.intensity = intensity.max(0.0));
+}
+
+
 // Physics C-ABI
 
 #[unsafe(no_mangle)]
@@ -1415,6 +1495,12 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		});
 		let point_light = world.get::<&PointLightComponent>(src_entity).ok().map(|p| *p);
 		let spot_light = world.get::<&SpotLightComponent>(src_entity).ok().map(|s| *s);
+		// Clones start with a fresh particle pool (same settings/texture), not a copy of the live particles.
+		let emitter = world.get::<&ParticleEmitterComponent>(src_entity).ok().map(|e| {
+			let mut fresh = ParticleEmitterComponent::new(e.settings.clone());
+			fresh.texture_id = e.texture_id;
+			fresh
+		});
 		let script_comp = world.get::<&ScriptComponent>(src_entity).ok().map(|s| (*s).clone());
 		let tag_comp = world.get::<&TagComponent>(src_entity).ok().map(|t| (*t).clone());
 		let vars_comp = world.get::<&ScriptVarsComponent>(src_entity).ok().map(|v| (*v).clone());
@@ -1440,6 +1526,9 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		}
 		if let Some(sl) = spot_light {
 			let _ = world.insert_one(new_entity, sl);
+		}
+		if let Some(em) = emitter {
+			let _ = world.insert_one(new_entity, em);
 		}
 		if let Some(sc) = script_comp {
 			let _ = world.insert_one(new_entity, sc);

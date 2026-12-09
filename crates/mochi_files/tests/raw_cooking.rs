@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use mochi_files::masset::{MAssetReader, TextureFormat};
 use mochi_files::masset_raw::{RawAsset, RawAssetError, TextureCompression};
-use mochi_files::mscene::{Component, MSceneReader};
+use mochi_files::mscene::{Component, MSceneReader, ParticleBlendMode, ParticleEmitterDesc, ParticleSimulationSpace};
 use mochi_files::mscene_raw::{RawScene, RawSceneError};
 
 
@@ -250,6 +250,71 @@ fn workspace_test_scenes_and_assets_cook_and_roundtrip_cleanly() {
 		assert!(!reader.meta().submeshes.is_empty(), "{asset_rel} cooked with 0 submeshes");
 		assert!(!reader.meta().materials.is_empty(), "{asset_rel} cooked with 0 materials");
 	}
+}
+
+#[test]
+fn particle_emitter_cooks_with_defaults_and_overrides() {
+	let tmp = TempDir::new("mochi_particles_cook");
+	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
+	fs::create_dir_all(tmp.path().join("textures")).unwrap();
+	fs::write(tmp.path().join("textures/smoke.masset.ron"), r#"RawAsset(name: "Smoke", source: File("smoke.png"))"#).unwrap();
+
+	let scene_ron = r#"RawScene(
+		name: "Particles",
+		entities: [
+			(name: "Default", components: [ParticleEmitter()]),
+			(
+				name: "Smoke",
+				components: [
+					ParticleEmitter(
+						spawn_rate: 40.0,
+						lifetime: (2.0, 3.5),
+						start_color: (0.5, 0.5, 0.5, 0.6),
+						blend_mode: AlphaBlend,
+						simulation_space: Local,
+						texture: "../textures/smoke.masset.ron",
+					),
+				],
+			),
+		],
+	)"#;
+
+	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), scene_ron).unwrap();
+	let reader = MSceneReader::load(&bytes).unwrap();
+	let data = reader.data();
+
+	assert_eq!(data.entities[0].components, vec![Component::ParticleEmitter(ParticleEmitterDesc::default())]);
+
+	let Component::ParticleEmitter(smoke) = &data.entities[1].components[0] else {
+		panic!("expected ParticleEmitter, got {:?}", data.entities[1].components[0]);
+	};
+	assert_eq!(smoke.spawn_rate, 40.0);
+	assert_eq!(smoke.lifetime, [2.0, 3.5]);
+	assert_eq!(smoke.start_color, [0.5, 0.5, 0.5, 0.6]);
+	assert_eq!(smoke.blend_mode, ParticleBlendMode::AlphaBlend);
+	assert_eq!(smoke.simulation_space, ParticleSimulationSpace::Local);
+	assert_eq!(smoke.texture, "textures/smoke.masset");
+	assert_eq!(smoke.max_particles, ParticleEmitterDesc::default().max_particles);
+}
+
+#[test]
+fn image_file_cooks_to_single_srgb_texture_with_mips() {
+	let tmp = TempDir::new("mochi_image_cook");
+	let img = image::RgbaImage::from_pixel(8, 4, image::Rgba([255, 128, 0, 200]));
+	img.save(tmp.path().join("spark.png")).unwrap();
+
+	let ron = r#"RawAsset(name: "Spark", source: File("spark.png"))"#;
+	let bytes = RawAsset::compile_str(tmp.path(), tmp.path(), ron).unwrap();
+	let reader = MAssetReader::load(&bytes).unwrap();
+	let meta = reader.meta();
+
+	assert!(meta.submeshes.is_empty());
+	assert_eq!(meta.textures.len(), 1);
+	let tex = &meta.textures[0];
+	assert_eq!((tex.width, tex.height), (8, 4));
+	assert_eq!(tex.format, TextureFormat::Rgba8Srgb);
+	assert_eq!(tex.mip_levels, 4, "8x4 -> 4x2 -> 2x1 -> 1x1");
+	assert_eq!(&reader.blob(tex.data)[..4], &[255, 128, 0, 200]);
 }
 
 #[test]

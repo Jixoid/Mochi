@@ -72,7 +72,8 @@ root qstd::vbox {
             { text: "Spot Light", action: "CreateSpotLight" },
             "-",
             { text: "Kamera", action: "CreateCamera" },
-            { text: "Fizik Küpü", action: "CreatePhysicsCube" }
+            { text: "Fizik Küpü", action: "CreatePhysicsCube" },
+            { text: "Parçacık Emitter", action: "CreateParticleEmitter" }
           ]
         },
         {
