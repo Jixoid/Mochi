@@ -1,5 +1,3 @@
-# Mochi
-
 [![CI](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/Jixoid/Mochi)](LICENSE)
 ![Rust](https://img.shields.io/badge/rust-nightly-orange?logo=rust)
@@ -20,14 +18,14 @@ Other languages: [tr](README.tr.md)
 - **Modular Physics, Audio & Scripting:**
   - **Physics (PHI):** Pluggable backends selectable via `--backend-phi` — **Baryon** *(default, pure Rust)*, **Jolt Physics**, **NVIDIA PhysX**, and **Dummy**.
   - **Audio (AHI):** Cross-platform 3D spatial audio powered by `cpal`.
-  - **Scripting:** Built-in **QW** scripting with scene, physics, HUD, and audio APIs.
+  - **Scripting:** Built-in **[QW](https://github.com/Jixoid/QW)** scripting with scene, physics, HUD, and audio APIs.
 - **CLI Workflow:** Simple commands to initialize projects, compile assets, run/debug scenes, package `.mpak` archives, export builds, or launch Mochi Studio.
 
 ---
 
 ## Getting Started
 
-> **Requirements:** Rust toolchain, Vulkan-capable GPU/driver, and `cmake` + a C++ compiler (`clang++` or `g++`) when building with the default Jolt and PhysX backends.
+> **Requirements:** Rust toolchain, Vulkan-capable GPU/driver, the **[QW compiler](https://github.com/Jixoid/QW)** (required to compile `.qw` project scripts), and `cmake` + a C++ compiler (`clang++` or `g++`) when building with the default Jolt and PhysX backends.
 
 Launch Mochi Studio:
 

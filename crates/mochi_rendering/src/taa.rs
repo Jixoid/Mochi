@@ -147,14 +147,8 @@ impl TaaManager {
 			return;
 		}
 
-		let (history_images, history_views, history_descriptor_ids) = Self::create_history_targets(
-			device,
-			alloc,
-			width,
-			height,
-			crate::HDR_COLOR_FORMAT,
-			self.linear_sampler.as_ref(),
-		);
+		let (history_images, history_views, history_descriptor_ids) =
+			Self::create_history_targets(device, alloc, width, height, crate::HDR_COLOR_FORMAT, self.linear_sampler.as_ref());
 
 		self.has_history = false;
 		self.targets = Some(TaaTargets {

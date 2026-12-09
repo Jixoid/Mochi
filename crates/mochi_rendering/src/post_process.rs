@@ -112,11 +112,7 @@ pub struct PostProcessManager {
 /// Converts an sRGB color (e.g. camera clear color) into linear HDR space.
 pub fn srgb_to_linear_channel(c: f32) -> f32 {
 	let c = c.clamp(0.0, 1.0);
-	if c <= 0.04045 {
-		c / 12.92
-	} else {
-		((c + 0.055) / 1.055).powf(2.4)
-	}
+	if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
 pub fn srgb_to_linear_rgba(rgba: [f32; 4]) -> [f32; 4] {
@@ -196,12 +192,7 @@ impl PostProcessManager {
 		// Tonemap + Color Grading pipeline (output_color_format, Blend Disabled)
 		let tonemap_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
-			types: vec![VT::new(
-				std::mem::size_of::<TonemapPushConstants>() as u64,
-				4,
-				Format::Undefined,
-				1,
-			)],
+			types: vec![VT::new(std::mem::size_of::<TonemapPushConstants>() as u64, 4, Format::Undefined, 1)],
 		}])
 		.build(pipemng)
 		.expect("Failed to create tonemap layout");
@@ -386,13 +377,13 @@ impl PostProcessManager {
 
 		for (idx, mip) in self.bloom_mips.iter().enumerate() {
 			let rt = RenderTargetBuilder::new(mip.width, mip.height)
-				.colors(&[
-					ColorAttachmentBuilder::new(mip.image.as_ref(), mip.view.as_ref(), HDR_COLOR_FORMAT)
+				.colors(
+					&[ColorAttachmentBuilder::new(mip.image.as_ref(), mip.view.as_ref(), HDR_COLOR_FORMAT)
 						.load_op(LoadOp::Clear)
 						.store_op(StoreOp::Store)
 						.clear_color([0.0, 0.0, 0.0, 1.0])
-						.build(),
-				])
+						.build()],
+				)
 				.build(device);
 
 			cmd.record_graphics(rt.as_ref(), |pass| {

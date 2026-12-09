@@ -81,12 +81,23 @@ impl RenderingSystem {
 			(0, 0, 0)
 		};
 
+		let pp_settings = *scene.post_process();
 		let sky_settings = scene.sky().clone();
 		let (ibl_ids, ibl_params) = self
 			.environment
 			.as_ref()
 			.map(|env| env.ibl_gpu_data(&sky_settings))
 			.unwrap_or(([0; 4], [0.0; 4]));
+
+		let ssao_data = if pp_settings.ssao_enabled
+			&& pp_settings.ssao_intensity > 0.0
+			&& let Some(ssao) = &mut self.ssao
+		{
+			let ssao_tex_id = ssao.ensure_targets(device, alloc, width, height, frame);
+			[ssao_tex_id, 1, 0, 0]
+		} else {
+			[0; 4]
+		};
 
 		self.frame_index += 1;
 		let (curr_vp, curr_jitter) = self.frame_buffers[frame].update(
@@ -114,6 +125,7 @@ impl RenderingSystem {
 			self.prev_jitter,
 			ibl_ids,
 			ibl_params,
+			ssao_data,
 		);
 		self.prev_view_proj = Some(curr_vp);
 		self.prev_jitter = curr_jitter;
@@ -142,7 +154,6 @@ impl RenderingSystem {
 
 		let scene_addr = self.frame_buffers[frame].address();
 		let material_addr = self.material_storage.buffer_address();
-		let pp_settings = *scene.post_process();
 		let color_fmt = target.color_formats().first().copied().unwrap_or(Format::V4Norm8U);
 		let depth_fmt = target.depth_format().unwrap_or(Format::Depth32f);
 		let pipemng = gpu.pipeline_manager.as_ref();
@@ -254,6 +265,11 @@ impl RenderingSystem {
 			env.bake_if_needed(cmd.as_mut(), device, scene);
 		}
 
+		// Forward+ SSAO (Opaque Depth Prepass -> SSAO -> Separable Bilateral Blur)
+		if let Some(ssao) = &self.ssao {
+			ssao.record(cmd.as_mut(), device, frame, &self.render_queue, curr_vp, scene_addr, &pp_settings);
+		}
+
 		// Main ForwardLit render pass into the HDR offscreen target (RGBA16F), then Bloom + Tonemap -> target
 		let linear_clear = srgb_to_linear_rgba([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
 		if let Some(offscreen) = &self.offscreen_targets[frame] {
@@ -293,28 +309,16 @@ impl RenderingSystem {
 			});
 
 			if let Some(pp) = &mut self.post_process {
-				let bloom_tex_id = pp.record_bloom(
-					cmd.as_mut(),
-					device,
-					alloc,
-					offscreen.descriptor_id,
-					width,
-					height,
-					&pp_settings,
-				);
+				let bloom_tex_id = pp.record_bloom(cmd.as_mut(), device, alloc, offscreen.descriptor_id, width, height, &pp_settings);
 
 				if has_debug {
 					pp.ensure_ldr_target(device, alloc, width, height);
 					if let Some(ldr) = &pp.ldr_target {
 						let ldr_rt = RenderTargetBuilder::new(width, height)
-							.colors(&[ColorAttachmentBuilder::new(
-								ldr.image.as_ref(),
-								ldr.view.as_ref(),
-								ldr.format,
-							)
-							.load_op(LoadOp::Clear)
-							.store_op(StoreOp::Store)
-							.build()])
+							.colors(&[ColorAttachmentBuilder::new(ldr.image.as_ref(), ldr.view.as_ref(), ldr.format)
+								.load_op(LoadOp::Clear)
+								.store_op(StoreOp::Store)
+								.build()])
 							.build(device);
 						pp.record_tonemap(
 							cmd.as_mut(),
@@ -328,14 +332,10 @@ impl RenderingSystem {
 
 						if let Some(dr) = &self.debug_renderer {
 							let debug_rt = RenderTargetBuilder::new(width, height)
-								.colors(&[ColorAttachmentBuilder::new(
-									ldr.image.as_ref(),
-									ldr.view.as_ref(),
-									ldr.format,
-								)
-								.load_op(LoadOp::Load)
-								.store_op(StoreOp::Store)
-								.build()])
+								.colors(&[ColorAttachmentBuilder::new(ldr.image.as_ref(), ldr.view.as_ref(), ldr.format)
+									.load_op(LoadOp::Load)
+									.store_op(StoreOp::Store)
+									.build()])
 								.depth(
 									DepthAttachmentBuilder::new(
 										offscreen.depth_image.as_ref(),

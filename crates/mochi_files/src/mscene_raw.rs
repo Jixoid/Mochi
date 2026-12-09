@@ -119,6 +119,14 @@ fn default_bloom_intensity() -> f32 {
 	0.04
 }
 
+fn default_ssao_bias() -> f32 {
+	0.025
+}
+
+fn default_ssao_intensity() -> f32 {
+	1.2
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub struct RawPostProcessSettings {
 	#[serde(default)]
@@ -147,6 +155,14 @@ pub struct RawPostProcessSettings {
 	pub vignette_intensity: f32,
 	#[serde(default = "default_half")]
 	pub vignette_smoothness: f32,
+	#[serde(default = "default_true")]
+	pub ssao_enabled: bool,
+	#[serde(default = "default_half")]
+	pub ssao_radius: f32,
+	#[serde(default = "default_ssao_bias")]
+	pub ssao_bias: f32,
+	#[serde(default = "default_ssao_intensity")]
+	pub ssao_intensity: f32,
 }
 
 impl Default for RawPostProcessSettings {
@@ -166,6 +182,10 @@ impl Default for RawPostProcessSettings {
 			tint: d.tint,
 			vignette_intensity: d.vignette_intensity,
 			vignette_smoothness: d.vignette_smoothness,
+			ssao_enabled: d.ssao_enabled,
+			ssao_radius: d.ssao_radius,
+			ssao_bias: d.ssao_bias,
+			ssao_intensity: d.ssao_intensity,
 		}
 	}
 }
@@ -186,6 +206,10 @@ impl From<&RawPostProcessSettings> for PostProcessSettings {
 			tint: p.tint,
 			vignette_intensity: p.vignette_intensity,
 			vignette_smoothness: p.vignette_smoothness,
+			ssao_enabled: p.ssao_enabled,
+			ssao_radius: p.ssao_radius,
+			ssao_bias: p.ssao_bias,
+			ssao_intensity: p.ssao_intensity,
 		}
 	}
 }

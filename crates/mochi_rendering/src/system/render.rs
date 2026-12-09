@@ -156,6 +156,7 @@ impl RenderingSystem {
 			0.0
 		};
 
+		let pp_settings = *scene.post_process();
 		let sky_settings = scene.sky().clone();
 		let (ibl_ids, ibl_params) = self
 			.environment
@@ -163,7 +164,17 @@ impl RenderingSystem {
 			.map(|env| env.ibl_gpu_data(&sky_settings))
 			.unwrap_or(([0; 4], [0.0; 4]));
 
-		// Update frame scene buffer (Camera + Dynamic Lights + Shadows + MipBias + IBL)
+		let ssao_data = if pp_settings.ssao_enabled
+			&& pp_settings.ssao_intensity > 0.0
+			&& let Some(ssao) = &mut self.ssao
+		{
+			let ssao_tex_id = ssao.ensure_targets(device, alloc, target_w, target_h, frame);
+			[ssao_tex_id, 1, 0, 0]
+		} else {
+			[0; 4]
+		};
+
+		// Update frame scene buffer (Camera + Dynamic Lights + Shadows + MipBias + IBL + SSAO)
 		let (curr_vp, curr_jitter) = self.frame_buffers[frame].update(
 			alloc,
 			uploader,
@@ -189,6 +200,7 @@ impl RenderingSystem {
 			self.prev_jitter,
 			ibl_ids,
 			ibl_params,
+			ssao_data,
 		);
 		self.prev_view_proj = Some(curr_vp);
 		self.prev_jitter = curr_jitter;
@@ -225,10 +237,7 @@ impl RenderingSystem {
 			.render_target(img_idx)
 			.and_then(|t| t.color_formats().first().copied())
 			.unwrap_or(Format::Undefined);
-		let swapchain_depth_fmt = display
-			.render_target(0)
-			.and_then(|t| t.depth_format())
-			.unwrap_or(Format::Depth32f);
+		let swapchain_depth_fmt = display.render_target(0).and_then(|t| t.depth_format()).unwrap_or(Format::Depth32f);
 
 		let msaa_samples = self.aa_mode.required_msaa();
 		self.ensure_offscreen_target(target_w, target_h, HDR_COLOR_FORMAT, swapchain_depth_fmt, msaa_samples, frame);
@@ -242,7 +251,6 @@ impl RenderingSystem {
 
 		let scene_addr = self.frame_buffers[frame].address();
 		let material_addr = self.material_storage.buffer_address();
-		let pp_settings = *scene.post_process();
 		let has_debug = self.debug_draw.draw_grid || !self.debug_draw.is_empty();
 		let debug_depth_fmt = if target_w == width && target_h == height {
 			swapchain_depth_fmt
@@ -349,6 +357,11 @@ impl RenderingSystem {
 		// Bake BRDF LUT (once) and Sky/IBL cubemaps (only when sky/sun changes)
 		if let Some(env) = &mut self.environment {
 			env.bake_if_needed(cmd.as_mut(), device, scene);
+		}
+
+		// Forward+ SSAO (Opaque Depth Prepass -> SSAO -> Separable Bilateral Blur)
+		if let Some(ssao) = &self.ssao {
+			ssao.record(cmd.as_mut(), device, frame, &self.render_queue, curr_vp, scene_addr, &pp_settings);
 		}
 
 		let linear_clear = srgb_to_linear_rgba([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
@@ -569,33 +582,30 @@ impl RenderingSystem {
 			if let Some(pp) = &mut self.post_process {
 				let bloom_tex_id = pp.record_bloom(cmd.as_mut(), device, alloc, hdr_tex_id, hdr_w, hdr_h, &pp_settings);
 
-				let needs_ldr_post =
-					self.aa_mode.is_fxaa() || self.aa_mode.is_smaa() || self.aa_mode.is_taa() || self.aa_mode.is_fsr();
+				let needs_ldr_post = self.aa_mode.is_fxaa() || self.aa_mode.is_smaa() || self.aa_mode.is_taa() || self.aa_mode.is_fsr();
 
 				if needs_ldr_post || has_debug {
 					pp.ensure_ldr_target(device, alloc, width, height);
 					if let Some(ldr) = &pp.ldr_target {
 						// Tonemap into LDR intermediate target
 						let ldr_rt = RenderTargetBuilder::new(width, height)
-							.colors(&[ColorAttachmentBuilder::new(
-								ldr.image.as_ref(),
-								ldr.view.as_ref(),
-								ldr.format,
-							)
-							.load_op(LoadOp::Clear)
-							.store_op(StoreOp::Store)
-							.build()])
+							.colors(&[ColorAttachmentBuilder::new(ldr.image.as_ref(), ldr.view.as_ref(), ldr.format)
+								.load_op(LoadOp::Clear)
+								.store_op(StoreOp::Store)
+								.build()])
 							.build(device);
 						pp.record_tonemap(cmd.as_mut(), ldr_rt.as_ref(), width, height, hdr_tex_id, bloom_tex_id, &pp_settings);
 
 						// Draw Debug Overlay (grid, gizmos, billboards) onto LDR target so it is not bloomed or tonemapped
 						if has_debug && let Some(dr) = &self.debug_renderer {
-							let mut debug_rt_builder = RenderTargetBuilder::new(width, height).colors(&[
-								ColorAttachmentBuilder::new(ldr.image.as_ref(), ldr.view.as_ref(), ldr.format)
-									.load_op(LoadOp::Load)
-									.store_op(StoreOp::Store)
-									.build(),
-							]);
+							let mut debug_rt_builder = RenderTargetBuilder::new(width, height).colors(&[ColorAttachmentBuilder::new(
+								ldr.image.as_ref(),
+								ldr.view.as_ref(),
+								ldr.format,
+							)
+							.load_op(LoadOp::Load)
+							.store_op(StoreOp::Store)
+							.build()]);
 							if target_w == width && target_h == height {
 								debug_rt_builder = debug_rt_builder.depth(
 									DepthAttachmentBuilder::new(
@@ -645,14 +655,12 @@ impl RenderingSystem {
 
 								// SMAA Edge Detection (Color)
 								let edges_rt = RenderTargetBuilder::new(width, height)
-									.colors(&[ColorAttachmentBuilder::new(
-										targets.edges_image.as_ref(),
-										targets.edges_view.as_ref(),
-										Format::V2Norm8U,
-									)
-									.load_op(LoadOp::Clear)
-									.store_op(StoreOp::Store)
-									.build()])
+									.colors(&[
+										ColorAttachmentBuilder::new(targets.edges_image.as_ref(), targets.edges_view.as_ref(), Format::V2Norm8U)
+											.load_op(LoadOp::Clear)
+											.store_op(StoreOp::Store)
+											.build(),
+									])
 									.build(device);
 								cmd.record_graphics(edges_rt.as_ref(), |pass| {
 									pass.set_viewport_and_scissor(width, height);
@@ -671,14 +679,12 @@ impl RenderingSystem {
 
 								// SMAA Blending Weight Calculation
 								let blend_rt = RenderTargetBuilder::new(width, height)
-									.colors(&[ColorAttachmentBuilder::new(
-										targets.blend_image.as_ref(),
-										targets.blend_view.as_ref(),
-										Format::V4Norm8U,
-									)
-									.load_op(LoadOp::Clear)
-									.store_op(StoreOp::Store)
-									.build()])
+									.colors(&[
+										ColorAttachmentBuilder::new(targets.blend_image.as_ref(), targets.blend_view.as_ref(), Format::V4Norm8U)
+											.load_op(LoadOp::Clear)
+											.store_op(StoreOp::Store)
+											.build(),
+									])
 									.build(device);
 								cmd.record_graphics(blend_rt.as_ref(), |pass| {
 									pass.set_viewport_and_scissor(width, height);

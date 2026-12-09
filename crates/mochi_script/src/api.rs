@@ -525,6 +525,11 @@ pub enum PostProcessRequest {
 		elevation_deg: f32,
 		azimuth_deg: f32,
 	},
+	Ssao {
+		enabled: bool,
+		radius: f32,
+		intensity: f32,
+	},
 }
 
 static REQUESTED_POST_PROCESS: std::sync::Mutex<Vec<PostProcessRequest>> = std::sync::Mutex::new(Vec::new());
@@ -561,15 +566,12 @@ pub extern "C" fn mochi_set_bloom(enabled: bool, threshold: f32, intensity: f32)
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_color_grading(contrast: f32, saturation: f32, temperature: f32, tint: f32) {
-	REQUESTED_POST_PROCESS
-		.lock()
-		.unwrap()
-		.push(PostProcessRequest::ColorGrading {
-			contrast: contrast.max(0.0),
-			saturation: saturation.max(0.0),
-			temperature,
-			tint,
-		});
+	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::ColorGrading {
+		contrast: contrast.max(0.0),
+		saturation: saturation.max(0.0),
+		temperature,
+		tint,
+	});
 }
 
 #[unsafe(no_mangle)]
@@ -598,10 +600,7 @@ pub extern "C" fn mochi_set_ibl_intensity(intensity: f32) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_sky_rotation(deg: f32) {
-	REQUESTED_POST_PROCESS
-		.lock()
-		.unwrap()
-		.push(PostProcessRequest::SkyRotation(deg));
+	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::SkyRotation(deg));
 }
 
 #[unsafe(no_mangle)]
@@ -609,6 +608,15 @@ pub extern "C" fn mochi_set_sun_angles(elevation_deg: f32, azimuth_deg: f32) {
 	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::SunAngles {
 		elevation_deg,
 		azimuth_deg,
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_ssao(enabled: bool, radius: f32, intensity: f32) {
+	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::Ssao {
+		enabled,
+		radius: radius.max(0.01),
+		intensity: intensity.max(0.0),
 	});
 }
 

@@ -46,10 +46,10 @@ fn main() {
 
 fn save_png(img: &RgbaImage, path: &Path) {
 	if let Some(parent) = path.parent() {
-		fs::create_dir_all(parent)
-			.unwrap_or_else(|e| panic!("failed to create directory {}: {e}", parent.display()));
+		fs::create_dir_all(parent).unwrap_or_else(|e| panic!("failed to create directory {}: {e}", parent.display()));
 	}
-	img.save_with_format(path, ImageFormat::Png)
+	img
+		.save_with_format(path, ImageFormat::Png)
 		.unwrap_or_else(|e| panic!("failed to save {}: {e}", path.display()));
 }
 

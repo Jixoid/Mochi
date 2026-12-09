@@ -91,6 +91,7 @@ layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
 	vec4 jitter;
 	uvec4 ibl_ids;    // x=irradiance_cube_id, y=prefilter_cube_id, z=brdf_lut_tex_id, w=ibl_flags (bit 0 = enabled)
 	vec4 ibl_params;  // x=ibl_intensity, y=ibl_max_lod, z=sky_rotation_rad, w=unused
+	uvec4 ssao_data;  // x=ssao_tex_id, y=ssao_enabled, z=unused, w=unused
 };
 
 struct PbrMaterialData {
@@ -519,6 +520,12 @@ void main() {
 
 	float is_trans = step(albedo.a, 0.999);
 	float NdotV = max(dot(N, V), 0.0);
+	float effective_occlusion = occlusion;
+	if (scene.ssao_data.y != 0u && is_trans < 0.5) {
+		vec2 screen_uv = gl_FragCoord.xy / max(scene.cluster_screen_size, vec2(1.0));
+		float ssao = texture(u_textures[nonuniformEXT(scene.ssao_data.x)], screen_uv).r;
+		effective_occlusion *= ssao;
+	}
 	vec3 ambient;
 	if ((scene.ibl_ids.w & 1u) != 0u) {
 		vec3 F_ibl = fresnel_schlick_roughness(NdotV, F0, roughness);
@@ -538,9 +545,9 @@ void main() {
 		vec2 brdf = texture(u_textures[nonuniformEXT(scene.ibl_ids.z)], vec2(NdotV, roughness)).rg;
 		vec3 specular_ibl = prefiltered * (F_ibl * brdf.x + brdf.y);
 
-		ambient = (kD_ibl_eff * diffuse_ibl + specular_ibl) * occlusion * scene.ibl_params.x;
+		ambient = (kD_ibl_eff * diffuse_ibl + specular_ibl) * effective_occlusion * scene.ibl_params.x;
 	} else {
-		ambient = scene.ambient_color.rgb * albedo.rgb * occlusion * mix(1.0, albedo.a, is_trans);
+		ambient = scene.ambient_color.rgb * albedo.rgb * effective_occlusion * mix(1.0, albedo.a, is_trans);
 	}
 	vec3 color = max(ambient + Lo + emissive, vec3(0.0));
 

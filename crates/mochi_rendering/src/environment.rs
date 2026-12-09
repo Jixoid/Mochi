@@ -162,8 +162,7 @@ impl EnvironmentManager {
 		depth_format: Format,
 		samples: rhi::MsaaSamples,
 	) -> Self {
-		let lut_sampler = Sampler2Builder::new([SamplerAddressMode::ClampToEdge; 3], SamplerFilter::Linear, SamplerFilter::Linear)
-			.build(alloc);
+		let lut_sampler = Sampler2Builder::new([SamplerAddressMode::ClampToEdge; 3], SamplerFilter::Linear, SamplerFilter::Linear).build(alloc);
 		let cube_sampler = Sampler2Builder::new([SamplerAddressMode::ClampToEdge; 3], SamplerFilter::Linear, SamplerFilter::Linear)
 			.mipmap_mode(SamplerMipmapMode::Linear)
 			.build(alloc);
@@ -395,7 +394,11 @@ impl EnvironmentManager {
 			.color_targets(&[rhi::ColorTargetState::new(HDR_COLOR_FORMAT, BlendState::DISABLED)])
 			.samples(samples);
 		if depth_format != Format::Undefined {
-			builder = builder.depth(DepthStateBuilder::new(depth_format, false).compare_op(CompareOp::LessOrEqual).build());
+			builder = builder.depth(
+				DepthStateBuilder::new(depth_format, false)
+					.compare_op(CompareOp::LessOrEqual)
+					.build(),
+			);
 		}
 		builder.build(pipemng).expect("Failed to create skybox pipeline")
 	}
@@ -436,7 +439,11 @@ impl EnvironmentManager {
 
 	fn resolve_sun(scene: &Scene, sky: &SkySettings) -> ([f32; 3], [f32; 3]) {
 		if sky.sync_with_directional_light
-			&& let Some((_e, (t, dl))) = scene.world().query::<(&TransformComponent, &DirectionalLightComponent)>().iter().next()
+			&& let Some((_e, (t, dl))) = scene
+				.world()
+				.query::<(&TransformComponent, &DirectionalLightComponent)>()
+				.iter()
+				.next()
 		{
 			let light_travel_dir = (t.rotation * dl.direction).normalize();
 			// Direction TO the sun is opposite of light travel direction
@@ -456,14 +463,12 @@ impl EnvironmentManager {
 		// One-time BRDF LUT bake
 		if !self.brdf_lut_baked {
 			let lut_rt = RenderTargetBuilder::new(BRDF_LUT_SIZE, BRDF_LUT_SIZE)
-				.colors(&[ColorAttachmentBuilder::new(
-					self.brdf_lut_image.as_ref(),
-					self.brdf_lut_view.as_ref(),
-					Format::V2Float16,
-				)
-				.load_op(LoadOp::Clear)
-				.store_op(StoreOp::Store)
-				.build()])
+				.colors(&[
+					ColorAttachmentBuilder::new(self.brdf_lut_image.as_ref(), self.brdf_lut_view.as_ref(), Format::V2Float16)
+						.load_op(LoadOp::Clear)
+						.store_op(StoreOp::Store)
+						.build(),
+				])
 				.build(device);
 			cmd.record_graphics(lut_rt.as_ref(), |pass| {
 				pass.set_viewport_and_scissor(BRDF_LUT_SIZE, BRDF_LUT_SIZE);
@@ -510,14 +515,12 @@ impl EnvironmentManager {
 		let sun_cos_radius = (sky.sun_size_deg.clamp(0.1, 15.0) * 0.5).to_radians().cos();
 		for (face, face_view) in self.env_face_views.iter().enumerate() {
 			let rt = RenderTargetBuilder::new(ENV_CUBE_SIZE, ENV_CUBE_SIZE)
-				.colors(&[ColorAttachmentBuilder::new(
-					self.env_image.as_ref(),
-					face_view.as_ref(),
-					HDR_COLOR_FORMAT,
-				)
-				.load_op(LoadOp::Clear)
-				.store_op(StoreOp::Store)
-				.build()])
+				.colors(&[
+					ColorAttachmentBuilder::new(self.env_image.as_ref(), face_view.as_ref(), HDR_COLOR_FORMAT)
+						.load_op(LoadOp::Clear)
+						.store_op(StoreOp::Store)
+						.build(),
+				])
 				.build(device);
 
 			cmd.record_graphics(rt.as_ref(), |pass| {
@@ -558,14 +561,12 @@ impl EnvironmentManager {
 		// Bake 6 faces of Diffuse Irradiance Cubemap
 		for (face, face_view) in self.irradiance_face_views.iter().enumerate() {
 			let rt = RenderTargetBuilder::new(IRRADIANCE_CUBE_SIZE, IRRADIANCE_CUBE_SIZE)
-				.colors(&[ColorAttachmentBuilder::new(
-					self.irradiance_image.as_ref(),
-					face_view.as_ref(),
-					HDR_COLOR_FORMAT,
-				)
-				.load_op(LoadOp::Clear)
-				.store_op(StoreOp::Store)
-				.build()])
+				.colors(&[
+					ColorAttachmentBuilder::new(self.irradiance_image.as_ref(), face_view.as_ref(), HDR_COLOR_FORMAT)
+						.load_op(LoadOp::Clear)
+						.store_op(StoreOp::Store)
+						.build(),
+				])
 				.build(device);
 
 			cmd.record_graphics(rt.as_ref(), |pass| {
@@ -589,14 +590,12 @@ impl EnvironmentManager {
 
 			for (face, face_view) in face_views.iter().enumerate() {
 				let rt = RenderTargetBuilder::new(mip_size, mip_size)
-					.colors(&[ColorAttachmentBuilder::new(
-						self.prefilter_image.as_ref(),
-						face_view.as_ref(),
-						HDR_COLOR_FORMAT,
-					)
-					.load_op(LoadOp::Clear)
-					.store_op(StoreOp::Store)
-					.build()])
+					.colors(&[
+						ColorAttachmentBuilder::new(self.prefilter_image.as_ref(), face_view.as_ref(), HDR_COLOR_FORMAT)
+							.load_op(LoadOp::Clear)
+							.store_op(StoreOp::Store)
+							.build(),
+					])
 					.build(device);
 
 				cmd.record_graphics(rt.as_ref(), |pass| {
@@ -618,14 +617,7 @@ impl EnvironmentManager {
 	}
 
 	/// Records the Skybox draw inside the active HDR scene pass (depth LessOrEqual, z=1.0).
-	pub fn record_skybox(
-		&self,
-		pass: &mut dyn rhi::RecordGraphics,
-		width: u32,
-		height: u32,
-		scene_addr: u64,
-		sky: &SkySettings,
-	) {
+	pub fn record_skybox(&self, pass: &mut dyn rhi::RecordGraphics, width: u32, height: u32, scene_addr: u64, sky: &SkySettings) {
 		if sky.mode == SkyMode::SolidColor {
 			return;
 		}

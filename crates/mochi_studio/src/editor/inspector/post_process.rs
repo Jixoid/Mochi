@@ -70,20 +70,12 @@ fn insert_pp_float<F>(
 	tree.set_anchor(spin, Some(Anchor::TopFill));
 }
 
-pub fn build_scene_post_process_section(
-	tree: &mut UiTree,
-	parent: ObjectID,
-	state: &Arc<Mutex<EditorState>>,
-	tasks: &TaskQueue,
-) {
+pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let pp = state.lock().unwrap().scene.settings.post_process;
 	let sec = insert_section(tree, parent, "HDR & Post-Processing", true);
 
 	// Tonemapper selector
-	let selected_tm = TONEMAPPERS
-		.iter()
-		.position(|(t, _)| *t == pp.tonemapper)
-		.unwrap_or(0);
+	let selected_tm = TONEMAPPERS.iter().position(|(t, _)| *t == pp.tonemapper).unwrap_or(0);
 	let tm_labels: Vec<&str> = TONEMAPPERS.iter().map(|(_, name)| *name).collect();
 	{
 		let state_tm = Arc::clone(state);
@@ -202,6 +194,70 @@ pub fn build_scene_post_process_section(
 		Arc::clone(state),
 		tasks.clone(),
 		|p, v| p.bloom_radius = v.clamp(0.25, 4.0),
+	);
+
+	// SSAO section
+	let ssao_sec = insert_section(tree, parent, "SSAO (Ambient Occlusion)", true);
+	{
+		let state_a = Arc::clone(state);
+		let tasks_a = tasks.clone();
+		let sw = tree.insert_child(
+			ssao_sec,
+			Switch::builder()
+				.text("SSAO Aktif")
+				.checked(pp.ssao_enabled)
+				.on_changed(move |checked: bool| {
+					{
+						let mut guard = state_a.lock().unwrap();
+						guard.scene.settings.post_process.ssao_enabled = checked;
+						guard.dirty = true;
+						let pp = PostProcessSettings::from(&guard.scene.settings.post_process);
+						guard.vp_ctrl.update_post_process(pp);
+					}
+					let state_inner = Arc::clone(&state_a);
+					tasks_a.push_tree(move |tree| {
+						update_header_and_status(tree, &state_inner, None);
+					});
+				})
+				.build(),
+		);
+		tree.set_anchor(sw, Some(Anchor::TopFill));
+	}
+	insert_pp_float(
+		tree,
+		ssao_sec,
+		"Radius",
+		pp.ssao_radius,
+		0.05,
+		5.0,
+		0.05,
+		Arc::clone(state),
+		tasks.clone(),
+		|p, v| p.ssao_radius = v.max(0.01),
+	);
+	insert_pp_float(
+		tree,
+		ssao_sec,
+		"Bias",
+		pp.ssao_bias,
+		0.001,
+		0.2,
+		0.005,
+		Arc::clone(state),
+		tasks.clone(),
+		|p, v| p.ssao_bias = v.max(0.001),
+	);
+	insert_pp_float(
+		tree,
+		ssao_sec,
+		"Intensity",
+		pp.ssao_intensity,
+		0.0,
+		4.0,
+		0.05,
+		Arc::clone(state),
+		tasks.clone(),
+		|p, v| p.ssao_intensity = v.max(0.0),
 	);
 
 	// Color Grading & Vignette section
@@ -330,12 +386,7 @@ fn insert_sky_float<F>(
 	tree.set_anchor(spin, Some(Anchor::TopFill));
 }
 
-fn build_scene_sky_section(
-	tree: &mut UiTree,
-	parent: ObjectID,
-	state: &Arc<Mutex<EditorState>>,
-	tasks: &TaskQueue,
-) {
+fn build_scene_sky_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let sky = state.lock().unwrap().scene.settings.sky.clone();
 	let sec = insert_section(tree, parent, "Gökyüzü & IBL", true);
 

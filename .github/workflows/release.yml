@@ -53,7 +53,7 @@ jobs:
         run: |
           PKG_DIR="mochi-${RELEASE_TAG}-${{ matrix.target }}"
           mkdir -p "$PKG_DIR" dist
-          cp target/release/mochi-studio target/release/mochi LICENSE README.md "$PKG_DIR/"
+          cp target/release/mochi-studio target/release/mochi LICENSE README.md README.tr.md "$PKG_DIR/"
           tar -czf "dist/${PKG_DIR}.tar.gz" "$PKG_DIR"
 
       - name: Package Windows archive
@@ -62,7 +62,7 @@ jobs:
         run: |
           $pkgDir = "mochi-$env:RELEASE_TAG-${{ matrix.target }}"
           New-Item -ItemType Directory -Force -Path $pkgDir, dist | Out-Null
-          Copy-Item target/release/mochi-studio.exe, target/release/mochi.exe, LICENSE, README.md $pkgDir/
+          Copy-Item target/release/mochi-studio.exe, target/release/mochi.exe, LICENSE, README.md README.tr.md $pkgDir/
           Compress-Archive -Path $pkgDir -DestinationPath "dist/$pkgDir.zip"
 
       - uses: actions/upload-artifact@v4

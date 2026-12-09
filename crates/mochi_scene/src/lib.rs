@@ -64,6 +64,10 @@ pub struct PostProcessSettings {
 	pub tint: f32,
 	pub vignette_intensity: f32,
 	pub vignette_smoothness: f32,
+	pub ssao_enabled: bool,
+	pub ssao_radius: f32,
+	pub ssao_bias: f32,
+	pub ssao_intensity: f32,
 }
 
 impl Default for PostProcessSettings {
@@ -82,6 +86,10 @@ impl Default for PostProcessSettings {
 			tint: 0.0,
 			vignette_intensity: 0.0,
 			vignette_smoothness: 0.5,
+			ssao_enabled: true,
+			ssao_radius: 0.5,
+			ssao_bias: 0.025,
+			ssao_intensity: 1.2,
 		}
 	}
 }

@@ -357,6 +357,10 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 						tint: pp.tint,
 						vignette_intensity: pp.vignette_intensity,
 						vignette_smoothness: pp.vignette_smoothness,
+						ssao_enabled: pp.ssao_enabled,
+						ssao_radius: pp.ssao_radius,
+						ssao_bias: pp.ssao_bias,
+						ssao_intensity: pp.ssao_intensity,
 					});
 					needs_render = true;
 				}

@@ -1,5 +1,3 @@
-# Mochi
-
 [![CI](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml)
 [![Lisans](https://img.shields.io/github/license/Jixoid/Mochi)](LICENSE)
 ![Rust](https://img.shields.io/badge/rust-nightly-orange?logo=rust)
@@ -20,14 +18,14 @@ Diğer diller: [en](README.md)
 - **Modüler Fizik, Ses ve Script:**
   - **Fizik (PHI):** `--backend-phi` ile seçilebilen değiştirilebilir arka uçlar — **Baryon** *(varsayılan, saf Rust)*, **Jolt Physics**, **NVIDIA PhysX** ve **Dummy**.
   - **Ses (AHI):** `cpal` tabanlı, platformlar arası 3D konumsal ses çıkışı.
-  - **Script:** Sahne, fizik, HUD ve ses API'leriyle yerleşik **QW** script dili desteği.
+  - **Script:** Sahne, fizik, HUD ve ses API'leriyle yerleşik **[QW](https://github.com/Jixoid/QW)** script dili desteği.
 - **Komut Satırı Araçları:** Yeni proje oluşturmak, varlıkları derlemek, sahne çalıştırmak, `.mpak` paketlemek, dışa aktarmak veya Mochi Studio'yu açmak için sade CLI komutları.
 
 ---
 
 ## Başlangıç
 
-> **Gereksinimler:** Rust araç zinciri, Vulkan destekli GPU/sürücü ve varsayılan Jolt/PhysX arka uçları için `cmake` + C++ derleyici (`clang++` veya `g++`).
+> **Gereksinimler:** Rust araç zinciri, Vulkan destekli GPU/sürücü, **[QW derleyicisi](https://github.com/Jixoid/QW)** (`.qw` proje script'lerini derlemek için zorunludur) ve varsayılan Jolt/PhysX arka uçları için `cmake` + C++ derleyici (`clang++` veya `g++`).
 
 Mochi Studio'yu açmak için:
 

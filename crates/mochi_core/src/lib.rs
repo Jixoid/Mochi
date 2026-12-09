@@ -684,6 +684,16 @@ impl ApplicationHandler for EngineApp {
 							sky.sun_elevation_deg = elevation_deg;
 							sky.sun_azimuth_deg = azimuth_deg;
 						}
+						mochi_script::api::PostProcessRequest::Ssao {
+							enabled,
+							radius,
+							intensity,
+						} => {
+							let pp = self.scene.post_process_mut();
+							pp.ssao_enabled = enabled;
+							pp.ssao_radius = radius;
+							pp.ssao_intensity = intensity;
+						}
 					}
 				}
 
