@@ -8,6 +8,7 @@
 // Copyright Kadir Aydın
 
 
+use std::alloc::Layout;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -19,77 +20,110 @@ use mochi_except::*;
 
 static REVISION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-type OnStartFn = unsafe extern "C" fn(u64);
-type OnUpdateFn = unsafe extern "C" fn(u64, f32);
-type OnFixedUpdateFn = unsafe extern "C" fn(u64, f32);
-type OnCollisionFn = unsafe extern "C" fn(u64, u64);
+pub const SCRIPT_ABI_VERSION: u32 = 2;
 
-pub struct LoadedQwScript {
+type AbiVersionFn = unsafe extern "C" fn() -> u32;
+type LayoutFn = unsafe extern "C" fn() -> usize;
+type HookFn = unsafe extern "C" fn(*mut u8, u64);
+type TickFn = unsafe extern "C" fn(*mut u8, u64, f32);
+type PairFn = unsafe extern "C" fn(*mut u8, u64, u64);
+
+
+pub struct ScriptModule {
 	pub source_path: PathBuf,
-	pub last_mtime: SystemTime,
-	watch_source: bool,
+	pub layout: Layout,
 	temp_so_path: Option<PathBuf>,
-	_lib: Option<Library>,
-	on_start: Option<OnStartFn>,
-	on_update: Option<OnUpdateFn>,
-	on_fixed_update: Option<OnFixedUpdateFn>,
-	on_collision: Option<OnCollisionFn>,
-	on_trigger_enter: Option<OnCollisionFn>,
+	lib: Option<Library>,
+	init: HookFn,
+	fini: Option<HookFn>,
+	on_start: Option<HookFn>,
+	on_destroy: Option<HookFn>,
+	on_update: Option<TickFn>,
+	on_fixed_update: Option<TickFn>,
+	on_collision_enter: Option<PairFn>,
+	on_collision_exit: Option<PairFn>,
+	on_trigger_enter: Option<PairFn>,
+	on_trigger_exit: Option<PairFn>,
 }
 
-impl Drop for LoadedQwScript {
+impl Drop for ScriptModule {
 	fn drop(&mut self) {
-		self._lib = None;
+		self.lib = None;
 		if let Some(temp) = self.temp_so_path.take() {
 			let _ = fs::remove_file(temp);
 		}
 	}
 }
 
-impl LoadedQwScript {
-	pub fn empty(source_path: &Path) -> Self {
-		Self {
-			source_path: source_path.to_path_buf(),
-			last_mtime: SystemTime::UNIX_EPOCH,
-			watch_source: false,
-			temp_so_path: None,
-			_lib: None,
-			on_start: None,
-			on_update: None,
-			on_fixed_update: None,
-			on_collision: None,
-			on_trigger_enter: None,
+impl ScriptModule {
+	fn from_library(lib: Library, source_path: PathBuf, temp_so_path: Option<PathBuf>) -> Result<Self, String> {
+		let name = source_path.display().to_string();
+
+		let version = unsafe { lib.get::<AbiVersionFn>(b"mochi_abi_version").ok().map(|f| f()) };
+		match version {
+			Some(SCRIPT_ABI_VERSION) => {}
+			Some(v) => {
+				return Err(format!(
+					"script '{name}' was built for script ABI v{v}, engine expects v{SCRIPT_ABI_VERSION}; recompile it"
+				));
+			}
+			None => {
+				return Err(format!(
+					"script '{name}' does not export `mochi_abi_version`; it was not linked against the Mochi engine unit (or uses the removed v1 ABI)"
+				));
+			}
 		}
+
+		let required_layout = |sym: &[u8]| -> Result<usize, String> {
+			let f = unsafe { lib.get::<LayoutFn>(sym) }.map_err(|_| {
+				format!("script '{name}' is missing required export `{}`", String::from_utf8_lossy(sym))
+			})?;
+			Ok(unsafe { f() })
+		};
+		let size = required_layout(b"mochi_size")?;
+		let align = required_layout(b"mochi_align")?;
+		let layout = Layout::from_size_align(size, align)
+			.map_err(|e| format!("script '{name}' reports an invalid layout (size {size}, align {align}): {e}"))?;
+
+		let init = unsafe { lib.get::<HookFn>(b"mochi_init") }
+			.map(|s| *s)
+			.map_err(|_| format!("script '{name}' is missing required export `mochi_init`"))?;
+
+		fn opt<T: Copy>(lib: &Library, sym: &[u8]) -> Option<T> {
+			unsafe { lib.get::<T>(sym).ok().map(|s| *s) }
+		}
+
+		let module = Self {
+			fini: opt(&lib, b"mochi_fini"),
+			on_start: opt(&lib, b"on_start"),
+			on_destroy: opt(&lib, b"on_destroy"),
+			on_update: opt(&lib, b"on_update"),
+			on_fixed_update: opt(&lib, b"on_fixed_update"),
+			on_collision_enter: opt(&lib, b"on_collision_enter"),
+			on_collision_exit: opt(&lib, b"on_collision_exit"),
+			on_trigger_enter: opt(&lib, b"on_trigger_enter"),
+			on_trigger_exit: opt(&lib, b"on_trigger_exit"),
+			init,
+			layout,
+			source_path,
+			temp_so_path,
+			lib: Some(lib),
+		};
+
+		mochi_log!(
+			"Loaded QW script '{name}' (state {} bytes, align {}; update: {}, fixed_update: {})",
+			module.layout.size(),
+			module.layout.align(),
+			module.on_update.is_some(),
+			module.on_fixed_update.is_some()
+		);
+
+		Ok(module)
 	}
 
 	pub fn load_compiled_file(so_path: &Path) -> Result<Self, String> {
 		let lib = unsafe { Library::new(so_path).map_err(|e| format!("Failed to load dynamic library {}: {e}", so_path.display()))? };
-		let on_start = unsafe { lib.get::<OnStartFn>(b"on_start").ok().map(|s| *s) };
-		let on_update = unsafe { lib.get::<OnUpdateFn>(b"on_update").ok().map(|s| *s) };
-		let on_fixed_update = unsafe { lib.get::<OnFixedUpdateFn>(b"on_fixed_update").ok().map(|s| *s) };
-		let on_collision = unsafe { lib.get::<OnCollisionFn>(b"on_collision").ok().map(|s| *s) };
-		let on_trigger_enter = unsafe { lib.get::<OnCollisionFn>(b"on_trigger_enter").ok().map(|s| *s) };
-
-		mochi_log!(
-			"Loaded precompiled QW script '{}' (on_start: {}, on_update: {}, on_fixed_update: {})",
-			so_path.display(),
-			on_start.is_some(),
-			on_update.is_some(),
-			on_fixed_update.is_some()
-		);
-
-		Ok(Self {
-			source_path: so_path.to_path_buf(),
-			last_mtime: SystemTime::UNIX_EPOCH,
-			watch_source: false,
-			temp_so_path: None,
-			_lib: Some(lib),
-			on_start,
-			on_update,
-			on_fixed_update,
-			on_collision,
-			on_trigger_enter,
-		})
+		Self::from_library(lib, so_path.to_path_buf(), None)
 	}
 
 	pub fn load_compiled_bytes(name: &str, bytes: &[u8]) -> Result<Self, String> {
@@ -110,40 +144,13 @@ impl LoadedQwScript {
 				return Err(format!("Failed to load dynamic library {}: {e}", temp_so.display()));
 			}
 		};
-
-		let on_start = unsafe { lib.get::<OnStartFn>(b"on_start").ok().map(|s| *s) };
-		let on_update = unsafe { lib.get::<OnUpdateFn>(b"on_update").ok().map(|s| *s) };
-		let on_fixed_update = unsafe { lib.get::<OnFixedUpdateFn>(b"on_fixed_update").ok().map(|s| *s) };
-		let on_collision = unsafe { lib.get::<OnCollisionFn>(b"on_collision").ok().map(|s| *s) };
-		let on_trigger_enter = unsafe { lib.get::<OnCollisionFn>(b"on_trigger_enter").ok().map(|s| *s) };
-
-		mochi_log!(
-			"Loaded packed QW script '{name}' (on_start: {}, on_update: {}, on_fixed_update: {})",
-			on_start.is_some(),
-			on_update.is_some(),
-			on_fixed_update.is_some()
-		);
-
-		Ok(Self {
-			source_path: PathBuf::from(name),
-			last_mtime: SystemTime::UNIX_EPOCH,
-			watch_source: false,
-			temp_so_path: Some(temp_so),
-			_lib: Some(lib),
-			on_start,
-			on_update,
-			on_fixed_update,
-			on_collision,
-			on_trigger_enter,
+		// On failure no module owns the temp file, so remove it here.
+		Self::from_library(lib, PathBuf::from(name), Some(temp_so.clone())).inspect_err(|_| {
+			let _ = fs::remove_file(&temp_so);
 		})
 	}
 
-	pub fn load(source_path: &Path) -> Result<Self, String> {
-		let metadata = fs::metadata(source_path).map_err(|e| format!("Failed to read metadata for {}: {e}", source_path.display()))?;
-		let mtime = metadata
-			.modified()
-			.map_err(|e| format!("Failed to get mtime for {}: {e}", source_path.display()))?;
-
+	pub fn compile_and_load(source_path: &Path) -> Result<Self, String> {
 		let cache_dir = find_project_root(source_path)
 			.map(|r| r.join("target/qw_cache"))
 			.unwrap_or_else(|| PathBuf::from("target/qw_cache"));
@@ -156,107 +163,66 @@ impl LoadedQwScript {
 		compile_qw_script(source_path, &target_so)?;
 
 		let lib = unsafe { Library::new(&target_so).map_err(|e| format!("Failed to load dynamic library {}: {e}", target_so.display()))? };
-
-		let on_start = unsafe { lib.get::<OnStartFn>(b"on_start").ok().map(|s| *s) };
-
-		let on_update = unsafe { lib.get::<OnUpdateFn>(b"on_update").ok().map(|s| *s) };
-		let on_fixed_update = unsafe { lib.get::<OnFixedUpdateFn>(b"on_fixed_update").ok().map(|s| *s) };
-		let on_collision = unsafe { lib.get::<OnCollisionFn>(b"on_collision").ok().map(|s| *s) };
-		let on_trigger_enter = unsafe { lib.get::<OnCollisionFn>(b"on_trigger_enter").ok().map(|s| *s) };
-
-		mochi_log!(
-			"Loaded QW script '{}' (on_start: {}, on_update: {}, on_fixed_update: {})",
-			source_path.display(),
-			on_start.is_some(),
-			on_update.is_some(),
-			on_fixed_update.is_some()
-		);
-
-		Ok(Self {
-			source_path: source_path.to_path_buf(),
-			last_mtime: mtime,
-			watch_source: true,
-			temp_so_path: None,
-			_lib: Some(lib),
-			on_start,
-			on_update,
-			on_fixed_update,
-			on_collision,
-			on_trigger_enter,
-		})
-	}
-
-	pub fn reload_if_changed(&mut self) -> Result<bool, String> {
-		if !self.watch_source {
-			return Ok(false);
-		}
-		let metadata = match fs::metadata(&self.source_path) {
-			Ok(m) => m,
-			Err(e) => return Err(format!("Failed to read metadata: {e}")),
-		};
-
-		let current_mtime = match metadata.modified() {
-			Ok(t) => t,
-			Err(e) => return Err(format!("Failed to get mtime: {e}")),
-		};
-
-		if current_mtime <= self.last_mtime {
-			return Ok(false);
-		}
-
-		mochi_log!("Detected change in '{}', recompiling...", self.source_path.display());
-		let reloaded = Self::load(&self.source_path)?;
-		*self = reloaded;
-		Ok(true)
-	}
-
-	pub fn call_start(&self, entity_id: u64) {
-		if let Some(on_start) = self.on_start {
-			unsafe {
-				on_start(entity_id);
-			}
-		}
-	}
-
-	pub fn call_update(&self, entity_id: u64, dt: f32) {
-		if let Some(on_update) = self.on_update {
-			unsafe {
-				on_update(entity_id, dt);
-			}
-		}
-	}
-
-	pub fn call_fixed_update(&self, entity_id: u64, dt: f32) {
-		if let Some(on_fixed_update) = self.on_fixed_update {
-			unsafe {
-				on_fixed_update(entity_id, dt);
-			}
-		}
-	}
-
-	pub fn call_collision(&self, entity_id: u64, other_id: u64) {
-		if let Some(on_collision) = self.on_collision {
-			unsafe {
-				on_collision(entity_id, other_id);
-			}
-		}
-	}
-
-	pub fn call_trigger_enter(&self, entity_id: u64, other_id: u64) {
-		if let Some(on_trigger_enter) = self.on_trigger_enter {
-			unsafe {
-				on_trigger_enter(entity_id, other_id);
-			}
-		}
+		Self::from_library(lib, source_path.to_path_buf(), None)
 	}
 
 	pub fn has_update(&self) -> bool {
-		self.on_update.is_some()
+		self.on_update.is_some() || self.on_fixed_update.is_some()
 	}
 
-	pub fn has_fixed_update(&self) -> bool {
-		self.on_fixed_update.is_some()
+	pub(crate) unsafe fn call_init(&self, this: *mut u8, entity: u64) {
+		unsafe { (self.init)(this, entity) }
 	}
+
+	pub(crate) unsafe fn call_fini(&self, this: *mut u8, entity: u64) {
+		if let Some(f) = self.fini {
+			unsafe { f(this, entity) }
+		}
+	}
+
+	pub(crate) unsafe fn call_start(&self, this: *mut u8, entity: u64) {
+		if let Some(f) = self.on_start {
+			unsafe { f(this, entity) }
+		}
+	}
+
+	pub(crate) unsafe fn call_destroy(&self, this: *mut u8, entity: u64) {
+		if let Some(f) = self.on_destroy {
+			unsafe { f(this, entity) }
+		}
+	}
+
+	pub(crate) unsafe fn call_update(&self, this: *mut u8, entity: u64, dt: f32) {
+		if let Some(f) = self.on_update {
+			unsafe { f(this, entity, dt) }
+		}
+	}
+
+	pub(crate) unsafe fn call_fixed_update(&self, this: *mut u8, entity: u64, dt: f32) {
+		if let Some(f) = self.on_fixed_update {
+			unsafe { f(this, entity, dt) }
+		}
+	}
+
+	pub(crate) unsafe fn call_contact(&self, this: *mut u8, entity: u64, other: u64, kind: ContactKind) {
+		let f = match kind {
+			ContactKind::CollisionEnter => self.on_collision_enter,
+			ContactKind::CollisionExit => self.on_collision_exit,
+			ContactKind::TriggerEnter => self.on_trigger_enter,
+			ContactKind::TriggerExit => self.on_trigger_exit,
+		};
+		if let Some(f) = f {
+			unsafe { f(this, entity, other) }
+		}
+	}
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ContactKind {
+	CollisionEnter,
+	CollisionExit,
+	TriggerEnter,
+	TriggerExit,
 }
 
 static DEFAULT_MOCHI_QW: &str = include_str!("mochi.qw");

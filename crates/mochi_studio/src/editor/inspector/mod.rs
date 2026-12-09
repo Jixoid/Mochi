@@ -82,7 +82,7 @@ impl AddableComponent {
 			Self::PointLight => matches!(c, RawComponent::PointLight { .. }),
 			Self::SpotLight => matches!(c, RawComponent::SpotLight { .. }),
 			Self::MeshRenderer => matches!(c, RawComponent::Mesh { .. }),
-			Self::Script => matches!(c, RawComponent::Script { .. }),
+			Self::Script => false,
 			Self::RigidBody => matches!(c, RawComponent::RigidBody { .. }),
 			Self::Collider => matches!(c, RawComponent::Collider { .. }),
 			Self::SpringJoint => matches!(

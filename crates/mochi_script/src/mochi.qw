@@ -4,6 +4,12 @@
 */
 
 
+![C, export]
+pub fun mochi_abi_version() -> u32 {
+	ret 2;
+}
+
+
 pub struct Vec3 {
 	pub x: f32;
 	pub y: f32;
@@ -111,12 +117,6 @@ pub fun mochi_get_mouse_delta(out_dx: &mut f32, out_dy: &mut f32);
 
 ![C, import]
 pub fun mochi_get_mouse_wheel() -> f32;
-
-![C, import]
-pub fun mochi_get_camera_speed() -> f32;
-
-![C, import]
-pub fun mochi_set_camera_speed(speed: f32);
 
 ![C, import]
 pub fun mochi_get_time() -> f32;

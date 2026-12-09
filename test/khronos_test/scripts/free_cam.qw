@@ -1,13 +1,31 @@
 use mochi::*;
 
+
+pub struct FreeCam {
+	pub speed: f32;
+	pub sensitivity: f32;
+	pub light_intensity: f32;
+}
+
 ![C, export]
-pub fun on_start(entity: u64) {
+pub fun mochi_size() -> usize { ret core::size_of::<FreeCam>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<FreeCam>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut FreeCam, entity: u64) {
+	this.^ = FreeCam{ speed: 5.5, sensitivity: 0.002, light_intensity: 16.0 };
+}
+
+![C, export]
+pub fun on_start(this: &mut FreeCam, entity: u64) {
 	mochi_set_aa_mode(9);
 	mochi_set_cursor_captured(true);
 }
 
 ![C, export]
-pub fun on_update(entity: u64, dt: f32) {
+pub fun on_update(this: &mut FreeCam, entity: u64, dt: f32) {
 	// Cursor Capture & Quit (Godot-style: Esc releases cursor or quits; Left-click recaptures)
 	if mochi_is_key_just_pressed(27) {
 		if mochi_is_cursor_captured() {
@@ -27,27 +45,27 @@ pub fun on_update(entity: u64, dt: f32) {
 		mochi_get_mouse_delta(dx.&mut, dy.&mut);
 
 		if dx != 0.0 || dy != 0.0 {
-			var sens = 0.002;
+			let sens = this.sensitivity;
 			mochi_camera_look(entity, -dy * sens, -dx * sens);
 		}
 	}
 
 	// Dynamic Speed Adjustment via Mouse Wheel (like Unreal Engine / Blender)
-	var base_speed = mochi_get_camera_speed();
+	var base_speed = this.speed;
 	var wheel = mochi_get_mouse_wheel();
 	if wheel > 0.0 {
 		base_speed *= 1.25;
 		if base_speed > 50.0 {
 			base_speed = 50.0;
 		}
-		mochi_set_camera_speed(base_speed);
+		this.speed = base_speed;
 	}
 	if wheel < 0.0 {
 		base_speed *= 0.8;
 		if base_speed < 0.5 {
 			base_speed = 0.5;
 		}
-		mochi_set_camera_speed(base_speed);
+		this.speed = base_speed;
 	}
 
 	// Flight Movement (WASD + Space/C + Shift/Ctrl)
@@ -99,10 +117,10 @@ pub fun on_update(entity: u64, dt: f32) {
 	if mochi_is_key_just_pressed(70) {
 		var intensity = mochi_get_spot_light_intensity(entity);
 		if intensity > 0.001 {
+			this.light_intensity = intensity;
 			mochi_set_spot_light_intensity(entity, 0.0);
-		}
-		if intensity <= 0.001 {
-			mochi_set_spot_light_intensity(entity, 16.0);
+		} else {
+			mochi_set_spot_light_intensity(entity, this.light_intensity);
 		}
 	}
 

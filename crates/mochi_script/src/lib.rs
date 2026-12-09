@@ -9,27 +9,32 @@
 
 
 pub mod api;
+mod instance;
 pub mod qw;
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, PhysicsEvent, PhysicsWorld};
-use mochi_scene::{RigidBodyComponent, Scene};
+use mochi_scene::{Parent, RigidBodyComponent, Scene};
 use hecs::Entity;
 use mochi_except::*;
-use qw::LoadedQwScript;
+use qw::{ContactKind, ScriptModule};
+use instance::ScriptInstance;
 use api::ContextGuard;
 
 
+/// One script attached to an entity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ScriptComponent {
+pub struct ScriptSlot {
 	pub path: String,
 	pub is_active: bool,
 }
 
-impl ScriptComponent {
+impl ScriptSlot {
 	pub fn new(path: impl Into<String>) -> Self {
 		Self {
 			path: path.into(),
@@ -38,62 +43,169 @@ impl ScriptComponent {
 	}
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScriptComponent {
+	pub slots: Vec<ScriptSlot>,
+}
+
+impl ScriptComponent {
+	pub fn new(path: impl Into<String>) -> Self {
+		Self {
+			slots: vec![ScriptSlot::new(path)],
+		}
+	}
+
+	pub fn push(&mut self, slot: ScriptSlot) {
+		self.slots.push(slot);
+	}
+}
+
+
+struct ModuleEntry {
+	module: Option<Arc<ScriptModule>>,
+	watch: Option<(PathBuf, SystemTime)>,
+}
+
+const MAX_DESPAWN_ROUNDS: usize = 16;
+
+
 pub struct ScriptSystem {
-	loaded_scripts: HashMap<String, LoadedQwScript>,
-	started_entities: HashSet<Entity>,
-	missing_reported: HashSet<String>,
+	modules: HashMap<String, ModuleEntry>,
+	instances: HashMap<Entity, Vec<Option<ScriptInstance>>>,
 }
 
 impl ScriptSystem {
 	pub fn new() -> Self {
 		Self {
-			loaded_scripts: HashMap::new(),
-			started_entities: HashSet::new(),
-			missing_reported: HashSet::new(),
+			modules: HashMap::new(),
+			instances: HashMap::new(),
 		}
 	}
 
-	fn ensure_script_loaded(&mut self, path_str: &str, read_asset: &impl Fn(&str) -> Option<Vec<u8>>) -> bool {
+	fn load_module(path_str: &str, read_asset: &impl Fn(&str) -> Option<Vec<u8>>) -> ModuleEntry {
 		let compiled_rel = Self::compiled_script_key(path_str);
+		let path = Path::new(path_str);
+		let mut watch = None;
 
-		if !self.loaded_scripts.contains_key(path_str) {
-			let path = Path::new(path_str);
-			#[cfg(target_os = "android")]
-			let loaded = {
-				let native_lib = Self::android_script_lib_name(path_str);
-				LoadedQwScript::load_compiled_file(Path::new(&native_lib)).or_else(|_| {
-					if let Some(bytes) = read_asset(&compiled_rel) {
-						LoadedQwScript::load_compiled_bytes(&compiled_rel, &bytes)
-					} else {
-						Err(format!("Android native script '{native_lib}' not found"))
-					}
-				})
-			};
-			#[cfg(not(target_os = "android"))]
-			let loaded = if let Some(bytes) = read_asset(&compiled_rel) {
-				LoadedQwScript::load_compiled_bytes(&compiled_rel, &bytes)
-			} else if Path::new(&compiled_rel).is_file() {
-				LoadedQwScript::load_compiled_file(Path::new(&compiled_rel))
-			} else if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("qw") {
-				LoadedQwScript::load(path)
-			} else {
-				if self.missing_reported.insert(path_str.to_string()) {
-					mochi_error!("Script file not found: '{}' (also checked '{}')", path_str, compiled_rel);
+		#[cfg(target_os = "android")]
+		let loaded = {
+			let native_lib = Self::android_script_lib_name(path_str);
+			ScriptModule::load_compiled_file(Path::new(&native_lib)).or_else(|_| {
+				if let Some(bytes) = read_asset(&compiled_rel) {
+					ScriptModule::load_compiled_bytes(&compiled_rel, &bytes)
+				} else {
+					Err(format!("Android native script '{native_lib}' not found"))
 				}
-				return false;
-			};
+			})
+		};
+		#[cfg(not(target_os = "android"))]
+		let loaded = if let Some(bytes) = read_asset(&compiled_rel) {
+			ScriptModule::load_compiled_bytes(&compiled_rel, &bytes)
+		} else if Path::new(&compiled_rel).is_file() {
+			ScriptModule::load_compiled_file(Path::new(&compiled_rel))
+		} else if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("qw") {
+			let mtime = std::fs::metadata(path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+			watch = Some((path.to_path_buf(), mtime));
+			ScriptModule::compile_and_load(path)
+		} else {
+			Err(format!("script file not found: '{path_str}' (also checked '{compiled_rel}')"))
+		};
 
-			let script = match loaded {
-				Ok(s) => s,
-				Err(err) => {
-					mochi_error!("Failed to load script '{}': {err}", path_str);
-					LoadedQwScript::empty(Path::new(path_str))
-				}
-			};
-			self.loaded_scripts.insert(path_str.to_string(), script);
+		let module = match loaded {
+			Ok(m) => Some(Arc::new(m)),
+			Err(err) => {
+				mochi_error!("Failed to load script '{path_str}': {err}");
+				None
+			}
+		};
+		ModuleEntry { module, watch }
+	}
+
+	fn ensure_modules<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>, read_asset: &impl Fn(&str) -> Option<Vec<u8>>) {
+		for path in paths {
+			if !self.modules.contains_key(path) {
+				let entry = Self::load_module(path, read_asset);
+				self.modules.insert(path.to_string(), entry);
+			}
 		}
+	}
 
-		true
+	fn reload_changed_modules(&mut self) {
+		for (path_str, entry) in &mut self.modules {
+			let Some((src, last_mtime)) = &mut entry.watch else {
+				continue;
+			};
+			let Ok(mtime) = std::fs::metadata(&*src).and_then(|m| m.modified()) else {
+				continue;
+			};
+			if mtime <= *last_mtime {
+				continue;
+			}
+			*last_mtime = mtime;
+
+			mochi_log!("Detected change in '{path_str}', recompiling...");
+			match ScriptModule::compile_and_load(src) {
+				Ok(m) => {
+					entry.module = Some(Arc::new(m));
+					mochi_log!("Hot-reloaded script '{path_str}' (instances are re-initialized)");
+				}
+				Err(err) => mochi_error!("Hot reload of '{path_str}' failed, keeping previous version: {err}"),
+			}
+		}
+	}
+
+	fn collect_script_entities(scene: &Scene) -> Vec<(Entity, Vec<ScriptSlot>)> {
+		scene
+			.world()
+			.query::<&ScriptComponent>()
+			.iter()
+			.map(|(e, sc)| (e, sc.slots.clone()))
+			.collect()
+	}
+
+	fn sync_instances(&mut self, entities: &[(Entity, Vec<ScriptSlot>)]) {
+		let alive: HashSet<Entity> = entities.iter().map(|(e, _)| *e).collect();
+		self.instances.retain(|e, _| alive.contains(e));
+
+		for (entity, slots) in entities {
+			let list = self.instances.entry(*entity).or_default();
+			list.truncate(slots.len());
+			list.resize_with(slots.len(), || None);
+
+			for (slot, inst) in slots.iter().zip(list.iter_mut()) {
+				let current = self.modules.get(&slot.path).and_then(|m| m.module.as_ref());
+
+				let stale = match (inst.as_ref(), current) {
+					(Some(i), Some(m)) => !Arc::ptr_eq(i.module(), m),
+					(Some(_), None) => true,
+					(None, _) => false,
+				};
+				if stale {
+					*inst = None;
+				}
+
+				if inst.is_none()
+					&& slot.is_active
+					&& let Some(m) = current
+				{
+					*inst = ScriptInstance::new(Arc::clone(m), entity.to_bits().get());
+				}
+			}
+		}
+	}
+
+	fn active_instances<'a>(
+		instances: &'a mut HashMap<Entity, Vec<Option<ScriptInstance>>>,
+		entity: Entity,
+		slots: &'a [ScriptSlot],
+	) -> impl Iterator<Item = &'a mut ScriptInstance> {
+		instances
+			.get_mut(&entity)
+			.into_iter()
+			.flat_map(|list| list.iter_mut())
+			.zip(slots)
+			.filter(|(_, slot)| slot.is_active)
+			.filter_map(|(inst, _)| inst.as_mut())
 	}
 
 	pub fn fixed_update(
@@ -105,37 +217,7 @@ impl ScriptSystem {
 		time: f32,
 		read_asset: impl Fn(&str) -> Option<Vec<u8>>,
 	) {
-		self.started_entities.retain(|e| scene.world().contains(*e));
-
-		let mut script_entities = Vec::new();
-		for (entity, script) in scene.world().query::<&ScriptComponent>().iter() {
-			if script.is_active {
-				script_entities.push((entity, script.path.clone()));
-			}
-		}
-
-		if script_entities.is_empty() {
-			return;
-		}
-
-		let _guard = ContextGuard::new(scene.world_mut(), physics, input, time);
-
-		for (entity, path_str) in script_entities {
-			if !self.ensure_script_loaded(&path_str, &read_asset) {
-				continue;
-			}
-			let Some(script) = self.loaded_scripts.get_mut(&path_str) else {
-				continue;
-			};
-
-			let entity_bits = entity.to_bits().get();
-			if !self.started_entities.contains(&entity) {
-				script.call_start(entity_bits);
-				self.started_entities.insert(entity);
-			}
-
-			script.call_fixed_update(entity_bits, fixed_dt);
-		}
+		self.tick(scene, physics, input, time, &read_asset, |inst| inst.fixed_update(fixed_dt));
 	}
 
 	pub fn update(
@@ -147,115 +229,149 @@ impl ScriptSystem {
 		time: f32,
 		read_asset: impl Fn(&str) -> Option<Vec<u8>>,
 	) {
-		self.started_entities.retain(|e| scene.world().contains(*e));
+		self.reload_changed_modules();
+		self.tick(scene, physics, input, time, &read_asset, |inst| inst.update(dt));
+	}
 
-		// Collect entities with scripts to avoid borrow conflicts
-		let mut script_entities = Vec::new();
-		for (entity, script) in scene.world().query::<&ScriptComponent>().iter() {
-			if script.is_active {
-				script_entities.push((entity, script.path.clone()));
+	fn tick(
+		&mut self,
+		scene: &mut Scene,
+		physics: &mut PhysicsWorld,
+		input: &Input,
+		time: f32,
+		read_asset: &impl Fn(&str) -> Option<Vec<u8>>,
+		mut call: impl FnMut(&mut ScriptInstance),
+	) {
+		let entities = Self::collect_script_entities(scene);
+		self.ensure_modules(
+			entities.iter().flat_map(|(_, slots)| slots.iter().map(|s| s.path.as_str())),
+			read_asset,
+		);
+
+		if !entities.is_empty() || !self.instances.is_empty() {
+			let _guard = ContextGuard::new(scene.world_mut(), physics, input, time);
+			self.sync_instances(&entities);
+			for (entity, slots) in &entities {
+				for inst in Self::active_instances(&mut self.instances, *entity, slots) {
+					call(inst);
+				}
 			}
 		}
 
-		if script_entities.is_empty() {
-			return;
-		}
-
-		// Activate C-ABI context guard so QW functions can access the world, physics, and input
-		let _guard = ContextGuard::new(scene.world_mut(), physics, input, time);
-
-		for (entity, path_str) in script_entities {
-			if !self.ensure_script_loaded(&path_str, &read_asset) {
-				continue;
-			}
-
-			let Some(script) = self.loaded_scripts.get_mut(&path_str) else {
-				continue;
-			};
-
-			if let Ok(true) = script.reload_if_changed() {
-				mochi_log!("Hot-reloaded script '{}'", path_str);
-			}
-
-			let entity_bits = entity.to_bits().get();
-			if !self.started_entities.contains(&entity) {
-				script.call_start(entity_bits);
-				self.started_entities.insert(entity);
-			}
-
-			script.call_update(entity_bits, dt);
-		}
+		self.flush_despawns(scene, physics, input, time);
 	}
 
 	pub fn dispatch_physics_events(&mut self, scene: &mut Scene, physics: &mut PhysicsWorld, input: &Input, time: f32) {
 		let events = physics.events();
-		if events.is_empty() {
+		if events.is_empty() || self.instances.is_empty() {
 			return;
 		}
 
-		// Map BodyHandle -> (Entity, Option<script_path>)
-		let mut body_to_entity: HashMap<BodyHandle, (Entity, Option<String>)> = HashMap::new();
+		let mut body_to_entity: HashMap<BodyHandle, Entity> = HashMap::new();
 		for (entity, rb) in scene.world().query::<&RigidBodyComponent>().iter() {
 			if rb.handle.is_valid() {
-				let script_path = scene
-					.world()
-					.get::<&ScriptComponent>(entity)
-					.ok()
-					.filter(|s| s.is_active)
-					.map(|s| s.path.clone());
-				body_to_entity.insert(rb.handle, (entity, script_path));
+				body_to_entity.insert(rb.handle, entity);
+			}
+		}
+		let slots_of: HashMap<Entity, Vec<ScriptSlot>> = Self::collect_script_entities(scene).into_iter().collect();
+
+		{
+			let _guard = ContextGuard::new(scene.world_mut(), physics, input, time);
+
+			for ev in events {
+				let (kind, body_a, body_b) = match ev {
+					PhysicsEvent::CollisionEnter { body_a, body_b } => (ContactKind::CollisionEnter, body_a, body_b),
+					PhysicsEvent::CollisionExit { body_a, body_b } => (ContactKind::CollisionExit, body_a, body_b),
+					PhysicsEvent::TriggerEnter { body_a, body_b } => (ContactKind::TriggerEnter, body_a, body_b),
+					PhysicsEvent::TriggerExit { body_a, body_b } => (ContactKind::TriggerExit, body_a, body_b),
+				};
+				let (Some(&ent_a), Some(&ent_b)) = (body_to_entity.get(&body_a), body_to_entity.get(&body_b)) else {
+					continue;
+				};
+
+				for (me, other) in [(ent_a, ent_b), (ent_b, ent_a)] {
+					let Some(slots) = slots_of.get(&me) else {
+						continue;
+					};
+					for inst in Self::active_instances(&mut self.instances, me, slots) {
+						inst.contact(other.to_bits().get(), kind);
+					}
+				}
 			}
 		}
 
+		self.flush_despawns(scene, physics, input, time);
+	}
+
+	fn flush_despawns(&mut self, scene: &mut Scene, physics: &mut PhysicsWorld, input: &Input, time: f32) {
+		for _ in 0..MAX_DESPAWN_ROUNDS {
+			let requested = api::take_pending_despawns();
+			if requested.is_empty() {
+				return;
+			}
+
+			let mut doomed = Vec::new();
+			for root in requested {
+				collect_subtree(scene.world(), root, &mut doomed);
+			}
+			doomed.sort_unstable_by_key(|e| e.to_bits());
+			doomed.dedup();
+
+			{
+				let _guard = ContextGuard::new(scene.world_mut(), physics, input, time);
+				for entity in &doomed {
+					if let Some(mut list) = self.instances.remove(entity) {
+						for inst in list.iter_mut().flatten() {
+							inst.destroy();
+						}
+					}
+				}
+			}
+
+			for entity in doomed {
+				let world = scene.world_mut();
+				if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
+					&& rb.handle.is_valid()
+				{
+					let _ = physics.destroy_body(rb.handle);
+				}
+				let _ = world.despawn(entity);
+			}
+		}
+
+		let dropped = api::take_pending_despawns().len();
+		if dropped > 0 {
+			mochi_warn!("Dropped {dropped} despawn request(s): more than {MAX_DESPAWN_ROUNDS} cascading rounds from on_destroy");
+		}
+	}
+
+	pub fn shutdown_scene(&mut self, scene: &mut Scene, physics: &mut PhysicsWorld, input: &Input, time: f32) {
+		let _ = api::take_pending_despawns();
+		if self.instances.is_empty() {
+			return;
+		}
 		let _guard = ContextGuard::new(scene.world_mut(), physics, input, time);
-
-		for ev in events {
-			let (is_trigger, body_a, body_b) = match ev {
-				PhysicsEvent::CollisionEnter { body_a, body_b } => (false, body_a, body_b),
-				PhysicsEvent::TriggerEnter { body_a, body_b } => (true, body_a, body_b),
-				PhysicsEvent::CollisionExit { .. } | PhysicsEvent::TriggerExit { .. } => continue,
-			};
-
-			let (Some((ent_a, path_a)), Some((ent_b, path_b))) = (body_to_entity.get(&body_a), body_to_entity.get(&body_b)) else {
-				continue;
-			};
-
-			let bits_a = ent_a.to_bits().get();
-			let bits_b = ent_b.to_bits().get();
-
-			if let Some(p) = path_a
-				&& let Some(script) = self.loaded_scripts.get(p)
-			{
-				if is_trigger {
-					script.call_trigger_enter(bits_a, bits_b);
-				} else {
-					script.call_collision(bits_a, bits_b);
-				}
-			}
-
-			if let Some(p) = path_b
-				&& let Some(script) = self.loaded_scripts.get(p)
-			{
-				if is_trigger {
-					script.call_trigger_enter(bits_b, bits_a);
-				} else {
-					script.call_collision(bits_b, bits_a);
-				}
+		for list in self.instances.values_mut() {
+			for inst in list.iter_mut().flatten() {
+				inst.destroy();
 			}
 		}
+		self.instances.clear();
+		let _ = api::take_pending_despawns();
 	}
 
 	pub fn has_active_loaded_script(&self, scene: &Scene, entity: Entity) -> bool {
 		let Ok(comp) = scene.world().get::<&ScriptComponent>(entity) else {
 			return false;
 		};
-		if !comp.is_active {
-			return false;
-		}
-		self
-			.loaded_scripts
-			.get(&comp.path)
-			.is_some_and(|s| s.has_update() || s.has_fixed_update())
+		comp.slots.iter().any(|slot| {
+			slot.is_active
+				&& self
+					.modules
+					.get(&slot.path)
+					.and_then(|m| m.module.as_ref())
+					.is_some_and(|m| m.has_update())
+		})
 	}
 
 	pub fn compiled_script_key(script_path: &str) -> String {
@@ -292,5 +408,17 @@ impl ScriptSystem {
 impl Default for ScriptSystem {
 	fn default() -> Self {
 		Self::new()
+	}
+}
+
+
+fn collect_subtree(world: &hecs::World, root: Entity, out: &mut Vec<Entity>) {
+	if !world.contains(root) {
+		return;
+	}
+	let mut stack = vec![root];
+	while let Some(e) = stack.pop() {
+		out.push(e);
+		stack.extend(world.query::<&Parent>().iter().filter_map(|(child, p)| (p.0 == e).then_some(child)));
 	}
 }

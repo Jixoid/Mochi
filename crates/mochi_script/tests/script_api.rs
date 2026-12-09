@@ -15,6 +15,7 @@ use mochi_math::Vec3;
 use mochi_phi::{BodyDef, ColliderDef, ColliderShape, PhysicsConfig, PhysicsWorld};
 use mochi_phi_baryon::BaryonBackend;
 use mochi_scene::{CameraComponent, ColliderComponent, RigidBodyComponent, Scene, TransformComponent};
+use mochi_script::ScriptSystem;
 use mochi_script::api::{
 	CRaycastHit, CVec3, ContextGuard, current_time_scale, mochi_clone_entity, mochi_despawn_entity, mochi_find_entity_by_name,
 	mochi_get_camera_fov, mochi_get_f32, mochi_get_forward, mochi_get_position, mochi_get_time_scale, mochi_has_f32, mochi_has_tag,
@@ -176,6 +177,18 @@ fn script_physics_queries_camera_and_clone_despawn() {
 	let mut out_pos = CVec3::default();
 	mochi_get_position(cloned_id, &mut out_pos);
 	assert!((out_pos.x - 10.0).abs() < 1e-4);
+
+	// Despawn is deferred: the entity stays alive until the script system flushes the queue.
 	assert!(mochi_despawn_entity(cloned_id));
+	assert!(mochi_despawn_entity(cloned_id), "queued entity still exists until the flush");
+	drop(_guard);
+	let cloned = hecs::Entity::from_bits(cloned_id).unwrap();
+	assert!(scene.world().contains(cloned));
+
+	ScriptSystem::new().update(&mut scene, &mut physics, &input, 0.0, 1.0, |_| None);
+	assert!(!scene.world().contains(cloned));
+	assert!(scene.world().contains(wall));
+
+	let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 1.0);
 	assert!(!mochi_despawn_entity(cloned_id));
 }

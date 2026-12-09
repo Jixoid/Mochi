@@ -734,6 +734,7 @@ impl ApplicationHandler for EngineApp {
 								.iter()
 								.filter_map(|(_, rb)| rb.handle.is_valid().then_some(rb.handle))
 								.collect();
+							self.script.shutdown_scene(&mut self.scene, &mut self.physics, &self.input, time);
 							for h in handles {
 								let _ = self.physics.destroy_body(h);
 							}
@@ -878,6 +879,8 @@ impl ApplicationHandler for EngineApp {
 		self.device.wait_idle();
 		//}
 
+		let time = self.start_time.elapsed().as_secs_f32();
+		self.script.shutdown_scene(&mut self.scene, &mut self.physics, &self.input, time);
 		self.scene = Scene::new();
 		//self.rendering = None;
 		//self.display = None;

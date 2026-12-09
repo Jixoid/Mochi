@@ -291,18 +291,6 @@ pub extern "C" fn mochi_get_mouse_wheel() -> f32 {
 	})
 }
 
-static CAMERA_SPEED_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(5.5f32.to_bits());
-
-#[unsafe(no_mangle)]
-pub extern "C" fn mochi_get_camera_speed() -> f32 {
-	f32::from_bits(CAMERA_SPEED_BITS.load(std::sync::atomic::Ordering::Relaxed))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn mochi_set_camera_speed(speed: f32) {
-	CAMERA_SPEED_BITS.store(speed.clamp(0.2, 100.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_time() -> f32 {
 	CURRENT_CONTEXT.with(|ctx| ctx.borrow().as_ref().map(|c| c.time).unwrap_or(0.0))
@@ -1520,36 +1508,38 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 	})
 }
 
+thread_local! {
+	static PENDING_DESPAWNS: RefCell<Vec<hecs::Entity>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Drains despawn requests queued by scripts. The script system executes them after the current callback
+/// batch, so an instance is never freed while one of its callbacks is still running.
+pub(crate) fn take_pending_despawns() -> Vec<hecs::Entity> {
+	PENDING_DESPAWNS.with(|q| std::mem::take(&mut *q.borrow_mut()))
+}
+
+/// Queues `entity` (and its descendants) for removal at the end of the current script phase.
+/// Returns `false` if the entity does not exist. `on_destroy` runs before removal.
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_despawn_entity(entity_id: u64) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
 	};
-	CURRENT_CONTEXT.with(|ctx| {
-		let borrow = ctx.borrow();
-		let Some(ctx) = borrow.as_ref() else {
-			return false;
-		};
-		let world = unsafe { &mut *ctx.world.as_ptr() };
-		if !world.contains(entity) {
-			return false;
-		}
-		if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
-			&& rb.handle.is_valid()
-		{
-			let physics = unsafe { &mut *ctx.physics.as_ptr() };
-			let _ = physics.destroy_body(rb.handle);
-		}
-		let child_entities: Vec<hecs::Entity> = world
-			.query::<&Parent>()
-			.iter()
-			.filter_map(|(e, p)| if p.0 == entity { Some(e) } else { None })
-			.collect();
-		for child in child_entities {
-			let _ = world.despawn(child);
-		}
-		world.despawn(entity).is_ok()
-	})
+	let exists = CURRENT_CONTEXT.with(|ctx| {
+		ctx.borrow().as_ref().is_some_and(|ctx| {
+			let world = unsafe { &*ctx.world.as_ptr() };
+			world.contains(entity)
+		})
+	});
+	if exists {
+		PENDING_DESPAWNS.with(|q| {
+			let mut q = q.borrow_mut();
+			if !q.contains(&entity) {
+				q.push(entity);
+			}
+		});
+	}
+	exists
 }
 
 #[unsafe(no_mangle)]

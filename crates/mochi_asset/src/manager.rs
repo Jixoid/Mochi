@@ -29,7 +29,7 @@ use mochi_scene::{
 	PointLightComponent, RigNode, RigSkin, RigidBodyComponent, Scene, SkeletonComponent, SkeletonRig, SpotLightComponent,
 	SpringJointComponent, SpringJointsComponent, TransformComponent, Vertex, mat3x4_to_mat4x4,
 };
-use mochi_script::ScriptComponent;
+use mochi_script::{ScriptComponent, ScriptSlot};
 
 use crate::source::{AssetError, AssetSource, DirSource, PakSource};
 
@@ -588,13 +588,16 @@ impl AssetManager {
 									Some(root) => root.join(script_rel).to_string_lossy().to_string(),
 									None => script_rel.clone(),
 								};
-								let _ = scene.world_mut().insert_one(
-									entity,
-									ScriptComponent {
-										path: script_path,
-										is_active: *is_active,
-									},
-								);
+								let slot = ScriptSlot {
+									path: script_path,
+									is_active: *is_active,
+								};
+								let world = scene.world_mut();
+								if let Ok(mut existing) = world.get::<&mut ScriptComponent>(entity) {
+									existing.push(slot);
+								} else {
+									let _ = world.insert_one(entity, ScriptComponent { slots: vec![slot] });
+								}
 							}
 						}
 						Component::RigidBody {

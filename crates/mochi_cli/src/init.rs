@@ -130,19 +130,37 @@ impl InitInfo {
 		let scripts_dir = self.path.join("scripts");
 		fs::create_dir_all(&scripts_dir).map_err(|e| format!("the 'scripts/' directory could not be created: {e}"))?;
 
-		let main_qw = "\
-use mochi::*;
+		let main_qw = r#"use mochi::*;
 
-![C, export]
-pub fun on_start(entity: u64) {
-  // Called once when entity is initialized
+
+/// State of this script, one instance per entity.
+pub struct Main {
+	pub elapsed: f32;
 }
 
 ![C, export]
-pub fun on_update(entity: u64, dt: f32) {
-  // Called every frame
+pub fun mochi_size() -> usize { ret core::size_of::<Main>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<Main>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut Main, entity: u64) {
+	// Called when the instance is created: initialize the state
+	this.^ = Main{ elapsed: 0.0 };
 }
-";
+
+![C, export]
+pub fun on_start(this: &mut Main, entity: u64) {
+	// Called once before the first update
+}
+
+![C, export]
+pub fun on_update(this: &mut Main, entity: u64, dt: f32) {
+	// Called every frame
+	this.elapsed += dt;
+}
+"#;
 
 		fs::write(scripts_dir.join("main.qw"), main_qw).map_err(|e| format!("the 'scripts/main.qw' file could not be written: {e}"))?;
 
