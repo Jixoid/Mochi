@@ -13,6 +13,7 @@ pub mod fields;
 mod lights;
 mod mesh;
 mod physics;
+mod post_process;
 pub mod qw_reflect;
 pub mod registry;
 mod script;
@@ -192,11 +193,14 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		tree.insert_child(
 			ids.inspector_content,
 			Text::builder()
-				.text("İncelemek için Hiyerarşi'den bir nesne seçin.")
-				.font_size(13.0)
+				.text("Nesne incelemek için Hiyerarşi'den seçim yapın. Aşağıdan sahne HDR ayarlarını düzenleyebilirsiniz.")
+				.font_size(12.0)
 				.color(DColor::from(MonetRole::OnSurfaceVariant))
 				.build(),
 		);
+		post_process::build_scene_post_process_section(tree, ids.inspector_content, state, tasks);
+		tree.needs_layout = true;
+		tree.needs_redraw = true;
 		return;
 	};
 

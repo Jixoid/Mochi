@@ -124,9 +124,9 @@ impl Command for VkCommand {
 					.subresource_range(
 						vk::ImageSubresourceRange::default()
 							.aspect_mask(vk::ImageAspectFlags::COLOR)
-							.base_mip_level(0)
+							.base_mip_level(color.base_mip_level)
 							.level_count(1)
-							.base_array_layer(0)
+							.base_array_layer(color.base_array_layer)
 							.layer_count(1),
 					),
 			);
@@ -144,9 +144,9 @@ impl Command for VkCommand {
 						.subresource_range(
 							vk::ImageSubresourceRange::default()
 								.aspect_mask(vk::ImageAspectFlags::COLOR)
-								.base_mip_level(0)
+								.base_mip_level(color.base_mip_level)
 								.level_count(1)
-								.base_array_layer(0)
+								.base_array_layer(color.base_array_layer)
 								.layer_count(1),
 						),
 				);
@@ -156,6 +156,8 @@ impl Command for VkCommand {
 		if let Some(depth) = &target.depth {
 			let old_depth_layout = if depth.load_op != LoadOp::Load {
 				vk::ImageLayout::UNDEFINED
+			} else if target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL {
+				vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
 			} else {
 				depth_layout
 			};
@@ -176,9 +178,9 @@ impl Command for VkCommand {
 					.subresource_range(
 						vk::ImageSubresourceRange::default()
 							.aspect_mask(vk::ImageAspectFlags::DEPTH)
-							.base_mip_level(0)
+							.base_mip_level(depth.base_mip_level)
 							.level_count(1)
-							.base_array_layer(0)
+							.base_array_layer(depth.base_array_layer)
 							.layer_count(1),
 					),
 			);
@@ -200,9 +202,9 @@ impl Command for VkCommand {
 						.subresource_range(
 							vk::ImageSubresourceRange::default()
 								.aspect_mask(vk::ImageAspectFlags::DEPTH)
-								.base_mip_level(0)
+								.base_mip_level(depth.base_mip_level)
 								.level_count(1)
-								.base_array_layer(0)
+								.base_array_layer(depth.base_array_layer)
 								.layer_count(1),
 						),
 				);
@@ -414,9 +416,9 @@ impl Command for VkCommand {
 					.subresource_range(
 						vk::ImageSubresourceRange::default()
 							.aspect_mask(vk::ImageAspectFlags::COLOR)
-							.base_mip_level(0)
+							.base_mip_level(color.base_mip_level)
 							.level_count(1)
-							.base_array_layer(0)
+							.base_array_layer(color.base_array_layer)
 							.layer_count(1),
 					),
 			);
@@ -443,9 +445,9 @@ impl Command for VkCommand {
 					.subresource_range(
 						vk::ImageSubresourceRange::default()
 							.aspect_mask(vk::ImageAspectFlags::DEPTH)
-							.base_mip_level(0)
+							.base_mip_level(depth.base_mip_level)
 							.level_count(1)
-							.base_array_layer(0)
+							.base_array_layer(depth.base_array_layer)
 							.layer_count(1),
 					),
 			);

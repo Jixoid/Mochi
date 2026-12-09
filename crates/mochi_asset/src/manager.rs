@@ -254,6 +254,28 @@ impl AssetManager {
 		let reader = MSceneReader::load(bytes)?;
 		let data = reader.data().clone();
 		scene.set_ambient_color(data.settings.ambient_color);
+		let pp = data.settings.post_process;
+		scene.set_post_process(mochi_scene::PostProcessSettings {
+			tonemapper: match pp.tonemapper {
+				mochi_files::mscene::Tonemapper::Aces => mochi_scene::Tonemapper::Aces,
+				mochi_files::mscene::Tonemapper::Agx => mochi_scene::Tonemapper::Agx,
+				mochi_files::mscene::Tonemapper::Reinhard => mochi_scene::Tonemapper::Reinhard,
+				mochi_files::mscene::Tonemapper::Neutral => mochi_scene::Tonemapper::Neutral,
+				mochi_files::mscene::Tonemapper::None => mochi_scene::Tonemapper::None,
+			},
+			exposure: pp.exposure,
+			bloom_enabled: pp.bloom_enabled,
+			bloom_threshold: pp.bloom_threshold,
+			bloom_soft_knee: pp.bloom_soft_knee,
+			bloom_intensity: pp.bloom_intensity,
+			bloom_radius: pp.bloom_radius,
+			contrast: pp.contrast,
+			saturation: pp.saturation,
+			temperature: pp.temperature,
+			tint: pp.tint,
+			vignette_intensity: pp.vignette_intensity,
+			vignette_smoothness: pp.vignette_smoothness,
+		});
 
 		// Asset ön-tablosundaki tüm modelleri yükle ve önbelleğe al
 		let mut loaded_assets: Vec<Option<Arc<LoadedModel>>> = Vec::with_capacity(data.assets.len());

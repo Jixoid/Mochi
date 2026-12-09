@@ -24,6 +24,8 @@ pub struct VkColorAttachment {
 	pub load_op: LoadOp,
 	pub store_op: StoreOp,
 	pub clear_color: [f32; 4],
+	pub base_mip_level: u32,
+	pub base_array_layer: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -36,6 +38,8 @@ pub struct VkDepthAttachment {
 	pub store_op: StoreOp,
 	pub clear_depth: f32,
 	pub clear_stencil: u32,
+	pub base_mip_level: u32,
+	pub base_array_layer: u32,
 }
 
 
@@ -55,8 +59,9 @@ impl VkRenderTarget {
 	pub fn new_from_builder(desc: RenderTargetBuilder<'_>) -> Self {
 		let img_handle = |img: &dyn Image2| img.as_any().downcast_ref::<VkImage2>().expect("RHI: expected VkImage2").handle();
 
-		let view_handle = |view: &dyn View2| view.as_any().downcast_ref::<VkView2>().expect("RHI: expected VkView2").handle();
-
+		fn view_obj(view: &dyn View2) -> &VkView2 {
+			view.as_any().downcast_ref::<VkView2>().expect("RHI: expected VkView2")
+		}
 
 		let color = desc
 			.colors
@@ -65,17 +70,20 @@ impl VkRenderTarget {
 			.map(|color| {
 				let resolve = color
 					.resolve
-					.map(|(res_img, res_view)| (img_handle(res_img), view_handle(res_view)))
+					.map(|(res_img, res_view)| (img_handle(res_img), view_obj(res_view).handle()))
 					.unwrap_or((vk::Image::null(), vk::ImageView::null()));
+				let vk_view = view_obj(color.view);
 
 				VkColorAttachment {
 					image: img_handle(color.image),
-					view: view_handle(color.view),
+					view: vk_view.handle(),
 					resolve,
 					clear_color: color.clear_color,
 					format: color.format,
 					load_op: color.load_op,
 					store_op: color.store_op,
+					base_mip_level: vk_view.base_mip_level(),
+					base_array_layer: vk_view.base_array_layer(),
 				}
 			})
 			.collect();
@@ -83,18 +91,21 @@ impl VkRenderTarget {
 		let depth = desc.depth.map(|depth| {
 			let resolve = depth
 				.resolve
-				.map(|(res_img, res_view)| (img_handle(res_img), view_handle(res_view)))
+				.map(|(res_img, res_view)| (img_handle(res_img), view_obj(res_view).handle()))
 				.unwrap_or((vk::Image::null(), vk::ImageView::null()));
+			let vk_view = view_obj(depth.view);
 
 			VkDepthAttachment {
 				image: img_handle(depth.image),
-				view: view_handle(depth.view),
+				view: vk_view.handle(),
 				resolve,
 				format: depth.format,
 				load_op: depth.load_op,
 				store_op: depth.store_op,
 				clear_depth: depth.clear_depth,
 				clear_stencil: depth.clear_stencil,
+				base_mip_level: vk_view.base_mip_level(),
+				base_array_layer: vk_view.base_array_layer(),
 			}
 		});
 

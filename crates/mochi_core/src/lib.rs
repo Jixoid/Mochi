@@ -641,6 +641,38 @@ impl ApplicationHandler for EngineApp {
 					title_dirty = true;
 				}
 
+				for req_pp in mochi_script::api::take_requested_post_process() {
+					let pp = self.scene.post_process_mut();
+					match req_pp {
+						mochi_script::api::PostProcessRequest::Tonemapper(t) => pp.tonemapper = t,
+						mochi_script::api::PostProcessRequest::Exposure(e) => pp.exposure = e,
+						mochi_script::api::PostProcessRequest::Bloom {
+							enabled,
+							threshold,
+							intensity,
+						} => {
+							pp.bloom_enabled = enabled;
+							pp.bloom_threshold = threshold;
+							pp.bloom_intensity = intensity;
+						}
+						mochi_script::api::PostProcessRequest::ColorGrading {
+							contrast,
+							saturation,
+							temperature,
+							tint,
+						} => {
+							pp.contrast = contrast;
+							pp.saturation = saturation;
+							pp.temperature = temperature;
+							pp.tint = tint;
+						}
+						mochi_script::api::PostProcessRequest::Vignette { intensity, smoothness } => {
+							pp.vignette_intensity = intensity;
+							pp.vignette_smoothness = smoothness;
+						}
+					}
+				}
+
 				if !is_fg_present {
 					self.real_fps_counter += 1;
 				}

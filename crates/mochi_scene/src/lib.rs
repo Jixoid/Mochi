@@ -18,9 +18,79 @@ pub use mesh::*;
 pub use hecs::Entity;
 
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(i32)]
+pub enum Tonemapper {
+	#[default]
+	Aces = 0,
+	Agx = 1,
+	Reinhard = 2,
+	Neutral = 3,
+	None = 4,
+}
+
+impl Tonemapper {
+	pub fn from_i32(val: i32) -> Self {
+		match val {
+			1 => Self::Agx,
+			2 => Self::Reinhard,
+			3 => Self::Neutral,
+			4 => Self::None,
+			_ => Self::Aces,
+		}
+	}
+
+	pub fn to_i32(self) -> i32 {
+		self as i32
+	}
+
+	pub fn to_u32(self) -> u32 {
+		self as u32
+	}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PostProcessSettings {
+	pub tonemapper: Tonemapper,
+	pub exposure: f32,
+	pub bloom_enabled: bool,
+	pub bloom_threshold: f32,
+	pub bloom_soft_knee: f32,
+	pub bloom_intensity: f32,
+	pub bloom_radius: f32,
+	pub contrast: f32,
+	pub saturation: f32,
+	pub temperature: f32,
+	pub tint: f32,
+	pub vignette_intensity: f32,
+	pub vignette_smoothness: f32,
+}
+
+impl Default for PostProcessSettings {
+	fn default() -> Self {
+		Self {
+			tonemapper: Tonemapper::Aces,
+			exposure: 1.0,
+			bloom_enabled: true,
+			bloom_threshold: 1.0,
+			bloom_soft_knee: 0.5,
+			bloom_intensity: 0.04,
+			bloom_radius: 1.0,
+			contrast: 1.0,
+			saturation: 1.0,
+			temperature: 0.0,
+			tint: 0.0,
+			vignette_intensity: 0.0,
+			vignette_smoothness: 0.5,
+		}
+	}
+}
+
+
 pub struct Scene {
 	world: hecs::World,
 	ambient_color: [f32; 4],
+	post_process: PostProcessSettings,
 }
 
 impl Scene {
@@ -28,6 +98,7 @@ impl Scene {
 		Self {
 			world: hecs::World::new(),
 			ambient_color: [0.03, 0.03, 0.03, 1.0],
+			post_process: PostProcessSettings::default(),
 		}
 	}
 
@@ -37,6 +108,18 @@ impl Scene {
 
 	pub fn set_ambient_color(&mut self, color: [f32; 4]) {
 		self.ambient_color = color;
+	}
+
+	pub fn post_process(&self) -> &PostProcessSettings {
+		&self.post_process
+	}
+
+	pub fn post_process_mut(&mut self) -> &mut PostProcessSettings {
+		&mut self.post_process
+	}
+
+	pub fn set_post_process(&mut self, settings: PostProcessSettings) {
+		self.post_process = settings;
 	}
 
 	/// Evaluates all `AnimationPlayerComponent`s and updates their `SkeletonComponent` joint matrices.

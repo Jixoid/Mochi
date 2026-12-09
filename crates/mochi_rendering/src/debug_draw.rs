@@ -286,12 +286,21 @@ impl DebugDraw {
 }
 
 
+type DebugPipelines = (
+	Option<Arc<dyn PipelineGraphics>>,
+	Option<Arc<dyn PipelineGraphics>>,
+	Option<Arc<dyn PipelineGraphics>>,
+);
+
 pub struct DebugDrawRenderer {
-	_vert_layout: Arc<dyn PipelineLayout>,
-	_frag_layout: Arc<dyn PipelineLayout>,
+	vert_layout: Arc<dyn PipelineLayout>,
+	frag_layout: Arc<dyn PipelineLayout>,
 	line_pipeline: Option<Arc<dyn PipelineGraphics>>,
 	billboard_pipeline: Option<Arc<dyn PipelineGraphics>>,
 	grid_pipeline: Option<Arc<dyn PipelineGraphics>>,
+	color_format: Format,
+	depth_format: Format,
+	samples: rhi::MsaaSamples,
 	line_buffers: [Option<Box<dyn rhi::Buffer>>; 2],
 	line_capacities: [usize; 2],
 	line_counts: [u32; 2],
@@ -316,13 +325,52 @@ impl DebugDrawRenderer {
 		.build(pipemng)
 		.expect("Failed to create debug frag layout");
 
+		let (line_pipeline, billboard_pipeline, grid_pipeline) = Self::build_pipelines(
+			pipemng,
+			vert_layout.as_ref(),
+			frag_layout.as_ref(),
+			color_format,
+			depth_format,
+			samples,
+		);
+
+		Self {
+			vert_layout,
+			frag_layout,
+			line_pipeline,
+			billboard_pipeline,
+			grid_pipeline,
+			color_format,
+			depth_format,
+			samples,
+			line_buffers: [None, None],
+			line_capacities: [0, 0],
+			line_counts: [0, 0],
+			billboard_buffers: [None, None],
+			billboard_capacities: [0, 0],
+			billboard_counts: [0, 0],
+		}
+	}
+
+	fn build_pipelines(
+		pipemng: &dyn rhi::PipelineManager,
+		vert_layout: &dyn PipelineLayout,
+		frag_layout: &dyn PipelineLayout,
+		color_format: Format,
+		depth_format: Format,
+		samples: rhi::MsaaSamples,
+	) -> DebugPipelines {
+		if color_format == Format::Undefined {
+			return (None, None, None);
+		}
+
 		let line_vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, DEBUG_LINE_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create debug line vert shader");
 		let line_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_LINE_FRAG_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create debug line frag shader");
-		let mut line_builder = PipelineGraphicsBuilder::new(vert_layout.as_ref(), vec![line_vert.as_ref(), line_frag.as_ref()])
+		let mut line_builder = PipelineGraphicsBuilder::new(vert_layout, vec![line_vert.as_ref(), line_frag.as_ref()])
 			.topology(rhi::PrimitiveTopology::LineList)
 			.color_targets(&[rhi::ColorTargetState::new(color_format, rhi::BlendState::ALPHA_BLEND)])
 			.samples(samples);
@@ -343,7 +391,7 @@ impl DebugDrawRenderer {
 		let bb_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_BILLBOARD_FRAG_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create debug billboard frag shader");
-		let mut bb_builder = PipelineGraphicsBuilder::new(vert_layout.as_ref(), vec![bb_vert.as_ref(), bb_frag.as_ref()])
+		let mut bb_builder = PipelineGraphicsBuilder::new(vert_layout, vec![bb_vert.as_ref(), bb_frag.as_ref()])
 			.topology(rhi::PrimitiveTopology::TriangleList)
 			.color_targets(&[rhi::ColorTargetState::new(color_format, rhi::BlendState::ALPHA_BLEND)])
 			.samples(samples);
@@ -364,7 +412,7 @@ impl DebugDrawRenderer {
 		let grid_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_GRID_FRAG_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create debug grid frag shader");
-		let mut grid_builder = PipelineGraphicsBuilder::new(frag_layout.as_ref(), vec![grid_vert.as_ref(), grid_frag.as_ref()])
+		let mut grid_builder = PipelineGraphicsBuilder::new(frag_layout, vec![grid_vert.as_ref(), grid_frag.as_ref()])
 			.topology(rhi::PrimitiveTopology::TriangleList)
 			.color_targets(&[rhi::ColorTargetState::new(color_format, rhi::BlendState::ALPHA_BLEND)])
 			.samples(samples);
@@ -379,19 +427,36 @@ impl DebugDrawRenderer {
 			}
 		};
 
-		Self {
-			_vert_layout: vert_layout,
-			_frag_layout: frag_layout,
-			line_pipeline,
-			billboard_pipeline,
-			grid_pipeline,
-			line_buffers: [None, None],
-			line_capacities: [0, 0],
-			line_counts: [0, 0],
-			billboard_buffers: [None, None],
-			billboard_capacities: [0, 0],
-			billboard_counts: [0, 0],
+		(line_pipeline, billboard_pipeline, grid_pipeline)
+	}
+
+	pub fn ensure_format(
+		&mut self,
+		pipemng: &dyn rhi::PipelineManager,
+		color_format: Format,
+		depth_format: Format,
+		samples: rhi::MsaaSamples,
+	) {
+		if color_format == Format::Undefined {
+			return;
 		}
+		if self.color_format == color_format && self.depth_format == depth_format && self.samples == samples {
+			return;
+		}
+		self.color_format = color_format;
+		self.depth_format = depth_format;
+		self.samples = samples;
+		let (line_p, bb_p, grid_p) = Self::build_pipelines(
+			pipemng,
+			self.vert_layout.as_ref(),
+			self.frag_layout.as_ref(),
+			color_format,
+			depth_format,
+			samples,
+		);
+		self.line_pipeline = line_p;
+		self.billboard_pipeline = bb_p;
+		self.grid_pipeline = grid_p;
 	}
 
 	pub fn upload(&mut self, alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader, frame: usize, draw: &DebugDraw) {

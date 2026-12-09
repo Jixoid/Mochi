@@ -15,7 +15,7 @@ use crate::ClusterManager;
 use crate::Fsr3FrameGenPushConstants;
 use crate::FsrFrameGenManager;
 use crate::FullscreenBlitPushConstants;
-use crate::{DebugDraw, DebugDrawRenderer, HudDraw, HudRenderer};
+use crate::{DebugDraw, DebugDrawRenderer, HDR_COLOR_FORMAT, HudDraw, HudRenderer, PostProcessManager, srgb_to_linear_rgba};
 use crate::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
 use crate::RenderQueue;
 use crate::{CASCADE_COUNT, MAX_SHADOW_CASTING_SPOT_LIGHTS, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, ShadowPushConstants};
@@ -123,6 +123,7 @@ pub struct RenderingSystem {
 	taa_manager: Option<TaaManager>,
 	fsr_manager: Option<FsrManager>,
 	frame_gen_manager: Option<FsrFrameGenManager>,
+	post_process: Option<PostProcessManager>,
 	frame_gen_enabled: bool,
 	frame_gen_phase: FrameGenPhase,
 	fg_curr_idx: usize,
@@ -186,6 +187,7 @@ impl RenderingSystem {
 			taa_manager: None,
 			fsr_manager: None,
 			frame_gen_manager: None,
+			post_process: None,
 			frame_gen_enabled: false,
 			frame_gen_phase: FrameGenPhase::Generate,
 			fg_curr_idx: 0,
@@ -242,7 +244,7 @@ impl RenderingSystem {
 			PBR_VERT_SPV,
 			PBR_FRAG_SPV,
 			BlendMode::Opaque,
-			color_format,
+			HDR_COLOR_FORMAT,
 			depth_format,
 			std::mem::size_of::<ObjectPushConstants>() as u32,
 			samples,
@@ -253,7 +255,7 @@ impl RenderingSystem {
 			PBR_VERT_SPV,
 			PBR_FRAG_SPV,
 			BlendMode::Transparent,
-			color_format,
+			HDR_COLOR_FORMAT,
 			depth_format,
 			std::mem::size_of::<ObjectPushConstants>() as u32,
 			samples,
@@ -315,7 +317,10 @@ impl RenderingSystem {
 		let frame_gen_manager = FsrFrameGenManager::new(pipemng, alloc, color_format);
 		self.frame_gen_manager = Some(frame_gen_manager);
 
-		self.debug_renderer = Some(DebugDrawRenderer::new(pipemng, color_format, depth_format, samples));
+		let post_process = PostProcessManager::new(pipemng, alloc, color_format);
+		self.post_process = Some(post_process);
+
+		self.debug_renderer = Some(DebugDrawRenderer::new(pipemng, color_format, depth_format, rhi::MsaaSamples::Off));
 		self.hud_renderer = Some(HudRenderer::new(pipemng, color_format));
 
 		match ClusterManager::new(pipemng, alloc) {
@@ -377,14 +382,8 @@ impl RenderingSystem {
 			}
 
 			let msaa_samples = self.aa_mode.required_msaa();
-			let display_msaa = if self.aa_mode.is_post_process() || self.frame_gen_enabled {
-				rhi::MsaaSamples::Off
-			} else {
-				msaa_samples
-			};
-
-			if display.msaa_samples() != display_msaa {
-				display.set_msaa(display_msaa);
+			if display.msaa_samples() != rhi::MsaaSamples::Off {
+				display.set_msaa(rhi::MsaaSamples::Off);
 			}
 
 			if let Some(template) = &self.default_template {
@@ -394,16 +393,13 @@ impl RenderingSystem {
 				transparent_template.set_msaa(pipemng, msaa_samples);
 			}
 
-			if self.frame_gen_enabled || self.aa_mode.is_post_process() {
-				let width = display.width();
-				let height = display.height();
-				let (render_w, render_h) = self.aa_mode.render_extent(width, height);
-				if let Some(target) = display.render_target(0) {
-					let color_fmt = target.color_formats().first().copied().unwrap_or(Format::Undefined);
-					let depth_fmt = target.depth_format().unwrap_or(Format::Undefined);
-					for frame_idx in 0..Self::MAX_FRAMES_IN_FLIGHT as usize {
-						self.ensure_offscreen_target(render_w, render_h, color_fmt, depth_fmt, msaa_samples, frame_idx);
-					}
+			let width = display.width();
+			let height = display.height();
+			let (render_w, render_h) = self.aa_mode.render_extent(width, height);
+			if let Some(target) = display.render_target(0) {
+				let depth_fmt = target.depth_format().unwrap_or(Format::Depth32f);
+				for frame_idx in 0..Self::MAX_FRAMES_IN_FLIGHT as usize {
+					self.ensure_offscreen_target(render_w, render_h, HDR_COLOR_FORMAT, depth_fmt, msaa_samples, frame_idx);
 				}
 			}
 
@@ -436,14 +432,8 @@ impl RenderingSystem {
 		self.aa_mode = mode;
 
 		let msaa_samples = mode.required_msaa();
-		let display_msaa = if mode.is_post_process() || self.frame_gen_enabled {
-			rhi::MsaaSamples::Off
-		} else {
-			msaa_samples
-		};
-
-		if display.msaa_samples() != display_msaa {
-			display.set_msaa(display_msaa);
+		if display.msaa_samples() != rhi::MsaaSamples::Off {
+			display.set_msaa(rhi::MsaaSamples::Off);
 		}
 
 		if let Some(template) = &self.default_template {
@@ -453,16 +443,13 @@ impl RenderingSystem {
 			transparent_template.set_msaa(pipemng, msaa_samples);
 		}
 
-		if mode.is_post_process() || self.frame_gen_enabled {
-			let width = display.width();
-			let height = display.height();
-			let (render_w, render_h) = mode.render_extent(width, height);
-			if let Some(target) = display.render_target(0) {
-				let color_fmt = target.color_formats().first().copied().unwrap_or(Format::Undefined);
-				let depth_fmt = target.depth_format().unwrap_or(Format::Undefined);
-				for frame_idx in 0..Self::MAX_FRAMES_IN_FLIGHT as usize {
-					self.ensure_offscreen_target(render_w, render_h, color_fmt, depth_fmt, msaa_samples, frame_idx);
-				}
+		let width = display.width();
+		let height = display.height();
+		let (render_w, render_h) = mode.render_extent(width, height);
+		if let Some(target) = display.render_target(0) {
+			let depth_fmt = target.depth_format().unwrap_or(Format::Depth32f);
+			for frame_idx in 0..Self::MAX_FRAMES_IN_FLIGHT as usize {
+				self.ensure_offscreen_target(render_w, render_h, HDR_COLOR_FORMAT, depth_fmt, msaa_samples, frame_idx);
 			}
 		}
 
@@ -603,14 +590,8 @@ impl RenderingSystem {
 		let gpu = Arc::clone(&self.gpu);
 		let pipemng = gpu.pipeline_manager.as_ref();
 
-		let display_msaa = if self.frame_gen_enabled || self.aa_mode.is_post_process() {
-			rhi::MsaaSamples::Off
-		} else {
-			samples
-		};
-
-		if display.msaa_samples() != display_msaa {
-			display.set_msaa(display_msaa);
+		if display.msaa_samples() != rhi::MsaaSamples::Off {
+			display.set_msaa(rhi::MsaaSamples::Off);
 		}
 
 		if let Some(template) = &self.default_template {
@@ -620,16 +601,13 @@ impl RenderingSystem {
 			transparent_template.set_msaa(pipemng, samples);
 		}
 
-		if self.frame_gen_enabled || self.aa_mode.is_post_process() {
-			let width = display.width();
-			let height = display.height();
-			let (render_w, render_h) = self.aa_mode.render_extent(width, height);
-			if let Some(target) = display.render_target(0) {
-				let color_fmt = target.color_formats().first().copied().unwrap_or(Format::Undefined);
-				let depth_fmt = target.depth_format().unwrap_or(Format::Undefined);
-				for frame_idx in 0..Self::MAX_FRAMES_IN_FLIGHT as usize {
-					self.ensure_offscreen_target(render_w, render_h, color_fmt, depth_fmt, samples, frame_idx);
-				}
+		let width = display.width();
+		let height = display.height();
+		let (render_w, render_h) = self.aa_mode.render_extent(width, height);
+		if let Some(target) = display.render_target(0) {
+			let depth_fmt = target.depth_format().unwrap_or(Format::Depth32f);
+			for frame_idx in 0..Self::MAX_FRAMES_IN_FLIGHT as usize {
+				self.ensure_offscreen_target(render_w, render_h, HDR_COLOR_FORMAT, depth_fmt, samples, frame_idx);
 			}
 		}
 

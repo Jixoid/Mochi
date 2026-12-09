@@ -3,6 +3,21 @@
     settings: (
         gravity: (0.0, -9.81, 0.0),
         ambient_color: (0.03, 0.03, 0.03, 1.0),
+        post_process: (
+            tonemapper: Aces,
+            exposure: 1.0,
+            bloom_enabled: true,
+            bloom_threshold: 1.0,
+            bloom_soft_knee: 0.5,
+            bloom_intensity: 0.04,
+            bloom_radius: 1.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            temperature: 0.0,
+            tint: 0.0,
+            vignette_intensity: 0.0,
+            vignette_smoothness: 0.5,
+        ),
     ),
     entities: [
         (
@@ -356,7 +371,7 @@
             name: "CesiumMan",
             transform: (
                 translation: (5.5, 0.5, 0.0),
-                rotation: (-0.5, -0.5, -0.5, 0.5),
+                rotation: (0.0, 0.0, 0.0, 1.0),
                 scale: (1.0, 1.0, 1.0),
             ),
             components: [

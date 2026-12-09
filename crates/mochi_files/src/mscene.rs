@@ -32,10 +32,58 @@ impl Default for Transform {
 	}
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tonemapper {
+	#[default]
+	Aces,
+	Agx,
+	Reinhard,
+	Neutral,
+	None,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct PostProcessSettings {
+	pub tonemapper: Tonemapper,
+	pub exposure: f32,
+	pub bloom_enabled: bool,
+	pub bloom_threshold: f32,
+	pub bloom_soft_knee: f32,
+	pub bloom_intensity: f32,
+	pub bloom_radius: f32,
+	pub contrast: f32,
+	pub saturation: f32,
+	pub temperature: f32,
+	pub tint: f32,
+	pub vignette_intensity: f32,
+	pub vignette_smoothness: f32,
+}
+
+impl Default for PostProcessSettings {
+	fn default() -> Self {
+		Self {
+			tonemapper: Tonemapper::Aces,
+			exposure: 1.0,
+			bloom_enabled: true,
+			bloom_threshold: 1.0,
+			bloom_soft_knee: 0.5,
+			bloom_intensity: 0.04,
+			bloom_radius: 1.0,
+			contrast: 1.0,
+			saturation: 1.0,
+			temperature: 0.0,
+			tint: 0.0,
+			vignette_intensity: 0.0,
+			vignette_smoothness: 0.5,
+		}
+	}
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct SceneSettings {
 	pub gravity: [f32; 3],
 	pub ambient_color: [f32; 4],
+	pub post_process: PostProcessSettings,
 }
 
 impl Default for SceneSettings {
@@ -43,6 +91,7 @@ impl Default for SceneSettings {
 		Self {
 			gravity: [0.0, -9.81, 0.0],
 			ambient_color: [0.03, 0.03, 0.03, 1.0],
+			post_process: PostProcessSettings::default(),
 		}
 	}
 }

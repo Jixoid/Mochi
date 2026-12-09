@@ -160,19 +160,6 @@ vec3 fresnel_schlick(float cos_theta, vec3 F0) {
 	return F0 + (1.0 - F0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
 }
 
-vec3 tonemap_aces(vec3 x) {
-	const float a = 2.51;
-	const float b = 0.03;
-	const float c = 2.43;
-	const float d = 0.59;
-	const float e = 0.14;
-	return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
-}
-
-vec3 linear_to_srgb(vec3 color) {
-	return pow(color, vec3(1.0 / 2.2));
-}
-
 float sample_shadow_bilinear(uint tex_id, vec2 uv, float current_depth, float bias, vec2 tex_size) {
 	vec2 texel_pos = uv * tex_size - 0.5;
 	vec2 base_coord = floor(texel_pos);
@@ -519,11 +506,7 @@ void main() {
 
 	float is_trans = step(albedo.a, 0.999);
 	vec3 ambient = scene.ambient_color.rgb * albedo.rgb * occlusion * mix(1.0, albedo.a, is_trans);
-	vec3 color = ambient + Lo + emissive;
-
-	// Tonemapping and gamma correction for sRGB display
-	color = tonemap_aces(color);
-	color = linear_to_srgb(color);
+	vec3 color = max(ambient + Lo + emissive, vec3(0.0));
 
 	float NdotV = max(dot(N, V), 0.0);
 	float fresnel_factor = pow(1.0 - NdotV, 5.0);

@@ -140,6 +140,21 @@ pub fun mochi_set_frame_generation(enabled: bool);
 pub fun mochi_is_frame_generation_enabled() -> bool;
 
 ![C, import]
+pub fun mochi_set_tonemapper(mode: i32);
+
+![C, import]
+pub fun mochi_set_exposure(exposure: f32);
+
+![C, import]
+pub fun mochi_set_bloom(enabled: bool, threshold: f32, intensity: f32);
+
+![C, import]
+pub fun mochi_set_color_grading(contrast: f32, saturation: f32, temperature: f32, tint: f32);
+
+![C, import]
+pub fun mochi_set_vignette(intensity: f32, smoothness: f32);
+
+![C, import]
 pub fun mochi_has_spot_light(entity: u64) -> bool;
 
 ![C, import]

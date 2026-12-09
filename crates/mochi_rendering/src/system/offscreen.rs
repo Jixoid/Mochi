@@ -133,13 +133,23 @@ impl RenderingSystem {
 
 		let scene_addr = self.frame_buffers[frame].address();
 		let material_addr = self.material_storage.buffer_address();
+		let pp_settings = *scene.post_process();
+		let color_fmt = target.color_formats().first().copied().unwrap_or(Format::V4Norm8U);
+		let depth_fmt = target.depth_format().unwrap_or(Format::Depth32f);
+		let pipemng = gpu.pipeline_manager.as_ref();
 
+		self.ensure_offscreen_target(width, height, HDR_COLOR_FORMAT, depth_fmt, rhi::MsaaSamples::Off, frame);
+		if let Some(pp) = &mut self.post_process {
+			pp.update_output_format(pipemng, color_fmt);
+		}
+
+		let has_debug = self.debug_draw.draw_grid || !self.debug_draw.is_empty();
 		if let Some(dr) = &mut self.debug_renderer {
+			dr.ensure_format(pipemng, color_fmt, depth_fmt, rhi::MsaaSamples::Off);
 			dr.upload(alloc, uploader, frame, &self.debug_draw);
 		}
 		if let Some(hr) = &mut self.hud_renderer {
-			let color_fmt = target.color_formats().first().copied().unwrap_or(Format::Undefined);
-			hr.ensure_format(gpu.pipeline_manager.as_ref(), color_fmt);
+			hr.ensure_format(pipemng, color_fmt);
 			hr.upload(alloc, uploader, frame, &self.hud_draw);
 		}
 
@@ -227,14 +237,110 @@ impl RenderingSystem {
 			cm.cull_lights(cmd.as_mut(), scene_addr, frame);
 		}
 
-		// Main ForwardLit render pass into the offscreen target
-		let target_clear = target.clear_color([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
-		cmd.record_graphics(target_clear.as_ref(), |pass| {
-			Self::record_scene_packets(pass, width, height, &self.render_queue, scene_addr, material_addr);
-			if let Some(dr) = &self.debug_renderer {
-				dr.record(pass, width, height, scene_addr, frame, self.debug_draw.draw_grid);
+		// Main ForwardLit render pass into the HDR offscreen target (RGBA16F), then Bloom + Tonemap -> target
+		let linear_clear = srgb_to_linear_rgba([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
+		if let Some(offscreen) = &self.offscreen_targets[frame] {
+			let scene_target = RenderTargetBuilder::new(width, height)
+				.colors(&[ColorAttachmentBuilder::new(
+					offscreen.color_image.as_ref(),
+					offscreen.color_view.as_ref(),
+					offscreen.color_format,
+				)
+				.load_op(LoadOp::Clear)
+				.store_op(StoreOp::Store)
+				.clear_color(linear_clear)
+				.build()])
+				.depth(
+					DepthAttachmentBuilder::new(
+						offscreen.depth_image.as_ref(),
+						offscreen.depth_view.as_ref(),
+						offscreen.depth_format,
+					)
+					.load_op(LoadOp::Clear)
+					.store_op(StoreOp::Store)
+					.build(),
+				)
+				.build(device);
+
+			cmd.record_graphics(scene_target.as_ref(), |pass| {
+				Self::record_scene_packets(pass, width, height, &self.render_queue, scene_addr, material_addr);
+			});
+
+			if let Some(pp) = &mut self.post_process {
+				let bloom_tex_id = pp.record_bloom(
+					cmd.as_mut(),
+					device,
+					alloc,
+					offscreen.descriptor_id,
+					width,
+					height,
+					&pp_settings,
+				);
+
+				if has_debug {
+					pp.ensure_ldr_target(device, alloc, width, height);
+					if let Some(ldr) = &pp.ldr_target {
+						let ldr_rt = RenderTargetBuilder::new(width, height)
+							.colors(&[ColorAttachmentBuilder::new(
+								ldr.image.as_ref(),
+								ldr.view.as_ref(),
+								ldr.format,
+							)
+							.load_op(LoadOp::Clear)
+							.store_op(StoreOp::Store)
+							.build()])
+							.build(device);
+						pp.record_tonemap(
+							cmd.as_mut(),
+							ldr_rt.as_ref(),
+							width,
+							height,
+							offscreen.descriptor_id,
+							bloom_tex_id,
+							&pp_settings,
+						);
+
+						if let Some(dr) = &self.debug_renderer {
+							let debug_rt = RenderTargetBuilder::new(width, height)
+								.colors(&[ColorAttachmentBuilder::new(
+									ldr.image.as_ref(),
+									ldr.view.as_ref(),
+									ldr.format,
+								)
+								.load_op(LoadOp::Load)
+								.store_op(StoreOp::Store)
+								.build()])
+								.depth(
+									DepthAttachmentBuilder::new(
+										offscreen.depth_image.as_ref(),
+										offscreen.depth_view.as_ref(),
+										offscreen.depth_format,
+									)
+									.load_op(LoadOp::Load)
+									.store_op(StoreOp::Store)
+									.build(),
+								)
+								.build(device);
+							cmd.record_graphics(debug_rt.as_ref(), |pass| {
+								dr.record(pass, width, height, scene_addr, frame, self.debug_draw.draw_grid);
+							});
+						}
+
+						pp.record_blit(cmd.as_mut(), target, width, height, ldr.descriptor_id);
+					}
+				} else {
+					pp.record_tonemap(
+						cmd.as_mut(),
+						target,
+						width,
+						height,
+						offscreen.descriptor_id,
+						bloom_tex_id,
+						&pp_settings,
+					);
+				}
 			}
-		});
+		}
 
 		if !self.hud_draw.is_empty()
 			&& let Some(hr) = &self.hud_renderer

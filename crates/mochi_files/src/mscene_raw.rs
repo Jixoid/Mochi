@@ -14,7 +14,7 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::mscene::{BodyType, ColliderShape, Component, EntityRecord, JointKind, MSceneWriter, SceneSettings, Transform};
+use crate::mscene::{BodyType, ColliderShape, Component, EntityRecord, JointKind, MSceneWriter, PostProcessSettings, SceneSettings, Tonemapper, Transform};
 
 
 fn default_true() -> bool {
@@ -108,12 +108,93 @@ impl From<&RawTransform> for Transform {
 	}
 }
 
+fn default_half() -> f32 {
+	0.5
+}
+
+fn default_bloom_intensity() -> f32 {
+	0.04
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
+pub struct RawPostProcessSettings {
+	#[serde(default)]
+	pub tonemapper: Tonemapper,
+	#[serde(default = "default_one")]
+	pub exposure: f32,
+	#[serde(default = "default_true")]
+	pub bloom_enabled: bool,
+	#[serde(default = "default_one")]
+	pub bloom_threshold: f32,
+	#[serde(default = "default_half")]
+	pub bloom_soft_knee: f32,
+	#[serde(default = "default_bloom_intensity")]
+	pub bloom_intensity: f32,
+	#[serde(default = "default_one")]
+	pub bloom_radius: f32,
+	#[serde(default = "default_one")]
+	pub contrast: f32,
+	#[serde(default = "default_one")]
+	pub saturation: f32,
+	#[serde(default)]
+	pub temperature: f32,
+	#[serde(default)]
+	pub tint: f32,
+	#[serde(default)]
+	pub vignette_intensity: f32,
+	#[serde(default = "default_half")]
+	pub vignette_smoothness: f32,
+}
+
+impl Default for RawPostProcessSettings {
+	fn default() -> Self {
+		let d = PostProcessSettings::default();
+		Self {
+			tonemapper: d.tonemapper,
+			exposure: d.exposure,
+			bloom_enabled: d.bloom_enabled,
+			bloom_threshold: d.bloom_threshold,
+			bloom_soft_knee: d.bloom_soft_knee,
+			bloom_intensity: d.bloom_intensity,
+			bloom_radius: d.bloom_radius,
+			contrast: d.contrast,
+			saturation: d.saturation,
+			temperature: d.temperature,
+			tint: d.tint,
+			vignette_intensity: d.vignette_intensity,
+			vignette_smoothness: d.vignette_smoothness,
+		}
+	}
+}
+
+impl From<&RawPostProcessSettings> for PostProcessSettings {
+	fn from(p: &RawPostProcessSettings) -> Self {
+		Self {
+			tonemapper: p.tonemapper,
+			exposure: p.exposure,
+			bloom_enabled: p.bloom_enabled,
+			bloom_threshold: p.bloom_threshold,
+			bloom_soft_knee: p.bloom_soft_knee,
+			bloom_intensity: p.bloom_intensity,
+			bloom_radius: p.bloom_radius,
+			contrast: p.contrast,
+			saturation: p.saturation,
+			temperature: p.temperature,
+			tint: p.tint,
+			vignette_intensity: p.vignette_intensity,
+			vignette_smoothness: p.vignette_smoothness,
+		}
+	}
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct RawSceneSettings {
 	#[serde(default = "default_gravity")]
 	pub gravity: [f32; 3],
 	#[serde(default = "default_ambient")]
 	pub ambient_color: [f32; 4],
+	#[serde(default)]
+	pub post_process: RawPostProcessSettings,
 }
 
 impl Default for RawSceneSettings {
@@ -121,6 +202,7 @@ impl Default for RawSceneSettings {
 		Self {
 			gravity: default_gravity(),
 			ambient_color: default_ambient(),
+			post_process: RawPostProcessSettings::default(),
 		}
 	}
 }
@@ -130,6 +212,7 @@ impl From<&RawSceneSettings> for SceneSettings {
 		Self {
 			gravity: s.gravity,
 			ambient_color: s.ambient_color,
+			post_process: PostProcessSettings::from(&s.post_process),
 		}
 	}
 }

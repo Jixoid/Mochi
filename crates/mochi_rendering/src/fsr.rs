@@ -106,7 +106,7 @@ impl FsrManager {
 		.build(pipemng)
 		.expect("Failed to create FSR upscale layout");
 		let upscale_pipeline = PipelineGraphicsBuilder::new(upscale_layout.as_ref(), vec![upscale_vert.as_ref(), upscale_frag.as_ref()])
-			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
+			.color_targets(&[rhi::ColorTargetState::new(crate::HDR_COLOR_FORMAT, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to create FSR upscale pipeline");
 
@@ -155,7 +155,7 @@ impl FsrManager {
 			alloc,
 			width,
 			height,
-			self.swapchain_color_format,
+			crate::HDR_COLOR_FORMAT,
 			self.linear_sampler.as_ref(),
 		);
 
@@ -198,24 +198,11 @@ impl FsrManager {
 	}
 
 	pub fn update_swapchain_format(&mut self, pipemng: &dyn rhi::PipelineManager, swapchain_color_format: Format) {
-		if self.swapchain_color_format == swapchain_color_format {
+		if swapchain_color_format == Format::Undefined || self.swapchain_color_format == swapchain_color_format {
 			return;
 		}
 
 		self.swapchain_color_format = swapchain_color_format;
-		self.targets = None;
-		self.has_history = false;
-
-		let upscale_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
-			.build(pipemng)
-			.expect("Failed to create FSR upscale vert shader");
-		let upscale_frag = ShaderBuilder::new(ShaderStage::Pixel, FSR3_UPSCALE_FRAG_SPV, "main")
-			.build(pipemng)
-			.expect("Failed to create FSR upscale frag shader");
-		self.upscale_pipeline = PipelineGraphicsBuilder::new(self.upscale_layout.as_ref(), vec![upscale_vert.as_ref(), upscale_frag.as_ref()])
-			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
-			.build(pipemng)
-			.expect("Failed to recreate FSR upscale pipeline");
 
 		let rcas_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)

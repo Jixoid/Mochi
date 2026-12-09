@@ -524,6 +524,8 @@ impl VkSwapchain {
 						StoreOp::Store
 					},
 					clear_color: [0.0; 4],
+					base_mip_level: 0,
+					base_array_layer: 0,
 				}],
 				depth: if depth_image != vk::Image::null() {
 					Some(VkDepthAttachment {
@@ -535,6 +537,8 @@ impl VkSwapchain {
 						store_op: StoreOp::DontCare,
 						clear_depth: 1.0,
 						clear_stencil: 0,
+						base_mip_level: 0,
+						base_array_layer: 0,
 					})
 				} else {
 					None

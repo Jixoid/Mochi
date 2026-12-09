@@ -301,7 +301,12 @@ impl Allocator for VkAllocator {
 				.map_err(|e| RhiError::ResourceCreation(format!("Failed to create image view: {e}")))?
 		};
 
-		Ok(Box::new(VkView2::new(&self.device, view)))
+		Ok(Box::new(VkView2::with_range(
+			&self.device,
+			view,
+			range.base_mip_level,
+			range.base_array_layer,
+		)))
 	}
 
 	fn get_statistics(&self) -> Option<AllocatorStatisticsHelper> {

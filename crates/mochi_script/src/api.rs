@@ -499,6 +499,80 @@ pub extern "C" fn mochi_is_frame_generation_enabled() -> bool {
 	CURRENT_FRAME_GEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum PostProcessRequest {
+	Tonemapper(mochi_scene::Tonemapper),
+	Exposure(f32),
+	Bloom {
+		enabled: bool,
+		threshold: f32,
+		intensity: f32,
+	},
+	ColorGrading {
+		contrast: f32,
+		saturation: f32,
+		temperature: f32,
+		tint: f32,
+	},
+	Vignette {
+		intensity: f32,
+		smoothness: f32,
+	},
+}
+
+static REQUESTED_POST_PROCESS: std::sync::Mutex<Vec<PostProcessRequest>> = std::sync::Mutex::new(Vec::new());
+
+pub fn take_requested_post_process() -> Vec<PostProcessRequest> {
+	let mut guard = REQUESTED_POST_PROCESS.lock().unwrap();
+	std::mem::take(&mut *guard)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_tonemapper(mode: i32) {
+	REQUESTED_POST_PROCESS
+		.lock()
+		.unwrap()
+		.push(PostProcessRequest::Tonemapper(mochi_scene::Tonemapper::from_i32(mode)));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_exposure(exposure: f32) {
+	REQUESTED_POST_PROCESS
+		.lock()
+		.unwrap()
+		.push(PostProcessRequest::Exposure(exposure.max(0.0)));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_bloom(enabled: bool, threshold: f32, intensity: f32) {
+	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::Bloom {
+		enabled,
+		threshold: threshold.max(0.0),
+		intensity: intensity.max(0.0),
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_color_grading(contrast: f32, saturation: f32, temperature: f32, tint: f32) {
+	REQUESTED_POST_PROCESS
+		.lock()
+		.unwrap()
+		.push(PostProcessRequest::ColorGrading {
+			contrast: contrast.max(0.0),
+			saturation: saturation.max(0.0),
+			temperature,
+			tint,
+		});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_vignette(intensity: f32, smoothness: f32) {
+	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::Vignette {
+		intensity: intensity.clamp(0.0, 1.0),
+		smoothness: smoothness.clamp(0.01, 1.0),
+	});
+}
+
 static REQUESTED_CURSOR_CAPTURE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 static CURRENT_CURSOR_CAPTURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

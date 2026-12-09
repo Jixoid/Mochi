@@ -98,7 +98,7 @@ impl TaaManager {
 		.build(pipemng)
 		.expect("Failed to create TAA resolve layout");
 		let resolve_pipeline = PipelineGraphicsBuilder::new(resolve_layout.as_ref(), vec![resolve_vert.as_ref(), resolve_frag.as_ref()])
-			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
+			.color_targets(&[rhi::ColorTargetState::new(crate::HDR_COLOR_FORMAT, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to create TAA resolve pipeline");
 
@@ -152,7 +152,7 @@ impl TaaManager {
 			alloc,
 			width,
 			height,
-			self.swapchain_color_format,
+			crate::HDR_COLOR_FORMAT,
 			self.linear_sampler.as_ref(),
 		);
 
@@ -177,19 +177,6 @@ impl TaaManager {
 		}
 
 		self.swapchain_color_format = swapchain_color_format;
-		self.targets = None;
-		self.has_history = false;
-
-		let resolve_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
-			.build(pipemng)
-			.expect("Failed to create TAA resolve vert shader");
-		let resolve_frag = ShaderBuilder::new(ShaderStage::Pixel, TAA_FRAG_SPV, "main")
-			.build(pipemng)
-			.expect("Failed to create TAA resolve frag shader");
-		self.resolve_pipeline = PipelineGraphicsBuilder::new(self.resolve_layout.as_ref(), vec![resolve_vert.as_ref(), resolve_frag.as_ref()])
-			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
-			.build(pipemng)
-			.expect("Failed to recreate TAA resolve pipeline");
 
 		let sharpen_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)

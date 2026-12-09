@@ -336,6 +336,30 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 					}
 					needs_render = true;
 				}
+				RenderCommand::UpdatePostProcess(pp) => {
+					ctx.scene.set_post_process(mochi::scene::PostProcessSettings {
+						tonemapper: match pp.tonemapper {
+							mochi_files::mscene::Tonemapper::Aces => mochi::scene::Tonemapper::Aces,
+							mochi_files::mscene::Tonemapper::Agx => mochi::scene::Tonemapper::Agx,
+							mochi_files::mscene::Tonemapper::Reinhard => mochi::scene::Tonemapper::Reinhard,
+							mochi_files::mscene::Tonemapper::Neutral => mochi::scene::Tonemapper::Neutral,
+							mochi_files::mscene::Tonemapper::None => mochi::scene::Tonemapper::None,
+						},
+						exposure: pp.exposure,
+						bloom_enabled: pp.bloom_enabled,
+						bloom_threshold: pp.bloom_threshold,
+						bloom_soft_knee: pp.bloom_soft_knee,
+						bloom_intensity: pp.bloom_intensity,
+						bloom_radius: pp.bloom_radius,
+						contrast: pp.contrast,
+						saturation: pp.saturation,
+						temperature: pp.temperature,
+						tint: pp.tint,
+						vignette_intensity: pp.vignette_intensity,
+						vignette_smoothness: pp.vignette_smoothness,
+					});
+					needs_render = true;
+				}
 				RenderCommand::SetPlayPaused(paused) => {
 					is_paused = paused;
 					needs_render = true;

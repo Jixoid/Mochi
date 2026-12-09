@@ -17,6 +17,17 @@ layout(push_constant) uniform TaaPushConstants {
 	float _pad;
 } pc;
 
+// Reversible HDR tonemap (Karis) to prevent firefly artifacts during temporal clamping/blending
+vec3 hdr_tonemap(vec3 rgb) {
+	float peak = max(max(rgb.r, rgb.g), rgb.b);
+	return rgb / (1.0 + peak);
+}
+
+vec3 hdr_inv_tonemap(vec3 rgb) {
+	float peak = min(max(max(rgb.r, rgb.g), rgb.b), 0.999);
+	return rgb / max(1.0 - peak, 1e-4);
+}
+
 // Convert RGB to YCoCg space
 vec3 rgb_to_ycocg(vec3 rgb) {
 	float y  =  0.25 * rgb.r + 0.50 * rgb.g + 0.25 * rgb.b;
@@ -111,8 +122,8 @@ void main() {
 	vec2 texel = pc.rt_metrics.xy;
 
 	// Sample current center pixel
-	vec3 current_rgb = texture(u_textures[nonuniformEXT(pc.color_tex_id)], in_uv).rgb;
-	vec3 current_ycocg = rgb_to_ycocg(current_rgb);
+	vec3 current_rgb = max(texture(u_textures[nonuniformEXT(pc.color_tex_id)], in_uv).rgb, vec3(0.0));
+	vec3 current_ycocg = rgb_to_ycocg(hdr_tonemap(current_rgb));
 
 	// If no previous history exists, output current color directly
 	if (pc.has_history == 0) {
@@ -130,7 +141,8 @@ void main() {
 		for (int x = -1; x <= 1; ++x) {
 			if (x == 0 && y == 0) continue;
 			vec2 sample_uv = in_uv + vec2(float(x), float(y)) * texel;
-			vec3 c = rgb_to_ycocg(texture(u_textures[nonuniformEXT(pc.color_tex_id)], sample_uv).rgb);
+			vec3 c_raw = max(texture(u_textures[nonuniformEXT(pc.color_tex_id)], sample_uv).rgb, vec3(0.0));
+			vec3 c = rgb_to_ycocg(hdr_tonemap(c_raw));
 			m1 += c;
 			m2 += c * c;
 			neighbor_min = min(neighbor_min, c);
@@ -156,7 +168,7 @@ void main() {
 
 	// Sample history with 9-tap Catmull-Rom filter
 	vec4 history_sample = sample_history_catmull_rom(pc.history_tex_id, prev_uv, texel);
-	vec3 history_ycocg = rgb_to_ycocg(history_sample.rgb);
+	vec3 history_ycocg = rgb_to_ycocg(hdr_tonemap(history_sample.rgb));
 
 	// AABB clipping against the 3x3 neighborhood (eliminates ghosting while preserving subpixel edge history)
 	vec3 clipped_history_ycocg = clip_aabb(box_min, box_max, history_ycocg);
@@ -170,7 +182,7 @@ void main() {
 
 	vec3 blended_ycocg = mix(clipped_history_ycocg, current_ycocg, alpha);
 
-	// Convert back to RGB and output
-	vec3 resolved_rgb = ycocg_to_rgb(blended_ycocg);
+	// Convert back to linear HDR RGB and output
+	vec3 resolved_rgb = hdr_inv_tonemap(ycocg_to_rgb(blended_ycocg));
 	out_color = vec4(resolved_rgb, 1.0);
 }

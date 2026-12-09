@@ -105,6 +105,7 @@ pub enum RenderCommand {
 	SetSelection {
 		index: Option<usize>,
 	},
+	UpdatePostProcess(mochi_files::mscene::PostProcessSettings),
 	SetOverlays(ViewportOverlayOptions),
 	SetPlaying(bool),
 	SetPlayPaused(bool),
@@ -243,6 +244,10 @@ impl ViewportController {
 
 	pub fn set_overlays(&self, overlays: ViewportOverlayOptions) {
 		let _ = self.cmd_tx.send(RenderCommand::SetOverlays(overlays));
+	}
+
+	pub fn update_post_process(&self, settings: mochi_files::mscene::PostProcessSettings) {
+		let _ = self.cmd_tx.send(RenderCommand::UpdatePostProcess(settings));
 	}
 
 	pub fn set_playing(&self, playing: bool) {
