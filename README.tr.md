@@ -12,7 +12,7 @@ Diğer diller: [en](README.md)
 
 ## Neler Sunuyor?
 
-- **3D Görüntüleme ve Animasyon:** Yönsel, nokta ve spot ışıklar, gölgeler, yapılandırılabilir kenar yumuşatma (MSAA / SMAA / FSR), iskelet animasyonu ve 2D HUD katmanıyla Vulkan tabanlı fiziksel render (PBR).
+- **3D Görüntüleme ve Animasyon:** Yönsel/nokta/spot ışıklar, gölgeler, Procedural/HDRI Gökyüzü, Split-Sum IBL, Forward+ SSAO, Bloom, ACES/AgX/Reinhard/Neutral tonemapping, color grading, yapılandırılabilir kenar yumuşatma (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen), iskelet animasyonu ve 2D HUD katmanıyla Vulkan tabanlı lineer HDR fiziksel render (PBR).
 - **Sahne ve Varlıklar:** Varlık-bileşen (ECS) tabanlı sahne yapısı, glTF/GLB model içe aktarma, okunabilir `.ron` proje/sahne dosyaları ile BC7/ASTC doku sıkıştırmalı derlenmiş ikili varlık/paket hattı (`.masset`, `.mscene`, `.mpak`, VFS).
 - **Mochi Studio:** Canlı 3D viewport, transform gizmo'ları, bileşen denetçisi, varlık tarayıcı ve konsol içeren, Nimbus ile geliştirilmiş görsel editör ve proje yöneticisi.
 - **Modüler Fizik, Ses ve Script:**

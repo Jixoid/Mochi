@@ -12,7 +12,7 @@ Other languages: [tr](README.tr.md)
 
 ## What's Inside
 
-- **3D Rendering & Animation:** Physically-based rendering on Vulkan with directional, point, and spot lights, shadows, configurable anti-aliasing (MSAA / SMAA / FSR), skeletal animation, and a 2D HUD overlay pass.
+- **3D Rendering & Animation:** Linear HDR physically-based rendering on Vulkan with directional/point/spot lights, cascaded & spot shadows, Procedural/HDRI Skybox, Split-Sum IBL, Forward+ SSAO, Bloom, ACES/AgX/Reinhard/Neutral tonemapping, color grading, configurable anti-aliasing (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen), skeletal animation, and a 2D HUD overlay pass.
 - **Scenes & Assets:** Entity-component (ECS) scenes, glTF/GLB model importing, readable `.ron` project/scene files, and a compiled binary pipeline (`.masset`, `.mscene`, `.mpak`) with BC7/ASTC texture compression and VFS support.
 - **Mochi Studio:** A visual editor and project hub built with Nimbus featuring a live 3D viewport, transform gizmos, component inspector, asset browser, and console.
 - **Modular Physics, Audio & Scripting:**

@@ -20,6 +20,8 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 	let mut target: [f32; 3] = [0.0, 0.0, 0.0];
 	let mut selected_index: Option<usize> = None;
 	let mut overlays = ViewportOverlayOptions::default();
+	let mut last_project_root: Option<PathBuf> = None;
+	let mut last_hdri_loaded: Option<(String, u32)> = None;
 	let mut active = false;
 	let mut is_playing = false;
 	let mut is_paused = false;
@@ -184,12 +186,19 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 			let root = project_root.or_else(|| scene_dir.clone()).unwrap_or_else(|| PathBuf::from("."));
 			let base = scene_dir.unwrap_or_else(|| root.clone());
 			let target_dir = root.join("target");
+			last_project_root = Some(root.clone());
+			last_hdri_loaded = None;
 
 			match asset.compile(&root, &base) {
 				Ok(mscene_bytes) => {
 					// Eksik binary .masset dosyaları varsa anlık olarak target/ içine derle
 					if let Ok(reader) = MSceneReader::load(&mscene_bytes) {
-						for asset_rel in &reader.data().assets {
+						let mut assets_to_cook: Vec<String> = reader.data().assets.clone();
+						let hdri_rel = &reader.data().settings.sky.hdri_path;
+						if !hdri_rel.is_empty() {
+							assets_to_cook.push(hdri_rel.clone());
+						}
+						for asset_rel in &assets_to_cook {
 							let cooked = target_dir.join(asset_rel);
 							if !cooked.exists() {
 								let raw_ron = root.join(format!("{asset_rel}.ron"));
@@ -365,6 +374,45 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 					needs_render = true;
 				}
 				RenderCommand::UpdateSky(sky) => {
+					if sky.mode == mochi_files::mscene::SkyMode::Hdri && !sky.hdri_path.is_empty() {
+						if let Some((cached_path, tex_id)) = &last_hdri_loaded
+							&& cached_path == &sky.hdri_path
+						{
+							ctx.rendering.set_hdri_equirect_tex(Some(*tex_id));
+						} else if let Some(root) = &last_project_root {
+							let target_dir = root.join("target");
+							let cooked = target_dir.join(&sky.hdri_path);
+							if !cooked.exists() {
+								let raw_ron = root.join(format!("{}.ron", sky.hdri_path));
+								if raw_ron.exists()
+									&& let Ok(bytes) = RawAsset::compile_file(root, &raw_ron)
+								{
+									if let Some(p) = cooked.parent() {
+										let _ = std::fs::create_dir_all(p);
+									}
+									let _ = std::fs::write(&cooked, bytes);
+								}
+							}
+							let mut assets = AssetManager::from_dir(&target_dir);
+							match assets.load_hdri_texture(
+								&sky.hdri_path,
+								ctx.device.as_ref(),
+								ctx.alloc.as_ref(),
+								ctx.uploader.as_ref(),
+								&mut ctx.rendering,
+							) {
+								Ok(tex_id) => {
+									last_hdri_loaded = Some((sky.hdri_path.clone(), tex_id));
+									ctx.rendering.set_hdri_equirect_tex(Some(tex_id));
+								}
+								Err(_) => {
+									ctx.rendering.set_hdri_equirect_tex(None);
+								}
+							}
+						}
+					} else {
+						ctx.rendering.set_hdri_equirect_tex(None);
+					}
 					ctx.scene.set_sky(mochi::scene::SkySettings {
 						mode: match sky.mode {
 							mochi_files::mscene::SkyMode::SolidColor => mochi::scene::SkyMode::SolidColor,

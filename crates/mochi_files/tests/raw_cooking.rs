@@ -251,3 +251,53 @@ fn workspace_test_scenes_and_assets_cook_and_roundtrip_cleanly() {
 		assert!(!reader.meta().materials.is_empty(), "{asset_rel} cooked with 0 materials");
 	}
 }
+
+#[test]
+fn legacy_scene_ron_without_post_process_or_sky_uses_defaults() {
+	let tmp = TempDir::new("legacy_scene");
+	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
+
+	let legacy_ron = r#"RawScene(
+		name: "Legacy",
+		settings: (
+			gravity: (0.0, -9.81, 0.0),
+			ambient_color: (0.05, 0.05, 0.05, 1.0),
+		),
+		entities: [],
+	)"#;
+
+	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), legacy_ron).unwrap();
+	let reader = MSceneReader::load(&bytes).unwrap();
+	let settings = &reader.data().settings;
+
+	assert_eq!(settings.post_process, mochi_files::mscene::PostProcessSettings::default());
+	assert_eq!(settings.sky, mochi_files::mscene::SkySettings::default());
+}
+
+#[test]
+fn hdri_asset_cooks_radiance_hdr_to_rgba16f_masset() {
+	let tmp = TempDir::new("hdri_cook");
+	let hdr_path = tmp.path().join("env.hdr");
+
+	// Minimal uncompressed 2x2 Radiance RGBE .hdr file
+	let mut hdr_bytes = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2 +X 2\n".to_vec();
+	for _ in 0..4 {
+		hdr_bytes.extend_from_slice(&[128, 128, 128, 129]);
+	}
+	fs::write(&hdr_path, &hdr_bytes).unwrap();
+
+	let asset_ron = r#"RawAsset(
+		name: "TestHdri",
+		source: Hdri("env.hdr"),
+	)"#;
+
+	let cooked = RawAsset::compile_str(tmp.path(), tmp.path(), asset_ron).unwrap();
+	let reader = MAssetReader::load(&cooked).unwrap();
+	let meta = reader.meta();
+	assert_eq!(meta.textures.len(), 1);
+	let tex = &meta.textures[0];
+	assert_eq!(tex.format, TextureFormat::Rgba16F);
+	assert_eq!(tex.width, 2);
+	assert_eq!(tex.height, 2);
+	assert_eq!(reader.blob(tex.data).len(), 2 * 2 * 8);
+}

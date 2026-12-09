@@ -13,11 +13,12 @@ use std::sync::{Arc, Mutex};
 use mochi_files::mscene::{PostProcessSettings, SkyMode, SkySettings, Tonemapper};
 use mochi_files::mscene_raw::{RawPostProcessSettings, RawSkySettings};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
-use nimbus::ui::{ComboBox, Edit, FloatSpinBox, Switch};
+use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, FloatSpinBox, Switch};
 
 use super::super::state::EditorState;
 use super::super::viewport::update_header_and_status;
 use super::fields::{insert_label, insert_section};
+use super::rebuild_inspector;
 
 
 const TONEMAPPERS: [(Tonemapper, &str); 5] = [
@@ -335,6 +336,35 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 		|p, v| p.vignette_smoothness = v.clamp(0.01, 1.0),
 	);
 
+	{
+		let state_rst = Arc::clone(state);
+		let tasks_rst = tasks.clone();
+		let btn = tree.insert_child(
+			sec,
+			Button::builder()
+				.text("Post-Processing Varsayılana Sıfırla")
+				.font_size(12.0)
+				.variant(ButtonVariant::Outlined)
+				.on_click(move || {
+					{
+						let mut guard = state_rst.lock().unwrap();
+						guard.scene.settings.post_process = RawPostProcessSettings::default();
+						guard.dirty = true;
+						let pp = PostProcessSettings::from(&guard.scene.settings.post_process);
+						guard.vp_ctrl.update_post_process(pp);
+					}
+					let state_inner = Arc::clone(&state_rst);
+					let tasks_inner = tasks_rst.clone();
+					tasks_rst.push_tree(move |tree| {
+						update_header_and_status(tree, &state_inner, None);
+						rebuild_inspector(tree, &state_inner, &tasks_inner);
+					});
+				})
+				.build(),
+		);
+		tree.set_anchor(btn, Some(Anchor::TopFill));
+	}
+
 	build_scene_sky_section(tree, parent, state, tasks);
 }
 
@@ -569,5 +599,34 @@ fn build_scene_sky_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mute
 				.build(),
 		);
 		tree.set_anchor(edit_id, Some(Anchor::TopFill));
+	}
+
+	{
+		let state_rst = Arc::clone(state);
+		let tasks_rst = tasks.clone();
+		let btn = tree.insert_child(
+			sec,
+			Button::builder()
+				.text("Gökyüzü & IBL Varsayılana Sıfırla")
+				.font_size(12.0)
+				.variant(ButtonVariant::Outlined)
+				.on_click(move || {
+					{
+						let mut guard = state_rst.lock().unwrap();
+						guard.scene.settings.sky = RawSkySettings::default();
+						guard.dirty = true;
+						let sky = SkySettings::from(&guard.scene.settings.sky);
+						guard.vp_ctrl.update_sky(sky);
+					}
+					let state_inner = Arc::clone(&state_rst);
+					let tasks_inner = tasks_rst.clone();
+					tasks_rst.push_tree(move |tree| {
+						update_header_and_status(tree, &state_inner, None);
+						rebuild_inspector(tree, &state_inner, &tasks_inner);
+					});
+				})
+				.build(),
+		);
+		tree.set_anchor(btn, Some(Anchor::TopFill));
 	}
 }
