@@ -17,9 +17,9 @@ use std::sync::Mutex;
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
 use mochi_scene::{
-	AnimationPlayerComponent, CameraComponent, Children, ColliderComponent, MeshRendererComponent, NameComponent, Parent,
-	ParticleEmitterComponent, PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent, SpotLightComponent,
-	TagComponent, TransformComponent,
+	AnimationPlayerComponent, CameraComponent, CharacterControllerComponent, Children, ColliderComponent, MeshRendererComponent,
+	NameComponent, Parent, ParticleEmitterComponent, PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent,
+	SpotLightComponent, TagComponent, TransformComponent,
 };
 use mochi_rhi::MsaaSamples;
 use mochi_rendering::AntiAliasingMode;
@@ -1540,6 +1540,11 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			fresh.texture_id = e.texture_id;
 			fresh
 		});
+		// Clones start airborne; the first move re-probes the ground.
+		let controller = world
+			.get::<&CharacterControllerComponent>(src_entity)
+			.ok()
+			.map(|c| CharacterControllerComponent::new(c.height, c.radius, c.max_slope_deg, c.step_height, c.skin_width));
 		let script_comp = world.get::<&ScriptComponent>(src_entity).ok().map(|s| (*s).clone());
 		let tag_comp = world.get::<&TagComponent>(src_entity).ok().map(|t| (*t).clone());
 		let vars_comp = world.get::<&ScriptVarsComponent>(src_entity).ok().map(|v| (*v).clone());
@@ -1568,6 +1573,9 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		}
 		if let Some(em) = emitter {
 			let _ = world.insert_one(new_entity, em);
+		}
+		if let Some(cc) = controller {
+			let _ = world.insert_one(new_entity, cc);
 		}
 		if let Some(sc) = script_comp {
 			let _ = world.insert_one(new_entity, sc);
@@ -1670,12 +1678,8 @@ pub extern "C" fn mochi_despawn_entity(entity_id: u64) -> bool {
 	exists
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn mochi_play_anim(entity_id: u64, clip_ptr: *const u8, clip_len: usize, looping: bool, speed: f32) -> bool {
+fn with_anim_players(entity_id: u64, mut f: impl FnMut(&mut AnimationPlayerComponent) -> bool) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
-		return false;
-	};
-	let Some(clip) = decode_c_str(clip_ptr, clip_len) else {
 		return false;
 	};
 	CURRENT_CONTEXT.with(|ctx| {
@@ -1684,9 +1688,9 @@ pub extern "C" fn mochi_play_anim(entity_id: u64, clip_ptr: *const u8, clip_len:
 			return false;
 		};
 		let world = unsafe { &mut *ctx.world.as_ptr() };
-		let mut played = false;
+		let mut any = false;
 		if let Ok(mut anim) = world.get::<&mut AnimationPlayerComponent>(entity) {
-			played |= anim.play(&clip, looping, speed);
+			any |= f(&mut anim);
 		}
 		let children: Vec<hecs::Entity> = world
 			.query::<&Parent>()
@@ -1695,10 +1699,161 @@ pub extern "C" fn mochi_play_anim(entity_id: u64, clip_ptr: *const u8, clip_len:
 			.collect();
 		for child in children {
 			if let Ok(mut anim) = world.get::<&mut AnimationPlayerComponent>(child) {
-				played |= anim.play(&clip, looping, speed);
+				any |= f(&mut anim);
 			}
 		}
-		played
+		any
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_play_anim(entity_id: u64, clip_ptr: *const u8, clip_len: usize, looping: bool, speed: f32) -> bool {
+	let Some(clip) = decode_c_str(clip_ptr, clip_len) else {
+		return false;
+	};
+	with_anim_players(entity_id, |anim| anim.play(&clip, looping, speed))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_cross_fade(
+	entity_id: u64,
+	clip_ptr: *const u8,
+	clip_len: usize,
+	duration: f32,
+	looping: bool,
+	speed: f32,
+) -> bool {
+	let Some(clip) = decode_c_str(clip_ptr, clip_len) else {
+		return false;
+	};
+	let duration = if duration.is_finite() { duration.max(0.0) } else { 0.0 };
+	with_anim_players(entity_id, |anim| anim.cross_fade(&clip, duration, looping, speed))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_add_event(
+	entity_id: u64,
+	clip_ptr: *const u8,
+	clip_len: usize,
+	time: f32,
+	name_ptr: *const u8,
+	name_len: usize,
+) -> bool {
+	let (Some(clip), Some(name)) = (decode_c_str(clip_ptr, clip_len), decode_c_str(name_ptr, name_len)) else {
+		return false;
+	};
+	if !time.is_finite() {
+		return false;
+	}
+	with_anim_players(entity_id, |anim| anim.add_event(&clip, time, name.clone()))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_event_fired(entity_id: u64, name_ptr: *const u8, name_len: usize) -> bool {
+	let Some(name) = decode_c_str(name_ptr, name_len) else {
+		return false;
+	};
+	with_anim_players(entity_id, |anim| anim.event_fired(&name))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_clear_events(entity_id: u64) {
+	with_anim_players(entity_id, |anim| {
+		anim.events.clear();
+		true
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_is_blending(entity_id: u64) -> bool {
+	with_anim_players(entity_id, |anim| anim.is_blending())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_has_character_controller(entity_id: u64) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		ctx.borrow().as_ref().is_some_and(|ctx| {
+			let world = unsafe { &*ctx.world.as_ptr() };
+			world.satisfies::<&CharacterControllerComponent>(entity).unwrap_or(false)
+		})
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_cc_move(entity_id: u64, dx: f32, dy: f32, dz: f32) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	if !(dx.is_finite() && dy.is_finite() && dz.is_finite()) {
+		return false;
+	}
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return false;
+		};
+		let world = unsafe { &mut *ctx.world.as_ptr() };
+		let physics = unsafe { &mut *ctx.physics.as_ptr() };
+
+		let own_body = body_handle_for_entity(world, entity_id);
+		let Ok((transform, cc)) = world.query_one_mut::<(&mut TransformComponent, &mut CharacterControllerComponent)>(entity) else {
+			return false;
+		};
+		let start = transform.translation;
+		let end = cc.move_and_slide(physics, start, mochi_math::Vec3::new(dx, dy, dz), own_body);
+		transform.translation = end;
+		let rotation = transform.rotation;
+		let grounded = cc.is_grounded();
+
+		// A kinematic body attached to the character follows it so other bodies collide with the character
+		if let Some(body) = own_body
+			&& let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
+			&& rb.def.body_type != mochi_phi::BodyType::Dynamic
+		{
+			let _ = physics.set_body_transform(body, end, rotation);
+		}
+		grounded
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_cc_is_grounded(entity_id: u64) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		ctx.borrow().as_ref().is_some_and(|ctx| {
+			let world = unsafe { &*ctx.world.as_ptr() };
+			world.get::<&CharacterControllerComponent>(entity).is_ok_and(|cc| cc.is_grounded())
+		})
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_cc_get_ground_normal(entity_id: u64, out_normal: *mut CVec3) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	if out_normal.is_null() {
+		return false;
+	}
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return false;
+		};
+		let world = unsafe { &*ctx.world.as_ptr() };
+		let Ok(cc) = world.get::<&CharacterControllerComponent>(entity) else {
+			return false;
+		};
+		let n = cc.ground_normal();
+		unsafe {
+			*out_normal = CVec3 { x: n.x, y: n.y, z: n.z };
+		}
+		true
 	})
 }
 

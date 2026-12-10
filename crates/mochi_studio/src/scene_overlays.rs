@@ -11,8 +11,8 @@
 use mochi::math::{Quat, Vec3};
 use mochi::rendering::{DebugDraw, DebugIconKind};
 use mochi::scene::{
-	CameraComponent, ColliderComponent, ColliderShape, DirectionalLightComponent, Entity, GlobalTransformComponent, ParticleEmitterComponent,
-	PointLightComponent, Scene, SpotLightComponent, TransformComponent,
+	CameraComponent, CharacterControllerComponent, ColliderComponent, ColliderShape, DirectionalLightComponent, Entity,
+	GlobalTransformComponent, ParticleEmitterComponent, PointLightComponent, Scene, SpotLightComponent, TransformComponent,
 };
 
 
@@ -142,6 +142,34 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 					debug.wire_circle(origin, x_axis, z_axis, s.emit_radius, 32, [1.0, 0.62, 0.28, 0.9]);
 				}
 			}
+		}
+	}
+
+	// Character Controllers
+	for (entity, (gt, cc)) in scene
+		.world()
+		.query::<(&GlobalTransformComponent, &CharacterControllerComponent)>()
+		.iter()
+	{
+		let sel = is_selected(entity);
+		if !options.show_colliders && !sel {
+			continue;
+		}
+		let color = if sel { [0.35, 0.78, 1.0, 0.95] } else { [0.35, 0.72, 1.0, 0.45] };
+		let center = gt.translation();
+		let radius = cc.radius.max(0.01);
+		debug.wire_capsule(center, radius, (cc.height - 2.0 * radius).max(0.0), Quat::IDENTITY, color);
+		// Step height marker at the capsule's feet
+		let feet = center - Vec3::new(0.0, cc.height * 0.5, 0.0);
+		if cc.step_height > 0.0 {
+			debug.wire_circle(
+				feet + Vec3::new(0.0, cc.step_height, 0.0),
+				Vec3::new(1.0, 0.0, 0.0),
+				Vec3::new(0.0, 0.0, 1.0),
+				radius,
+				24,
+				[color[0], color[1], color[2], color[3] * 0.6],
+			);
 		}
 	}
 

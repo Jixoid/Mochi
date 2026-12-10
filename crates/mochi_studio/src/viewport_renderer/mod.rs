@@ -101,6 +101,10 @@ pub enum RenderCommand {
 		index: usize,
 		desc: mochi_files::mscene::ParticleEmitterDesc,
 	},
+	UpdateCharacterController {
+		index: usize,
+		desc: mochi_files::mscene::CharacterControllerDesc,
+	},
 	RestartParticleEmitter {
 		index: usize,
 	},
@@ -238,6 +242,10 @@ impl ViewportController {
 			is_visible,
 			cast_shadows,
 		});
+	}
+
+	pub fn update_character_controller(&self, index: usize, desc: mochi_files::mscene::CharacterControllerDesc) {
+		let _ = self.cmd_tx.send(RenderCommand::UpdateCharacterController { index, desc });
 	}
 
 	pub fn update_particle_emitter(&self, index: usize, desc: mochi_files::mscene::ParticleEmitterDesc) {

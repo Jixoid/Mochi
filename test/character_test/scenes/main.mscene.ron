@@ -1,0 +1,227 @@
+(
+	name: "CharacterScene",
+	settings: (
+		ambient_color: (0.05, 0.05, 0.06, 1.0),
+		post_process: (
+			tonemapper: Aces,
+			exposure: 1.0,
+			bloom_enabled: true,
+			bloom_intensity: 0.05,
+			ssao_enabled: true,
+		),
+		sky: (
+			mode: Procedural,
+			sun_elevation_deg: 40.0,
+			sun_azimuth_deg: 135.0,
+		),
+	),
+	entities: [
+		(
+			name: "MainCamera",
+			transform: (translation: (0.0, 3.5, 10.0)),
+			components: [
+				Camera(fov_deg: 65.0),
+			],
+		),
+		(
+			name: "SunLight",
+			components: [
+				DirectionalLight(color: (1.0, 0.95, 0.88), intensity: 2.5, direction: (0.45, -1.0, 0.35)),
+			],
+		),
+		(
+			name: "Player",
+			transform: (translation: (0.0, 2.0, 5.0)),
+			components: [
+				CharacterController(height: 1.8, radius: 0.35, max_slope_deg: 45.0, step_height: 0.3),
+				Script(path: "scripts/player.qw"),
+			],
+			children: [
+				(
+					name: "PlayerMesh",
+					components: [Mesh(asset: "models/player.masset.ron")],
+				),
+			],
+		),
+		(
+			name: "Ground",
+			transform: (translation: (0.0, -0.5, 0.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (30.0, 0.5, 30.0)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "GroundMesh",
+					transform: (translation: (0.0, 0.5, 0.0), scale: (30.0, 1.0, 30.0)),
+					components: [Mesh(asset: "models/floor.masset.ron")],
+				),
+			],
+		),
+		(
+			name: "Wall",
+			transform: (translation: (7.0, 1.5, 0.0), rotation: (0.0, 0.0, 0.0, 1.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.5, 1.5, 6.0)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "WallMesh",
+					transform: (scale: (1.0, 3.0, 12.0)),
+					components: [Mesh(asset: "models/block.masset.ron")],
+				),
+			],
+		),
+		(
+			name: "Step1",
+			transform: (translation: (0.0, 0.125, -3.0), rotation: (0.0, 0.0, 0.0, 1.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (1.5, 0.125, 0.3)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "Step1Mesh",
+					transform: (scale: (3.0, 0.25, 0.6)),
+					components: [Mesh(asset: "models/block.masset.ron")],
+				),
+			],
+		),
+		(
+			name: "Step2",
+			transform: (translation: (0.0, 0.25, -3.6), rotation: (0.0, 0.0, 0.0, 1.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (1.5, 0.25, 0.3)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "Step2Mesh",
+					transform: (scale: (3.0, 0.5, 0.6)),
+					components: [Mesh(asset: "models/block.masset.ron")],
+				),
+			],
+		),
+		(
+			name: "Step3",
+			transform: (translation: (0.0, 0.375, -4.2), rotation: (0.0, 0.0, 0.0, 1.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (1.5, 0.375, 0.3)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "Step3Mesh",
+					transform: (scale: (3.0, 0.75, 0.6)),
+					components: [Mesh(asset: "models/block.masset.ron")],
+				),
+			],
+		),
+		(
+			name: "Step4",
+			transform: (translation: (0.0, 0.5, -4.8), rotation: (0.0, 0.0, 0.0, 1.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (1.5, 0.5, 0.3)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "Step4Mesh",
+					transform: (scale: (3.0, 1.0, 0.6)),
+					components: [Mesh(asset: "models/block.masset.ron")],
+				),
+			],
+		),
+		(
+			name: "Step5",
+			transform: (translation: (0.0, 0.625, -5.4), rotation: (0.0, 0.0, 0.0, 1.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (1.5, 0.625, 0.3)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "Step5Mesh",
+					transform: (scale: (3.0, 1.25, 0.6)),
+					components: [Mesh(asset: "models/block.masset.ron")],
+				),
+			],
+		),
+		(
+			name: "Landing",
+			transform: (translation: (0.0, 0.625, -7.3), rotation: (0.0, 0.0, 0.0, 1.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (1.5, 0.625, 1.5)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "LandingMesh",
+					transform: (scale: (3.0, 1.25, 3.0)),
+					components: [Mesh(asset: "models/block.masset.ron")],
+				),
+			],
+		),
+		(
+			name: "RampWalkable",
+			transform: (translation: (-5.0, 1.11785, -2.0), rotation: (0.21644, 0.0, 0.0, 0.9763)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (1.5, 0.1, 3.0)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "RampWalkableMesh",
+					transform: (scale: (3.0, 0.2, 6.0)),
+					components: [Mesh(asset: "models/accent_block.masset.ron")],
+				),
+			],
+		),
+		(
+			name: "RampSteep",
+			transform: (translation: (-10.0, 1.89788, -2.0), rotation: (0.46175, 0.0, 0.0, 0.88701)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (1.5, 0.1, 2.5)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "RampSteepMesh",
+					transform: (scale: (3.0, 0.2, 5.0)),
+					components: [Mesh(asset: "models/accent_block.masset.ron")],
+				),
+			],
+		),
+		(
+			name: "JumpBox1",
+			transform: (translation: (4.0, 0.4, -3.0), rotation: (0.0, 0.0, 0.0, 1.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.6, 0.4, 0.6)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "JumpBox1Mesh",
+					transform: (scale: (1.2, 0.8, 1.2)),
+					components: [Mesh(asset: "models/accent_block.masset.ron")],
+				),
+			],
+		),
+		(
+			name: "JumpBox2",
+			transform: (translation: (4.0, 0.9, -5.0), rotation: (0.0, 0.0, 0.0, 1.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.6, 0.9, 0.6)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "JumpBox2Mesh",
+					transform: (scale: (1.2, 1.8, 1.2)),
+					components: [Mesh(asset: "models/accent_block.masset.ron")],
+				),
+			],
+		),
+	],
+)

@@ -398,12 +398,38 @@ pub fun mochi_hud_label_int(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, 
 pub fun mochi_play_anim(entity: u64, clip: &u8, clip_len: u64, looping: bool, speed: f32) -> bool;
 
 ![C, import]
+pub fun mochi_anim_cross_fade(entity: u64, clip: &u8, clip_len: u64, duration: f32, looping: bool, speed: f32) -> bool;
+
+![C, import]
+pub fun mochi_anim_add_event(entity: u64, clip: &u8, clip_len: u64, time: f32, name: &u8, name_len: u64) -> bool;
+
+![C, import]
+pub fun mochi_anim_event_fired(entity: u64, name: &u8, name_len: u64) -> bool;
+
+![C, import]
+pub fun mochi_anim_clear_events(entity: u64);
+
+![C, import]
+pub fun mochi_anim_is_blending(entity: u64) -> bool;
+
+// Character Controller
+![C, import]
+pub fun mochi_has_character_controller(entity: u64) -> bool;
+
+![C, import]
+pub fun mochi_cc_move(entity: u64, dx: f32, dy: f32, dz: f32) -> bool;
+
+![C, import]
+pub fun mochi_cc_is_grounded(entity: u64) -> bool;
+
+![C, import]
+pub fun mochi_cc_get_ground_normal(entity: u64, out_normal: &mut Vec3) -> bool;
+
+![C, import]
 pub fun mochi_look_at_xz(entity: u64, target: &Vec3);
 
 
-// ============================================================================
 // High-Level Ergonomic Wrappers (Entity / Input / Physics)
-// ============================================================================
 
 pub struct Entity {
 	pub id: u64;
@@ -530,6 +556,38 @@ pub impl Entity {
 	pub fun play_anim(&self, clip: &str, looping: bool, speed: f32) -> bool {
 		let r = unsafe { clip.ptr().^.& };
 		ret mochi_play_anim(self.^.id, r, 0_u64, looping, speed);
+	}
+
+	pub fun cross_fade(&self, clip: &str, duration: f32, looping: bool, speed: f32) -> bool {
+		let r = unsafe { clip.ptr().^.& };
+		ret mochi_anim_cross_fade(self.^.id, r, 0_u64, duration, looping, speed);
+	}
+
+	pub fun add_anim_event(&self, clip: &str, time: f32, name: &str) -> bool {
+		let c = unsafe { clip.ptr().^.& };
+		let n = unsafe { name.ptr().^.& };
+		ret mochi_anim_add_event(self.^.id, c, 0_u64, time, n, 0_u64);
+	}
+
+	pub fun anim_event_fired(&self, name: &str) -> bool {
+		let r = unsafe { name.ptr().^.& };
+		ret mochi_anim_event_fired(self.^.id, r, 0_u64);
+	}
+
+	pub fun clear_anim_events(&self) {
+		mochi_anim_clear_events(self.^.id);
+	}
+
+	pub fun is_anim_blending(&self) -> bool {
+		ret mochi_anim_is_blending(self.^.id);
+	}
+
+	pub fun cc_move(&self, delta: Vec3) -> bool {
+		ret mochi_cc_move(self.^.id, delta.x, delta.y, delta.z);
+	}
+
+	pub fun cc_is_grounded(&self) -> bool {
+		ret mochi_cc_is_grounded(self.^.id);
 	}
 
 	pub fun look_at_xz(&self, target: Vec3) {

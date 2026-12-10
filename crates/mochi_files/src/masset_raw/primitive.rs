@@ -241,7 +241,8 @@ fn build_primitive_geometry(kind: &PrimitiveKind, scale: f32) -> (Vec<Position>,
 			}
 			for i in 0..segs {
 				let a = side_base + i * 2;
-				indices.extend_from_slice(&[a, a + 2, a + 1, a + 1, a + 2, a + 3]);
+				// Counter-clockwise seen from outside, matching the caps
+				indices.extend_from_slice(&[a, a + 1, a + 2, a + 1, a + 3, a + 2]);
 			}
 
 			// Üst & alt kapaklar

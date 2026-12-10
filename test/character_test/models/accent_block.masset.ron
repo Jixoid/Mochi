@@ -1,0 +1,12 @@
+RawAsset(
+	name: "AccentBlock",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "AccentMaterial",
+			base_color: (0.85, 0.45, 0.2, 1.0),
+			roughness: 0.55,
+			metallic: 0.0,
+		),
+	],
+)

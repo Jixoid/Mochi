@@ -351,6 +351,16 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 						needs_render = true;
 					}
 				}
+				RenderCommand::UpdateCharacterController { index, desc } => {
+					if let Some(entities) = ctx.entity_map.get(index) {
+						for &entity in entities {
+							if let Ok(mut cc) = ctx.scene.world_mut().get::<&mut mochi::scene::CharacterControllerComponent>(entity) {
+								*cc = mochi::asset::character_controller_from_desc(&desc);
+							}
+						}
+						needs_render = true;
+					}
+				}
 				RenderCommand::RestartParticleEmitter { index } => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {

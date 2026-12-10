@@ -9,6 +9,7 @@
 
 
 mod camera;
+mod character;
 pub mod fields;
 mod fog;
 mod lights;
@@ -49,10 +50,11 @@ enum AddableComponent {
 	Collider,
 	SpringJoint,
 	ParticleEmitter,
+	CharacterController,
 }
 
 impl AddableComponent {
-	const ALL: [Self; 10] = [
+	const ALL: [Self; 11] = [
 		Self::MeshRenderer,
 		Self::DirectionalLight,
 		Self::PointLight,
@@ -62,6 +64,7 @@ impl AddableComponent {
 		Self::Collider,
 		Self::SpringJoint,
 		Self::ParticleEmitter,
+		Self::CharacterController,
 		Self::Script,
 	];
 
@@ -77,6 +80,7 @@ impl AddableComponent {
 			Self::Collider => "Collider",
 			Self::SpringJoint => "Spring Joint",
 			Self::ParticleEmitter => "Particle Emitter",
+			Self::CharacterController => "Character Controller",
 		}
 	}
 
@@ -91,6 +95,7 @@ impl AddableComponent {
 			Self::RigidBody => matches!(c, RawComponent::RigidBody { .. }),
 			Self::Collider => matches!(c, RawComponent::Collider { .. }),
 			Self::ParticleEmitter => matches!(c, RawComponent::ParticleEmitter { .. }),
+			Self::CharacterController => matches!(c, RawComponent::CharacterController { .. }),
 			Self::SpringJoint => matches!(
 				c,
 				RawComponent::Joint {
@@ -112,6 +117,7 @@ impl AddableComponent {
 				| Self::Collider
 				| Self::SpringJoint
 				| Self::ParticleEmitter
+				| Self::CharacterController
 		)
 	}
 
@@ -179,6 +185,7 @@ impl AddableComponent {
 				},
 			},
 			Self::ParticleEmitter => RawComponent::default_particle_emitter(),
+			Self::CharacterController => RawComponent::from_character_controller_desc(&Default::default()),
 		};
 		e.components.push(comp);
 	}
@@ -318,6 +325,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	script::build_script_section(tree, ids.inspector_content, &entity, state, tasks);
 	physics::build_physics_sections(tree, ids.inspector_content, &entity, state, tasks);
 	particles::build_particle_emitter_section(tree, ids.inspector_content, &entity, state, tasks);
+	character::build_character_controller_section(tree, ids.inspector_content, &entity, state, tasks);
 
 	// "+ Bileşen Ekle" section for missing components
 	build_add_component_section(tree, ids.inspector_content, &entity, state, tasks);

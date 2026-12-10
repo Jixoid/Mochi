@@ -451,3 +451,36 @@ fn prefab_ron_cooks_hierarchy_and_roundtrips_binary() {
 	assert_eq!(data.entities[1].parent, Some(0));
 	assert_eq!(data.assets, vec!["models/crate.masset".to_string()]);
 }
+
+
+#[test]
+fn character_controller_cooks_with_defaults_and_overrides() {
+	let tmp = TempDir::new("cc_scene");
+	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
+
+	let ron = r#"RawScene(
+		name: "Characters",
+		entities: [
+			(name: "Default", components: [CharacterController()]),
+			(name: "Custom", components: [CharacterController(height: 2.2, step_height: 0.5)]),
+		],
+	)"#;
+
+	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), ron).unwrap();
+	let reader = MSceneReader::load(&bytes).unwrap();
+	let data = reader.data();
+	let defaults = mochi_files::mscene::CharacterControllerDesc::default();
+
+	assert_eq!(data.entities[0].components, vec![Component::CharacterController(defaults)]);
+	let Component::CharacterController(custom) = &data.entities[1].components[0] else {
+		panic!("expected CharacterController, got {:?}", data.entities[1].components[0]);
+	};
+	assert_eq!(custom.height, 2.2);
+	assert_eq!(custom.step_height, 0.5);
+	assert_eq!(custom.radius, defaults.radius);
+	assert_eq!(custom.max_slope_deg, defaults.max_slope_deg);
+
+	// Raw <-> desc round trip used by the Studio inspector
+	let raw = mochi_files::mscene_raw::RawComponent::from_character_controller_desc(custom);
+	assert_eq!(raw.to_character_controller_desc(), Some(*custom));
+}

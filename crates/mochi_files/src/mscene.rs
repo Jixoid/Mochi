@@ -360,6 +360,29 @@ pub enum Component {
 		kind: JointKind,
 	},
 	ParticleEmitter(ParticleEmitterDesc),
+	CharacterController(CharacterControllerDesc),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(default)]
+pub struct CharacterControllerDesc {
+	pub height: f32,
+	pub radius: f32,
+	pub max_slope_deg: f32,
+	pub step_height: f32,
+	pub skin_width: f32,
+}
+
+impl Default for CharacterControllerDesc {
+	fn default() -> Self {
+		Self {
+			height: 1.8,
+			radius: 0.35,
+			max_slope_deg: 45.0,
+			step_height: 0.35,
+			skin_width: 0.02,
+		}
+	}
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

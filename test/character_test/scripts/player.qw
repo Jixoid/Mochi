@@ -1,0 +1,123 @@
+use mochi::*;
+
+
+pub struct Player {
+	pub camera: u64;
+	pub velocity_y: f32;
+	pub walk_speed: f32;
+	pub sprint_mul: f32;
+	pub jump_speed: f32;
+	pub gravity: f32;
+	pub cam_distance: f32;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<Player>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<Player>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut Player, entity: u64) {
+	this.^ = Player{
+		camera: 0_u64,
+		velocity_y: 0.0,
+		walk_speed: 4.5,
+		sprint_mul: 1.8,
+		jump_speed: 6.0,
+		gravity: 18.0,
+		cam_distance: 6.0,
+	};
+}
+
+![C, export]
+pub fun on_start(this: &mut Player, entity: u64) {
+	this.^.camera = Entity::find("MainCamera").id;
+	mochi_set_cursor_captured(true);
+	// Start slightly looking down at the player
+	mochi_camera_look(this.^.camera, -0.35, 0.0);
+}
+
+![C, export]
+pub fun on_update(this: &mut Player, entity: u64, dt: f32) {
+	if mochi_is_key_just_pressed(27) {
+		if mochi_is_cursor_captured() {
+			mochi_set_cursor_captured(false);
+		} else {
+			mochi_quit();
+		}
+	}
+	if !mochi_is_cursor_captured() && mochi_is_mouse_button_down(0) {
+		mochi_set_cursor_captured(true);
+	}
+
+	let cam = this.^.camera;
+	if mochi_is_cursor_captured() {
+		var mdx = 0.0;
+		var mdy = 0.0;
+		mochi_get_mouse_delta(mdx.&mut, mdy.&mut);
+		if mdx != 0.0 || mdy != 0.0 {
+			mochi_camera_look(cam, -mdy * 0.002, -mdx * 0.002);
+		}
+	}
+
+	// Camera-relative movement basis on the ground plane
+	var fwd = Vec3::zero();
+	mochi_get_forward(cam, fwd.&mut);
+	var flat = Vec3{ x: fwd.x, y: 0.0, z: fwd.z }.normalized();
+	let right = Vec3{ x: -flat.z, y: 0.0, z: flat.x };
+
+	var mx = 0.0;
+	var mz = 0.0;
+	if mochi_is_key_down(87) { // W
+		mx += flat.x;
+		mz += flat.z;
+	}
+	if mochi_is_key_down(83) { // S
+		mx -= flat.x;
+		mz -= flat.z;
+	}
+	if mochi_is_key_down(68) { // D
+		mx += right.x;
+		mz += right.z;
+	}
+	if mochi_is_key_down(65) { // A
+		mx -= right.x;
+		mz -= right.z;
+	}
+	let dir = Vec3{ x: mx, y: 0.0, z: mz }.normalized();
+	var speed = this.^.walk_speed;
+	if mochi_is_key_down(16) { // Shift
+		speed *= this.^.sprint_mul;
+	}
+
+	// Gravity + jump
+	let grounded = mochi_cc_is_grounded(entity);
+	if grounded && this.^.velocity_y < 0.0 {
+		this.^.velocity_y = -1.0;
+	}
+	if grounded && mochi_is_key_just_pressed(32) { // Space
+		this.^.velocity_y = this.^.jump_speed;
+	}
+	this.^.velocity_y -= this.^.gravity * dt;
+
+	let was_rising = this.^.velocity_y > 0.0;
+	let before = Entity::from_id(entity).pos();
+	mochi_cc_move(entity, dir.x * speed * dt, this.^.velocity_y * dt, dir.z * speed * dt);
+	let after = Entity::from_id(entity).pos();
+	// Bumped a ceiling: stop rising
+	if was_rising && after.y - before.y < this.^.velocity_y * dt * 0.5 {
+		this.^.velocity_y = 0.0;
+	}
+
+	// Face the movement direction
+	if dir.len() > 0.01 {
+		let target = Vec3{ x: after.x + dir.x, y: after.y, z: after.z + dir.z };
+		mochi_look_at_xz(entity, target.&);
+	}
+
+	// Orbit camera behind the character
+	let dist = this.^.cam_distance;
+	let cam_pos = Vec3{ x: after.x - fwd.x * dist, y: after.y + 0.8 - fwd.y * dist, z: after.z - fwd.z * dist };
+	mochi_set_position(cam, cam_pos.&);
+}

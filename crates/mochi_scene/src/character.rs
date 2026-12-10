@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with Mochi. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use mochi_math::{Quat, Vec3};
+use mochi_phi::{BodyHandle, PhysicsWorld, Ray, SweepHit};
+
+
+const MAX_SLIDE_ITERATIONS: usize = 4;
+const MIN_MOVE: f32 = 1e-5;
+const UP: Vec3<f32> = Vec3 { x: 0.0, y: 1.0, z: 0.0 };
+const DOWN: Vec3<f32> = Vec3 { x: 0.0, y: -1.0, z: 0.0 };
+
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CharacterControllerComponent {
+	pub height: f32,
+	pub radius: f32,
+	pub max_slope_deg: f32,
+	pub step_height: f32,
+	pub skin_width: f32,
+	grounded: bool,
+	ground_normal: Vec3<f32>,
+	last_displacement: Vec3<f32>,
+}
+
+impl Default for CharacterControllerComponent {
+	fn default() -> Self {
+		Self::new(1.8, 0.35, 45.0, 0.35, 0.02)
+	}
+}
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum SlidePass {
+	Horizontal,
+	Vertical,
+}
+
+impl CharacterControllerComponent {
+	pub fn new(height: f32, radius: f32, max_slope_deg: f32, step_height: f32, skin_width: f32) -> Self {
+		Self {
+			height,
+			radius,
+			max_slope_deg,
+			step_height,
+			skin_width,
+			grounded: false,
+			ground_normal: UP,
+			last_displacement: Vec3::ZERO,
+		}
+	}
+
+	pub fn is_grounded(&self) -> bool {
+		self.grounded
+	}
+
+	pub fn ground_normal(&self) -> Vec3<f32> {
+		self.ground_normal
+	}
+
+	pub fn last_displacement(&self) -> Vec3<f32> {
+		self.last_displacement
+	}
+
+	fn effective_radius(&self) -> f32 {
+		self.radius.max(0.01)
+	}
+
+	fn segment_height(&self) -> f32 {
+		(self.height - 2.0 * self.effective_radius()).max(0.0)
+	}
+
+	fn skin(&self) -> f32 {
+		self.skin_width.clamp(0.001, self.effective_radius() * 0.5)
+	}
+
+	fn min_ground_dot(&self) -> f32 {
+		self.max_slope_deg.clamp(0.0, 89.0).to_radians().cos()
+	}
+
+	fn sweep(
+		&self,
+		physics: &PhysicsWorld,
+		origin: Vec3<f32>,
+		dir: Vec3<f32>,
+		distance: f32,
+		ignore: Option<BodyHandle>,
+	) -> Option<SweepHit> {
+		physics.sweep_capsule_filtered(
+			origin,
+			self.effective_radius(),
+			self.segment_height(),
+			Quat::IDENTITY,
+			dir,
+			distance,
+			u32::MAX,
+			ignore,
+		)
+	}
+
+	fn support_normal(&self, physics: &PhysicsWorld, hit: &SweepHit, center: Vec3<f32>, ignore: Option<BodyHandle>) -> Vec3<f32> {
+		let normal = hit.normal.normalize();
+		if normal.y >= self.min_ground_dot() {
+			return normal;
+		}
+		let outward = Vec3::new(hit.point.x - center.x, 0.0, hit.point.z - center.z).normalize();
+		let origin = hit.point + outward * 0.02 + UP * 0.05;
+		match physics.raycast_filtered(&Ray::new(origin, DOWN, 0.1), ignore) {
+			Some(ray_hit) if ray_hit.normal.y > normal.y => ray_hit.normal.normalize(),
+			_ => normal,
+		}
+	}
+
+	pub fn move_and_slide(
+		&mut self,
+		physics: &PhysicsWorld,
+		position: Vec3<f32>,
+		delta: Vec3<f32>,
+		ignore_body: Option<BodyHandle>,
+	) -> Vec3<f32> {
+		let was_grounded = self.grounded;
+		let min_ground_dot = self.min_ground_dot();
+		let skin = self.skin();
+
+		// Horizontal movement, with automatic step-up when blocked
+		let horizontal = Vec3::new(delta.x, 0.0, delta.z);
+		let mut pos = self.slide(physics, position, horizontal, SlidePass::Horizontal, ignore_body);
+		if was_grounded && self.step_height > 0.0 {
+			pos = self.try_step_up(physics, position, pos, horizontal, ignore_body);
+		}
+
+		// Vertical movement (gravity, jumps)
+		pos = self.slide(physics, pos, Vec3::new(0.0, delta.y, 0.0), SlidePass::Vertical, ignore_body);
+
+		// Ground probe; snap down to stay glued to slopes/steps while walking (not while jumping)
+		let snap = if was_grounded && delta.y <= 0.0 {
+			self.step_height.max(0.0)
+		} else {
+			0.0
+		};
+		let probe = skin * 2.0 + snap;
+		self.grounded = false;
+		self.ground_normal = UP;
+		if let Some(hit) = self.sweep(physics, pos, DOWN, probe + skin, ignore_body)
+			&& let normal = self.support_normal(physics, &hit, pos, ignore_body)
+			&& normal.y >= min_ground_dot
+		{
+			self.grounded = true;
+			self.ground_normal = normal;
+			let gap = hit.distance - skin;
+			if gap > 0.0 {
+				pos += DOWN * gap;
+			}
+		}
+
+		self.last_displacement = pos - position;
+		pos
+	}
+
+	fn try_step_up(
+		&self,
+		physics: &PhysicsWorld,
+		start: Vec3<f32>,
+		flat_result: Vec3<f32>,
+		horizontal: Vec3<f32>,
+		ignore_body: Option<BodyHandle>,
+	) -> Vec3<f32> {
+		let len = horizontal.length();
+		if len < MIN_MOVE {
+			return flat_result;
+		}
+		let dir = horizontal * (1.0 / len);
+		let flat_progress = (flat_result - start).dot(&dir);
+		if flat_progress >= len - 1e-3 {
+			return flat_result;
+		}
+
+		let skin = self.skin();
+		let climb = match self.sweep(physics, start, UP, self.step_height + skin, ignore_body) {
+			Some(hit) => (hit.distance - skin).max(0.0),
+			None => self.step_height,
+		};
+		if climb <= skin {
+			return flat_result;
+		}
+
+		let raised = self.slide(physics, start + UP * climb, horizontal, SlidePass::Horizontal, ignore_body);
+		if (raised - start).dot(&dir) <= flat_progress + 1e-3 {
+			return flat_result;
+		}
+
+		match self.sweep(physics, raised, DOWN, climb + skin, ignore_body) {
+			Some(hit) if self.support_normal(physics, &hit, raised, ignore_body).y >= self.min_ground_dot() => {
+				raised + DOWN * (hit.distance - skin).max(0.0)
+			}
+			// Nothing walkable under the raised position (e.g. a wall top or an edge): keep the flat result
+			_ => flat_result,
+		}
+	}
+
+	fn slide(
+		&self,
+		physics: &PhysicsWorld,
+		start: Vec3<f32>,
+		delta: Vec3<f32>,
+		pass: SlidePass,
+		ignore_body: Option<BodyHandle>,
+	) -> Vec3<f32> {
+		let skin = self.skin();
+		let min_ground_dot = self.min_ground_dot();
+		let original_dir = delta.normalize();
+		let mut pos = start;
+		let mut remaining = delta;
+
+		for _ in 0..MAX_SLIDE_ITERATIONS {
+			let len = remaining.length();
+			if len < MIN_MOVE {
+				break;
+			}
+			let dir = remaining * (1.0 / len);
+			let Some(hit) = self.sweep(physics, pos, dir, len + skin, ignore_body) else {
+				pos += remaining;
+				break;
+			};
+
+			let travel = (hit.distance - skin).clamp(0.0, len);
+			pos += dir * travel;
+			remaining = dir * (len - travel);
+
+			let mut normal = hit.normal.normalize();
+			if normal.dot(&dir) > 0.0 {
+				normal = -normal;
+			}
+			let walkable = if pass == SlidePass::Vertical && dir.y < 0.0 {
+				self.support_normal(physics, &hit, pos, ignore_body).y >= min_ground_dot
+			} else {
+				normal.y >= min_ground_dot
+			};
+
+			match pass {
+				SlidePass::Vertical => {
+					// Landing on walkable ground or bumping a ceiling ends vertical motion
+					if (dir.y < 0.0 && walkable) || (dir.y > 0.0 && normal.y < -0.1) {
+						break;
+					}
+				}
+				SlidePass::Horizontal => {
+					if !walkable {
+						// Treat steep surfaces as vertical walls so walking never climbs them
+						let flat = Vec3::new(normal.x, 0.0, normal.z);
+						if flat.length() > 1e-4 {
+							normal = flat.normalize();
+						}
+					}
+				}
+			}
+
+			remaining = remaining - normal * remaining.dot(&normal);
+			// Never slide back against the requested direction (prevents corner jitter)
+			if remaining.dot(&original_dir) <= 0.0 {
+				break;
+			}
+		}
+
+		pos
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn capsule_dimensions_are_derived_safely() {
+		let cc = CharacterControllerComponent::new(1.8, 0.4, 45.0, 0.3, 0.02);
+		assert!((cc.segment_height() - 1.0).abs() < 1e-6);
+		assert!((cc.min_ground_dot() - 45f32.to_radians().cos()).abs() < 1e-6);
+
+		// Degenerate input: height smaller than the caps and absurd skin/slope values
+		let cc = CharacterControllerComponent::new(0.2, 0.5, 120.0, 0.0, 5.0);
+		assert_eq!(cc.segment_height(), 0.0);
+		assert!(cc.skin() <= 0.25);
+		assert!(cc.min_ground_dot() > 0.0);
+		assert!(!cc.is_grounded());
+		assert_eq!(cc.ground_normal(), UP);
+	}
+}

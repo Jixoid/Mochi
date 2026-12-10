@@ -28,9 +28,10 @@ use mochi_rendering::RenderingSystem;
 use mochi_rhi as rhi;
 use mochi_scene::{
 	AnimChannelPath, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayerComponent, BodyDef, CameraComponent,
-	ColliderComponent, ColliderDef, DirectionalLightComponent, Mesh, MeshRendererComponent, NameComponent, PhysicsMaterial,
-	ParticleEmitterComponent, ParticleEmitterSettings, PointLightComponent, RigNode, RigSkin, RigidBodyComponent, Scene, SkeletonComponent,
-	SkeletonRig, SpotLightComponent, SpringJointComponent, SpringJointsComponent, TransformComponent, Vertex, mat3x4_to_mat4x4,
+	CharacterControllerComponent, ColliderComponent, ColliderDef, DirectionalLightComponent, Mesh, MeshRendererComponent, NameComponent,
+	PhysicsMaterial, ParticleEmitterComponent, ParticleEmitterSettings, PointLightComponent, RigNode, RigSkin, RigidBodyComponent, Scene,
+	SkeletonComponent, SkeletonRig, SpotLightComponent, SpringJointComponent, SpringJointsComponent, TransformComponent, Vertex,
+	mat3x4_to_mat4x4,
 };
 use mochi_script::{ScriptComponent, ScriptSlot};
 
@@ -663,6 +664,9 @@ impl AssetManager {
 							}
 							let _ = scene.world_mut().insert_one(entity, emitter);
 						}
+						Component::CharacterController(desc) => {
+							let _ = scene.world_mut().insert_one(entity, character_controller_from_desc(desc));
+						}
 						Component::MeshRenderer { .. } => {}
 					}
 				}
@@ -993,6 +997,10 @@ pub fn fog_from_desc(f: &mochi_files::mscene::FogSettings) -> mochi_scene::FogSe
 		use_sky_color: f.use_sky_color,
 		sun_scattering: f.sun_scattering,
 	}
+}
+
+pub fn character_controller_from_desc(d: &mochi_files::mscene::CharacterControllerDesc) -> CharacterControllerComponent {
+	CharacterControllerComponent::new(d.height, d.radius, d.max_slope_deg, d.step_height, d.skin_width)
 }
 
 pub fn particle_settings_from_desc(desc: &ParticleEmitterDesc) -> ParticleEmitterSettings {

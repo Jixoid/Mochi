@@ -26,6 +26,7 @@ fn main() {
 
 
 #[derive(Parser, Debug)]
+#[command(name = "mochi", version, about = "mochi engine cli tools")]
 pub struct Cli {
 	#[command(subcommand)]
 	pub command: MainCommands,

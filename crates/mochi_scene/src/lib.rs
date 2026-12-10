@@ -9,11 +9,13 @@
 
 
 pub mod animation;
+pub mod character;
 pub mod components;
 pub mod mesh;
 pub mod particles;
 
 pub use animation::*;
+pub use character::*;
 pub use components::*;
 pub use mesh::*;
 pub use particles::*;

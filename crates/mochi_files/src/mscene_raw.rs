@@ -15,8 +15,8 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::mscene::{
-	BodyType, ColliderShape, Component, EntityRecord, FogSettings, JointKind, MSceneWriter, ParticleBlendMode, ParticleEmitterDesc,
-	ParticleSimulationSpace, PostProcessSettings, SceneSettings, SkyMode, SkySettings, Tonemapper, Transform,
+	BodyType, CharacterControllerDesc, ColliderShape, Component, EntityRecord, FogSettings, JointKind, MSceneWriter, ParticleBlendMode,
+	ParticleEmitterDesc, ParticleSimulationSpace, PostProcessSettings, SceneSettings, SkyMode, SkySettings, Tonemapper, Transform,
 };
 
 
@@ -78,6 +78,26 @@ fn default_gravity() -> [f32; 3] {
 
 fn default_ambient() -> [f32; 4] {
 	[0.03, 0.03, 0.03, 1.0]
+}
+
+fn default_cc_height() -> f32 {
+	CharacterControllerDesc::default().height
+}
+
+fn default_cc_radius() -> f32 {
+	CharacterControllerDesc::default().radius
+}
+
+fn default_cc_max_slope() -> f32 {
+	CharacterControllerDesc::default().max_slope_deg
+}
+
+fn default_cc_step_height() -> f32 {
+	CharacterControllerDesc::default().step_height
+}
+
+fn default_cc_skin_width() -> f32 {
+	CharacterControllerDesc::default().skin_width
 }
 
 fn default_particle_duration() -> f32 {
@@ -493,6 +513,18 @@ pub enum RawComponent {
 		local_anchor_b: [f32; 3],
 		kind: JointKind,
 	},
+	CharacterController {
+		#[serde(default = "default_cc_height")]
+		height: f32,
+		#[serde(default = "default_cc_radius")]
+		radius: f32,
+		#[serde(default = "default_cc_max_slope")]
+		max_slope_deg: f32,
+		#[serde(default = "default_cc_step_height")]
+		step_height: f32,
+		#[serde(default = "default_cc_skin_width")]
+		skin_width: f32,
+	},
 	ParticleEmitter {
 		#[serde(default = "default_true")]
 		autoplay: bool,
@@ -542,6 +574,38 @@ pub enum RawComponent {
 		#[serde(default)]
 		seed: u32,
 	},
+}
+
+impl RawComponent {
+	pub fn from_character_controller_desc(d: &CharacterControllerDesc) -> Self {
+		Self::CharacterController {
+			height: d.height,
+			radius: d.radius,
+			max_slope_deg: d.max_slope_deg,
+			step_height: d.step_height,
+			skin_width: d.skin_width,
+		}
+	}
+
+	pub fn to_character_controller_desc(&self) -> Option<CharacterControllerDesc> {
+		let Self::CharacterController {
+			height,
+			radius,
+			max_slope_deg,
+			step_height,
+			skin_width,
+		} = self
+		else {
+			return None;
+		};
+		Some(CharacterControllerDesc {
+			height: *height,
+			radius: *radius,
+			max_slope_deg: *max_slope_deg,
+			step_height: *step_height,
+			skin_width: *skin_width,
+		})
+	}
 }
 
 impl RawComponent {
@@ -873,6 +937,9 @@ fn compile_raw_with_root(canon_root: &Path, canon_base: &Path, raw: &RawScene) -
 						local_anchor_b: *local_anchor_b,
 						kind: *kind,
 					}
+				}
+				RawComponent::CharacterController { .. } => {
+					Component::CharacterController(raw_comp.to_character_controller_desc().expect("CharacterController variant"))
 				}
 				RawComponent::ParticleEmitter { .. } => {
 					let mut desc = raw_comp.to_particle_desc().expect("ParticleEmitter variant");

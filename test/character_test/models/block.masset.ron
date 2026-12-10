@@ -1,0 +1,12 @@
+RawAsset(
+	name: "Block",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "BlockMaterial",
+			base_color: (0.62, 0.64, 0.68, 1.0),
+			roughness: 0.7,
+			metallic: 0.0,
+		),
+	],
+)

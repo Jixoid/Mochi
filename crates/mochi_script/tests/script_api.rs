@@ -15,7 +15,8 @@ use mochi_math::Vec3;
 use mochi_phi::{BodyDef, ColliderDef, ColliderShape, PhysicsConfig, PhysicsWorld};
 use mochi_phi_baryon::BaryonBackend;
 use mochi_scene::{
-	CameraComponent, ColliderComponent, ParticleEmitterComponent, ParticleEmitterSettings, RigidBodyComponent, Scene, TransformComponent,
+	CameraComponent, CharacterControllerComponent, ColliderComponent, ParticleEmitterComponent, ParticleEmitterSettings, RigidBodyComponent,
+	Scene, TransformComponent,
 };
 use mochi_script::ScriptSystem;
 use mochi_script::api::{
@@ -27,6 +28,7 @@ use mochi_script::api::{
 	mochi_set_point_light_color, mochi_set_tag, mochi_set_time_scale, mochi_set_visible, mochi_sweep_capsule, mochi_trigger_hitstop,
 	take_requested_hitstop, take_requested_sounds,
 };
+use mochi_script::api::{mochi_cc_get_ground_normal, mochi_cc_is_grounded, mochi_cc_move, mochi_has_character_controller, mochi_set_position};
 use mochi_script::api::{PostProcessRequest, mochi_set_auto_exposure, mochi_set_fog, mochi_set_fog_color, take_requested_post_process};
 
 
@@ -306,4 +308,108 @@ fn script_fog_and_auto_exposure_requests_are_queued_and_sanitized() {
 		other => panic!("unexpected request {other:?}"),
 	}
 	assert!(take_requested_post_process().is_empty());
+}
+
+
+fn spawn_static_box(scene: &mut Scene, physics: &mut PhysicsWorld, center: Vec3<f32>, half: Vec3<f32>, rotation: mochi_math::Quat<f32>) {
+	let def = BodyDef::static_body().with_position(center).with_rotation(rotation);
+	let handle = physics.create_body(&def).unwrap();
+	let col_def = ColliderDef::new(ColliderShape::box_shape(half.x, half.y, half.z));
+	let col = physics.add_collider(handle, &col_def).unwrap();
+	scene.world_mut().spawn((
+		TransformComponent::new(center),
+		RigidBodyComponent { def, handle },
+		ColliderComponent { def: col_def, handle: col },
+	));
+}
+
+fn cc_position(id: u64) -> CVec3 {
+	let mut p = CVec3::default();
+	mochi_get_position(id, &mut p);
+	p
+}
+
+#[test]
+fn character_controller_lands_slides_along_walls_and_climbs_steps() {
+	let _lock = GLOBAL_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+	let mut scene = Scene::new();
+	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let input = Input::new();
+	let ident = mochi_math::Quat::IDENTITY;
+
+	// Floor (top at y = 0), wall at x = 2.5, a 0.3 m step at z <= -3 and a steep (60 deg) ramp at x <= -3
+	spawn_static_box(
+		&mut scene,
+		&mut physics,
+		Vec3::new(0.0, -0.5, 0.0),
+		Vec3::new(20.0, 0.5, 20.0),
+		ident,
+	);
+	spawn_static_box(&mut scene, &mut physics, Vec3::new(3.0, 2.0, 0.0), Vec3::new(0.5, 2.0, 6.0), ident);
+	spawn_static_box(
+		&mut scene,
+		&mut physics,
+		Vec3::new(0.0, 0.15, -5.0),
+		Vec3::new(1.0, 0.15, 2.0),
+		ident,
+	);
+	let steep = mochi_math::Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), mochi_math::Rad::new(60f32.to_radians()));
+	spawn_static_box(&mut scene, &mut physics, Vec3::new(-4.0, 0.0, 3.0), Vec3::new(2.0, 0.1, 1.5), steep);
+
+	let player = scene.world_mut().spawn((
+		TransformComponent::new(Vec3::new(0.0, 1.5, 0.0)),
+		CharacterControllerComponent::new(1.8, 0.35, 45.0, 0.35, 0.02),
+	));
+	let id = player.to_bits().get();
+
+	let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 1.0);
+	assert!(mochi_has_character_controller(id));
+
+	// Falls onto the floor and stays grounded with an up normal
+	for _ in 0..20 {
+		mochi_cc_move(id, 0.0, -0.1, 0.0);
+	}
+	let p = cc_position(id);
+	assert!(mochi_cc_is_grounded(id));
+	assert!((p.y - 0.9).abs() < 0.05, "landed at y = {}", p.y);
+	let mut n = CVec3::default();
+	assert!(mochi_cc_get_ground_normal(id, &mut n));
+	assert!(n.y > 0.99);
+
+	// Blocked by the wall: the capsule surface stops at x = 2.5
+	for _ in 0..50 {
+		mochi_cc_move(id, 0.1, -0.05, 0.0);
+	}
+	let p = cc_position(id);
+	assert!(p.x < 2.5 - 0.3 && p.x > 2.5 - 0.45, "stopped at x = {}", p.x);
+	assert!(mochi_cc_is_grounded(id));
+
+	// Pushing diagonally into the wall slides along it
+	let before = cc_position(id);
+	for _ in 0..10 {
+		mochi_cc_move(id, 0.1, -0.05, 0.1);
+	}
+	let after = cc_position(id);
+	assert!(after.z - before.z > 0.8, "slid {} along the wall", after.z - before.z);
+	assert!((after.x - before.x).abs() < 0.05);
+
+	// Walks onto the 0.3 m step automatically
+	mochi_set_position(id, &CVec3 { x: 0.0, y: 0.92, z: 0.0 });
+	mochi_cc_move(id, 0.0, -0.05, 0.0);
+	for _ in 0..40 {
+		mochi_cc_move(id, 0.0, -0.05, -0.1);
+	}
+	let p = cc_position(id);
+	assert!(p.z < -3.5, "stuck in front of the step at z = {}", p.z);
+	assert!((p.y - 1.2).abs() < 0.08, "on the step at y = {}", p.y);
+	assert!(mochi_cc_is_grounded(id));
+
+	// Cannot walk up the steep ramp
+	mochi_set_position(id, &CVec3 { x: 0.0, y: 0.92, z: 3.0 });
+	mochi_cc_move(id, 0.0, -0.05, 0.0);
+	for _ in 0..60 {
+		mochi_cc_move(id, -0.1, -0.05, 0.0);
+	}
+	let p = cc_position(id);
+	assert!(p.y < 1.3, "climbed the steep ramp to y = {}", p.y);
 }
