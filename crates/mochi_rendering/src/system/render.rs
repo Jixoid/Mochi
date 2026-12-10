@@ -274,6 +274,7 @@ impl RenderingSystem {
 
 		let cmd = &mut self.cmd_buffers[frame];
 		cmd.begin();
+		self.gpu_profiler.begin(device, cmd.as_mut(), frame);
 
 		// Cascaded Shadow Map render passes for all active shadow-casting directional lights
 		if let Some(sm) = &self.shadow_manager {
@@ -303,6 +304,8 @@ impl RenderingSystem {
 			}
 		}
 
+		self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Shadows);
+
 		// Clustered Forward compute dispatch (Camera AABBs + Light Culling)
 		if let Some(cm) = &mut self.cluster_manager {
 			let proj = camera.projection_matrix(aspect);
@@ -316,10 +319,13 @@ impl RenderingSystem {
 			env.bake_if_needed(cmd.as_mut(), device, scene);
 		}
 
+		self.gpu_profiler.mark(cmd.as_mut(), GpuPass::LightingSetup);
+
 		// Forward+ SSAO (Opaque Depth Prepass -> SSAO -> Separable Bilateral Blur)
 		if let Some(ssao) = &self.ssao {
 			ssao.record(cmd.as_mut(), device, frame, &self.render_queue, curr_vp, scene_addr, &pp_settings);
 		}
+		self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Ssao);
 
 		let linear_clear = srgb_to_linear_rgba([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
 
@@ -383,6 +389,7 @@ impl RenderingSystem {
 			if let Some(pr) = &self.particle_renderer {
 				pr.record(cmd.as_mut(), device, frame, offscreen, target_w, target_h, scene_addr);
 			}
+			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Forward);
 
 			// On-demand Velocity Buffer generation (only if active mode or Frame Gen requires it)
 			if self.aa_mode.needs_velocity() || self.frame_gen_enabled {
@@ -510,6 +517,8 @@ impl RenderingSystem {
 				(offscreen.descriptor_id, target_w, target_h)
 			};
 
+			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::AaUpscale);
+
 			// Prepare Frame Gen target (if enabled)
 			if self.frame_gen_enabled
 				&& let Some(fg) = &mut self.frame_gen_manager
@@ -543,6 +552,7 @@ impl RenderingSystem {
 			if let Some(pp) = &mut self.post_process {
 				pp.record_auto_exposure(cmd.as_mut(), hdr_tex_id, hdr_w, hdr_h, delta_time, &pp_settings);
 				let bloom_tex_id = pp.record_bloom(cmd.as_mut(), device, alloc, hdr_tex_id, hdr_w, hdr_h, &pp_settings);
+				self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Bloom);
 
 				let needs_ldr_post = self.aa_mode.is_fxaa() || self.aa_mode.is_smaa() || self.aa_mode.is_taa() || self.aa_mode.is_fsr();
 
@@ -850,6 +860,7 @@ impl RenderingSystem {
 					});
 				}
 
+				self.gpu_profiler.finish(cmd.as_mut());
 				cmd.end();
 				display.present(cmd.as_ref(), img_idx);
 
@@ -887,6 +898,7 @@ impl RenderingSystem {
 					});
 				}
 
+				self.gpu_profiler.finish(cmd.as_mut());
 				cmd.end();
 				display.present(cmd.as_ref(), img_idx);
 
@@ -905,6 +917,7 @@ impl RenderingSystem {
 				});
 			}
 
+			self.gpu_profiler.finish(cmd.as_mut());
 			cmd.end();
 			display.present(cmd.as_ref(), img_idx);
 		}

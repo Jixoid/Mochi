@@ -18,7 +18,7 @@ use mochi::asset::AssetManager;
 use mochi::except::mochi_error;
 use mochi::math::{Quat, Rad, Transform, Vec3, Vec4};
 use mochi::phi::{BodyHandle, ColliderHandle, JointHandle, PhysicsConfig, PhysicsWorld, SpringJointDef};
-use mochi::rendering::RenderingSystem;
+use mochi::rendering::{DrawStats, GpuPassTimings, RenderingSystem};
 use mochi::rhi::{
 	Allocator as MochiAllocator, CommandManager as MochiCommandManager, Device as MochiDevice, DeviceBuilder as MochiDeviceBuilder,
 	DeviceOptions as MochiDeviceOptions, ExportableTarget, ExternalMemoryHandle as MochiExternalMemoryHandle, Format as MochiFormat,
@@ -142,6 +142,20 @@ enum RenderEvent {
 
 type TickCallback = Box<dyn FnMut(&mut nimbus::core::UiTree, f32) + Send>;
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ViewportFrameStats {
+	pub cpu_ms: f32,
+	pub gpu: GpuPassTimings,
+	pub forward: DrawStats,
+	pub shadow: DrawStats,
+	pub vram_used_mb: f32,
+	pub vram_reserved_mb: f32,
+	pub vram_buffers_mb: f32,
+	pub vram_images_mb: f32,
+}
+
+type FrameStatsSlot = Arc<Mutex<Option<ViewportFrameStats>>>;
+
 /// Non-blocking handle used by the UI thread (`editor.rs`) to send scene, camera,
 /// and incremental ECS delta commands to Mochi's dedicated background render thread.
 #[derive(Clone)]
@@ -150,9 +164,14 @@ pub struct ViewportController {
 	viewport_node_id: Arc<Mutex<Option<ObjectID>>>,
 	loading_node_id: Arc<Mutex<Option<ObjectID>>>,
 	tick_cb: Arc<Mutex<Option<TickCallback>>>,
+	frame_stats: FrameStatsSlot,
 }
 
 impl ViewportController {
+	pub fn take_frame_stats(&self) -> Option<ViewportFrameStats> {
+		self.frame_stats.lock().unwrap().take()
+	}
+
 	pub fn set_tick_callback<F>(&self, cb: F)
 	where
 		F: FnMut(&mut nimbus::core::UiTree, f32) + Send + 'static,
@@ -311,6 +330,7 @@ impl ViewportController {
 			viewport_node_id: Arc::new(Mutex::new(None)),
 			loading_node_id: Arc::new(Mutex::new(None)),
 			tick_cb: Arc::new(Mutex::new(None)),
+			frame_stats: Arc::new(Mutex::new(None)),
 		}
 	}
 }
@@ -334,11 +354,13 @@ impl StudioViewportBridge {
 		let viewport_node_id = Arc::new(Mutex::new(None));
 		let loading_node_id = Arc::new(Mutex::new(None));
 		let tick_cb = Arc::new(Mutex::new(None));
+		let frame_stats: FrameStatsSlot = Arc::new(Mutex::new(None));
+		let worker_stats = Arc::clone(&frame_stats);
 
 		let worker = thread::Builder::new()
 			.name("mochi-viewport-render".to_string())
 			.spawn(move || {
-				mochi_render_thread_main(cmd_rx, event_tx, ui_tasks);
+				mochi_render_thread_main(cmd_rx, event_tx, ui_tasks, worker_stats);
 			})
 			.expect("Failed to spawn Mochi viewport render thread");
 
@@ -347,6 +369,7 @@ impl StudioViewportBridge {
 			viewport_node_id: Arc::clone(&viewport_node_id),
 			loading_node_id: Arc::clone(&loading_node_id),
 			tick_cb: Arc::clone(&tick_cb),
+			frame_stats,
 		};
 
 		let bridge = Self {

@@ -557,6 +557,8 @@ pub struct EditorState {
 	pub settings_window: Option<WindowHandle>,
 	pub open_scenes: Vec<OpenSceneTab>,
 	pub active_scene_tab: usize,
+	pub profiler: super::profiler::FrameProfiler,
+	pub component_clipboard: Vec<RawComponent>,
 }
 
 impl EditorState {

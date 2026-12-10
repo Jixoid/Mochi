@@ -10,6 +10,7 @@
 
 mod camera;
 mod character;
+mod clipboard;
 pub mod fields;
 mod fog;
 mod lights;
@@ -315,6 +316,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 				.build(),
 		);
 		tree.set_anchor(prefab_btn, Some(Anchor::TopFill));
+		clipboard::build_clipboard_row(tree, gen_sec, idx, state, tasks);
 	}
 
 	// Modular Component Sections

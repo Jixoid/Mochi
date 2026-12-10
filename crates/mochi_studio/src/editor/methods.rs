@@ -498,6 +498,13 @@ pub(super) fn build_editor_methods(
 					super::commands::open_scene_in_viewport_tab(&state, &tasks, os_path);
 					return;
 				}
+				if parsed.rel.to_ascii_lowercase().ends_with(".hdr") {
+					let st = Arc::clone(&state);
+					let tk = tasks.clone();
+					let rel = parsed.rel.clone();
+					tasks.push_tree(move |tree| super::hdri_import::open_hdri_import_dialog(tree, &st, &tk, rel));
+					return;
+				}
 				if parsed.rel.ends_with(".mprefab.ron") {
 					let spawn_res: Result<String, String> = std::fs::read_to_string(&os_path)
 						.map_err(|e| format!("Prefab okunamadı: {e}"))

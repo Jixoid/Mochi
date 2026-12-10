@@ -20,7 +20,7 @@ use crate::{
 	SsaoManager, srgb_to_linear_rgba,
 };
 use crate::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
-use crate::RenderQueue;
+use crate::{GpuPass, GpuPassTimings, GpuProfiler, RenderQueue};
 use crate::{CASCADE_COUNT, MAX_SHADOW_CASTING_SPOT_LIGHTS, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, record_shadow_casters};
 use crate::{SmaaBlendPushConstants, SmaaEdgePushConstants, SmaaManager, SmaaNeighborPushConstants, SmaaResolvePushConstants};
 use crate::{Fsr3UpscalePushConstants, FsrManager, FsrRcasPushConstants};
@@ -137,6 +137,7 @@ pub struct RenderingSystem {
 	cluster_manager: Option<ClusterManager>,
 	shadow_manager: Option<ShadowManager>,
 	shadow_queue: RenderQueue,
+	gpu_profiler: GpuProfiler,
 	debug_draw: DebugDraw,
 	debug_renderer: Option<DebugDrawRenderer>,
 	hud_draw: HudDraw,
@@ -204,6 +205,7 @@ impl RenderingSystem {
 			cluster_manager: None,
 			shadow_manager: None,
 			shadow_queue: RenderQueue::new(),
+			gpu_profiler: GpuProfiler::new(Self::MAX_FRAMES_IN_FLIGHT as usize),
 			debug_draw: DebugDraw::new(),
 			debug_renderer: None,
 			hud_draw: HudDraw::new(),
@@ -382,6 +384,11 @@ impl RenderingSystem {
 
 	pub fn draw_stats(&self) -> (crate::DrawStats, crate::DrawStats) {
 		(self.render_queue.stats(), self.shadow_queue.stats())
+	}
+
+	/// Per-pass GPU time of the most recently completed frame (one or two frames behind in the swapchain path).
+	pub fn gpu_timings(&self) -> GpuPassTimings {
+		self.gpu_profiler.latest()
 	}
 
 	pub fn frame_gen_enabled(&self) -> bool {

@@ -310,6 +310,13 @@ impl Allocator for VkAllocator {
 	}
 
 	fn get_statistics(&self) -> Option<AllocatorStatisticsHelper> {
-		None
+		let report = self.allocator.lock().ok()?.generate_report();
+		let sum_named = |name: &str| report.allocations.iter().filter(|a| a.name == name).map(|a| a.size).sum();
+		Some(AllocatorStatisticsHelper {
+			total_vram: report.total_capacity_bytes,
+			used_vram: report.total_allocated_bytes,
+			live_buffer_size: sum_named("VkBuffer"),
+			live_image2_size: sum_named("VkImage2"),
+		})
 	}
 }

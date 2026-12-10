@@ -90,4 +90,25 @@ impl QueryPool for VkQueryPool {
 		}
 		Ok(data)
 	}
+
+	fn try_get_results(&self, first: u32, count: u32) -> RhiResult<Option<Vec<u64>>> {
+		if first.saturating_add(count) > self.count {
+			return Err(RhiError::BackendError("Query range out of bounds".into()));
+		}
+		if count == 0 {
+			return Ok(Some(Vec::new()));
+		}
+
+		let mut data = vec![0u64; count as usize];
+		let res = unsafe {
+			self
+				.device
+				.get_query_pool_results(self.handle, first, &mut data, vk::QueryResultFlags::TYPE_64)
+		};
+		match res {
+			Ok(()) => Ok(Some(data)),
+			Err(vk::Result::NOT_READY) => Ok(None),
+			Err(e) => Err(RhiError::BackendError(format!("Failed to read query pool results: {e}"))),
+		}
+	}
 }

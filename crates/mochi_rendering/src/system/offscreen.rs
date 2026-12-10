@@ -183,6 +183,7 @@ impl RenderingSystem {
 
 		let cmd = &mut self.cmd_buffers[frame];
 		cmd.begin();
+		self.gpu_profiler.begin(device, cmd.as_mut(), frame);
 
 		// Cascaded Shadow Maps
 		if let Some(sm) = &self.shadow_manager {
@@ -212,6 +213,8 @@ impl RenderingSystem {
 			}
 		}
 
+		self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Shadows);
+
 		// Clustered Forward light culling
 		if let Some(cm) = &mut self.cluster_manager {
 			let proj = camera.projection_matrix(aspect);
@@ -225,10 +228,13 @@ impl RenderingSystem {
 			env.bake_if_needed(cmd.as_mut(), device, scene);
 		}
 
+		self.gpu_profiler.mark(cmd.as_mut(), GpuPass::LightingSetup);
+
 		// Forward+ SSAO (Opaque Depth Prepass -> SSAO -> Separable Bilateral Blur)
 		if let Some(ssao) = &self.ssao {
 			ssao.record(cmd.as_mut(), device, frame, &self.render_queue, curr_vp, scene_addr, &pp_settings);
 		}
+		self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Ssao);
 
 		// Main ForwardLit render pass into the HDR offscreen target (RGBA16F), then Bloom + Tonemap -> target
 		let linear_clear = srgb_to_linear_rgba([clear_color.x, clear_color.y, clear_color.z, clear_color.w]);
@@ -271,10 +277,13 @@ impl RenderingSystem {
 			if let Some(pr) = &self.particle_renderer {
 				pr.record(cmd.as_mut(), device, frame, offscreen, width, height, scene_addr);
 			}
+			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Forward);
+			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::AaUpscale);
 
 			if let Some(pp) = &mut self.post_process {
 				pp.record_auto_exposure(cmd.as_mut(), offscreen.descriptor_id, width, height, delta_time, &pp_settings);
 				let bloom_tex_id = pp.record_bloom(cmd.as_mut(), device, alloc, offscreen.descriptor_id, width, height, &pp_settings);
+				self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Bloom);
 
 				if has_debug {
 					pp.ensure_ldr_target(device, alloc, width, height);
@@ -342,8 +351,10 @@ impl RenderingSystem {
 			});
 		}
 
+		self.gpu_profiler.finish(cmd.as_mut());
 		cmd.end();
 		cmdmng.submit_sync(cmd.as_ref());
+		self.gpu_profiler.collect(frame);
 		self.debug_draw.clear();
 		self.hud_draw.clear();
 	}

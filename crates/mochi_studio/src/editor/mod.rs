@@ -12,6 +12,7 @@ pub mod asset_browser;
 pub mod commands;
 pub mod console;
 pub mod export;
+pub mod hdri_import;
 pub mod hierarchy;
 pub mod hot_reload;
 pub mod inspector;
@@ -114,6 +115,8 @@ pub fn open_editor(
 		settings_window: None,
 		open_scenes: vec![initial_tab],
 		active_scene_tab: 0,
+		profiler: Default::default(),
+		component_clipboard: Vec::new(),
 	}));
 
 	let methods = build_editor_methods(Arc::clone(&state), tasks.clone(), app_tasks, on_back);
@@ -208,6 +211,15 @@ pub fn open_editor(
 	{
 		let state_tick = Arc::clone(&state);
 		vp_ctrl.set_tick_callback(move |tree, dt| {
+			{
+				let mut guard = state_tick.lock().unwrap();
+				if let Some(stats) = guard.vp_ctrl.take_frame_stats() {
+					guard.profiler.push(stats);
+				}
+				if let Some(panel) = guard.ids.as_ref().map(|ids| ids.profiler_panel) {
+					guard.profiler.refresh(tree, panel);
+				}
+			}
 			let cam_update = {
 				let mut guard = state_tick.lock().unwrap();
 				if guard.camera.step_fly(dt) {
@@ -339,6 +351,8 @@ mod tests {
 			settings_window: None,
 			open_scenes: Vec::new(),
 			active_scene_tab: 0,
+			profiler: Default::default(),
+			component_clipboard: Vec::new(),
 		}));
 		let methods = build_editor_methods(state, tasks, app_tasks, Arc::new(|| {}));
 		let scene = nimbus::qdl::load_into_tree_with_registry(include_str!("../../design/editor.qdl"), &mut tree, &theme, &methods, &registry)

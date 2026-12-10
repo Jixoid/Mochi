@@ -44,6 +44,7 @@ struct FrameBudget {
 	samples: u32,
 	forward_draws: mochi_rendering::DrawStats,
 	shadow_draws: mochi_rendering::DrawStats,
+	gpu: mochi_rendering::GpuPassTimings,
 }
 
 impl FrameBudget {
@@ -67,6 +68,11 @@ impl FrameBudget {
 			self.shadow_draws.draw_calls,
 			self.shadow_draws.instances,
 		);
+		let passes: Vec<String> = mochi_rendering::GpuPass::ALL
+			.iter()
+			.map(|p| format!("{}={:.2}", p.label(), self.gpu.get(*p)))
+			.collect();
+		eprintln!("  GPU {:.2}ms | {}", self.gpu.total_ms, passes.join(" | "));
 		*self = Self::default();
 	}
 }
@@ -838,6 +844,7 @@ impl ApplicationHandler for EngineApp {
 					self.rendering.render(display, &self.scene, time, dt);
 					self.budget.render_ns += t_render.elapsed().as_nanos() as u64;
 					(self.budget.forward_draws, self.budget.shadow_draws) = self.rendering.draw_stats();
+					self.budget.gpu = self.rendering.gpu_timings();
 
 					if !is_fg_present {
 						self.frame_count += 1;

@@ -13,7 +13,12 @@ use super::*;
 
 const EXPOSURE_SETTLE_TIME: Duration = Duration::from_secs(4);
 
-pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<RenderEvent>, ui_tasks: TaskQueue) {
+pub(super) fn mochi_render_thread_main(
+	cmd_rx: Receiver<RenderCommand>,
+	event_tx: Sender<RenderEvent>,
+	ui_tasks: TaskQueue,
+	frame_stats: FrameStatsSlot,
+) {
 	let mut mochi: Option<MochiGpuContext> = None;
 	let mut current_size: (u32, u32) = (0, 0);
 	let mut yaw_deg: f32 = 25.0;
@@ -36,6 +41,8 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 	let mut particles_animating = false;
 	// Auto-exposure adapts over time: keep redrawing for a while after the last change in edit mode.
 	let mut exposure_settle_until: Option<Instant> = None;
+	let mut vram_sampled_at: Option<Instant> = None;
+	let mut vram_mb = [0.0f32; 4];
 
 	loop {
 		let exposure_settling = exposure_settle_until.is_some_and(|t| Instant::now() < t);
@@ -600,6 +607,7 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 			.unwrap_or(&[]);
 		populate_scene_overlays(&ctx.scene, selected_entities, overlays, ctx.rendering.debug_draw_mut());
 
+		let t_render = Instant::now();
 		ctx.rendering.render_to_target(
 			render_target.as_ref(),
 			current_size.0,
@@ -610,6 +618,32 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 			time,
 			dt,
 		);
+		let cpu_ms = t_render.elapsed().as_secs_f32() * 1000.0;
+
+		// The allocator report walks every live allocation, so it is sampled at a lower rate.
+		if vram_sampled_at.is_none_or(|t| t.elapsed() >= Duration::from_millis(500))
+			&& let Some(st) = ctx.alloc.get_statistics()
+		{
+			let mb = |b: u64| b as f32 / (1024.0 * 1024.0);
+			vram_mb = [
+				mb(st.used_vram),
+				mb(st.total_vram),
+				mb(st.live_buffer_size),
+				mb(st.live_image2_size),
+			];
+			vram_sampled_at = Some(Instant::now());
+		}
+		let (forward, shadow) = ctx.rendering.draw_stats();
+		*frame_stats.lock().unwrap() = Some(ViewportFrameStats {
+			cpu_ms,
+			gpu: ctx.rendering.gpu_timings(),
+			forward,
+			shadow,
+			vram_used_mb: vram_mb[0],
+			vram_reserved_mb: vram_mb[1],
+			vram_buffers_mb: vram_mb[2],
+			vram_images_mb: vram_mb[3],
+		});
 
 		let _ = event_tx.send(RenderEvent::FrameReady);
 		ui_tasks.push_tree(|tree| {
