@@ -115,6 +115,7 @@ pub enum RenderCommand {
 	},
 	UpdatePostProcess(mochi_files::mscene::PostProcessSettings),
 	UpdateSky(mochi_files::mscene::SkySettings),
+	UpdateFog(mochi_files::mscene::FogSettings),
 	SetOverlays(ViewportOverlayOptions),
 	SetPlaying(bool),
 	SetPlayPaused(bool),
@@ -265,6 +266,10 @@ impl ViewportController {
 
 	pub fn update_post_process(&self, settings: mochi_files::mscene::PostProcessSettings) {
 		let _ = self.cmd_tx.send(RenderCommand::UpdatePostProcess(settings));
+	}
+
+	pub fn update_fog(&self, settings: mochi_files::mscene::FogSettings) {
+		let _ = self.cmd_tx.send(RenderCommand::UpdateFog(settings));
 	}
 
 	pub fn update_sky(&self, settings: mochi_files::mscene::SkySettings) {

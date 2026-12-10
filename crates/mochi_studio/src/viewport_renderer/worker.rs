@@ -11,6 +11,8 @@
 use super::*;
 
 
+const EXPOSURE_SETTLE_TIME: Duration = Duration::from_secs(4);
+
 pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx: Sender<RenderEvent>, ui_tasks: TaskQueue) {
 	let mut mochi: Option<MochiGpuContext> = None;
 	let mut current_size: (u32, u32) = (0, 0);
@@ -32,9 +34,12 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 	let mut last_frame_time = start_time;
 	// Live particles keep the viewport animating even outside Play-in-Editor.
 	let mut particles_animating = false;
+	// Auto-exposure adapts over time: keep redrawing for a while after the last change in edit mode.
+	let mut exposure_settle_until: Option<Instant> = None;
 
 	loop {
-		let first_cmd = if ((is_playing && !is_paused) || particles_animating) && active {
+		let exposure_settling = exposure_settle_until.is_some_and(|t| Instant::now() < t);
+		let first_cmd = if ((is_playing && !is_paused) || particles_animating || exposure_settling) && active {
 			match cmd_rx.recv_timeout(Duration::from_millis(16)) {
 				Ok(cmd) => Some(cmd),
 				Err(RecvTimeoutError::Timeout) => None,
@@ -54,12 +59,13 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 		while let Ok(more) = cmd_rx.try_recv() {
 			batch.push(more);
 		}
+		let had_commands = !batch.is_empty();
 
 		let mut pending_resize: Option<(u32, u32)> = None;
 		let mut pending_scene: Option<(RawScene, Option<PathBuf>, Option<PathBuf>)> = None;
 		let mut pending_playing: Option<bool> = None;
 		let mut delta_cmds: Vec<RenderCommand> = Vec::new();
-		let mut needs_render = is_playing || particles_animating;
+		let mut needs_render = is_playing || particles_animating || exposure_settling;
 		let mut shutdown = false;
 
 		for cmd in batch {
@@ -383,31 +389,11 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 					needs_render = true;
 				}
 				RenderCommand::UpdatePostProcess(pp) => {
-					ctx.scene.set_post_process(mochi::scene::PostProcessSettings {
-						tonemapper: match pp.tonemapper {
-							mochi_files::mscene::Tonemapper::Aces => mochi::scene::Tonemapper::Aces,
-							mochi_files::mscene::Tonemapper::Agx => mochi::scene::Tonemapper::Agx,
-							mochi_files::mscene::Tonemapper::Reinhard => mochi::scene::Tonemapper::Reinhard,
-							mochi_files::mscene::Tonemapper::Neutral => mochi::scene::Tonemapper::Neutral,
-							mochi_files::mscene::Tonemapper::None => mochi::scene::Tonemapper::None,
-						},
-						exposure: pp.exposure,
-						bloom_enabled: pp.bloom_enabled,
-						bloom_threshold: pp.bloom_threshold,
-						bloom_soft_knee: pp.bloom_soft_knee,
-						bloom_intensity: pp.bloom_intensity,
-						bloom_radius: pp.bloom_radius,
-						contrast: pp.contrast,
-						saturation: pp.saturation,
-						temperature: pp.temperature,
-						tint: pp.tint,
-						vignette_intensity: pp.vignette_intensity,
-						vignette_smoothness: pp.vignette_smoothness,
-						ssao_enabled: pp.ssao_enabled,
-						ssao_radius: pp.ssao_radius,
-						ssao_bias: pp.ssao_bias,
-						ssao_intensity: pp.ssao_intensity,
-					});
+					ctx.scene.set_post_process(mochi::asset::post_process_from_desc(&pp));
+					needs_render = true;
+				}
+				RenderCommand::UpdateFog(fog) => {
+					ctx.scene.set_fog(mochi::asset::fog_from_desc(&fog));
 					needs_render = true;
 				}
 				RenderCommand::UpdateSky(sky) => {
@@ -591,6 +577,13 @@ pub(super) fn mochi_render_thread_main(cmd_rx: Receiver<RenderCommand>, event_tx
 			.query::<&ParticleEmitterComponent>()
 			.iter()
 			.any(|(_, e)| e.is_alive());
+		exposure_settle_until = if !ctx.scene.post_process().auto_exposure_enabled {
+			None
+		} else if had_commands {
+			Some(now + EXPOSURE_SETTLE_TIME)
+		} else {
+			exposure_settle_until
+		};
 		let selected_entities = selected_index
 			.and_then(|i| ctx.entity_map.get(i))
 			.map(|v| v.as_slice())

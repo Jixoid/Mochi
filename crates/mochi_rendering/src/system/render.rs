@@ -587,6 +587,7 @@ impl RenderingSystem {
 
 			// HDR Bloom + Tonemap / Color Grading + Post-LDR AA & Debug Overlay
 			if let Some(pp) = &mut self.post_process {
+				pp.record_auto_exposure(cmd.as_mut(), hdr_tex_id, hdr_w, hdr_h, delta_time, &pp_settings);
 				let bloom_tex_id = pp.record_bloom(cmd.as_mut(), device, alloc, hdr_tex_id, hdr_w, hdr_h, &pp_settings);
 
 				let needs_ldr_post = self.aa_mode.is_fxaa() || self.aa_mode.is_smaa() || self.aa_mode.is_taa() || self.aa_mode.is_fsr();

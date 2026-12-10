@@ -11,7 +11,7 @@
 use crate::cluster::{CLUSTER_DIM_X, CLUSTER_DIM_Y, CLUSTER_DIM_Z, MAX_POINT_LIGHTS_PER_CLUSTER};
 use crate::shadow::MAX_SHADOW_CASTING_SPOT_LIGHTS;
 use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, TransferTime, UploadBufferBuilder};
-use mochi_scene::{CameraComponent, DirectionalLightComponent, PointLightComponent, Scene, SpotLightComponent, TransformComponent};
+use mochi_scene::{CameraComponent, DirectionalLightComponent, FogSettings, PointLightComponent, Scene, SpotLightComponent, TransformComponent};
 
 
 pub const MAX_DIRECTIONAL_LIGHTS: usize = 4;
@@ -76,10 +76,15 @@ pub struct SceneFrameData {
 	pub ibl_ids: [u32; 4],
 	pub ibl_params: [f32; 4],
 	pub ssao_data: [u32; 4],
+	/// Exponential height fog, see `res/shaders/fog.glsl`:
+	/// `[0]` = (density, height_falloff, base_height, start_distance),
+	/// `[1]` = (color.rgb, max_opacity),
+	/// `[2]` = (enabled, use_sky_color, sun_scattering, unused)
+	pub fog_params: [[f32; 4]; 3],
 }
 
 const _: () = {
-	assert!(std::mem::size_of::<SceneFrameData>() == 1744);
+	assert!(std::mem::size_of::<SceneFrameData>() == 1792);
 	assert!(std::mem::offset_of!(SceneFrameData, cluster_grid_address) == 288);
 	assert!(std::mem::offset_of!(SceneFrameData, point_light_index_list_address) == 296);
 	assert!(std::mem::offset_of!(SceneFrameData, spot_light_index_list_address) == 304);
@@ -101,6 +106,7 @@ const _: () = {
 	assert!(std::mem::offset_of!(SceneFrameData, ibl_ids) == 1696);
 	assert!(std::mem::offset_of!(SceneFrameData, ibl_params) == 1712);
 	assert!(std::mem::offset_of!(SceneFrameData, ssao_data) == 1728);
+	assert!(std::mem::offset_of!(SceneFrameData, fog_params) == 1744);
 };
 
 impl Default for SceneFrameData {
@@ -136,9 +142,33 @@ impl Default for SceneFrameData {
 			ibl_ids: [0; 4],
 			ibl_params: [1.0, 4.0, 0.0, 0.0],
 			ssao_data: [0; 4],
+			fog_params: [[0.0; 4]; 3],
 		}
 	}
 }
+
+/// Packs fog settings into the three `SceneFrameData::fog_params` vectors (all zero when disabled).
+pub fn fog_gpu_params(fog: &FogSettings) -> [[f32; 4]; 3] {
+	if !fog.enabled || fog.density <= 0.0 {
+		return [[0.0; 4]; 3];
+	}
+	[
+		[
+			fog.density,
+			fog.height_falloff.max(0.0),
+			fog.base_height,
+			fog.start_distance.max(0.0),
+		],
+		[
+			fog.color[0].max(0.0),
+			fog.color[1].max(0.0),
+			fog.color[2].max(0.0),
+			fog.max_opacity.clamp(0.0, 1.0),
+		],
+		[1.0, if fog.use_sky_color { 1.0 } else { 0.0 }, fog.sun_scattering.max(0.0), 0.0],
+	]
+}
+
 
 pub struct SceneFrameBuffer {
 	gpu_buffer: Option<Box<dyn rhi::Buffer>>,
@@ -372,6 +402,7 @@ impl SceneFrameBuffer {
 			ibl_ids,
 			ibl_params,
 			ssao_data,
+			fog_params: fog_gpu_params(scene.fog()),
 		};
 
 		let buffer_size = std::mem::size_of::<SceneFrameData>() as u64;

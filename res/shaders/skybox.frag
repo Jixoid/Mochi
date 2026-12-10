@@ -19,12 +19,8 @@ layout(location = 0) out vec4 out_color;
 
 layout(set = 0, binding = 1) uniform samplerCube u_cubemaps[];
 
-layout(buffer_reference, scalar, row_major) readonly buffer SceneMatrices {
-	mat4 view;
-	mat4 proj;
-	mat4 view_proj;
-	mat4 inv_view_proj;
-};
+#include "scene_frame.glsl"
+#include "fog.glsl"
 
 layout(push_constant) uniform SkyboxPushConstants {
 	uvec2 scene_address;
@@ -39,7 +35,7 @@ vec3 rotate_y(vec3 v, float angle) {
 }
 
 void main() {
-	SceneMatrices scene = SceneMatrices(pc.scene_address);
+	SceneFrameData scene = SceneFrameData(pc.scene_address);
 
 	vec2 ndc = in_uv * 2.0 - 1.0;
 	vec4 near_pt = scene.inv_view_proj * vec4(ndc, 0.0, 1.0);
@@ -47,10 +43,12 @@ void main() {
 	vec4 far_pt = scene.inv_view_proj * vec4(ndc, 1.0, 1.0);
 	far_pt /= far_pt.w;
 
-	vec3 dir = normalize(far_pt.xyz - near_pt.xyz);
-	dir = rotate_y(dir, pc.rotation_rad);
+	vec3 view_dir = normalize(far_pt.xyz - near_pt.xyz);
+	vec3 dir = rotate_y(view_dir, pc.rotation_rad);
 
 	vec3 color = max(texture(u_cubemaps[nonuniformEXT(pc.env_cubemap_id)], dir).rgb, vec3(0.0));
+	// The sky is treated as lying on the far plane so height fog blends geometry into the horizon
+	color = apply_fog(scene, color, scene.camera_position.xyz + view_dir * scene.z_far);
 	gl_FragDepth = 1.0;
 	out_color = vec4(color, 1.0);
 }

@@ -9,6 +9,7 @@
 
 
 pub mod aa;
+pub mod auto_exposure;
 pub mod cluster;
 pub mod debug_draw;
 pub mod environment;

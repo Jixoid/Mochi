@@ -149,7 +149,7 @@ impl CompileInfo {
 			let out_rel = strip_ron_suffix(rel);
 			let out_path = target_dir.join(&out_rel);
 
-			if !force && is_up_to_date(src, &out_path) {
+			if !force && is_up_to_date(src, &out_path) && cooked_scene_is_current(&out_path) {
 				stats.skipped += 1;
 				continue;
 			}
@@ -277,6 +277,12 @@ fn is_up_to_date(src: &Path, out: &Path) -> bool {
 	let Ok(src_mtime) = src_meta.modified() else { return false };
 	let Ok(out_mtime) = out_meta.modified() else { return false };
 	out_mtime >= src_mtime && out_mtime <= SystemTime::now()
+}
+
+fn cooked_scene_is_current(out: &Path) -> bool {
+	use std::io::Read;
+	let mut header = [0u8; 34];
+	fs::File::open(out).and_then(|mut f| f.read_exact(&mut header)).is_ok() && mochi_files::mscene::is_current_format(&header)
 }
 
 fn write_output(out_path: &Path, bytes: &[u8]) {

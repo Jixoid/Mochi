@@ -27,6 +27,7 @@ use mochi_script::api::{
 	mochi_set_point_light_color, mochi_set_tag, mochi_set_time_scale, mochi_set_visible, mochi_sweep_capsule, mochi_trigger_hitstop,
 	take_requested_hitstop, take_requested_sounds,
 };
+use mochi_script::api::{PostProcessRequest, mochi_set_auto_exposure, mochi_set_fog, mochi_set_fog_color, take_requested_post_process};
 
 
 static GLOBAL_STATE_LOCK: Mutex<()> = Mutex::new(());
@@ -263,4 +264,46 @@ fn script_particle_emitter_controls() {
 	assert_eq!(e.settings.start_color, [4.0, 1.0, 0.5, 1.0]);
 	assert_eq!(e.settings.intensity, 2.0);
 	assert_eq!(e.settings.spawn_rate, 100.0);
+}
+
+
+#[test]
+fn script_fog_and_auto_exposure_requests_are_queued_and_sanitized() {
+	let _lock = GLOBAL_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+	let _ = take_requested_post_process();
+
+	mochi_set_fog(true, -1.0, 0.3, 2.0);
+	mochi_set_fog_color(0.5, -2.0, 1.5);
+	mochi_set_auto_exposure(true, 2.0, -3.0);
+
+	let requests = take_requested_post_process();
+	assert_eq!(requests.len(), 3);
+	match &requests[0] {
+		PostProcessRequest::Fog {
+			enabled,
+			density,
+			height_falloff,
+			base_height,
+		} => {
+			assert!(*enabled);
+			assert_eq!(*density, 0.0);
+			assert!((*height_falloff - 0.3).abs() < 1e-6);
+			assert!((*base_height - 2.0).abs() < 1e-6);
+		}
+		other => panic!("unexpected request {other:?}"),
+	}
+	match &requests[1] {
+		PostProcessRequest::FogColor(c) => assert_eq!(*c, [0.5, 0.0, 1.5]),
+		other => panic!("unexpected request {other:?}"),
+	}
+	match &requests[2] {
+		PostProcessRequest::AutoExposure { enabled, min_ev, max_ev } => {
+			assert!(*enabled);
+			assert_eq!(*min_ev, 2.0);
+			// max_ev never drops below min_ev
+			assert_eq!(*max_ev, 2.0);
+		}
+		other => panic!("unexpected request {other:?}"),
+	}
+	assert!(take_requested_post_process().is_empty());
 }

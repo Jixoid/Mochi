@@ -49,6 +49,7 @@ layout(location = 1) out vec4 out_color;
 layout(location = 2) flat out uint out_texture_id;
 layout(location = 3) out float out_view_depth;
 layout(location = 4) out float out_soft_fade;
+layout(location = 5) out vec3 out_world_pos;
 
 
 void main() {
@@ -81,5 +82,6 @@ void main() {
 	out_texture_id = p.texture_id;
 	out_view_depth = -(scene.view * vec4(world_pos, 1.0)).z;
 	out_soft_fade = p.soft_fade;
+	out_world_pos = world_pos;
 	gl_Position = scene.view_proj * vec4(world_pos, 1.0);
 }

@@ -1,5 +1,10 @@
 #version 450
 #extension GL_EXT_nonuniform_qualifier : enable
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_scalar_block_layout : require
+
+#include "auto_exposure.glsl"
 
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
@@ -19,6 +24,9 @@ layout(push_constant) uniform TonemapPushConstants {
 	float tint;
 	float vignette_intensity;
 	float vignette_smoothness;
+	uvec2 exposure_state_address; // auto-exposure state (valid when auto_exposure != 0)
+	uint auto_exposure;
+	uint _pad0;
 } pc;
 
 // ACES Filmic (Narkowicz)
@@ -132,8 +140,12 @@ void main() {
 		color += bloom * pc.bloom_intensity;
 	}
 
-	// Exposure
-	color *= max(pc.exposure, 0.0);
+	// Exposure (manual value acts as exposure compensation on top of eye adaptation)
+	float exposure = max(pc.exposure, 0.0);
+	if (pc.auto_exposure != 0u) {
+		exposure *= ExposureState(pc.exposure_state_address).exposure;
+	}
+	color *= exposure;
 
 	// White balance & Color grading (linear HDR)
 	if (abs(pc.temperature) > 1e-4 || abs(pc.tint) > 1e-4) {

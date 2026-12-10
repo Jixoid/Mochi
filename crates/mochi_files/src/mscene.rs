@@ -61,6 +61,11 @@ pub struct PostProcessSettings {
 	pub ssao_radius: f32,
 	pub ssao_bias: f32,
 	pub ssao_intensity: f32,
+	pub auto_exposure_enabled: bool,
+	pub auto_exposure_min_ev: f32,
+	pub auto_exposure_max_ev: f32,
+	pub auto_exposure_speed_up: f32,
+	pub auto_exposure_speed_down: f32,
 }
 
 impl Default for PostProcessSettings {
@@ -83,6 +88,11 @@ impl Default for PostProcessSettings {
 			ssao_radius: 0.5,
 			ssao_bias: 0.025,
 			ssao_intensity: 1.2,
+			auto_exposure_enabled: false,
+			auto_exposure_min_ev: -4.0,
+			auto_exposure_max_ev: 8.0,
+			auto_exposure_speed_up: 3.0,
+			auto_exposure_speed_down: 1.0,
 		}
 	}
 }
@@ -132,12 +142,43 @@ impl Default for SkySettings {
 	}
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(default)]
+pub struct FogSettings {
+	pub enabled: bool,
+	pub color: [f32; 3],
+	pub density: f32,
+	pub height_falloff: f32,
+	pub base_height: f32,
+	pub start_distance: f32,
+	pub max_opacity: f32,
+	pub use_sky_color: bool,
+	pub sun_scattering: f32,
+}
+
+impl Default for FogSettings {
+	fn default() -> Self {
+		Self {
+			enabled: false,
+			color: [0.55, 0.62, 0.72],
+			density: 0.02,
+			height_falloff: 0.2,
+			base_height: 0.0,
+			start_distance: 0.0,
+			max_opacity: 1.0,
+			use_sky_color: false,
+			sun_scattering: 0.5,
+		}
+	}
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct SceneSettings {
 	pub gravity: [f32; 3],
 	pub ambient_color: [f32; 4],
 	pub post_process: PostProcessSettings,
 	pub sky: SkySettings,
+	pub fog: FogSettings,
 }
 
 impl Default for SceneSettings {
@@ -147,6 +188,7 @@ impl Default for SceneSettings {
 			ambient_color: [0.03, 0.03, 0.03, 1.0],
 			post_process: PostProcessSettings::default(),
 			sky: SkySettings::default(),
+			fog: FogSettings::default(),
 		}
 	}
 }
@@ -344,7 +386,14 @@ pub struct MSceneData {
 
 
 const HEADER_SIZE: usize = 64;
-const FORMAT_VERSION: u16 = 1;
+const FORMAT_VERSION: u16 = 2;
+
+pub fn is_current_format(header: &[u8]) -> bool {
+	header.len() >= 34
+		&& header[0..10] == MAGIC
+		&& header[10..32] == MSCENE_MAGIC
+		&& u16::from_le_bytes([header[32], header[33]]) == FORMAT_VERSION
+}
 
 
 pub struct MSceneWriter {

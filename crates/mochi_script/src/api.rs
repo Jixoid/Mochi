@@ -519,6 +519,18 @@ pub enum PostProcessRequest {
 		radius: f32,
 		intensity: f32,
 	},
+	Fog {
+		enabled: bool,
+		density: f32,
+		height_falloff: f32,
+		base_height: f32,
+	},
+	FogColor([f32; 3]),
+	AutoExposure {
+		enabled: bool,
+		min_ev: f32,
+		max_ev: f32,
+	},
 }
 
 static REQUESTED_POST_PROCESS: std::sync::Mutex<Vec<PostProcessRequest>> = std::sync::Mutex::new(Vec::new());
@@ -606,6 +618,33 @@ pub extern "C" fn mochi_set_ssao(enabled: bool, radius: f32, intensity: f32) {
 		enabled,
 		radius: radius.max(0.01),
 		intensity: intensity.max(0.0),
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_fog(enabled: bool, density: f32, height_falloff: f32, base_height: f32) {
+	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::Fog {
+		enabled,
+		density: density.max(0.0),
+		height_falloff: height_falloff.max(0.0),
+		base_height,
+	});
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_fog_color(r: f32, g: f32, b: f32) {
+	REQUESTED_POST_PROCESS
+		.lock()
+		.unwrap()
+		.push(PostProcessRequest::FogColor([r.max(0.0), g.max(0.0), b.max(0.0)]));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_set_auto_exposure(enabled: bool, min_ev: f32, max_ev: f32) {
+	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::AutoExposure {
+		enabled,
+		min_ev,
+		max_ev: max_ev.max(min_ev),
 	});
 }
 

@@ -10,6 +10,7 @@
 
 mod camera;
 pub mod fields;
+mod fog;
 mod lights;
 mod mesh;
 mod particles;

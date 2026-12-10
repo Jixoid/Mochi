@@ -316,6 +316,7 @@ impl RenderingSystem {
 			}
 
 			if let Some(pp) = &mut self.post_process {
+				pp.record_auto_exposure(cmd.as_mut(), offscreen.descriptor_id, width, height, delta_time, &pp_settings);
 				let bloom_tex_id = pp.record_bloom(cmd.as_mut(), device, alloc, offscreen.descriptor_id, width, height, &pp_settings);
 
 				if has_debug {

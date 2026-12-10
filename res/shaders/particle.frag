@@ -18,22 +18,10 @@
 
 layout(set = 0, binding = 0) uniform sampler2D u_textures[];
 
-layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
-	mat4 view;
-	mat4 proj;
-	mat4 view_proj;
-	mat4 inv_view_proj;
-	vec4 camera_position;
-	vec4 ambient_color;
-	uvec2 cluster_grid_address;
-	uvec2 point_light_index_list_address;
-	uvec2 spot_light_index_list_address;
-	uvec2 point_lights_address;
-	uvec2 spot_lights_address;
-	vec2 cluster_screen_size;
-	float z_near;
-	float z_far;
-};
+layout(set = 0, binding = 1) uniform samplerCube u_cubemaps[];
+
+#include "scene_frame.glsl"
+#include "fog.glsl"
 
 layout(push_constant, scalar) uniform ParticlePushConstants {
 	uvec2 scene_address;
@@ -51,6 +39,7 @@ layout(location = 1) in vec4 in_color;
 layout(location = 2) flat in uint in_texture_id;
 layout(location = 3) in float in_view_depth;
 layout(location = 4) in float in_soft_fade;
+layout(location = 5) in vec3 in_world_pos;
 
 layout(location = 0) out vec4 out_color;
 
@@ -86,8 +75,10 @@ void main() {
 	}
 
 	if ((pc.flags & FLAG_ADDITIVE) != 0u) {
-		out_color = vec4(c.rgb * c.a, 0.0);
+		// Emitted light is only absorbed by the fog, never replaced by its color
+		float t = fog_enabled(scene) ? fog_transmittance(scene, in_world_pos) : 1.0;
+		out_color = vec4(c.rgb * c.a * t, 0.0);
 	} else {
-		out_color = c;
+		out_color = vec4(apply_fog(scene, c.rgb, in_world_pos), c.a);
 	}
 }

@@ -291,31 +291,8 @@ impl AssetManager {
 		let data = reader.data().clone();
 		scene.set_ambient_color(data.settings.ambient_color);
 		let pp = data.settings.post_process;
-		scene.set_post_process(mochi_scene::PostProcessSettings {
-			tonemapper: match pp.tonemapper {
-				mochi_files::mscene::Tonemapper::Aces => mochi_scene::Tonemapper::Aces,
-				mochi_files::mscene::Tonemapper::Agx => mochi_scene::Tonemapper::Agx,
-				mochi_files::mscene::Tonemapper::Reinhard => mochi_scene::Tonemapper::Reinhard,
-				mochi_files::mscene::Tonemapper::Neutral => mochi_scene::Tonemapper::Neutral,
-				mochi_files::mscene::Tonemapper::None => mochi_scene::Tonemapper::None,
-			},
-			exposure: pp.exposure,
-			bloom_enabled: pp.bloom_enabled,
-			bloom_threshold: pp.bloom_threshold,
-			bloom_soft_knee: pp.bloom_soft_knee,
-			bloom_intensity: pp.bloom_intensity,
-			bloom_radius: pp.bloom_radius,
-			contrast: pp.contrast,
-			saturation: pp.saturation,
-			temperature: pp.temperature,
-			tint: pp.tint,
-			vignette_intensity: pp.vignette_intensity,
-			vignette_smoothness: pp.vignette_smoothness,
-			ssao_enabled: pp.ssao_enabled,
-			ssao_radius: pp.ssao_radius,
-			ssao_bias: pp.ssao_bias,
-			ssao_intensity: pp.ssao_intensity,
-		});
+		scene.set_post_process(post_process_from_desc(&pp));
+		scene.set_fog(fog_from_desc(&data.settings.fog));
 
 		let sky = &data.settings.sky;
 		scene.set_sky(mochi_scene::SkySettings {
@@ -969,6 +946,53 @@ fn texture_mip_slices<'a>(tex: &TextureDesc, data: &'a [u8]) -> Vec<&'a [u8]> {
 		}
 	}
 	mips
+}
+
+pub fn post_process_from_desc(pp: &mochi_files::mscene::PostProcessSettings) -> mochi_scene::PostProcessSettings {
+	mochi_scene::PostProcessSettings {
+		tonemapper: match pp.tonemapper {
+			mochi_files::mscene::Tonemapper::Aces => mochi_scene::Tonemapper::Aces,
+			mochi_files::mscene::Tonemapper::Agx => mochi_scene::Tonemapper::Agx,
+			mochi_files::mscene::Tonemapper::Reinhard => mochi_scene::Tonemapper::Reinhard,
+			mochi_files::mscene::Tonemapper::Neutral => mochi_scene::Tonemapper::Neutral,
+			mochi_files::mscene::Tonemapper::None => mochi_scene::Tonemapper::None,
+		},
+		exposure: pp.exposure,
+		bloom_enabled: pp.bloom_enabled,
+		bloom_threshold: pp.bloom_threshold,
+		bloom_soft_knee: pp.bloom_soft_knee,
+		bloom_intensity: pp.bloom_intensity,
+		bloom_radius: pp.bloom_radius,
+		contrast: pp.contrast,
+		saturation: pp.saturation,
+		temperature: pp.temperature,
+		tint: pp.tint,
+		vignette_intensity: pp.vignette_intensity,
+		vignette_smoothness: pp.vignette_smoothness,
+		ssao_enabled: pp.ssao_enabled,
+		ssao_radius: pp.ssao_radius,
+		ssao_bias: pp.ssao_bias,
+		ssao_intensity: pp.ssao_intensity,
+		auto_exposure_enabled: pp.auto_exposure_enabled,
+		auto_exposure_min_ev: pp.auto_exposure_min_ev,
+		auto_exposure_max_ev: pp.auto_exposure_max_ev,
+		auto_exposure_speed_up: pp.auto_exposure_speed_up,
+		auto_exposure_speed_down: pp.auto_exposure_speed_down,
+	}
+}
+
+pub fn fog_from_desc(f: &mochi_files::mscene::FogSettings) -> mochi_scene::FogSettings {
+	mochi_scene::FogSettings {
+		enabled: f.enabled,
+		color: f.color,
+		density: f.density,
+		height_falloff: f.height_falloff,
+		base_height: f.base_height,
+		start_distance: f.start_distance,
+		max_opacity: f.max_opacity,
+		use_sky_color: f.use_sky_color,
+		sun_scattering: f.sun_scattering,
+	}
 }
 
 pub fn particle_settings_from_desc(desc: &ParticleEmitterDesc) -> ParticleEmitterSettings {

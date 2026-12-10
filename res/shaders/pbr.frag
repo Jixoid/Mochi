@@ -19,11 +19,9 @@
 layout(set = 0, binding = 0) uniform sampler2D u_textures[];
 layout(set = 0, binding = 1) uniform samplerCube u_cubemaps[];
 
+#include "scene_frame.glsl"
+#include "fog.glsl"
 
-struct DirectionalLight {
-	vec4 direction;
-	vec4 color;
-};
 
 struct PointLight {
 	vec4 position;
@@ -59,39 +57,6 @@ layout(buffer_reference, scalar) readonly buffer PointLightBuffer {
 
 layout(buffer_reference, scalar, row_major) readonly buffer SpotLightBuffer {
 	SpotLight lights[];
-};
-
-layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
-	mat4 view;
-	mat4 proj;
-	mat4 view_proj;
-	mat4 inv_view_proj;
-	vec4 camera_position;
-	vec4 ambient_color;
-	uvec2 cluster_grid_address;
-	uvec2 point_light_index_list_address;
-	uvec2 spot_light_index_list_address;
-	uvec2 point_lights_address;
-	uvec2 spot_lights_address;
-	vec2 cluster_screen_size;
-	float z_near;
-	float z_far;
-	uvec4 cluster_dims;
-	uint dir_light_count;
-	uint point_light_count;
-	uint spot_light_count;
-	float mip_bias;
-	uint _pad1_0;
-	uint _pad1_1;
-	DirectionalLight dir_lights[4];
-	mat4 cascade_view_proj[4][4];
-	vec4 cascade_split_depths;
-	uvec4 cascade_shadow_ids[4];
-	mat4 prev_view_proj;
-	vec4 jitter;
-	uvec4 ibl_ids;    // x=irradiance_cube_id, y=prefilter_cube_id, z=brdf_lut_tex_id, w=ibl_flags (bit 0 = enabled)
-	vec4 ibl_params;  // x=ibl_intensity, y=ibl_max_lod, z=sky_rotation_rad, w=unused
-	uvec4 ssao_data;  // x=ssao_tex_id, y=ssao_enabled, z=unused, w=unused
 };
 
 struct PbrMaterialData {
@@ -553,6 +518,8 @@ void main() {
 
 	float fresnel_factor = pow(1.0 - NdotV, 5.0);
 	float final_alpha = mix(albedo.a, clamp(albedo.a + (1.0 - albedo.a) * fresnel_factor * (1.0 - roughness), 0.0, 1.0), is_trans);
+
+	color = apply_fog(scene, color, in_world_pos);
 
 	out_color = vec4(color, final_alpha);
 }

@@ -120,6 +120,81 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 		|p, v| p.exposure = v.max(0.0),
 	);
 
+	// Auto-exposure (eye adaptation); the manual exposure above then acts as compensation
+	{
+		let state_ae = Arc::clone(state);
+		let tasks_ae = tasks.clone();
+		let sw = tree.insert_child(
+			sec,
+			Switch::builder()
+				.text("Otomatik Pozlama (Göz Adaptasyonu)")
+				.checked(pp.auto_exposure_enabled)
+				.on_changed(move |checked: bool| {
+					{
+						let mut guard = state_ae.lock().unwrap();
+						guard.scene.settings.post_process.auto_exposure_enabled = checked;
+						guard.dirty = true;
+						let pp = PostProcessSettings::from(&guard.scene.settings.post_process);
+						guard.vp_ctrl.update_post_process(pp);
+					}
+					let state_inner = Arc::clone(&state_ae);
+					tasks_ae.push_tree(move |tree| {
+						update_header_and_status(tree, &state_inner, None);
+					});
+				})
+				.build(),
+		);
+		tree.set_anchor(sw, Some(Anchor::TopFill));
+	}
+	insert_pp_float(
+		tree,
+		sec,
+		"Min EV",
+		pp.auto_exposure_min_ev,
+		-16.0,
+		16.0,
+		0.25,
+		Arc::clone(state),
+		tasks.clone(),
+		|p, v| p.auto_exposure_min_ev = v,
+	);
+	insert_pp_float(
+		tree,
+		sec,
+		"Max EV",
+		pp.auto_exposure_max_ev,
+		-16.0,
+		16.0,
+		0.25,
+		Arc::clone(state),
+		tasks.clone(),
+		|p, v| p.auto_exposure_max_ev = v,
+	);
+	insert_pp_float(
+		tree,
+		sec,
+		"Adaptasyon Hızı (Aydınlanma)",
+		pp.auto_exposure_speed_up,
+		0.0,
+		20.0,
+		0.1,
+		Arc::clone(state),
+		tasks.clone(),
+		|p, v| p.auto_exposure_speed_up = v.max(0.0),
+	);
+	insert_pp_float(
+		tree,
+		sec,
+		"Adaptasyon Hızı (Kararma)",
+		pp.auto_exposure_speed_down,
+		0.0,
+		20.0,
+		0.1,
+		Arc::clone(state),
+		tasks.clone(),
+		|p, v| p.auto_exposure_speed_down = v.max(0.0),
+	);
+
 	// Bloom section
 	let bloom_sec = insert_section(tree, parent, "Bloom", true);
 	{
@@ -366,6 +441,7 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 	}
 
 	build_scene_sky_section(tree, parent, state, tasks);
+	super::fog::build_scene_fog_section(tree, parent, state, tasks);
 }
 
 const SKY_MODES: [(SkyMode, &str); 3] = [

@@ -15,7 +15,7 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::mscene::{
-	BodyType, ColliderShape, Component, EntityRecord, JointKind, MSceneWriter, ParticleBlendMode, ParticleEmitterDesc,
+	BodyType, ColliderShape, Component, EntityRecord, FogSettings, JointKind, MSceneWriter, ParticleBlendMode, ParticleEmitterDesc,
 	ParticleSimulationSpace, PostProcessSettings, SceneSettings, SkyMode, SkySettings, Tonemapper, Transform,
 };
 
@@ -167,6 +167,18 @@ fn default_ssao_intensity() -> f32 {
 	1.2
 }
 
+fn default_auto_exposure_min_ev() -> f32 {
+	PostProcessSettings::default().auto_exposure_min_ev
+}
+
+fn default_auto_exposure_max_ev() -> f32 {
+	PostProcessSettings::default().auto_exposure_max_ev
+}
+
+fn default_auto_exposure_speed_up() -> f32 {
+	PostProcessSettings::default().auto_exposure_speed_up
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub struct RawPostProcessSettings {
 	#[serde(default)]
@@ -203,6 +215,16 @@ pub struct RawPostProcessSettings {
 	pub ssao_bias: f32,
 	#[serde(default = "default_ssao_intensity")]
 	pub ssao_intensity: f32,
+	#[serde(default)]
+	pub auto_exposure_enabled: bool,
+	#[serde(default = "default_auto_exposure_min_ev")]
+	pub auto_exposure_min_ev: f32,
+	#[serde(default = "default_auto_exposure_max_ev")]
+	pub auto_exposure_max_ev: f32,
+	#[serde(default = "default_auto_exposure_speed_up")]
+	pub auto_exposure_speed_up: f32,
+	#[serde(default = "default_one")]
+	pub auto_exposure_speed_down: f32,
 }
 
 impl Default for RawPostProcessSettings {
@@ -226,6 +248,11 @@ impl Default for RawPostProcessSettings {
 			ssao_radius: d.ssao_radius,
 			ssao_bias: d.ssao_bias,
 			ssao_intensity: d.ssao_intensity,
+			auto_exposure_enabled: d.auto_exposure_enabled,
+			auto_exposure_min_ev: d.auto_exposure_min_ev,
+			auto_exposure_max_ev: d.auto_exposure_max_ev,
+			auto_exposure_speed_up: d.auto_exposure_speed_up,
+			auto_exposure_speed_down: d.auto_exposure_speed_down,
 		}
 	}
 }
@@ -250,6 +277,11 @@ impl From<&RawPostProcessSettings> for PostProcessSettings {
 			ssao_radius: p.ssao_radius,
 			ssao_bias: p.ssao_bias,
 			ssao_intensity: p.ssao_intensity,
+			auto_exposure_enabled: p.auto_exposure_enabled,
+			auto_exposure_min_ev: p.auto_exposure_min_ev,
+			auto_exposure_max_ev: p.auto_exposure_max_ev,
+			auto_exposure_speed_up: p.auto_exposure_speed_up,
+			auto_exposure_speed_down: p.auto_exposure_speed_down,
 		}
 	}
 }
@@ -355,6 +387,8 @@ pub struct RawSceneSettings {
 	pub post_process: RawPostProcessSettings,
 	#[serde(default)]
 	pub sky: RawSkySettings,
+	#[serde(default)]
+	pub fog: FogSettings,
 }
 
 impl Default for RawSceneSettings {
@@ -364,6 +398,7 @@ impl Default for RawSceneSettings {
 			ambient_color: default_ambient(),
 			post_process: RawPostProcessSettings::default(),
 			sky: RawSkySettings::default(),
+			fog: FogSettings::default(),
 		}
 	}
 }
@@ -375,6 +410,7 @@ impl From<&RawSceneSettings> for SceneSettings {
 			ambient_color: s.ambient_color,
 			post_process: PostProcessSettings::from(&s.post_process),
 			sky: SkySettings::from(&s.sky),
+			fog: s.fog,
 		}
 	}
 }

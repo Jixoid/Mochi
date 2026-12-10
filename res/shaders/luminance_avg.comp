@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with Mochi. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+#version 450
+
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_scalar_block_layout : require
+
+#include "auto_exposure.glsl"
+
+// Reduces the luminance histogram to an average, adapts it over time and writes the exposure.
+// Always clears the histogram for the next frame.
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant, scalar) uniform AveragePushConstants {
+	uvec2 state_address;
+	uint mode;        // 0 = adapt, 1 = reset (clear histogram + snap on next adapt)
+	uint pixel_count;
+	float min_log_lum; // clamp range of the adapted luminance (EV)
+	float max_log_lum;
+	float speed_up;
+	float speed_down;
+	float delta_time;  // <= 0 snaps to the target
+	float _pad0;
+	float _pad1;
+	float _pad2;
+} pc;
+
+shared float s_weights[AE_HISTOGRAM_BINS];
+
+
+void main() {
+	ExposureState state = ExposureState(pc.state_address);
+	uint i = gl_LocalInvocationIndex;
+
+	uint count = state.histogram[i];
+	state.histogram[i] = 0u;
+
+	if (pc.mode == 1u) {
+		if (i == 0u) {
+			state.initialized = 0u;
+			state.adapted_log_lum = 0.0;
+			state.exposure = 1.0;
+		}
+		return;
+	}
+
+	s_weights[i] = float(count) * float(i);
+	barrier();
+
+	for (uint stride = AE_HISTOGRAM_BINS / 2u; stride > 0u; stride >>= 1u) {
+		if (i < stride) {
+			s_weights[i] += s_weights[i + stride];
+		}
+		barrier();
+	}
+
+	if (i == 0u) {
+		// `count` of invocation 0 is the number of black pixels, which are ignored
+		float lit_pixels = max(float(pc.pixel_count) - float(count), 1.0);
+		float avg_bin = s_weights[0] / lit_pixels;
+		float target_log_lum = lit_pixels > 1.0 ? (avg_bin - 1.0) / 254.0 * AE_LOG_LUM_RANGE + AE_MIN_LOG_LUM : pc.min_log_lum;
+		target_log_lum = clamp(target_log_lum, pc.min_log_lum, max(pc.max_log_lum, pc.min_log_lum));
+
+		float adapted = target_log_lum;
+		if (state.initialized != 0u && pc.delta_time > 0.0) {
+			float prev = state.adapted_log_lum;
+			float speed = target_log_lum > prev ? pc.speed_up : pc.speed_down;
+			adapted = prev + (target_log_lum - prev) * (1.0 - exp(-pc.delta_time * max(speed, 0.0)));
+		}
+
+		state.adapted_log_lum = adapted;
+		// Map the adapted average to middle grey (0.18)
+		state.exposure = 0.18 / exp2(adapted);
+		state.initialized = 1u;
+	}
+}

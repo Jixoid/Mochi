@@ -70,6 +70,11 @@ pub struct PostProcessSettings {
 	pub ssao_radius: f32,
 	pub ssao_bias: f32,
 	pub ssao_intensity: f32,
+	pub auto_exposure_enabled: bool,
+	pub auto_exposure_min_ev: f32,
+	pub auto_exposure_max_ev: f32,
+	pub auto_exposure_speed_up: f32,
+	pub auto_exposure_speed_down: f32,
 }
 
 impl Default for PostProcessSettings {
@@ -92,6 +97,11 @@ impl Default for PostProcessSettings {
 			ssao_radius: 0.5,
 			ssao_bias: 0.025,
 			ssao_intensity: 1.2,
+			auto_exposure_enabled: false,
+			auto_exposure_min_ev: -4.0,
+			auto_exposure_max_ev: 8.0,
+			auto_exposure_speed_up: 3.0,
+			auto_exposure_speed_down: 1.0,
 		}
 	}
 }
@@ -158,11 +168,42 @@ impl Default for SkySettings {
 }
 
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FogSettings {
+	pub enabled: bool,
+	pub color: [f32; 3],
+	pub density: f32,
+	pub height_falloff: f32,
+	pub base_height: f32,
+	pub start_distance: f32,
+	pub max_opacity: f32,
+	pub use_sky_color: bool,
+	pub sun_scattering: f32,
+}
+
+impl Default for FogSettings {
+	fn default() -> Self {
+		Self {
+			enabled: false,
+			color: [0.55, 0.62, 0.72],
+			density: 0.02,
+			height_falloff: 0.2,
+			base_height: 0.0,
+			start_distance: 0.0,
+			max_opacity: 1.0,
+			use_sky_color: false,
+			sun_scattering: 0.5,
+		}
+	}
+}
+
+
 pub struct Scene {
 	world: hecs::World,
 	ambient_color: [f32; 4],
 	post_process: PostProcessSettings,
 	sky: SkySettings,
+	fog: FogSettings,
 }
 
 impl Scene {
@@ -172,6 +213,7 @@ impl Scene {
 			ambient_color: [0.03, 0.03, 0.03, 1.0],
 			post_process: PostProcessSettings::default(),
 			sky: SkySettings::default(),
+			fog: FogSettings::default(),
 		}
 	}
 
@@ -205,6 +247,18 @@ impl Scene {
 
 	pub fn set_sky(&mut self, settings: SkySettings) {
 		self.sky = settings;
+	}
+
+	pub fn fog(&self) -> &FogSettings {
+		&self.fog
+	}
+
+	pub fn fog_mut(&mut self) -> &mut FogSettings {
+		&mut self.fog
+	}
+
+	pub fn set_fog(&mut self, settings: FogSettings) {
+		self.fog = settings;
 	}
 
 	/// Evaluates all `AnimationPlayerComponent`s and updates their `SkeletonComponent` joint matrices.

@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with Mochi. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+#version 450
+
+#extension GL_EXT_nonuniform_qualifier : enable
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_scalar_block_layout : require
+
+#include "auto_exposure.glsl"
+
+// Builds a log2-luminance histogram of the HDR scene color (sampled at a reduced resolution).
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+
+layout(push_constant, scalar) uniform HistogramPushConstants {
+	uvec2 state_address;
+	uint hdr_tex_id;
+	uint _pad0;
+	uvec2 sample_size;
+	vec2 inv_sample_size;
+} pc;
+
+shared uint s_histogram[AE_HISTOGRAM_BINS];
+
+
+void main() {
+	uint local_index = gl_LocalInvocationIndex;
+	s_histogram[local_index] = 0u;
+	barrier();
+
+	uvec2 coord = gl_GlobalInvocationID.xy;
+	if (all(lessThan(coord, pc.sample_size))) {
+		vec2 uv = (vec2(coord) + 0.5) * pc.inv_sample_size;
+		vec3 color = textureLod(u_textures[nonuniformEXT(pc.hdr_tex_id)], uv, 0.0).rgb;
+		float lum = dot(max(color, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
+
+		uint bin = 0u;
+		if (lum > 1e-5) {
+			float t = clamp((log2(lum) - AE_MIN_LOG_LUM) / AE_LOG_LUM_RANGE, 0.0, 1.0);
+			bin = uint(t * 254.0 + 1.0);
+		}
+		atomicAdd(s_histogram[bin], 1u);
+	}
+	barrier();
+
+	uint count = s_histogram[local_index];
+	if (count > 0u) {
+		ExposureState state = ExposureState(pc.state_address);
+		atomicAdd(state.histogram[local_index], count);
+	}
+}

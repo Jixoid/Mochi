@@ -695,6 +695,27 @@ impl ApplicationHandler for EngineApp {
 							pp.ssao_radius = radius;
 							pp.ssao_intensity = intensity;
 						}
+						mochi_script::api::PostProcessRequest::Fog {
+							enabled,
+							density,
+							height_falloff,
+							base_height,
+						} => {
+							let fog = self.scene.fog_mut();
+							fog.enabled = enabled;
+							fog.density = density;
+							fog.height_falloff = height_falloff;
+							fog.base_height = base_height;
+						}
+						mochi_script::api::PostProcessRequest::FogColor(color) => {
+							self.scene.fog_mut().color = color;
+						}
+						mochi_script::api::PostProcessRequest::AutoExposure { enabled, min_ev, max_ev } => {
+							let pp = self.scene.post_process_mut();
+							pp.auto_exposure_enabled = enabled;
+							pp.auto_exposure_min_ev = min_ev;
+							pp.auto_exposure_max_ev = max_ev;
+						}
 					}
 				}
 

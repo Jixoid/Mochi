@@ -337,6 +337,53 @@ fn legacy_scene_ron_without_post_process_or_sky_uses_defaults() {
 
 	assert_eq!(settings.post_process, mochi_files::mscene::PostProcessSettings::default());
 	assert_eq!(settings.sky, mochi_files::mscene::SkySettings::default());
+	assert_eq!(settings.fog, mochi_files::mscene::FogSettings::default());
+}
+
+#[test]
+fn fog_and_auto_exposure_settings_cook_with_partial_overrides() {
+	let tmp = TempDir::new("fog_scene");
+	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
+
+	let ron = r#"RawScene(
+		name: "Foggy",
+		settings: (
+			post_process: (
+				auto_exposure_enabled: true,
+				auto_exposure_max_ev: 5.0,
+			),
+			fog: (
+				enabled: true,
+				density: 0.05,
+				color: (0.2, 0.3, 0.4),
+			),
+		),
+		entities: [],
+	)"#;
+
+	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), ron).unwrap();
+	assert!(mochi_files::mscene::is_current_format(&bytes));
+	let reader = MSceneReader::load(&bytes).unwrap();
+	let settings = &reader.data().settings;
+
+	let pp_default = mochi_files::mscene::PostProcessSettings::default();
+	assert!(settings.post_process.auto_exposure_enabled);
+	assert_eq!(settings.post_process.auto_exposure_max_ev, 5.0);
+	assert_eq!(settings.post_process.auto_exposure_min_ev, pp_default.auto_exposure_min_ev);
+	assert_eq!(settings.post_process.auto_exposure_speed_down, pp_default.auto_exposure_speed_down);
+
+	let fog_default = mochi_files::mscene::FogSettings::default();
+	assert!(settings.fog.enabled);
+	assert_eq!(settings.fog.density, 0.05);
+	assert_eq!(settings.fog.color, [0.2, 0.3, 0.4]);
+	assert_eq!(settings.fog.height_falloff, fog_default.height_falloff);
+	assert_eq!(settings.fog.max_opacity, fog_default.max_opacity);
+
+	// Header of an older format version is reported as stale
+	let mut old = bytes.clone();
+	old[32] = 1;
+	old[33] = 0;
+	assert!(!mochi_files::mscene::is_current_format(&old));
 }
 
 #[test]

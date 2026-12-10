@@ -14,7 +14,9 @@ use mochi_rhi::{
 	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder, ShaderBuilder,
 	ShaderStage, StoreOp, VT, View2Builder,
 };
+use mochi_except::mochi_warn;
 use mochi_scene::PostProcessSettings;
+use crate::auto_exposure::AutoExposure;
 
 
 static FULLSCREEN_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen.vert.spv");
@@ -64,6 +66,10 @@ pub struct TonemapPushConstants {
 	pub tint: f32,
 	pub vignette_intensity: f32,
 	pub vignette_smoothness: f32,
+	/// Device address of the auto-exposure state (0 = manual exposure only).
+	pub exposure_state_address: u64,
+	pub auto_exposure: u32,
+	pub _pad0: u32,
 }
 
 unsafe impl rhi::NoUninit for BloomDownsamplePushConstants {}
@@ -107,6 +113,9 @@ pub struct PostProcessManager {
 	pub bloom_base_extent: (u32, u32),
 	pub bloom_mips: Vec<BloomMip>,
 	pub ldr_target: Option<LdrIntermediateTarget>,
+
+	pub auto_exposure: Option<AutoExposure>,
+	exposure_state_address: Option<u64>,
 }
 
 /// Converts an sRGB color (e.g. camera clear color) into linear HDR space.
@@ -211,6 +220,14 @@ impl PostProcessManager {
 		.expect("Failed to create post-process blit layout");
 		let blit_pipeline = Self::build_blit_pipeline(pipemng, blit_layout.as_ref(), output_color_format);
 
+		let auto_exposure = match AutoExposure::new(pipemng, alloc) {
+			Ok(ae) => Some(ae),
+			Err(err) => {
+				mochi_warn!("Auto-exposure unavailable: {err}");
+				None
+			}
+		};
+
 		Self {
 			linear_sampler,
 			bloom_downsample_layout,
@@ -225,6 +242,8 @@ impl PostProcessManager {
 			bloom_base_extent: (0, 0),
 			bloom_mips: Vec::new(),
 			ldr_target: None,
+			auto_exposure,
+			exposure_state_address: None,
 		}
 	}
 
@@ -440,6 +459,23 @@ impl PostProcessManager {
 	}
 
 	/// Records the final Tonemapping, Color Grading, Vignette, and linear->sRGB composite pass.
+	/// Runs the auto-exposure measurement/adaptation on the final HDR image (if enabled in `settings`).
+	/// Record after TAA/upscaling and before `record_tonemap`, outside of any render pass.
+	pub fn record_auto_exposure(
+		&mut self,
+		cmd: &mut dyn rhi::Command,
+		hdr_tex_id: u32,
+		width: u32,
+		height: u32,
+		delta_time: f32,
+		settings: &PostProcessSettings,
+	) {
+		self.exposure_state_address = self
+			.auto_exposure
+			.as_mut()
+			.and_then(|ae| ae.record(cmd, hdr_tex_id, width, height, delta_time, settings));
+	}
+
 	#[allow(clippy::too_many_arguments)]
 	pub fn record_tonemap(
 		&self,
@@ -469,6 +505,9 @@ impl PostProcessManager {
 				tint: settings.tint,
 				vignette_intensity: settings.vignette_intensity.clamp(0.0, 1.0),
 				vignette_smoothness: settings.vignette_smoothness.clamp(0.01, 1.0),
+				exposure_state_address: self.exposure_state_address.unwrap_or(0),
+				auto_exposure: u32::from(self.exposure_state_address.is_some()),
+				_pad0: 0,
 			};
 			pass.push_constant(ShaderStage::Pixel, 0, &pc);
 			pass.draw(3, 1, 0, 0);
