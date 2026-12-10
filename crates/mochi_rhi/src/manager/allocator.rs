@@ -44,6 +44,7 @@ pub trait Allocator: Send + Sync {
 }
 
 
+#[derive(Copy, Clone, Debug, Default)]
 pub struct AllocatorStatisticsHelper {
 	pub total_vram: u64,
 	pub used_vram: u64,

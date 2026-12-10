@@ -13,6 +13,82 @@ use super::*;
 
 const EXPOSURE_SETTLE_TIME: Duration = Duration::from_secs(4);
 
+
+/// Assets stay loaded across scene reloads of the same project; uploading every texture again on each
+/// edit would leak the previous copies
+struct ProjectAssets {
+	root: PathBuf,
+	manager: AssetManager,
+	cooked_at: HashMap<String, SystemTime>,
+}
+
+impl ProjectAssets {
+	fn new(root: &Path) -> Self {
+		Self {
+			root: root.to_path_buf(),
+			manager: AssetManager::from_dir(root.join("target")),
+			cooked_at: HashMap::new(),
+		}
+	}
+
+	fn target_dir(&self) -> PathBuf {
+		self.root.join("target")
+	}
+
+	fn cooked_mtime(&self, rel: &str) -> Option<SystemTime> {
+		std::fs::metadata(self.target_dir().join(rel)).and_then(|m| m.modified()).ok()
+	}
+
+	/// Cooks `rel` when the cooked file is missing, older than its source or built with another texture codec
+	fn cook_if_stale(&self, rel: &str) {
+		let cooked = self.target_dir().join(rel);
+		let raw_ron = self.root.join(format!("{rel}.ron"));
+		let source_mtime = std::fs::metadata(&raw_ron).and_then(|m| m.modified()).ok();
+		let Some(source_mtime) = source_mtime else { return };
+		let fresh = self.cooked_mtime(rel).is_some_and(|t| t >= source_mtime)
+			&& (!rel.ends_with(".masset") || TextureCompression::default().matches_cooked_file(&cooked));
+		if fresh {
+			return;
+		}
+		match RawAsset::compile_file(&self.root, &raw_ron) {
+			Ok(bytes) => {
+				if let Some(p) = cooked.parent() {
+					let _ = std::fs::create_dir_all(p);
+				}
+				if let Err(e) = std::fs::write(&cooked, bytes) {
+					mochi_error!("{} yazılamadı: {e}", cooked.display());
+				}
+			}
+			Err(e) => mochi_error!("{rel} derlenemedi: {e}"),
+		}
+	}
+
+	/// Frees cached assets whose cooked file changed since they were loaded. The GPU must be idle.
+	fn release_changed(&mut self, device: &dyn MochiDevice, rendering: &mut RenderingSystem) {
+		let changed: Vec<String> = self
+			.manager
+			.loaded_paths()
+			.filter(|p| self.cooked_at.get(*p) != self.cooked_mtime(p).as_ref())
+			.map(str::to_string)
+			.collect();
+		for path in changed {
+			self.manager.release(&path, device, rendering);
+			self.cooked_at.remove(&path);
+		}
+	}
+
+	fn record_loaded(&mut self) {
+		let paths: Vec<String> = self.manager.loaded_paths().map(str::to_string).collect();
+		for path in paths {
+			if !self.cooked_at.contains_key(&path)
+				&& let Some(t) = self.cooked_mtime(&path)
+			{
+				self.cooked_at.insert(path, t);
+			}
+		}
+	}
+}
+
 pub(super) fn mochi_render_thread_main(
 	cmd_rx: Receiver<RenderCommand>,
 	event_tx: Sender<RenderEvent>,
@@ -27,7 +103,6 @@ pub(super) fn mochi_render_thread_main(
 	let mut target: [f32; 3] = [0.0, 0.0, 0.0];
 	let mut selected_index: Option<usize> = None;
 	let mut overlays = ViewportOverlayOptions::default();
-	let mut last_project_root: Option<PathBuf> = None;
 	let mut last_hdri_loaded: Option<(String, u32)> = None;
 	let mut active = false;
 	let mut is_playing = false;
@@ -43,6 +118,7 @@ pub(super) fn mochi_render_thread_main(
 	let mut exposure_settle_until: Option<Instant> = None;
 	let mut vram_sampled_at: Option<Instant> = None;
 	let mut vram_mb = [0.0f32; 4];
+	let mut project_assets: Option<ProjectAssets> = None;
 
 	loop {
 		let exposure_settling = exposure_settle_until.is_some_and(|t| Instant::now() < t);
@@ -200,9 +276,14 @@ pub(super) fn mochi_render_thread_main(
 
 			let root = project_root.or_else(|| scene_dir.clone()).unwrap_or_else(|| PathBuf::from("."));
 			let base = scene_dir.unwrap_or_else(|| root.clone());
-			let target_dir = root.join("target");
-			last_project_root = Some(root.clone());
 			last_hdri_loaded = None;
+
+			if project_assets.as_ref().is_some_and(|pa| pa.root != root)
+				&& let Some(mut old) = project_assets.take()
+			{
+				old.manager.release_all(ctx.device.as_ref(), &mut ctx.rendering);
+			}
+			let pa = project_assets.get_or_insert_with(|| ProjectAssets::new(&root));
 
 			match asset.compile(&root, &base) {
 				Ok(mscene_bytes) => {
@@ -223,30 +304,21 @@ pub(super) fn mochi_render_thread_main(
 							}
 						}
 						for asset_rel in &assets_to_cook {
-							let cooked = target_dir.join(asset_rel);
-							if !cooked.exists() {
-								let raw_ron = root.join(format!("{asset_rel}.ron"));
-								if raw_ron.exists()
-									&& let Ok(bytes) = RawAsset::compile_file(&root, &raw_ron)
-								{
-									if let Some(p) = cooked.parent() {
-										let _ = std::fs::create_dir_all(p);
-									}
-									let _ = std::fs::write(&cooked, bytes);
-								}
-							}
+							pa.cook_if_stale(asset_rel);
 						}
 					}
 
-					let mut assets = AssetManager::from_dir(&target_dir);
-					match assets.load_scene_bytes_tracked(
+					pa.release_changed(ctx.device.as_ref(), &mut ctx.rendering);
+					let result = pa.manager.load_scene_bytes_tracked(
 						&mscene_bytes,
 						ctx.device.as_ref(),
 						ctx.alloc.as_ref(),
 						ctx.uploader.as_ref(),
 						&mut ctx.rendering,
 						&mut ctx.scene,
-					) {
+					);
+					pa.record_loaded();
+					match result {
 						Ok((_data, map)) => {
 							ctx.entity_map = map;
 							needs_render = true;
@@ -419,28 +491,17 @@ pub(super) fn mochi_render_thread_main(
 							&& cached_path == &sky.hdri_path
 						{
 							ctx.rendering.set_hdri_equirect_tex(Some(*tex_id));
-						} else if let Some(root) = &last_project_root {
-							let target_dir = root.join("target");
-							let cooked = target_dir.join(&sky.hdri_path);
-							if !cooked.exists() {
-								let raw_ron = root.join(format!("{}.ron", sky.hdri_path));
-								if raw_ron.exists()
-									&& let Ok(bytes) = RawAsset::compile_file(root, &raw_ron)
-								{
-									if let Some(p) = cooked.parent() {
-										let _ = std::fs::create_dir_all(p);
-									}
-									let _ = std::fs::write(&cooked, bytes);
-								}
-							}
-							let mut assets = AssetManager::from_dir(&target_dir);
-							match assets.load_hdri_texture(
+						} else if let Some(pa) = project_assets.as_mut() {
+							pa.cook_if_stale(&sky.hdri_path);
+							let result = pa.manager.load_hdri_texture(
 								&sky.hdri_path,
 								ctx.device.as_ref(),
 								ctx.alloc.as_ref(),
 								ctx.uploader.as_ref(),
 								&mut ctx.rendering,
-							) {
+							);
+							pa.record_loaded();
+							match result {
 								Ok(tex_id) => {
 									last_hdri_loaded = Some((sky.hdri_path.clone(), tex_id));
 									ctx.rendering.set_hdri_equirect_tex(Some(tex_id));

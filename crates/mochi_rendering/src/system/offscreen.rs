@@ -49,10 +49,10 @@ impl RenderingSystem {
 			{
 				if light.cast_shadows {
 					let dir = t.rotation * light.direction;
-					sm.ensure_cascade_set(device, alloc, frame, light_idx).ok();
-					sm.update_cascades(frame, light_idx, camera, cam_transform, aspect, dir);
-					cascade_view_proj[light_idx] = sm.cascade_view_proj(frame, light_idx);
-					cascade_shadow_ids[light_idx] = sm.cascade_shadow_ids(frame, light_idx);
+					sm.ensure_cascade_set(device, alloc, light_idx).ok();
+					sm.update_cascades(light_idx, camera, cam_transform, aspect, dir);
+					cascade_view_proj[light_idx] = sm.cascade_view_proj(light_idx);
+					cascade_shadow_ids[light_idx] = sm.cascade_shadow_ids(light_idx);
 				}
 			}
 
@@ -61,14 +61,14 @@ impl RenderingSystem {
 				if light.cast_shadows && spot_slot < MAX_SHADOW_CASTING_SPOT_LIGHTS {
 					let pos = t.translation;
 					let dir = t.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
-					sm.ensure_spot_shadow_set(device, alloc, frame, spot_slot).ok();
-					sm.update_spot_shadow(frame, spot_slot, pos, dir, light.outer_cone_angle_deg, light.radius);
-					spot_shadow_view_proj[spot_slot] = sm.spot_shadow_view_proj(frame, spot_slot);
-					spot_shadow_ids[spot_slot] = sm.spot_shadow_id(frame, spot_slot);
+					sm.ensure_spot_shadow_set(device, alloc, spot_slot).ok();
+					sm.update_spot_shadow(spot_slot, pos, dir, light.outer_cone_angle_deg, light.radius);
+					spot_shadow_view_proj[spot_slot] = sm.spot_shadow_view_proj(spot_slot);
+					spot_shadow_ids[spot_slot] = sm.spot_shadow_id(spot_slot);
 					spot_slot += 1;
 				}
 			}
-			sm.active_spot_counts[frame] = spot_slot;
+			sm.active_spot_count = spot_slot;
 		}
 
 		let (grid_addr, pt_index_addr, spot_index_addr) = if let Some(cm) = &self.cluster_manager {
@@ -152,7 +152,7 @@ impl RenderingSystem {
 		);
 		self.material_storage.update_gpu(alloc, uploader);
 		if let Some(sm) = &self.shadow_manager {
-			for view_proj in sm.shadow_view_projs(frame) {
+			for view_proj in sm.shadow_view_projs() {
 				self.shadow_queue.add_culled_view(&view_proj);
 			}
 		}
@@ -194,7 +194,7 @@ impl RenderingSystem {
 		if let Some(sm) = &self.shadow_manager {
 			let mut shadow_view = 0usize;
 			for light_idx in 0..MAX_DIRECTIONAL_LIGHTS {
-				if let Some(set) = &sm.cascade_sets[frame][light_idx] {
+				if let Some(set) = &sm.cascade_sets[light_idx] {
 					for cascade in set.cascades.iter().take(CASCADE_COUNT) {
 						cmd.record_graphics(cascade.render_target.as_ref(), |pass| {
 							pass.set_viewport_and_scissor(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
@@ -208,14 +208,15 @@ impl RenderingSystem {
 			}
 
 			// Spot Light Shadow Map render passes for all active shadow-casting spot lights
-			for slot in 0..sm.active_spot_counts[frame] {
-				if let Some(spot) = &sm.spot_shadow_sets[frame][slot] {
-					cmd.record_graphics(spot.render_target.as_ref(), |pass| {
-						pass.set_viewport_and_scissor(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE);
-						pass.bind_pipeline(sm.pipeline.as_ref());
-
-						record_shadow_casters(pass, &self.shadow_queue, shadow_view, spot.view_proj);
-					});
+			for slot in 0..sm.active_spot_count {
+				if let Some(spot) = &sm.spot_shadow_sets[slot] {
+					if spot.needs_redraw(self.shadow_queue.view_signature(shadow_view, &spot.view_proj)) {
+						cmd.record_graphics(spot.render_target.as_ref(), |pass| {
+							pass.set_viewport_and_scissor(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE);
+							pass.bind_pipeline(sm.pipeline.as_ref());
+							record_shadow_casters(pass, &self.shadow_queue, shadow_view, spot.view_proj);
+						});
+					}
 					shadow_view += 1;
 				}
 			}
@@ -238,9 +239,13 @@ impl RenderingSystem {
 
 		self.gpu_profiler.mark(cmd.as_mut(), GpuPass::LightingSetup);
 
-		// Forward+ SSAO (Opaque Depth Prepass -> SSAO -> Separable Bilateral Blur)
-		if let Some(ssao) = &self.ssao {
-			ssao.record(cmd.as_mut(), device, frame, &self.render_queue, curr_vp, scene_addr, &pp_settings);
+		if let (Some(prepass), Some(offscreen)) = (&mut self.depth_prepass, &self.offscreen_targets[frame]) {
+			prepass.record(pipemng, cmd.as_mut(), device, offscreen, width, height, &self.render_queue, curr_vp);
+		}
+		self.gpu_profiler.mark(cmd.as_mut(), GpuPass::DepthPrepass);
+
+		if let (Some(ssao), Some(offscreen)) = (&self.ssao, &self.offscreen_targets[frame]) {
+			ssao.record(cmd.as_mut(), device, frame, offscreen.depth_descriptor_id, scene_addr, &pp_settings);
 		}
 		self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Ssao);
 
@@ -263,7 +268,7 @@ impl RenderingSystem {
 						offscreen.depth_view.as_ref(),
 						offscreen.depth_format,
 					)
-					.load_op(LoadOp::Clear)
+					.load_op(LoadOp::Load)
 					.store_op(StoreOp::Store)
 					.build(),
 				)
@@ -282,10 +287,11 @@ impl RenderingSystem {
 				);
 			});
 
+			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Forward);
 			if let Some(pr) = &self.particle_renderer {
 				pr.record(cmd.as_mut(), device, frame, offscreen, width, height, scene_addr);
 			}
-			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Forward);
+			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Particles);
 			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::AaUpscale);
 
 			if let Some(pp) = &mut self.post_process {
@@ -381,7 +387,7 @@ impl RenderingSystem {
 		pass.set_viewport_and_scissor(width, height);
 
 		// Opaque packets
-		let mut currently_bound_pipeline_id: Option<u16> = None;
+		let mut currently_bound_pipeline_id: Option<u32> = None;
 		for batch in &render_queue.batches {
 			if render_queue.batch_packet(batch).is_transparent() {
 				continue;
@@ -402,7 +408,7 @@ impl RenderingSystem {
 		}
 
 		// Transparent / Additive packets
-		let mut currently_bound_pipeline_id: Option<u16> = None;
+		let mut currently_bound_pipeline_id: Option<u32> = None;
 		for batch in &render_queue.batches {
 			if !render_queue.batch_packet(batch).is_transparent() {
 				continue;
@@ -424,17 +430,24 @@ impl RenderingSystem {
 		batch: &crate::DrawBatch,
 		scene_addr: u64,
 		material_addr: u64,
-		currently_bound_pipeline_id: &mut Option<u16>,
+		currently_bound_pipeline_id: &mut Option<u32>,
 	) {
 		let packet = render_queue.batch_packet(batch);
 		let template = packet.material.template();
 		let template_id = template.id();
 
-		if *currently_bound_pipeline_id != Some(template_id)
-			&& let Some(pipeline) = template.pipeline(PassKind::ForwardLit)
-		{
-			pass.bind_pipeline(pipeline.as_ref());
-			*currently_bound_pipeline_id = Some(template_id);
+		// Masked packets get their own pipeline; the high bit keeps the two apart in the bound-pipeline cache.
+		let bind_key = (template_id as u32) | ((packet.alpha_masked as u32) << 16);
+		if *currently_bound_pipeline_id != Some(bind_key) {
+			let pipeline = if packet.alpha_masked {
+				Some(template.masked_forward_pipeline())
+			} else {
+				template.pipeline(PassKind::ForwardLit)
+			};
+			if let Some(pipeline) = pipeline {
+				pass.bind_pipeline(pipeline.as_ref());
+				*currently_bound_pipeline_id = Some(bind_key);
+			}
 		}
 
 		let pc = ObjectPushConstants {

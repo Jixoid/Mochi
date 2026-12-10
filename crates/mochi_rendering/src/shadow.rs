@@ -35,6 +35,7 @@ pub struct ShadowPushConstants {
 	pub view_proj: [f32; 16],
 	pub vertex_addr: u64,
 	pub instance_addr: u64,
+	pub position_addr: u64,
 }
 
 unsafe impl rhi::NoUninit for ShadowPushConstants {}
@@ -46,6 +47,7 @@ pub fn record_shadow_casters(pass: &mut dyn rhi::RecordGraphics, queue: &RenderQ
 			view_proj,
 			vertex_addr: packet.vertex_buffer_addr,
 			instance_addr: queue.instance_address(),
+			position_addr: packet.mesh.position_address(),
 		};
 		pass.push_constant(rhi::ShaderStage::Vertex, 0, &pc);
 		packet.record_draw(pass, batch.count, batch.first_instance);
@@ -70,12 +72,24 @@ pub struct SpotShadowData {
 	pub render_target: Box<dyn rhi::RenderTarget>,
 	pub descriptor_id: u32,
 	pub view_proj: [f32; 16],
+	/// `RenderQueue::view_signature` of the casters last drawn into this map; equal means the map is still valid.
+	pub drawn_signature: std::cell::Cell<Option<u64>>,
+}
+
+impl SpotShadowData {
+	/// Returns false when the map already holds this view's casters (static lights and geometry).
+	pub fn needs_redraw(&self, signature: Option<u64>) -> bool {
+		let stale = signature.is_none() || self.drawn_signature.get() != signature;
+		self.drawn_signature.set(signature);
+		stale
+	}
 }
 
 pub struct ShadowManager {
-	pub cascade_sets: [[Option<CascadeSet>; MAX_DIRECTIONAL_LIGHTS]; 2],
-	pub spot_shadow_sets: [[Option<SpotShadowData>; MAX_SHADOW_CASTING_SPOT_LIGHTS]; 2],
-	pub active_spot_counts: [usize; 2],
+	/// Shared by all frames in flight: the depth attachment barrier waits for the previous frame's shadow reads.
+	pub cascade_sets: [Option<CascadeSet>; MAX_DIRECTIONAL_LIGHTS],
+	pub spot_shadow_sets: [Option<SpotShadowData>; MAX_SHADOW_CASTING_SPOT_LIGHTS],
+	pub active_spot_count: usize,
 	pub sampler: Box<dyn rhi::Sampler2>,
 	pub pipeline: Arc<dyn PipelineGraphics>,
 	pub layout: Arc<dyn PipelineLayout>,
@@ -84,12 +98,12 @@ pub struct ShadowManager {
 
 impl ShadowManager {
 	/// In draw order: cascades of each light, then spot lights.
-	pub fn shadow_view_projs(&self, frame: usize) -> Vec<[f32; 16]> {
+	pub fn shadow_view_projs(&self) -> Vec<[f32; 16]> {
 		let mut out = Vec::new();
-		for set in self.cascade_sets[frame].iter().flatten() {
+		for set in self.cascade_sets.iter().flatten() {
 			out.extend(set.cascades.iter().take(CASCADE_COUNT).map(|c| c.view_proj));
 		}
-		for spot in self.spot_shadow_sets[frame].iter().take(self.active_spot_counts[frame]).flatten() {
+		for spot in self.spot_shadow_sets.iter().take(self.active_spot_count).flatten() {
 			out.push(spot.view_proj);
 		}
 		out
@@ -120,9 +134,9 @@ impl ShadowManager {
 			.map_err(|e| format!("Failed to create shadow pipeline: {e}"))?;
 
 		Ok(Self {
-			cascade_sets: [[None, None, None, None], [None, None, None, None]],
-			spot_shadow_sets: [[None, None, None, None], [None, None, None, None]],
-			active_spot_counts: [0, 0],
+			cascade_sets: [None, None, None, None],
+			spot_shadow_sets: [None, None, None, None],
+			active_spot_count: 0,
 			sampler,
 			pipeline,
 			layout,
@@ -134,14 +148,13 @@ impl ShadowManager {
 		&mut self,
 		device: &dyn rhi::Device,
 		alloc: &dyn rhi::Allocator,
-		frame_idx: usize,
 		light_idx: usize,
 	) -> Result<(), String> {
 		if light_idx >= MAX_DIRECTIONAL_LIGHTS {
 			return Err(format!("Light index {light_idx} exceeds MAX_DIRECTIONAL_LIGHTS"));
 		}
 
-		if self.cascade_sets[frame_idx][light_idx].is_some() {
+		if self.cascade_sets[light_idx].is_some() {
 			return Ok(());
 		}
 
@@ -176,13 +189,12 @@ impl ShadowManager {
 
 		let cascades: [CascadeData; CASCADE_COUNT] = cascade_list.try_into().map_err(|_| "Failed to collect 4 cascades".to_string())?;
 
-		self.cascade_sets[frame_idx][light_idx] = Some(CascadeSet { cascades });
+		self.cascade_sets[light_idx] = Some(CascadeSet { cascades });
 		Ok(())
 	}
 
 	pub fn update_cascades(
 		&mut self,
-		frame_idx: usize,
 		light_idx: usize,
 		camera: &CameraComponent,
 		camera_transform: &TransformComponent,
@@ -193,7 +205,7 @@ impl ShadowManager {
 			return;
 		}
 
-		let set = match &mut self.cascade_sets[frame_idx][light_idx] {
+		let set = match &mut self.cascade_sets[light_idx] {
 			Some(s) => s,
 			None => return,
 		};
@@ -265,9 +277,9 @@ impl ShadowManager {
 		}
 	}
 
-	pub fn cascade_view_proj(&self, frame_idx: usize, light_idx: usize) -> [[f32; 16]; CASCADE_COUNT] {
+	pub fn cascade_view_proj(&self, light_idx: usize) -> [[f32; 16]; CASCADE_COUNT] {
 		if light_idx < MAX_DIRECTIONAL_LIGHTS
-			&& let Some(set) = &self.cascade_sets[frame_idx][light_idx]
+			&& let Some(set) = &self.cascade_sets[light_idx]
 		{
 			return [
 				set.cascades[0].view_proj,
@@ -283,9 +295,9 @@ impl ShadowManager {
 		self.split_depths
 	}
 
-	pub fn cascade_shadow_ids(&self, frame_idx: usize, light_idx: usize) -> [u32; CASCADE_COUNT] {
+	pub fn cascade_shadow_ids(&self, light_idx: usize) -> [u32; CASCADE_COUNT] {
 		if light_idx < MAX_DIRECTIONAL_LIGHTS
-			&& let Some(set) = &self.cascade_sets[frame_idx][light_idx]
+			&& let Some(set) = &self.cascade_sets[light_idx]
 		{
 			return [
 				set.cascades[0].descriptor_id,
@@ -301,14 +313,13 @@ impl ShadowManager {
 		&mut self,
 		device: &dyn rhi::Device,
 		alloc: &dyn rhi::Allocator,
-		frame_idx: usize,
 		slot: usize,
 	) -> Result<(), String> {
 		if slot >= MAX_SHADOW_CASTING_SPOT_LIGHTS {
 			return Err(format!("Spot shadow slot {slot} exceeds MAX_SHADOW_CASTING_SPOT_LIGHTS"));
 		}
 
-		if self.spot_shadow_sets[frame_idx][slot].is_some() {
+		if self.spot_shadow_sets[slot].is_some() {
 			return Ok(());
 		}
 
@@ -329,12 +340,13 @@ impl ShadowManager {
 
 		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.sampler.as_ref());
 
-		self.spot_shadow_sets[frame_idx][slot] = Some(SpotShadowData {
+		self.spot_shadow_sets[slot] = Some(SpotShadowData {
 			image,
 			view,
 			render_target,
 			descriptor_id,
 			view_proj: Mat4x4::IDENTITY.to_array(),
+			drawn_signature: std::cell::Cell::new(None),
 		});
 
 		Ok(())
@@ -342,7 +354,6 @@ impl ShadowManager {
 
 	pub fn update_spot_shadow(
 		&mut self,
-		frame_idx: usize,
 		slot: usize,
 		pos: Vec3<f32>,
 		dir: Vec3<f32>,
@@ -353,7 +364,7 @@ impl ShadowManager {
 			return;
 		}
 
-		let spot = match &mut self.spot_shadow_sets[frame_idx][slot] {
+		let spot = match &mut self.spot_shadow_sets[slot] {
 			Some(s) => s,
 			None => return,
 		};
@@ -380,18 +391,18 @@ impl ShadowManager {
 		spot.view_proj = view_proj.to_array();
 	}
 
-	pub fn spot_shadow_view_proj(&self, frame_idx: usize, slot: usize) -> [f32; 16] {
+	pub fn spot_shadow_view_proj(&self, slot: usize) -> [f32; 16] {
 		if slot < MAX_SHADOW_CASTING_SPOT_LIGHTS
-			&& let Some(spot) = &self.spot_shadow_sets[frame_idx][slot]
+			&& let Some(spot) = &self.spot_shadow_sets[slot]
 		{
 			return spot.view_proj;
 		}
 		Mat4x4::IDENTITY.to_array()
 	}
 
-	pub fn spot_shadow_id(&self, frame_idx: usize, slot: usize) -> u32 {
+	pub fn spot_shadow_id(&self, slot: usize) -> u32 {
 		if slot < MAX_SHADOW_CASTING_SPOT_LIGHTS
-			&& let Some(spot) = &self.spot_shadow_sets[frame_idx][slot]
+			&& let Some(spot) = &self.spot_shadow_sets[slot]
 		{
 			return spot.descriptor_id;
 		}

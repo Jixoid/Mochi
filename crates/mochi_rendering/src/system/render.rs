@@ -76,7 +76,9 @@ impl RenderingSystem {
 		let phase_a_start = std::time::Instant::now();
 
 		let frame = (self.frame_index as usize) % (Self::MAX_FRAMES_IN_FLIGHT as usize);
+		let acquire_start = std::time::Instant::now();
 		let img_idx = display.acquire_next_image();
+		self.cpu_wait.acquire_ns = acquire_start.elapsed().as_nanos() as u64;
 
 		let width = display.width();
 		let height = display.height();
@@ -110,10 +112,10 @@ impl RenderingSystem {
 			{
 				if light.cast_shadows {
 					let dir = t.rotation * light.direction;
-					sm.ensure_cascade_set(device, alloc, frame, light_idx).ok();
-					sm.update_cascades(frame, light_idx, &camera, &cam_transform, aspect, dir);
-					cascade_view_proj[light_idx] = sm.cascade_view_proj(frame, light_idx);
-					cascade_shadow_ids[light_idx] = sm.cascade_shadow_ids(frame, light_idx);
+					sm.ensure_cascade_set(device, alloc, light_idx).ok();
+					sm.update_cascades(light_idx, &camera, &cam_transform, aspect, dir);
+					cascade_view_proj[light_idx] = sm.cascade_view_proj(light_idx);
+					cascade_shadow_ids[light_idx] = sm.cascade_shadow_ids(light_idx);
 				}
 			}
 
@@ -122,14 +124,14 @@ impl RenderingSystem {
 				if light.cast_shadows && spot_slot < MAX_SHADOW_CASTING_SPOT_LIGHTS {
 					let pos = t.translation;
 					let dir = t.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
-					sm.ensure_spot_shadow_set(device, alloc, frame, spot_slot).ok();
-					sm.update_spot_shadow(frame, spot_slot, pos, dir, light.outer_cone_angle_deg, light.radius);
-					spot_shadow_view_proj[spot_slot] = sm.spot_shadow_view_proj(frame, spot_slot);
-					spot_shadow_ids[spot_slot] = sm.spot_shadow_id(frame, spot_slot);
+					sm.ensure_spot_shadow_set(device, alloc, spot_slot).ok();
+					sm.update_spot_shadow(spot_slot, pos, dir, light.outer_cone_angle_deg, light.radius);
+					spot_shadow_view_proj[spot_slot] = sm.spot_shadow_view_proj(spot_slot);
+					spot_shadow_ids[spot_slot] = sm.spot_shadow_id(spot_slot);
 					spot_slot += 1;
 				}
 			}
-			sm.active_spot_counts[frame] = spot_slot;
+			sm.active_spot_count = spot_slot;
 		}
 
 		let (grid_addr, pt_index_addr, spot_index_addr) = if let Some(cm) = &self.cluster_manager {
@@ -233,7 +235,7 @@ impl RenderingSystem {
 		// Update material storage GPU buffer
 		self.material_storage.update_gpu(alloc, uploader);
 		if let Some(sm) = &self.shadow_manager {
-			for view_proj in sm.shadow_view_projs(frame) {
+			for view_proj in sm.shadow_view_projs() {
 				self.shadow_queue.add_culled_view(&view_proj);
 			}
 		}
@@ -285,7 +287,7 @@ impl RenderingSystem {
 		if let Some(sm) = &self.shadow_manager {
 			let mut shadow_view = 0usize;
 			for light_idx in 0..MAX_DIRECTIONAL_LIGHTS {
-				if let Some(set) = &sm.cascade_sets[frame][light_idx] {
+				if let Some(set) = &sm.cascade_sets[light_idx] {
 					for cascade in set.cascades.iter().take(CASCADE_COUNT) {
 						cmd.record_graphics(cascade.render_target.as_ref(), |pass| {
 							pass.set_viewport_and_scissor(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
@@ -299,14 +301,15 @@ impl RenderingSystem {
 			}
 
 			// Spot Light Shadow Map render passes for all active shadow-casting spot lights
-			for slot in 0..sm.active_spot_counts[frame] {
-				if let Some(spot) = &sm.spot_shadow_sets[frame][slot] {
-					cmd.record_graphics(spot.render_target.as_ref(), |pass| {
-						pass.set_viewport_and_scissor(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE);
-						pass.bind_pipeline(sm.pipeline.as_ref());
-
-						record_shadow_casters(pass, &self.shadow_queue, shadow_view, spot.view_proj);
-					});
+			for slot in 0..sm.active_spot_count {
+				if let Some(spot) = &sm.spot_shadow_sets[slot] {
+					if spot.needs_redraw(self.shadow_queue.view_signature(shadow_view, &spot.view_proj)) {
+						cmd.record_graphics(spot.render_target.as_ref(), |pass| {
+							pass.set_viewport_and_scissor(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE);
+							pass.bind_pipeline(sm.pipeline.as_ref());
+							record_shadow_casters(pass, &self.shadow_queue, shadow_view, spot.view_proj);
+						});
+					}
 					shadow_view += 1;
 				}
 			}
@@ -329,9 +332,13 @@ impl RenderingSystem {
 
 		self.gpu_profiler.mark(cmd.as_mut(), GpuPass::LightingSetup);
 
-		// Forward+ SSAO (Opaque Depth Prepass -> SSAO -> Separable Bilateral Blur)
-		if let Some(ssao) = &self.ssao {
-			ssao.record(cmd.as_mut(), device, frame, &self.render_queue, curr_vp, scene_addr, &pp_settings);
+		if let (Some(prepass), Some(offscreen)) = (&mut self.depth_prepass, &self.offscreen_targets[frame]) {
+			prepass.record(pipemng, cmd.as_mut(), device, offscreen, target_w, target_h, &self.render_queue, curr_vp);
+		}
+		self.gpu_profiler.mark(cmd.as_mut(), GpuPass::DepthPrepass);
+
+		if let (Some(ssao), Some(offscreen)) = (&self.ssao, &self.offscreen_targets[frame]) {
+			ssao.record(cmd.as_mut(), device, frame, offscreen.depth_descriptor_id, scene_addr, &pp_settings);
 		}
 		self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Ssao);
 
@@ -353,7 +360,7 @@ impl RenderingSystem {
 					.depth(
 						DepthAttachmentBuilder::new(msaa.depth_image.as_ref(), msaa.depth_view.as_ref(), offscreen.depth_format)
 							.resolve(offscreen.depth_image.as_ref(), offscreen.depth_view.as_ref())
-							.load_op(LoadOp::Clear)
+							.load_op(LoadOp::Load)
 							.store_op(StoreOp::DontCare)
 							.build(),
 					)
@@ -374,7 +381,7 @@ impl RenderingSystem {
 							offscreen.depth_view.as_ref(),
 							offscreen.depth_format,
 						)
-						.load_op(LoadOp::Clear)
+						.load_op(LoadOp::Load)
 						.store_op(StoreOp::Store)
 						.build(),
 					)
@@ -394,10 +401,11 @@ impl RenderingSystem {
 				);
 			});
 
+			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Forward);
 			if let Some(pr) = &self.particle_renderer {
 				pr.record(cmd.as_mut(), device, frame, offscreen, target_w, target_h, scene_addr);
 			}
-			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Forward);
+			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Particles);
 
 			// On-demand Velocity Buffer generation (only if active mode or Frame Gen requires it)
 			if self.aa_mode.needs_velocity() || self.frame_gen_enabled {
@@ -870,7 +878,9 @@ impl RenderingSystem {
 
 				self.gpu_profiler.finish(cmd.as_mut());
 				cmd.end();
+				let present_start = std::time::Instant::now();
 				display.present(cmd.as_ref(), img_idx);
+				self.cpu_wait.present_ns = present_start.elapsed().as_nanos() as u64;
 
 				self.last_phase_a_time = Some(std::time::Instant::now());
 				self.phase_a_duration = phase_a_start.elapsed();
@@ -908,7 +918,9 @@ impl RenderingSystem {
 
 				self.gpu_profiler.finish(cmd.as_mut());
 				cmd.end();
+				let present_start = std::time::Instant::now();
 				display.present(cmd.as_ref(), img_idx);
+				self.cpu_wait.present_ns = present_start.elapsed().as_nanos() as u64;
 
 				fg.has_history = true;
 				self.fg_prev_idx = self.fg_curr_idx;
@@ -927,7 +939,9 @@ impl RenderingSystem {
 
 			self.gpu_profiler.finish(cmd.as_mut());
 			cmd.end();
+			let present_start = std::time::Instant::now();
 			display.present(cmd.as_ref(), img_idx);
+			self.cpu_wait.present_ns = present_start.elapsed().as_nanos() as u64;
 		}
 		self.debug_draw.clear();
 		self.hud_draw.clear();

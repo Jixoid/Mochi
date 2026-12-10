@@ -16,13 +16,11 @@ use mochi_rhi::{
 };
 use mochi_scene::PostProcessSettings;
 
-use crate::queue::RenderQueue;
-use crate::shadow::{SHADOW_VERT_SPV, ShadowPushConstants};
-
 
 static FULLSCREEN_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen.vert.spv");
 static SSAO_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/ssao.frag.spv");
 static SSAO_BLUR_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/ssao_blur.frag.spv");
+static DEPTH_DOWNSAMPLE_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/depth_downsample.frag.spv");
 
 
 #[repr(C)]
@@ -46,6 +44,13 @@ struct SsaoBlurPushConstants {
 	depth_tex_id: u32,
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+struct DepthDownsamplePushConstants {
+	src_depth_tex_id: u32,
+}
+
+unsafe impl rhi::NoUninit for DepthDownsamplePushConstants {}
 unsafe impl rhi::NoUninit for SsaoPushConstants {}
 unsafe impl rhi::NoUninit for SsaoBlurPushConstants {}
 
@@ -75,8 +80,8 @@ pub struct SsaoManager {
 	point_sampler: Box<dyn rhi::Sampler2>,
 	linear_sampler: Box<dyn rhi::Sampler2>,
 
-	_depth_layout: Arc<dyn PipelineLayout>,
-	depth_pipeline: Arc<dyn PipelineGraphics>,
+	_downsample_layout: Arc<dyn PipelineLayout>,
+	downsample_pipeline: Arc<dyn PipelineGraphics>,
 
 	_ssao_layout: Arc<dyn PipelineLayout>,
 	ssao_pipeline: Arc<dyn PipelineGraphics>,
@@ -94,28 +99,29 @@ impl SsaoManager {
 		let linear_sampler =
 			Sampler2Builder::new([SamplerAddressMode::ClampToEdge; 3], SamplerFilter::Linear, SamplerFilter::Linear).build(alloc);
 
-		// Opaque Depth Prepass pipeline (reuses shadow.vert with skinning support, no depth bias)
-		let depth_vert = ShaderBuilder::new(ShaderStage::Vertex, SHADOW_VERT_SPV, "main")
-			.build(pipemng)
-			.expect("Failed to create SSAO depth prepass vert shader");
-		let depth_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
-			stage: ShaderStage::Vertex,
-			types: vec![VT::new(std::mem::size_of::<ShadowPushConstants>() as u64, 4, Format::Undefined, 1)],
-		}])
-		.build(pipemng)
-		.expect("Failed to create SSAO depth prepass layout");
-		let depth_pipeline = PipelineGraphicsBuilder::new(depth_layout.as_ref(), vec![depth_vert.as_ref()])
-			.depth(
-				DepthStateBuilder::new(Format::Depth32f, true)
-					.compare_op(CompareOp::LessOrEqual)
-					.build(),
-			)
-			.build(pipemng)
-			.expect("Failed to create SSAO depth prepass pipeline");
-
 		let fs_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create SSAO fullscreen vert shader");
+
+		// Half-resolution copy of the depth prepass
+		let downsample_frag = ShaderBuilder::new(ShaderStage::Pixel, DEPTH_DOWNSAMPLE_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create depth downsample frag shader");
+		let downsample_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
+			stage: ShaderStage::Pixel,
+			types: vec![VT::new(
+				std::mem::size_of::<DepthDownsamplePushConstants>() as u64,
+				4,
+				Format::Undefined,
+				1,
+			)],
+		}])
+		.build(pipemng)
+		.expect("Failed to create depth downsample layout");
+		let downsample_pipeline = PipelineGraphicsBuilder::new(downsample_layout.as_ref(), vec![fs_vert.as_ref(), downsample_frag.as_ref()])
+			.depth(DepthStateBuilder::new(Format::Depth32f, true).compare_op(CompareOp::Always).build())
+			.build(pipemng)
+			.expect("Failed to create depth downsample pipeline");
 
 		// SSAO Evaluation pipeline (R8_UNORM)
 		let ssao_frag = ShaderBuilder::new(ShaderStage::Pixel, SSAO_FRAG_SPV, "main")
@@ -155,8 +161,8 @@ impl SsaoManager {
 		Self {
 			point_sampler,
 			linear_sampler,
-			_depth_layout: depth_layout,
-			depth_pipeline,
+			_downsample_layout: downsample_layout,
+			downsample_pipeline,
 			_ssao_layout: ssao_layout,
 			ssao_pipeline,
 			_blur_layout: blur_layout,
@@ -228,15 +234,13 @@ impl SsaoManager {
 		(final_descriptor_id, depth_descriptor_id)
 	}
 
-	/// Records Opaque Depth Prepass -> SSAO Evaluation -> Separable Depth-Aware Bilateral Blur (H + V).
-	#[allow(clippy::too_many_arguments)]
+	/// Records depth downsample (from the full-resolution prepass) -> SSAO -> separable depth-aware blur (H + V).
 	pub fn record(
 		&self,
 		cmd: &mut dyn rhi::Command,
 		device: &dyn rhi::Device,
 		frame: usize,
-		render_queue: &RenderQueue,
-		view_proj_arr: [f32; 16],
+		full_depth_tex_id: u32,
 		scene_addr: u64,
 		settings: &PostProcessSettings,
 	) {
@@ -247,7 +251,6 @@ impl SsaoManager {
 			return;
 		};
 
-		// Opaque Depth Prepass
 		let depth_rt = RenderTargetBuilder::new(t.width, t.height)
 			.depth(
 				DepthAttachmentBuilder::new(t.depth_image.as_ref(), t.depth_view.as_ref(), Format::Depth32f)
@@ -259,21 +262,12 @@ impl SsaoManager {
 
 		cmd.record_graphics(depth_rt.as_ref(), |pass| {
 			pass.set_viewport_and_scissor(t.width, t.height);
-			pass.bind_pipeline(self.depth_pipeline.as_ref());
-
-			for batch in &render_queue.batches {
-				let packet = render_queue.batch_packet(batch);
-				if packet.is_transparent() {
-					continue;
-				}
-				let pc = ShadowPushConstants {
-					view_proj: view_proj_arr,
-					vertex_addr: packet.vertex_buffer_addr,
-					instance_addr: render_queue.instance_address(),
-				};
-				pass.push_constant(ShaderStage::Vertex, 0, &pc);
-				packet.record_draw(pass, batch.count, batch.first_instance);
-			}
+			pass.bind_pipeline(self.downsample_pipeline.as_ref());
+			let pc = DepthDownsamplePushConstants {
+				src_depth_tex_id: full_depth_tex_id,
+			};
+			pass.push_constant(ShaderStage::Pixel, 0, &pc);
+			pass.draw(3, 1, 0, 0);
 		});
 
 		let texel_w = 1.0 / t.width as f32;

@@ -60,6 +60,8 @@ impl Vertex {
 
 pub struct Mesh {
 	vertex_buffer: Box<dyn rhi::Buffer>,
+	/// Tightly packed `[f32; 3]` positions: depth-only passes fetch these instead of the full interleaved vertex.
+	position_buffer: Box<dyn rhi::Buffer>,
 	index_buffer: Option<Box<dyn rhi::Buffer>>,
 	vertex_count: u32,
 	index_count: u32,
@@ -100,6 +102,12 @@ fn upload_device_slice_buffer<T>(
 	buf
 }
 
+fn positions(vertices: &[Vertex]) -> Vec<[f32; 3]> {
+	vertices.iter().map(|v| [v.pos[0], v.pos[1], v.pos[2]]).collect()
+}
+
+const POSITION_USAGE: BufferUsage = BufferUsage::DeviceAddress.union(BufferUsage::StorageBuffer);
+
 impl Mesh {
 	pub fn new_with_indices_uploaded(
 		alloc: &dyn rhi::Allocator,
@@ -123,8 +131,11 @@ impl Mesh {
 
 		let aabb = Self::compute_aabb(vertices);
 
+		let position_buffer = upload_device_slice_buffer(alloc, uploader, POSITION_USAGE, &positions(vertices));
+
 		Arc::new(Self {
 			vertex_buffer,
+			position_buffer,
 			index_buffer: Some(index_buffer),
 			vertex_count: vertices.len() as u32,
 			index_count: indices.len() as u32,
@@ -142,8 +153,11 @@ impl Mesh {
 
 		let aabb = Self::compute_aabb(vertices);
 
+		let position_buffer = upload_device_slice_buffer(alloc, uploader, POSITION_USAGE, &positions(vertices));
+
 		Arc::new(Self {
 			vertex_buffer,
+			position_buffer,
 			index_buffer: None,
 			vertex_count: vertices.len() as u32,
 			index_count: 0,
@@ -166,8 +180,11 @@ impl Mesh {
 
 		let aabb = Self::compute_aabb(vertices);
 
+		let position_buffer = alloc_slice_buffer(alloc, POSITION_USAGE, &positions(vertices));
+
 		Arc::new(Self {
 			vertex_buffer,
+			position_buffer,
 			index_buffer: Some(index_buffer),
 			vertex_count: vertices.len() as u32,
 			index_count: indices.len() as u32,
@@ -184,8 +201,11 @@ impl Mesh {
 
 		let aabb = Self::compute_aabb(vertices);
 
+		let position_buffer = alloc_slice_buffer(alloc, POSITION_USAGE, &positions(vertices));
+
 		Arc::new(Self {
 			vertex_buffer,
+			position_buffer,
 			index_buffer: None,
 			vertex_count: vertices.len() as u32,
 			index_count: 0,
@@ -203,6 +223,10 @@ impl Mesh {
 
 	pub fn vertex_address(&self) -> u64 {
 		self.vertex_buffer.address()
+	}
+
+	pub fn position_address(&self) -> u64 {
+		self.position_buffer.address()
 	}
 
 	pub fn index_address(&self) -> u64 {

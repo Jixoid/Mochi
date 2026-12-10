@@ -126,7 +126,8 @@ impl VkDevice {
 			physical_device: sel.physical_device,
 			debug_settings: Default::default(),
 			buffer_device_address: caps.has_buffer_device_address_core || caps.has_buffer_device_address_khr,
-			allocation_sizes: Default::default(),
+			// The default fixed 256 MiB device blocks left up to ~200 MiB reserved but unused.
+			allocation_sizes: gpu_allocator::AllocationSizes::new(64 << 20, 32 << 20),
 		};
 		let allocator =
 			GpuAllocator::new(&allocator_desc).map_err(|e| RhiError::InitializationFailed(format!("Failed to create GPU allocator: {e}")))?;

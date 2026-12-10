@@ -27,8 +27,10 @@ const REFRESH_INTERVAL: Duration = Duration::from_millis(250);
 const PASS_COLORS: [Color; GPU_PASS_COUNT] = [
 	Color::new(0.55, 0.45, 0.85, 1.0),
 	Color::new(0.35, 0.65, 0.95, 1.0),
+	Color::new(0.60, 0.60, 0.65, 1.0),
 	Color::new(0.30, 0.80, 0.75, 1.0),
 	Color::new(0.45, 0.82, 0.40, 1.0),
+	Color::new(0.85, 0.90, 0.35, 1.0),
 	Color::new(0.95, 0.78, 0.30, 1.0),
 	Color::new(0.95, 0.55, 0.30, 1.0),
 	Color::new(0.90, 0.40, 0.55, 1.0),
@@ -38,8 +40,10 @@ fn pass_label(pass: GpuPass) -> &'static str {
 	match pass {
 		GpuPass::Shadows => "Gölgeler",
 		GpuPass::LightingSetup => "Cluster & Gök/IBL",
+		GpuPass::DepthPrepass => "Derinlik Ön Geçişi",
 		GpuPass::Ssao => "SSAO",
-		GpuPass::Forward => "İleri Çizim & Parçacık",
+		GpuPass::Forward => "İleri Çizim & Gök",
+		GpuPass::Particles => "Parçacıklar",
 		GpuPass::AaUpscale => "AA / Upscale",
 		GpuPass::Bloom => "Pozlama & Bloom",
 		GpuPass::PostUi => "Tonemap, Post & HUD",

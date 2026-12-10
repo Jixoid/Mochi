@@ -29,4 +29,8 @@ pub use format::*;
 pub use manager::*;
 pub use types::*;
 
+
+/// Blocking `submit_sync` calls since start; the frame profiler logs the per-second delta.
+pub static SYNC_SUBMITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub use bytemuck::NoUninit;

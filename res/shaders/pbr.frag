@@ -167,16 +167,12 @@ float sample_shadow_bilinear(uint tex_id, vec2 uv, float current_depth, float bi
 	vec2 base_coord = floor(texel_pos);
 	vec2 f = fract(texel_pos);
 
-	vec2 inv_size = 1.0 / tex_size;
-	vec2 uv00 = (base_coord + 0.5) * inv_size;
-	vec2 uv10 = uv00 + vec2(inv_size.x, 0.0);
-	vec2 uv01 = uv00 + vec2(0.0, inv_size.y);
-	vec2 uv11 = uv00 + inv_size;
-
-	float d00 = texture(u_textures[nonuniformEXT(tex_id)], uv00).r;
-	float d10 = texture(u_textures[nonuniformEXT(tex_id)], uv10).r;
-	float d01 = texture(u_textures[nonuniformEXT(tex_id)], uv01).r;
-	float d11 = texture(u_textures[nonuniformEXT(tex_id)], uv11).r;
+	// One gather at the shared corner returns the 2x2 footprint: (x, y, z, w) = (01, 11, 10, 00).
+	vec4 d = textureGather(u_textures[nonuniformEXT(tex_id)], (base_coord + 1.0) / tex_size, 0);
+	float d00 = d.w;
+	float d10 = d.z;
+	float d01 = d.x;
+	float d11 = d.y;
 
 	float s00 = (current_depth - bias > d00) ? 0.0 : 1.0;
 	float s10 = (current_depth - bias > d10) ? 0.0 : 1.0;

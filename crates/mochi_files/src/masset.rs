@@ -294,11 +294,24 @@ pub struct AnimationChannelInput<'a> {
 const HEADER_SIZE: usize = 64;
 const FORMAT_VERSION: u16 = 1;
 
+/// Bytes of the header needed by.
+pub const HEADER_PROBE_SIZE: usize = 36;
+
+/// The texture codec recorded by the cooker in the header flags, or `None` for a foreign or outdated file
+pub fn cooked_texture_codec(header: &[u8]) -> Option<u16> {
+	(header.len() >= HEADER_PROBE_SIZE
+		&& header[0..10] == MAGIC
+		&& header[10..32] == MASSET_MAGIC
+		&& u16::from_le_bytes([header[32], header[33]]) == FORMAT_VERSION)
+		.then(|| u16::from_le_bytes([header[34], header[35]]))
+}
+
 
 pub struct MAssetWriter {
 	blob: Vec<u8>,
 	meta: MAssetMeta,
 	has_bounds: bool,
+	texture_codec: u16,
 }
 
 impl MAssetWriter {
@@ -310,7 +323,12 @@ impl MAssetWriter {
 				..Default::default()
 			},
 			has_bounds: false,
+			texture_codec: 0,
 		}
+	}
+
+	pub fn set_texture_codec(&mut self, codec: u16) {
+		self.texture_codec = codec;
 	}
 
 	pub fn meta(&self) -> &MAssetMeta {
@@ -464,7 +482,7 @@ impl MAssetWriter {
 		file.extend_from_slice(&MAGIC);
 		file.extend_from_slice(&MASSET_MAGIC);
 		file.extend_from_slice(&FORMAT_VERSION.to_le_bytes()); // version
-		file.extend_from_slice(&0u16.to_le_bytes()); // flags
+		file.extend_from_slice(&self.texture_codec.to_le_bytes()); // flags: texture codec
 		file.extend_from_slice(&0u32.to_le_bytes()); // reserved
 		file.extend_from_slice(&meta_offset.to_le_bytes());
 		file.resize(HEADER_SIZE, 0);

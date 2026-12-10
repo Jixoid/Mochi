@@ -10,47 +10,48 @@
 
 use mochi_material::PassKind;
 use mochi_math::{AABB, Mat4x4, Quat, Rad, Transform, Vec3};
-use mochi_rendering::{Frustum, RenderQueue};
+use mochi_rendering::{DrawClass, Frustum, RenderQueue};
 use mochi_scene::TransformComponent;
 
 
 #[test]
 fn sort_key_preserves_pass_priority_and_opaque_vs_transparent_depth_order() {
-	// Pass ordering: DepthPrepass < ShadowCaster < Opaque ForwardLit < Transparent ForwardLit
-	let k_depth = RenderQueue::build_sort_key(PassKind::DepthPrepass, 0, 1, 1, 0, 10.0, false);
-	let k_shadow = RenderQueue::build_sort_key(PassKind::ShadowCaster, 0, 1, 1, 0, 10.0, false);
-	let k_opaque = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 10.0, false);
-	let k_trans = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 10.0, true);
-	assert!(k_depth < k_shadow && k_shadow < k_opaque && k_opaque < k_trans);
+	// Pass ordering: DepthPrepass < ShadowCaster < Opaque < Masked < Transparent ForwardLit
+	let k_depth = RenderQueue::build_sort_key(PassKind::DepthPrepass, 0, 1, 1, 0, 10.0, DrawClass::Opaque);
+	let k_shadow = RenderQueue::build_sort_key(PassKind::ShadowCaster, 0, 1, 1, 0, 10.0, DrawClass::Opaque);
+	let k_opaque = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 10.0, DrawClass::Opaque);
+	let k_trans = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 10.0, DrawClass::Transparent);
+	let k_masked = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 10.0, DrawClass::Masked);
+	assert!(k_depth < k_shadow && k_shadow < k_opaque && k_opaque < k_masked && k_masked < k_trans);
 
 	// Signed render_priority ordering (-100 < 0 < +100)
-	let k_neg = RenderQueue::build_sort_key(PassKind::ForwardLit, -100, 1, 1, 0, 5.0, false);
-	let k_zero = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 5.0, false);
-	let k_pos = RenderQueue::build_sort_key(PassKind::ForwardLit, 100, 1, 1, 0, 5.0, false);
+	let k_neg = RenderQueue::build_sort_key(PassKind::ForwardLit, -100, 1, 1, 0, 5.0, DrawClass::Opaque);
+	let k_zero = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 5.0, DrawClass::Opaque);
+	let k_pos = RenderQueue::build_sort_key(PassKind::ForwardLit, 100, 1, 1, 0, 5.0, DrawClass::Opaque);
 	assert!(k_neg < k_zero && k_zero < k_pos);
 
 	// Opaque sorts Front-to-Back (closer depth first for Early-Z)
-	let k_near_opaque = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 5.0, false);
-	let k_far_opaque = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 50.0, false);
+	let k_near_opaque = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 5.0, DrawClass::Opaque);
+	let k_far_opaque = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 50.0, DrawClass::Opaque);
 	assert!(k_near_opaque < k_far_opaque, "opaque objects must sort front-to-back");
 
 	// Transparent sorts Back-to-Front (farther depth first for alpha blending)
-	let k_near_trans = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 5.0, true);
-	let k_far_trans = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 50.0, true);
+	let k_near_trans = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 5.0, DrawClass::Transparent);
+	let k_far_trans = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 0, 50.0, DrawClass::Transparent);
 	assert!(k_far_trans < k_near_trans, "transparent objects must sort back-to-front");
 }
 
 #[test]
 fn opaque_sort_key_groups_equal_meshes_before_depth() {
-	let mesh_a_far = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 3, 900.0, false);
-	let mesh_b_near = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 4, 1.0, false);
+	let mesh_a_far = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 3, 900.0, DrawClass::Opaque);
+	let mesh_b_near = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 4, 1.0, DrawClass::Opaque);
 	assert!(mesh_a_far < mesh_b_near);
 
-	let other_material = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 2, 3, 1.0, false);
+	let other_material = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 2, 3, 1.0, DrawClass::Opaque);
 	assert!(mesh_b_near < other_material, "material still dominates the mesh id");
 
-	let trans_a = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 3, 5.0, true);
-	let trans_b = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 4, 5.0, true);
+	let trans_a = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 3, 5.0, DrawClass::Transparent);
+	let trans_b = RenderQueue::build_sort_key(PassKind::ForwardLit, 0, 1, 1, 4, 5.0, DrawClass::Transparent);
 	assert_eq!(trans_a, trans_b, "transparent ordering ignores the mesh id");
 }
 

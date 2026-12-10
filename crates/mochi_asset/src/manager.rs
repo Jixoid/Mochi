@@ -22,7 +22,7 @@ use mochi_files::mscene::{
 	BodyType, ColliderShape, Component, EntityRecord, JointKind, MSceneData, MSceneReader, ParticleBlendMode, ParticleEmitterDesc,
 	ParticleSimulationSpace,
 };
-use mochi_material::{MaterialInstance, PbrProperties};
+use mochi_material::{MaterialInstance, PbrProperties, TextureManager};
 use mochi_math::{Quat, Transform, Vec3, Vec4};
 use mochi_rendering::RenderingSystem;
 use mochi_rhi as rhi;
@@ -47,10 +47,68 @@ pub struct LoadedModel {
 }
 
 
+/// GPU textures keyed by content, so an image cooked into several assets is uploaded once
+#[derive(Default)]
+struct SharedTextures {
+	by_content: HashMap<u64, u32>,
+	/// id -> (content key, asset references)
+	refs: HashMap<u32, (u64, u32)>,
+}
+
+impl SharedTextures {
+	fn content_key(tex: &TextureDesc, data: &[u8]) -> u64 {
+		use std::hash::{Hash, Hasher};
+		let mut h = std::hash::DefaultHasher::new();
+		(tex.width, tex.height, tex.mip_levels, std::mem::discriminant(&tex.format)).hash(&mut h);
+		h.write(data);
+		h.finish()
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	fn acquire(
+		&mut self,
+		tex_mng: &mut TextureManager,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		tex: &TextureDesc,
+		data: &[u8],
+	) -> u32 {
+		let key = Self::content_key(tex, data);
+		if let Some(&id) = self.by_content.get(&key)
+			&& let Some((_, count)) = self.refs.get_mut(&id)
+		{
+			*count += 1;
+			return id;
+		}
+		let mips = texture_mip_slices(tex, data);
+		let id = tex_mng.load_texture_mips(device, alloc, uploader, tex.width, tex.height, texture_format_to_rhi(tex.format), &mips);
+		self.by_content.insert(key, id);
+		self.refs.insert(id, (key, 1));
+		id
+	}
+
+	fn release(&mut self, tex_mng: &mut TextureManager, device: &dyn rhi::Device, id: u32) {
+		if let Some((key, count)) = self.refs.get_mut(&id) {
+			*count -= 1;
+			if *count > 0 {
+				return;
+			}
+			let key = *key;
+			self.refs.remove(&id);
+			self.by_content.remove(&key);
+		}
+		tex_mng.release(device, id);
+	}
+}
+
 pub struct AssetManager {
 	source: Box<dyn AssetSource>,
+	shared_textures: SharedTextures,
 	models: HashMap<String, Arc<LoadedModel>>,
 	textures: HashMap<String, u32>,
+	/// GPU textures uploaded per asset path, so they can be released when the asset is dropped or re-cooked
+	owned_textures: HashMap<String, Vec<u32>>,
 }
 
 impl AssetManager {
@@ -73,8 +131,10 @@ impl AssetManager {
 	pub fn from_source(source: Box<dyn AssetSource>) -> Self {
 		Self {
 			source,
+			shared_textures: SharedTextures::default(),
 			models: HashMap::new(),
 			textures: HashMap::new(),
+			owned_textures: HashMap::new(),
 		}
 	}
 
@@ -89,6 +149,31 @@ impl AssetManager {
 	pub fn clear_cache(&mut self) {
 		self.models.clear();
 		self.textures.clear();
+	}
+
+	/// Drops the cached asset at `path` and frees its GPU textures. The GPU must be idle and no scene may still use it
+	pub fn release(&mut self, path: &str, device: &dyn rhi::Device, rendering: &mut RenderingSystem) {
+		self.models.remove(path);
+		self.textures.remove(path);
+		if let Some(ids) = self.owned_textures.remove(path)
+			&& let Some(tex_mng) = rendering.texture_manager_mut()
+		{
+			for id in ids {
+				self.shared_textures.release(tex_mng, device, id);
+			}
+		}
+	}
+
+	pub fn release_all(&mut self, device: &dyn rhi::Device, rendering: &mut RenderingSystem) {
+		let paths: Vec<String> = self.owned_textures.keys().cloned().collect();
+		for path in paths {
+			self.release(&path, device, rendering);
+		}
+		self.clear_cache();
+	}
+
+	pub fn loaded_paths(&self) -> impl Iterator<Item = &str> {
+		self.owned_textures.keys().map(String::as_str)
 	}
 
 	pub fn load_texture(
@@ -109,14 +194,12 @@ impl AssetManager {
 			.textures
 			.first()
 			.ok_or_else(|| AssetError::Runtime(format!("Texture asset '{path}' contains no textures")))?;
-		let data = reader.blob(tex.data);
-		let mips = texture_mip_slices(tex, data);
 		let tex_mng = rendering
 			.texture_manager_mut()
 			.ok_or_else(|| AssetError::Runtime("TextureManager not initialized".into()))?;
-		let format = texture_format_to_rhi(tex.format);
-		let id = tex_mng.load_texture_mips(device, alloc, uploader, tex.width, tex.height, format, &mips);
+		let id = self.shared_textures.acquire(tex_mng, device, alloc, uploader, tex, reader.blob(tex.data));
 		self.textures.insert(path.to_string(), id);
+		self.owned_textures.insert(path.to_string(), vec![id]);
 		Ok(id)
 	}
 
@@ -129,6 +212,9 @@ impl AssetManager {
 		uploader: &dyn rhi::Uploader,
 		rendering: &mut RenderingSystem,
 	) -> Result<u32, AssetError> {
+		if let Some(&id) = self.textures.get(path) {
+			return Ok(id);
+		}
 		let bytes = self.source.read(path)?;
 		let reader = MAssetReader::load(&bytes)?;
 		let meta = reader.meta();
@@ -142,6 +228,8 @@ impl AssetManager {
 			.texture_manager_mut()
 			.ok_or_else(|| AssetError::Runtime("TextureManager not initialized".into()))?;
 		let id = tex_mng.load_texture_mips(device, alloc, uploader, tex.width, tex.height, rhi_fmt, &[data]);
+		self.textures.insert(path.to_string(), id);
+		self.owned_textures.insert(path.to_string(), vec![id]);
 		Ok(id)
 	}
 
@@ -173,12 +261,7 @@ impl AssetManager {
 		let mut tex_ids = Vec::with_capacity(meta.textures.len());
 		if let Some(tex_mng) = rendering.texture_manager_mut() {
 			for tex in &meta.textures {
-				let data = reader.blob(tex.data);
-				let mip_slices = texture_mip_slices(tex, data);
-
-				let rhi_fmt = texture_format_to_rhi(tex.format);
-
-				let id = tex_mng.load_texture_mips(device, alloc, uploader, tex.width, tex.height, rhi_fmt, &mip_slices);
+				let id = self.shared_textures.acquire(tex_mng, device, alloc, uploader, tex, reader.blob(tex.data));
 				tex_ids.push(id);
 			}
 		}
@@ -192,7 +275,7 @@ impl AssetManager {
 				metallic: mat.metallic,
 				emissive: Vec3::new(mat.emissive[0], mat.emissive[1], mat.emissive[2]),
 				emissive_intensity: if mat.emissive != [0.0, 0.0, 0.0] { 1.0 } else { 0.0 },
-				alpha_cutoff: mat.alpha_cutoff,
+				alpha_cutoff: if mat.alpha_mode == AlphaMode::Mask { mat.alpha_cutoff } else { 0.0 },
 				..Default::default()
 			};
 
@@ -259,6 +342,7 @@ impl AssetManager {
 			joint_count,
 		});
 		self.models.insert(path.to_string(), Arc::clone(&loaded));
+		self.owned_textures.insert(path.to_string(), tex_ids);
 		Ok(loaded)
 	}
 

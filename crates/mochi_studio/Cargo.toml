@@ -20,7 +20,7 @@ ron = "0.8"
 serde = { version = "1.0", features = ["derive"] }
 mochi = { path = "../.." }
 mochi_cli = { path = "../mochi_cli", default-features = false }
-mochi_files = { path = "../mochi_files", features = ["raw"] }
+mochi_files = { path = "../mochi_files", features = ["raw", "compress"] }
 mochi_phi_baryon = { path = "../mochi_phi_baryon" }
 mochi_rhi_vk = { path = "../mochi_rhi_vk" }
 

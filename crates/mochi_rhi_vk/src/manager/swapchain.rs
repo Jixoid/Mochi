@@ -206,30 +206,16 @@ impl VkSwapchain {
 				.unwrap_or_default()
 		};
 
-		let mut present_mode = vk::PresentModeKHR::FIFO;
-		if !vsync {
-			for mode in &present_modes {
-				if *mode == vk::PresentModeKHR::IMMEDIATE {
-					present_mode = *mode;
-					break;
-				}
-			}
-			if present_mode != vk::PresentModeKHR::IMMEDIATE {
-				for mode in &present_modes {
-					if *mode == vk::PresentModeKHR::MAILBOX {
-						present_mode = *mode;
-						break;
-					}
-				}
-			}
+		// Without vsync, MAILBOX is preferred: uncapped and tear-free, while some compositors (e.g. Mesa on Wayland)
+		// still throttle IMMEDIATE to the refresh rate.
+		let present_mode = if vsync {
+			vk::PresentModeKHR::FIFO
 		} else {
-			for mode in &present_modes {
-				if *mode == vk::PresentModeKHR::MAILBOX {
-					present_mode = *mode;
-					break;
-				}
-			}
-		}
+			[vk::PresentModeKHR::MAILBOX, vk::PresentModeKHR::IMMEDIATE]
+				.into_iter()
+				.find(|m| present_modes.contains(m))
+				.unwrap_or(vk::PresentModeKHR::FIFO)
+		};
 
 		let composite_alpha = select_composite_alpha(caps.supported_composite_alpha);
 		let create_info = vk::SwapchainCreateInfoKHR::default()

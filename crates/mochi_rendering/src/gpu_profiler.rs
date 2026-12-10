@@ -16,21 +16,25 @@ use mochi_rhi::{self as rhi, PipelineStage};
 pub enum GpuPass {
 	Shadows,
 	LightingSetup,
+	DepthPrepass,
 	Ssao,
 	Forward,
+	Particles,
 	AaUpscale,
 	Bloom,
 	PostUi,
 }
 
-pub const GPU_PASS_COUNT: usize = 7;
+pub const GPU_PASS_COUNT: usize = 9;
 
 impl GpuPass {
 	pub const ALL: [GpuPass; GPU_PASS_COUNT] = [
 		GpuPass::Shadows,
 		GpuPass::LightingSetup,
+		GpuPass::DepthPrepass,
 		GpuPass::Ssao,
 		GpuPass::Forward,
+		GpuPass::Particles,
 		GpuPass::AaUpscale,
 		GpuPass::Bloom,
 		GpuPass::PostUi,
@@ -40,8 +44,10 @@ impl GpuPass {
 		match self {
 			GpuPass::Shadows => "Shadows",
 			GpuPass::LightingSetup => "Clusters & Sky/IBL",
+			GpuPass::DepthPrepass => "Depth Prepass",
 			GpuPass::Ssao => "SSAO",
-			GpuPass::Forward => "Forward & Particles",
+			GpuPass::Forward => "Forward & Sky",
+			GpuPass::Particles => "Particles",
 			GpuPass::AaUpscale => "AA / Upscale",
 			GpuPass::Bloom => "Exposure & Bloom",
 			GpuPass::PostUi => "Tonemap, Post & HUD",
@@ -189,11 +195,13 @@ mod tests {
 
 	#[test]
 	fn timings_from_ticks_split_passes_and_total() {
-		let ticks = [100, 300, 300, 700, 1700, 1800, 2000, 2100];
+		let ticks = [100, 300, 300, 400, 700, 1700, 1750, 1800, 2000, 2100];
 		let t = GpuPassTimings::from_ticks(&ticks, 1_000_000.0);
 		assert_eq!(t.get(GpuPass::Shadows), 200.0);
 		assert_eq!(t.get(GpuPass::LightingSetup), 0.0);
+		assert_eq!(t.get(GpuPass::DepthPrepass), 100.0);
 		assert_eq!(t.get(GpuPass::Forward), 1000.0);
+		assert_eq!(t.get(GpuPass::Particles), 50.0);
 		assert_eq!(t.get(GpuPass::PostUi), 100.0);
 		assert_eq!(t.total_ms, 2000.0);
 		assert_eq!(t.pass_ms.iter().sum::<f32>(), t.total_ms);

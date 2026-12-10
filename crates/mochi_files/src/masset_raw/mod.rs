@@ -140,12 +140,44 @@ pub struct RawMaterial {
 	pub emissive_texture: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextureCompression {
-	#[default]
 	None,
 	Bc7,
 	Astc4x4,
+}
+
+impl Default for TextureCompression {
+	/// BC7 for desktop GPUs when the block encoders are built in
+	fn default() -> Self {
+		if cfg!(feature = "compress") { Self::Bc7 } else { Self::None }
+	}
+}
+
+impl TextureCompression {
+	pub fn effective(self) -> Self {
+		if cfg!(feature = "compress") { self } else { Self::None }
+	}
+
+	fn codec_id(self) -> u16 {
+		match self.effective() {
+			Self::None => 0,
+			Self::Bc7 => 1,
+			Self::Astc4x4 => 2,
+		}
+	}
+
+	/// Whether the cooked `.masset` header was produced with this compression by the current cooker
+	pub fn matches_cooked(self, header: &[u8]) -> bool {
+		crate::masset::cooked_texture_codec(header) == Some(self.codec_id())
+	}
+
+	/// Like [`Self::matches_cooked`], reading the header of a cooked file.
+	pub fn matches_cooked_file(self, path: &Path) -> bool {
+		use std::io::Read;
+		let mut header = [0u8; crate::masset::HEADER_PROBE_SIZE];
+		fs::File::open(path).and_then(|mut f| f.read_exact(&mut header)).is_ok() && self.matches_cooked(&header)
+	}
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -215,7 +247,7 @@ impl RawAsset {
 
 		let base_dir = resolved_ron.parent().unwrap_or(&canon_root);
 		let ron_src = fs::read_to_string(&resolved_ron)?;
-		compile_str_with_root(&canon_root, base_dir, &ron_src, TextureCompression::None)
+		compile_str_with_root(&canon_root, base_dir, &ron_src, TextureCompression::default())
 	}
 
 	pub fn compile_file_with_compression(
@@ -246,7 +278,7 @@ impl RawAsset {
 		if !canon_base.starts_with(&canon_root) {
 			return Err(RawAssetError::PathOutsideProject(base_dir.as_ref().display().to_string()));
 		}
-		compile_str_with_root(&canon_root, &canon_base, ron_src, TextureCompression::None)
+		compile_str_with_root(&canon_root, &canon_base, ron_src, TextureCompression::default())
 	}
 
 	pub fn compile(&self, project_dir: impl AsRef<Path>, base_dir: impl AsRef<Path>) -> Result<Vec<u8>, RawAssetError> {
@@ -255,7 +287,7 @@ impl RawAsset {
 		if !canon_base.starts_with(&canon_root) {
 			return Err(RawAssetError::PathOutsideProject(base_dir.as_ref().display().to_string()));
 		}
-		compile_raw_with_root(&canon_root, &canon_base, self, TextureCompression::None)
+		compile_raw_with_root(&canon_root, &canon_base, self, TextureCompression::default())
 	}
 }
 
@@ -276,6 +308,7 @@ fn compile_raw_with_root(
 	compression: TextureCompression,
 ) -> Result<Vec<u8>, RawAssetError> {
 	let mut writer = MAssetWriter::new(&raw.name);
+	writer.set_texture_codec(compression.codec_id());
 	let mut ext_tex_cache: HashMap<PathBuf, u32> = HashMap::new();
 
 	match &raw.source {

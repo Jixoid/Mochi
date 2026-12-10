@@ -40,11 +40,14 @@ struct FrameBudget {
 	script_ns: u64,
 	audio_ns: u64,
 	render_ns: u64,
+	acquire_ns: u64,
+	present_ns: u64,
 	total_ns: u64,
 	samples: u32,
 	forward_draws: mochi_rendering::DrawStats,
 	shadow_draws: mochi_rendering::DrawStats,
 	gpu: mochi_rendering::GpuPassTimings,
+	vram: Option<rhi::AllocatorStatisticsHelper>,
 }
 
 impl FrameBudget {
@@ -68,6 +71,23 @@ impl FrameBudget {
 			self.shadow_draws.draw_calls,
 			self.shadow_draws.instances,
 		);
+		let sync_submits = rhi::SYNC_SUBMITS.swap(0, std::sync::atomic::Ordering::Relaxed);
+		eprintln!(
+			"  CPU render {:.2}ms = acquire wait {:.2}ms + present {:.2}ms + record {:.2}ms | blocking submits/s={sync_submits}",
+			to_ms(self.render_ns),
+			to_ms(self.acquire_ns),
+			to_ms(self.present_ns),
+			to_ms(self.render_ns.saturating_sub(self.acquire_ns + self.present_ns)),
+		);
+		if let Some(st) = &self.vram {
+			eprintln!(
+				"  VRAM used {:.0} MiB / reserved {:.0} MiB (buffers {:.0} MiB, images {:.0} MiB)",
+				st.used_vram as f64 / 1048576.0,
+				st.total_vram as f64 / 1048576.0,
+				st.live_buffer_size as f64 / 1048576.0,
+				st.live_image2_size as f64 / 1048576.0
+			);
+		}
 		let passes: Vec<String> = mochi_rendering::GpuPass::ALL
 			.iter()
 			.map(|p| format!("{}={:.2}", p.label(), self.gpu.get(*p)))
@@ -843,6 +863,9 @@ impl ApplicationHandler for EngineApp {
 					let t_render = Instant::now();
 					self.rendering.render(display, &self.scene, time, dt);
 					self.budget.render_ns += t_render.elapsed().as_nanos() as u64;
+					let waits = self.rendering.cpu_wait_times();
+					self.budget.acquire_ns += waits.acquire_ns;
+					self.budget.present_ns += waits.present_ns;
 					(self.budget.forward_draws, self.budget.shadow_draws) = self.rendering.draw_stats();
 					self.budget.gpu = self.rendering.gpu_timings();
 
@@ -872,6 +895,7 @@ impl ApplicationHandler for EngineApp {
 					self.display_fps_counter = 0;
 					self.fps_timer = Instant::now();
 					if self.profile_enabled {
+						self.budget.vram = self.alloca.get_statistics();
 						self.budget.flush_and_log(self.last_real_fps);
 					} else {
 						self.budget = FrameBudget::default();

@@ -8,11 +8,12 @@
 // Copyright Kadir Aydın
 
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use mochi::asset::AssetManager;
 use mochi::except::mochi_error;
@@ -28,7 +29,7 @@ use mochi::scene::{
 	CameraComponent, ColliderComponent, DirectionalLightComponent, Entity, MeshRendererComponent, NameComponent, ParticleEmitterComponent,
 	PointLightComponent, RigidBodyComponent, Scene, SpotLightComponent, SpringJointsComponent, TransformComponent,
 };
-use mochi_files::masset_raw::RawAsset;
+use mochi_files::masset_raw::{RawAsset, TextureCompression};
 use mochi_files::mscene::MSceneReader;
 use mochi_files::mscene_raw::{RawScene, RawTransform};
 use mochi_phi_baryon::BaryonBackend;

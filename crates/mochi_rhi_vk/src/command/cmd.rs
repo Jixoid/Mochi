@@ -154,9 +154,11 @@ impl Command for VkCommand {
 		}
 
 		if let Some(depth) = &target.depth {
+			// With a resolve target, only the resolve image is moved to the final layout at the end of a pass;
+			// the multisampled attachment stays in the attachment layout.
 			let old_depth_layout = if depth.load_op != LoadOp::Load {
 				vk::ImageLayout::UNDEFINED
-			} else if target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL {
+			} else if target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL && depth.resolve.0 == vk::Image::null() {
 				vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
 			} else {
 				depth_layout

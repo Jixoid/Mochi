@@ -312,9 +312,30 @@ fn image_file_cooks_to_single_srgb_texture_with_mips() {
 	assert_eq!(meta.textures.len(), 1);
 	let tex = &meta.textures[0];
 	assert_eq!((tex.width, tex.height), (8, 4));
-	assert_eq!(tex.format, TextureFormat::Rgba8Srgb);
 	assert_eq!(tex.mip_levels, 4, "8x4 -> 4x2 -> 2x1 -> 1x1");
-	assert_eq!(&reader.blob(tex.data)[..4], &[255, 128, 0, 200]);
+	if TextureCompression::default().effective() == TextureCompression::Bc7 {
+		assert_eq!(tex.format, TextureFormat::Bc7Srgb);
+	} else {
+		assert_eq!(tex.format, TextureFormat::Rgba8Srgb);
+		assert_eq!(&reader.blob(tex.data)[..4], &[255, 128, 0, 200]);
+	}
+}
+
+#[test]
+fn cooked_header_records_texture_codec() {
+	let tmp = TempDir::new("mochi_codec_header");
+	image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 20, 30, 255]))
+		.save(tmp.path().join("a.png"))
+		.unwrap();
+	fs::write(tmp.path().join("a.masset.ron"), r#"RawAsset(name: "A", source: File("a.png"))"#).unwrap();
+
+	let none = RawAsset::compile_file_with_compression(tmp.path(), "a.masset.ron", TextureCompression::None).unwrap();
+	assert!(TextureCompression::None.matches_cooked(&none));
+	assert!(!TextureCompression::Astc4x4.matches_cooked(&none) || TextureCompression::Astc4x4.effective() == TextureCompression::None);
+
+	let bc7 = RawAsset::compile_file_with_compression(tmp.path(), "a.masset.ron", TextureCompression::Bc7).unwrap();
+	assert!(TextureCompression::Bc7.matches_cooked(&bc7));
+	assert!(!TextureCompression::Bc7.matches_cooked(b"not an asset"));
 }
 
 #[test]

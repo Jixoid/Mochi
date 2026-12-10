@@ -26,6 +26,7 @@ static EQUIRECT_TO_CUBE_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/e
 static IBL_IRRADIANCE_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/ibl_irradiance.frag.spv");
 static IBL_PREFILTER_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/ibl_prefilter.frag.spv");
 static SKYBOX_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/skybox.frag.spv");
+static SKYBOX_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/skybox.vert.spv");
 
 const BRDF_LUT_SIZE: u32 = 256;
 const ENV_CUBE_SIZE: u32 = 256;
@@ -384,7 +385,7 @@ impl EnvironmentManager {
 		depth_format: Format,
 		samples: rhi::MsaaSamples,
 	) -> Arc<dyn PipelineGraphics> {
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let vert = ShaderBuilder::new(ShaderStage::Vertex, SKYBOX_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create skybox vert shader");
 		let frag = ShaderBuilder::new(ShaderStage::Pixel, SKYBOX_FRAG_SPV, "main")

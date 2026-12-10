@@ -107,6 +107,7 @@ impl CommandManager for VkCommandManager {
 	}
 
 	fn submit_sync(&self, cmd: &dyn Command) {
+		mochi_rhi::SYNC_SUBMITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 		let vk_cmd = cmd.as_any().downcast_ref::<VkCommand>().expect("Invalid Command backend type");
 
 		let fence = unsafe {

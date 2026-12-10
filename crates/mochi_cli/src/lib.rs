@@ -16,6 +16,7 @@ pub mod debug;
 pub mod export;
 pub mod init;
 pub mod pack;
+mod progress;
 pub mod run;
 pub mod unpack;
 

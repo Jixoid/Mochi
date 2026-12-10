@@ -26,9 +26,22 @@ pub(super) fn cook_gltf(
 	let gltf_dir = gltf_path.parent().unwrap_or(canon_root);
 	let (document, buffers, images) = gltf::import(gltf_path).map_err(|e| RawAssetError::Gltf(e.to_string()))?;
 
+	// Exporters sometimes list the same file once per material; cook each file once.
+	let canon_img: Vec<usize> = {
+		let mut first_by_uri: HashMap<&str, usize> = HashMap::new();
+		document
+			.images()
+			.map(|img| match img.source() {
+				gltf::image::Source::Uri { uri, .. } => *first_by_uri.entry(uri).or_insert(img.index()),
+				gltf::image::Source::View { .. } => img.index(),
+			})
+			.collect()
+	};
+
 	// Materyal ve dokuları çıkar (ORM dokularını cook zamanında birleştir, yalnızca kullanılan dokuları yaz)
 	let mut uploaded_tex: HashMap<(usize, bool), u32> = HashMap::new();
 	let mut get_or_push_tex = |writer: &mut MAssetWriter, img_idx: usize, srgb: bool| -> u32 {
+		let img_idx = canon_img[img_idx];
 		if let Some(&id) = uploaded_tex.get(&(img_idx, srgb)) {
 			return id;
 		}
@@ -72,8 +85,8 @@ pub(super) fn cook_gltf(
 			.emissive_texture()
 			.map(|t| get_or_push_tex(writer, t.texture().source().index(), true));
 
-		let occ_idx = mat.occlusion_texture().map(|t| t.texture().source().index());
-		let mr_idx = pbr.metallic_roughness_texture().map(|t| t.texture().source().index());
+		let occ_idx = mat.occlusion_texture().map(|t| canon_img[t.texture().source().index()]);
+		let mr_idx = pbr.metallic_roughness_texture().map(|t| canon_img[t.texture().source().index()]);
 
 		// ORM paketleme: R = Occlusion (yoksa 255), G = Roughness (yoksa 255), B = Metallic (yoksa 255)
 		let orm_texture = match (occ_idx, mr_idx) {

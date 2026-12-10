@@ -10,7 +10,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Instant, SystemTime};
 
 use clap::ValueEnum;
 use mochi::core::ProjectConfig;
@@ -20,6 +21,7 @@ use mochi_files::mscene_raw::RawScene;
 use owo_colors::OwoColorize;
 
 use crate::exit_panic;
+use crate::progress::{Progress, format_elapsed};
 
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, ValueEnum)]
@@ -75,28 +77,19 @@ impl CompileInfo {
 		let project_dir = ProjectConfig::find_project_root(proj_path.clone())
 			.unwrap_or_else(|| exit_panic!("cannot find `mochi.ron` in `{}`", proj_path.display()));
 
-		let stats = Self::compile_project_into(&project_dir, &project_dir.join("target"), self.force, self.texture_format.into());
-
-		eprintln!(
-			"{:>12} {} asset(s), {} scene(s), {} prefab(s), {} script(s) ({} up-to-date)",
-			"Finished".green().bold(),
-			stats.compiled_assets,
-			stats.compiled_scenes,
-			stats.compiled_prefabs,
-			stats.copied_scripts,
-			stats.skipped
-		);
+		Self::compile_project_into(&project_dir, &project_dir.join("target"), self.force, self.texture_format.into());
 	}
 
 
 	pub fn compile_project(project_dir: &Path, force: bool) -> CompileStats {
-		Self::compile_project_into(project_dir, &project_dir.join("target"), force, TextureCompression::Bc7)
+		Self::compile_project_into(project_dir, &project_dir.join("target"), force, TextureCompression::default())
 	}
 
 	pub fn compile_project_into(project_dir: &Path, target_dir: &Path, force: bool, compression: TextureCompression) -> CompileStats {
 		Self::compile_project_for_target(project_dir, target_dir, force, compression, ScriptTarget::Host)
 	}
 
+	/// Exits the process after reporting every failed job.
 	pub fn compile_project_for_target(
 		project_dir: &Path,
 		target_dir: &Path,
@@ -104,136 +97,212 @@ impl CompileInfo {
 		compression: TextureCompression,
 		script_target: ScriptTarget<'_>,
 	) -> CompileStats {
+		let started = Instant::now();
 		fs::create_dir_all(target_dir).unwrap_or_else(|e| exit_panic!("could not create target directory (`{}`): {e}", target_dir.display()));
 
-		let mut massets = Vec::new();
-		let mut mscenes = Vec::new();
-		let mut mprefabs = Vec::new();
-		let mut scripts = Vec::new();
+		let mut sources = Sources::default();
+		collect_sources(project_dir, project_dir, &mut sources);
+		let script_ext = match script_target {
+			ScriptTarget::Android { .. } => "so",
+			ScriptTarget::Host => std::env::consts::DLL_EXTENSION,
+		};
 
-		collect_sources(project_dir, project_dir, &mut massets, &mut mscenes, &mut mprefabs, &mut scripts);
-		massets.sort();
-		mscenes.sort();
-		mprefabs.sort();
-		scripts.sort();
+		let mut skipped = 0;
+		let mut plan = |kind: JobKind, mut srcs: Vec<PathBuf>| -> Vec<Job> {
+			srcs.sort();
+			let mut jobs = Vec::new();
+			for src in srcs {
+				let rel = src.strip_prefix(project_dir).unwrap_or(&src).to_path_buf();
+				let out_rel = match kind {
+					JobKind::Script => rel.with_extension(script_ext),
+					_ => strip_ron_suffix(&rel),
+				};
+				let out_path = target_dir.join(&out_rel);
+				let up_to_date = is_up_to_date(&src, &out_path)
+					&& match kind {
+						JobKind::Asset => compression.matches_cooked_file(&out_path),
+						JobKind::Scene => cooked_scene_is_current(&out_path),
+						JobKind::Prefab => true,
+						JobKind::Script => match script_target {
+							ScriptTarget::Android { runtime_so, .. } => is_up_to_date(runtime_so, &out_path),
+							ScriptTarget::Host => true,
+						},
+					};
+				if !force && up_to_date {
+					skipped += 1;
+				} else {
+					jobs.push(Job {
+						kind,
+						src,
+						rel,
+						out_rel,
+						out_path,
+					});
+				}
+			}
+			jobs
+		};
+		let assets = plan(JobKind::Asset, sources.massets);
+		let rest: Vec<Job> = [
+			plan(JobKind::Scene, sources.mscenes),
+			plan(JobKind::Prefab, sources.mprefabs),
+			plan(JobKind::Script, sources.scripts),
+		]
+		.into_iter()
+		.flatten()
+		.collect();
 
+		let progress = Progress::new(assets.len() + rest.len());
 		let mut stats = CompileStats {
 			compiled_assets: 0,
 			compiled_scenes: 0,
 			compiled_prefabs: 0,
 			copied_scripts: 0,
-			skipped: 0,
+			skipped,
 		};
 
-		// Assets (.masset.ron -> target/<rel>.masset)
-		for src in &massets {
-			let rel = src.strip_prefix(project_dir).unwrap_or(src);
-			let out_rel = strip_ron_suffix(rel);
-			let out_path = target_dir.join(&out_rel);
-
-			if !force && is_up_to_date(src, &out_path) {
-				stats.skipped += 1;
-				continue;
+		// Assets dominate (image decoding, BC7/ASTC encoding) and are independent of each other.
+		let next = AtomicUsize::new(0);
+		let compiled_assets = AtomicUsize::new(0);
+		let workers = std::thread::available_parallelism()
+			.map_or(4, |n| n.get())
+			.clamp(1, MAX_ASSET_WORKERS)
+			.min(assets.len().max(1));
+		std::thread::scope(|scope| {
+			for _ in 0..workers {
+				scope.spawn(|| {
+					while let Some(job) = assets.get(next.fetch_add(1, Ordering::Relaxed)) {
+						if run_job(job, project_dir, compression, script_target, &progress) {
+							compiled_assets.fetch_add(1, Ordering::Relaxed);
+						}
+					}
+				});
 			}
+		});
+		stats.compiled_assets = compiled_assets.into_inner();
 
-			eprintln!("{:>12} {}", "Compiling".cyan().bold(), out_rel.display());
-			let bytes = RawAsset::compile_file_with_compression(project_dir, src, compression)
-				.unwrap_or_else(|e| exit_panic!("failed to compile asset `{}`: {e}", rel.display()));
-			write_output(&out_path, &bytes);
-			stats.compiled_assets += 1;
-		}
-
-		// Scenes (.mscene.ron -> target/<rel>.mscene)
-		for src in &mscenes {
-			let rel = src.strip_prefix(project_dir).unwrap_or(src);
-			let out_rel = strip_ron_suffix(rel);
-			let out_path = target_dir.join(&out_rel);
-
-			if !force && is_up_to_date(src, &out_path) && cooked_scene_is_current(&out_path) {
-				stats.skipped += 1;
-				continue;
-			}
-
-			eprintln!("{:>12} {}", "Compiling".cyan().bold(), out_rel.display());
-			let bytes =
-				RawScene::compile_file(project_dir, src).unwrap_or_else(|e| exit_panic!("failed to compile scene `{}`: {e}", rel.display()));
-			write_output(&out_path, &bytes);
-			stats.compiled_scenes += 1;
-		}
-
-		// Prefabs (.mprefab.ron -> target/<rel>.mprefab)
-		for src in &mprefabs {
-			let rel = src.strip_prefix(project_dir).unwrap_or(src);
-			let out_rel = strip_ron_suffix(rel);
-			let out_path = target_dir.join(&out_rel);
-
-			if !force && is_up_to_date(src, &out_path) {
-				stats.skipped += 1;
-				continue;
-			}
-
-			eprintln!("{:>12} {}", "Compiling".cyan().bold(), out_rel.display());
-			let bytes = RawPrefab::compile_file(project_dir, src)
-				.unwrap_or_else(|e| exit_panic!("failed to compile prefab `{}`: {e}", rel.display()));
-			write_output(&out_path, &bytes);
-			stats.compiled_prefabs += 1;
-		}
-
-		// Scripts (.qw -> target/<rel>.so / .dll)
-		let script_ext = match script_target {
-			ScriptTarget::Android { .. } => "so",
-			ScriptTarget::Host => std::env::consts::DLL_EXTENSION,
-		};
-		for src in &scripts {
-			let rel = src.strip_prefix(project_dir).unwrap_or(src);
-			let out_rel = rel.with_extension(script_ext);
-			let out_path = target_dir.join(&out_rel);
-
-			let up_to_date = match script_target {
-				ScriptTarget::Android { runtime_so, .. } => is_up_to_date(src, &out_path) && is_up_to_date(runtime_so, &out_path),
-				ScriptTarget::Host => is_up_to_date(src, &out_path),
-			};
-			if !force && up_to_date {
-				stats.skipped += 1;
-				continue;
-			}
-
-			if let Some(parent) = out_path.parent() {
-				fs::create_dir_all(parent).unwrap_or_else(|e| exit_panic!("could not create directory `{}`: {e}", parent.display()));
-			}
-
-			eprintln!("{:>12} {}", "Compiling".cyan().bold(), out_rel.display());
-			match script_target {
-				ScriptTarget::Host => {
-					mochi::script::qw::compile_qw_script(src, &out_path)
-						.unwrap_or_else(|e| exit_panic!("failed to compile script `{}`: {e}", rel.display()));
-				}
-				ScriptTarget::Android {
-					target,
-					ld_lld,
-					runtime_so,
-				} => {
-					let soname = mochi::script::ScriptSystem::android_script_lib_name(&rel.to_string_lossy());
-					mochi::script::qw::compile_qw_script_for_android(src, &out_path, target, ld_lld, runtime_so, &soname)
-						.unwrap_or_else(|e| exit_panic!("failed to compile Android script `{}`: {e}", rel.display()));
+		// Scripts may link against the runtime and scenes are cheap: keep them sequential.
+		for job in &rest {
+			if run_job(job, project_dir, compression, script_target, &progress) {
+				match job.kind {
+					JobKind::Asset => stats.compiled_assets += 1,
+					JobKind::Scene => stats.compiled_scenes += 1,
+					JobKind::Prefab => stats.compiled_prefabs += 1,
+					JobKind::Script => stats.copied_scripts += 1,
 				}
 			}
-			stats.copied_scripts += 1;
+		}
+		progress.clear_bar();
+
+		let errors = progress.errors();
+		if errors > 0 {
+			let name = project_dir
+				.file_name()
+				.map_or_else(|| project_dir.display().to_string(), |n| n.to_string_lossy().into_owned());
+			exit_panic!(
+				"could not compile `{name}` due to {errors} previous error{}",
+				if errors == 1 { "" } else { "s" }
+			);
 		}
 
+		eprintln!(
+			"{:>12} `{}` in {}: {} asset(s), {} scene(s), {} prefab(s), {} script(s) ({} up-to-date)",
+			"Finished".green().bold(),
+			target_display(project_dir, target_dir),
+			format_elapsed(started.elapsed()),
+			stats.compiled_assets,
+			stats.compiled_scenes,
+			stats.compiled_prefabs,
+			stats.copied_scripts,
+			stats.skipped
+		);
 		stats
 	}
 }
 
 
-fn collect_sources(
-	project_dir: &Path,
-	dir: &Path,
-	massets: &mut Vec<PathBuf>,
-	mscenes: &mut Vec<PathBuf>,
-	mprefabs: &mut Vec<PathBuf>,
-	scripts: &mut Vec<PathBuf>,
-) {
+const MAX_ASSET_WORKERS: usize = 8;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum JobKind {
+	Asset,
+	Scene,
+	Prefab,
+	Script,
+}
+
+struct Job {
+	kind: JobKind,
+	src: PathBuf,
+	rel: PathBuf,
+	out_rel: PathBuf,
+	out_path: PathBuf,
+}
+
+#[derive(Default)]
+struct Sources {
+	massets: Vec<PathBuf>,
+	mscenes: Vec<PathBuf>,
+	mprefabs: Vec<PathBuf>,
+	scripts: Vec<PathBuf>,
+}
+
+/// Returns whether the job succeeded; failures are reported through `progress`
+fn run_job(job: &Job, project_dir: &Path, compression: TextureCompression, script_target: ScriptTarget<'_>, progress: &Progress) -> bool {
+	let name = job.out_rel.display().to_string();
+	progress.start(&name);
+	let rel = job.rel.display();
+	let result: Result<(), String> = match job.kind {
+		JobKind::Asset => RawAsset::compile_file_with_compression(project_dir, &job.src, compression)
+			.map_err(|e| format!("failed to compile asset `{rel}`: {e}"))
+			.and_then(|bytes| write_output(&job.out_path, &bytes)),
+		JobKind::Scene => RawScene::compile_file(project_dir, &job.src)
+			.map_err(|e| format!("failed to compile scene `{rel}`: {e}"))
+			.and_then(|bytes| write_output(&job.out_path, &bytes)),
+		JobKind::Prefab => RawPrefab::compile_file(project_dir, &job.src)
+			.map_err(|e| format!("failed to compile prefab `{rel}`: {e}"))
+			.and_then(|bytes| write_output(&job.out_path, &bytes)),
+		JobKind::Script => compile_script(job, script_target),
+	};
+	match result {
+		Ok(()) => {
+			progress.finish(&name);
+			true
+		}
+		Err(e) => {
+			progress.fail(&name, e);
+			false
+		}
+	}
+}
+
+fn compile_script(job: &Job, script_target: ScriptTarget<'_>) -> Result<(), String> {
+	if let Some(parent) = job.out_path.parent() {
+		fs::create_dir_all(parent).map_err(|e| format!("could not create directory `{}`: {e}", parent.display()))?;
+	}
+	let rel = job.rel.display();
+	match script_target {
+		ScriptTarget::Host => {
+			mochi::script::qw::compile_qw_script(&job.src, &job.out_path).map_err(|e| format!("failed to compile script `{rel}`: {e}"))
+		}
+		ScriptTarget::Android {
+			target,
+			ld_lld,
+			runtime_so,
+		} => {
+			let soname = mochi::script::ScriptSystem::android_script_lib_name(&job.rel.to_string_lossy());
+			mochi::script::qw::compile_qw_script_for_android(&job.src, &job.out_path, target, ld_lld, runtime_so, &soname)
+				.map_err(|e| format!("failed to compile Android script `{rel}`: {e}"))
+		}
+	}
+}
+
+fn target_display(project_dir: &Path, target_dir: &Path) -> String {
+	target_dir.strip_prefix(project_dir).unwrap_or(target_dir).display().to_string()
+}
+
+
+fn collect_sources(project_dir: &Path, dir: &Path, out: &mut Sources) {
 	let entries = match fs::read_dir(dir) {
 		Ok(e) => e,
 		Err(err) => exit_panic!("could not read directory `{}`: {err}", dir.display()),
@@ -249,15 +318,15 @@ fn collect_sources(
 			if (dir == project_dir && name == "target") || name.starts_with('.') {
 				continue;
 			}
-			collect_sources(project_dir, &path, massets, mscenes, mprefabs, scripts);
+			collect_sources(project_dir, &path, out);
 		} else if name.ends_with(".masset.ron") {
-			massets.push(path);
+			out.massets.push(path);
 		} else if name.ends_with(".mscene.ron") {
-			mscenes.push(path);
+			out.mscenes.push(path);
 		} else if name.ends_with(".mprefab.ron") {
-			mprefabs.push(path);
+			out.mprefabs.push(path);
 		} else if name.ends_with(".qw") {
-			scripts.push(path);
+			out.scripts.push(path);
 		}
 	}
 }
@@ -285,9 +354,9 @@ fn cooked_scene_is_current(out: &Path) -> bool {
 	fs::File::open(out).and_then(|mut f| f.read_exact(&mut header)).is_ok() && mochi_files::mscene::is_current_format(&header)
 }
 
-fn write_output(out_path: &Path, bytes: &[u8]) {
+fn write_output(out_path: &Path, bytes: &[u8]) -> Result<(), String> {
 	if let Some(parent) = out_path.parent() {
-		fs::create_dir_all(parent).unwrap_or_else(|e| exit_panic!("could not create directory `{}`: {e}", parent.display()));
+		fs::create_dir_all(parent).map_err(|e| format!("could not create directory `{}`: {e}", parent.display()))?;
 	}
-	fs::write(out_path, bytes).unwrap_or_else(|e| exit_panic!("could not write `{}`: {e}", out_path.display()));
+	fs::write(out_path, bytes).map_err(|e| format!("could not write `{}`: {e}", out_path.display()))
 }

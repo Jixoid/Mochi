@@ -20,7 +20,7 @@ use crate::{
 	SsaoManager, srgb_to_linear_rgba,
 };
 use crate::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
-use crate::{GpuPass, GpuPassTimings, GpuProfiler, RenderQueue};
+use crate::{DepthPrepass, GpuPass, GpuPassTimings, GpuProfiler, RenderQueue};
 use crate::{CASCADE_COUNT, MAX_SHADOW_CASTING_SPOT_LIGHTS, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, record_shadow_casters};
 use crate::{SmaaBlendPushConstants, SmaaEdgePushConstants, SmaaManager, SmaaNeighborPushConstants, SmaaResolvePushConstants};
 use crate::{Fsr3UpscalePushConstants, FsrManager, FsrRcasPushConstants};
@@ -100,6 +100,12 @@ pub struct HistoryTarget {
 }
 
 
+#[derive(Copy, Clone, Debug, Default)]
+pub struct CpuWaitTimes {
+	pub acquire_ns: u64,
+	pub present_ns: u64,
+}
+
 pub struct RenderingSystem {
 	cmd_buffers: Vec<Box<dyn rhi::Command>>,
 	frame_buffers: [SceneFrameBuffer; Self::MAX_FRAMES_IN_FLIGHT as usize],
@@ -127,6 +133,7 @@ pub struct RenderingSystem {
 	post_process: Option<PostProcessManager>,
 	environment: Option<EnvironmentManager>,
 	ssao: Option<SsaoManager>,
+	depth_prepass: Option<DepthPrepass>,
 	particle_renderer: Option<ParticleRenderer>,
 	frame_gen_enabled: bool,
 	frame_gen_phase: FrameGenPhase,
@@ -138,6 +145,7 @@ pub struct RenderingSystem {
 	shadow_manager: Option<ShadowManager>,
 	shadow_queue: RenderQueue,
 	gpu_profiler: GpuProfiler,
+	cpu_wait: CpuWaitTimes,
 	debug_draw: DebugDraw,
 	debug_renderer: Option<DebugDrawRenderer>,
 	hud_draw: HudDraw,
@@ -195,6 +203,7 @@ impl RenderingSystem {
 			post_process: None,
 			environment: None,
 			ssao: None,
+			depth_prepass: None,
 			particle_renderer: None,
 			frame_gen_enabled: false,
 			frame_gen_phase: FrameGenPhase::Generate,
@@ -206,6 +215,7 @@ impl RenderingSystem {
 			shadow_manager: None,
 			shadow_queue: RenderQueue::new(),
 			gpu_profiler: GpuProfiler::new(Self::MAX_FRAMES_IN_FLIGHT as usize),
+			cpu_wait: CpuWaitTimes::default(),
 			debug_draw: DebugDraw::new(),
 			debug_renderer: None,
 			hud_draw: HudDraw::new(),
@@ -340,6 +350,7 @@ impl RenderingSystem {
 
 		let ssao = SsaoManager::new(pipemng, alloc);
 		self.ssao = Some(ssao);
+		self.depth_prepass = Some(DepthPrepass::new(pipemng));
 		self.particle_renderer = Some(ParticleRenderer::new(pipemng));
 
 		self.debug_renderer = Some(DebugDrawRenderer::new(pipemng, color_format, depth_format, rhi::MsaaSamples::Off));
@@ -389,6 +400,11 @@ impl RenderingSystem {
 	/// Per-pass GPU time of the most recently completed frame (one or two frames behind in the swapchain path).
 	pub fn gpu_timings(&self) -> GpuPassTimings {
 		self.gpu_profiler.latest()
+	}
+
+	/// CPU time the last `render` call spent blocked in swapchain acquire and present.
+	pub fn cpu_wait_times(&self) -> CpuWaitTimes {
+		self.cpu_wait
 	}
 
 	pub fn frame_gen_enabled(&self) -> bool {

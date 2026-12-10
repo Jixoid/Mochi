@@ -49,6 +49,5 @@ void main() {
 	vec3 color = max(texture(u_cubemaps[nonuniformEXT(pc.env_cubemap_id)], dir).rgb, vec3(0.0));
 	// The sky is treated as lying on the far plane so height fog blends geometry into the horizon
 	color = apply_fog(scene, color, scene.camera_position.xyz + view_dir * scene.z_far);
-	gl_FragDepth = 1.0;
 	out_color = vec4(color, 1.0);
 }

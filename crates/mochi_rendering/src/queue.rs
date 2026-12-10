@@ -28,6 +28,15 @@ pub struct RenderPacket {
 	pub material: Arc<MaterialInstance>,
 	pub mesh: Arc<Mesh>,
 	pub is_indexed: bool,
+	pub alpha_masked: bool,
+}
+
+/// Forward draw order: prepassed opaque first, then alpha-masked (depth-writing), then blended back-to-front.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum DrawClass {
+	Opaque,
+	Masked,
+	Transparent,
 }
 
 impl RenderPacket {
@@ -177,6 +186,26 @@ impl RenderQueue {
 		self.view_count - 1
 	}
 
+	/// Hash of everything a depth-only view draws, or `None` when it contains skinned casters (pose not tracked).
+	pub fn view_signature(&self, view: usize, view_proj: &[f32; 16]) -> Option<u64> {
+		use std::hash::{Hash, Hasher};
+		let mut h = std::hash::DefaultHasher::new();
+		view_proj.map(f32::to_bits).hash(&mut h);
+		let base = self.packets.len();
+		for batch in self.view_batches(view) {
+			let packet = self.batch_packet(batch);
+			if packet.joint_buffer_addr != 0 {
+				return None;
+			}
+			(Arc::as_ptr(&packet.mesh) as usize, batch.count).hash(&mut h);
+			let first = batch.first_instance as usize - base;
+			for inst in &self.view_instances[first..first + batch.count as usize] {
+				inst.model.map(f32::to_bits).hash(&mut h);
+			}
+		}
+		Some(h.finish())
+	}
+
 	pub fn upload_instances(&mut self, alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader, frame: usize) {
 		self.instance_scratch.clear();
 		self.instance_scratch.extend(self.packets.iter().map(|p| GpuInstance {
@@ -245,6 +274,14 @@ impl RenderQueue {
 			let material = &renderer.material;
 
 			let is_transparent = matches!(material.blend_mode(), BlendMode::Transparent | BlendMode::Additive);
+			let alpha_masked = !is_transparent && material.is_alpha_masked();
+			let class = if is_transparent {
+				DrawClass::Transparent
+			} else if alpha_masked {
+				DrawClass::Masked
+			} else {
+				DrawClass::Opaque
+			};
 
 			// Filter by pass requirements
 			match pass {
@@ -290,7 +327,7 @@ impl RenderQueue {
 				material_id,
 				mesh_sort_id(mesh),
 				depth,
-				is_transparent,
+				class,
 			);
 
 			let joint_buffer_addr = skeleton.map_or(0, |s| s.joint_buffer_address());
@@ -307,6 +344,7 @@ impl RenderQueue {
 				material: Arc::clone(material),
 				mesh: Arc::clone(mesh),
 				is_indexed: mesh.is_indexed(),
+				alpha_masked,
 			});
 		}
 
@@ -350,13 +388,15 @@ impl RenderQueue {
 		material_id: u32,
 		mesh_id: u16,
 		depth: f32,
-		is_transparent: bool,
+		class: DrawClass,
 	) -> u64 {
-		let pass_bits = match pass {
-			PassKind::DepthPrepass => 0u64,
-			PassKind::ShadowCaster => 1u64,
-			PassKind::ForwardLit if !is_transparent => 2u64,
-			PassKind::ForwardLit => 3u64,
+		let is_transparent = class == DrawClass::Transparent;
+		let pass_bits = match (pass, class) {
+			(PassKind::DepthPrepass, _) => 0u64,
+			(PassKind::ShadowCaster, _) => 1u64,
+			(PassKind::ForwardLit, DrawClass::Opaque) => 2u64,
+			(PassKind::ForwardLit, DrawClass::Masked) => 3u64,
+			(PassKind::ForwardLit, DrawClass::Transparent) => 4u64,
 		} & 0xF;
 
 		let layer_bits = ((render_priority.clamp(-128, 127) + 128) as u64) & 0xFF;

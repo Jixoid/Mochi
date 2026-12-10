@@ -36,6 +36,10 @@ layout(buffer_reference, scalar) readonly buffer VertexBuffer {
 	Vertex vertices[];
 };
 
+layout(buffer_reference, scalar) readonly buffer PositionBuffer {
+	vec3 positions[];
+};
+
 layout(buffer_reference, scalar) readonly buffer JointBuffer {
 	JointTransform joints[];
 };
@@ -54,15 +58,20 @@ layout(push_constant, scalar, row_major) uniform ShadowPushConstants {
 	mat4 view_proj;
 	uvec2 vertex_addr;
 	uvec2 instance_addr;
+	uvec2 position_addr;
 } pc;
 
+// Depth prepass and forward must produce bit-identical depth (forward tests against the prepass).
+invariant gl_Position;
+
 void main() {
-	VertexBuffer vb = VertexBuffer(pc.vertex_addr);
 	Instance inst = InstanceBuffer(pc.instance_addr).instances[gl_InstanceIndex];
-	Vertex v = vb.vertices[gl_VertexIndex];
+	vec3 local_pos = PositionBuffer(pc.position_addr).positions[gl_VertexIndex];
 
-	vec3 local_pos = v.position.xyz;
-
+	Vertex v;
+	if ((inst.joint_address.x | inst.joint_address.y) != 0u) {
+		v = VertexBuffer(pc.vertex_addr).vertices[gl_VertexIndex];
+	}
 	if ((inst.joint_address.x | inst.joint_address.y) != 0u && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001) {
 		JointBuffer jbuf = JointBuffer(inst.joint_address);
 

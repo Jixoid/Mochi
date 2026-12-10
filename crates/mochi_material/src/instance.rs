@@ -53,6 +53,11 @@ impl MaterialInstance {
 		self.template.blend_mode()
 	}
 
+	/// Alpha-tested surface: excluded from the depth prepass and drawn with a depth-writing pipeline.
+	pub fn is_alpha_masked(&self) -> bool {
+		matches!(self.blend_mode(), BlendMode::Masked { .. }) || self.properties.read().unwrap().alpha_cutoff > 0.001
+	}
+
 	pub fn render_priority(&self) -> i32 {
 		self.render_priority.load(Ordering::Relaxed)
 	}

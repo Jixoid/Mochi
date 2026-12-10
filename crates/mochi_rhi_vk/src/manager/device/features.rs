@@ -202,7 +202,9 @@ pub(crate) fn create_logical_device(
 		caps.has_synchronization2_core = sup_f13.synchronization2 == vk::TRUE;
 		features13 = features13
 			.dynamic_rendering(caps.has_dynamic_rendering_core)
-			.synchronization2(caps.has_synchronization2_core);
+			.synchronization2(caps.has_synchronization2_core)
+			// glslc's Vulkan 1.3 target compiles `discard` to OpDemoteToHelperInvocation.
+			.shader_demote_to_helper_invocation(sup_f13.shader_demote_to_helper_invocation == vk::TRUE);
 	} else if !force_legacy {
 		if has_dyn_khr_ext && sup_dyn_khr.dynamic_rendering == vk::TRUE {
 			caps.has_dynamic_rendering_khr = true;

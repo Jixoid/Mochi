@@ -106,6 +106,9 @@ layout(location = 3) out vec2 out_uv;
 layout(location = 4) out vec4 out_tangent;
 
 
+// Depth prepass and forward must produce bit-identical depth (forward tests against the prepass).
+invariant gl_Position;
+
 void main() {
 	VertexBuffer vbuf = VertexBuffer(pc.vertex_address);
 	SceneFrameData scene = SceneFrameData(pc.scene_address);
