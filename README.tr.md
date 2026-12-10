@@ -12,7 +12,7 @@ Diğer diller: [en](README.md)
 
 ## Neler Sunuyor?
 
-- **3D Görüntüleme ve Animasyon:** Yönsel/nokta/spot ışıklar, gölgeler, Procedural/HDRI Gökyüzü, Split-Sum IBL, Forward+ SSAO, üstel yükseklik sisi, Bloom, histogram tabanlı otomatik pozlama (göz adaptasyonu), ACES/AgX/Reinhard/Neutral tonemapping, color grading, HDR parçacık sistemleri (additive/alpha blend, yumuşak parçacıklar), yapılandırılabilir kenar yumuşatma (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen), cross-fade geçişli ve zaman çizelgesi olaylı iskelet animasyonu ve 2D HUD katmanıyla Vulkan tabanlı lineer HDR fiziksel render (PBR).
+- **3D Görüntüleme ve Animasyon:** Yönsel/nokta/spot ışıklar, gölgeler, Procedural/HDRI Gökyüzü, Split-Sum IBL, Forward+ SSAO, üstel yükseklik sisi, Bloom, histogram tabanlı otomatik pozlama (göz adaptasyonu), ACES/AgX/Reinhard/Neutral tonemapping, color grading, HDR parçacık sistemleri (additive/alpha blend, yumuşak parçacıklar), yapılandırılabilir kenar yumuşatma (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen), cross-fade geçişli ve zaman çizelgesi olaylı iskelet animasyonu ve 2D HUD katmanıyla Vulkan tabanlı lineer HDR fiziksel render (PBR); aynı mesh/materyal çizimleri ileri, derinlik ve gölge geçişlerinde otomatik GPU instancing ile birleştirilir.
 - **Sahne ve Varlıklar:** Varlık-bileşen (ECS) tabanlı sahne yapısı, glTF/GLB model içe aktarma, okunabilir `.ron` proje/sahne dosyaları ile BC7/ASTC doku sıkıştırmalı derlenmiş ikili varlık/paket hattı (`.masset`, `.mscene`, `.mpak`, VFS).
 - **Mochi Studio:** Parçacık önizlemeli canlı 3D viewport, transform gizmo'ları, bileşen denetçisi, varlık tarayıcı ve konsol içeren, Nimbus ile geliştirilmiş görsel editör ve proje yöneticisi.
 - **Modüler Fizik, Ses ve Script:**

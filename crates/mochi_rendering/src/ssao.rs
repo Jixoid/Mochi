@@ -9,8 +9,6 @@
 
 
 use std::sync::Arc;
-use mochi_material::BlendMode;
-use mochi_math::Mat4x4;
 use mochi_rhi::{
 	self as rhi, BlendState, ColorAttachmentBuilder, CompareOp, DepthAttachmentBuilder, DepthStateBuilder, Format, Image2Builder, LoadOp,
 	PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder,
@@ -239,8 +237,6 @@ impl SsaoManager {
 			return;
 		};
 
-		let view_proj = Mat4x4::from_array(view_proj_arr);
-
 		// Opaque Depth Prepass
 		let depth_rt = RenderTargetBuilder::new(t.width, t.height)
 			.depth(
@@ -255,29 +251,18 @@ impl SsaoManager {
 			pass.set_viewport_and_scissor(t.width, t.height);
 			pass.bind_pipeline(self.depth_pipeline.as_ref());
 
-			for packet in &render_queue.packets {
-				if matches!(packet.material.blend_mode(), BlendMode::Transparent | BlendMode::Additive) {
+			for batch in &render_queue.batches {
+				let packet = render_queue.batch_packet(batch);
+				if packet.is_transparent() {
 					continue;
 				}
-				let model = Mat4x4::from_array(packet.model_matrix);
-				let mvp = (view_proj * model).to_array();
 				let pc = ShadowPushConstants {
-					mvp,
+					view_proj: view_proj_arr,
 					vertex_addr: packet.vertex_buffer_addr,
-					joint_addr: packet.joint_buffer_addr,
+					instance_addr: render_queue.instance_address(),
 				};
 				pass.push_constant(ShaderStage::Vertex, 0, &pc);
-
-				if packet.is_indexed && packet.index_count > 0 {
-					if let Some(idx_buf) = packet.mesh.index_buffer() {
-						pass.bind_index_buffer(idx_buf, 0, rhi::IndexType::Uint32);
-						pass.draw_indexed(packet.index_count, 1, 0, 0, 0);
-					} else {
-						pass.draw(packet.vertex_count, 1, 0, 0);
-					}
-				} else {
-					pass.draw(packet.vertex_count, 1, 0, 0);
-				}
+				packet.record_draw(pass, batch.count, batch.first);
 			}
 		});
 

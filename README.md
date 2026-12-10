@@ -12,7 +12,7 @@ Other languages: [tr](README.tr.md)
 
 ## What's Inside
 
-- **3D Rendering & Animation:** Linear HDR physically-based rendering on Vulkan with directional/point/spot lights, cascaded & spot shadows, Procedural/HDRI Skybox, Split-Sum IBL, Forward+ SSAO, exponential height fog, Bloom, histogram-based auto-exposure (eye adaptation), ACES/AgX/Reinhard/Neutral tonemapping, color grading, HDR particle systems (additive/alpha-blended, soft particles), configurable anti-aliasing (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen), skeletal animation with cross-fade blending and timeline events, and a 2D HUD overlay pass.
+- **3D Rendering & Animation:** Linear HDR physically-based rendering on Vulkan with automatic GPU instancing (identical mesh/material draws are merged across the forward, depth and shadow passes), directional/point/spot lights, cascaded & spot shadows, Procedural/HDRI Skybox, Split-Sum IBL, Forward+ SSAO, exponential height fog, Bloom, histogram-based auto-exposure (eye adaptation), ACES/AgX/Reinhard/Neutral tonemapping, color grading, HDR particle systems (additive/alpha-blended, soft particles), configurable anti-aliasing (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen), skeletal animation with cross-fade blending and timeline events, and a 2D HUD overlay pass.
 - **Scenes & Assets:** Entity-component (ECS) scenes, glTF/GLB model importing, readable `.ron` project/scene files, and a compiled binary pipeline (`.masset`, `.mscene`, `.mpak`) with BC7/ASTC texture compression and VFS support.
 - **Mochi Studio:** A visual editor and project hub built with Nimbus featuring a live 3D viewport with particle preview, transform gizmos, component inspector, asset browser, and console.
 - **Modular Physics, Audio & Scripting:**

@@ -80,16 +80,13 @@ layout(buffer_reference, scalar) readonly buffer MaterialDataBuffer {
 	PbrMaterialData materials[];
 };
 
-layout(push_constant, scalar, row_major) uniform PushConstants {
-	mat4 model;
+layout(push_constant, scalar) uniform PushConstants {
 	uvec2 scene_address;
 	uvec2 vertex_address;
 	uvec2 material_address;
-	uvec2 joint_address;
+	uvec2 instance_address;
 	uint material_id;
 	uint flags;
-	uint _pad0;
-	uint _pad1;
 } pc;
 
 layout(location = 0) in vec3 in_world_pos;

@@ -12,6 +12,7 @@ use std::sync::Arc;
 use mochi_math::{Mat4x4, Vec3, Vec4};
 
 use crate::frame::MAX_DIRECTIONAL_LIGHTS;
+use crate::queue::RenderQueue;
 use mochi_rhi::{
 	self as rhi, DepthAttachmentBuilder, Format, Image2Builder, ImageUsage, LoadOp, PipelineGraphics, PipelineGraphicsBuilder,
 	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder, SamplerAddressMode, SamplerFilter,
@@ -31,12 +32,25 @@ pub const SHADOW_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/shadow.v
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug)]
 pub struct ShadowPushConstants {
-	pub mvp: [f32; 16],
+	pub view_proj: [f32; 16],
 	pub vertex_addr: u64,
-	pub joint_addr: u64,
+	pub instance_addr: u64,
 }
 
 unsafe impl rhi::NoUninit for ShadowPushConstants {}
+
+pub fn record_shadow_casters(pass: &mut dyn rhi::RecordGraphics, queue: &RenderQueue, view_proj: [f32; 16]) {
+	for batch in &queue.batches {
+		let packet = queue.batch_packet(batch);
+		let pc = ShadowPushConstants {
+			view_proj,
+			vertex_addr: packet.vertex_buffer_addr,
+			instance_addr: queue.instance_address(),
+		};
+		pass.push_constant(rhi::ShaderStage::Vertex, 0, &pc);
+		packet.record_draw(pass, batch.count, batch.first);
+	}
+}
 
 pub struct CascadeData {
 	pub image: Box<dyn rhi::Image2>,

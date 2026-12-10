@@ -1,0 +1,12 @@
+RawAsset(
+	name: "Cube",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "CubeMaterial",
+			base_color: (0.85, 0.45, 0.25, 1.0),
+			roughness: 0.6,
+			metallic: 0.0,
+		),
+	],
+)

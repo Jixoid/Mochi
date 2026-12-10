@@ -80,16 +80,23 @@ layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
 	vec4 jitter;
 };
 
-layout(push_constant, scalar, row_major) uniform PushConstants {
+struct Instance {
 	mat4 model;
+	uvec2 joint_address;
+	uvec2 _pad;
+};
+
+layout(buffer_reference, scalar, row_major) readonly buffer InstanceBuffer {
+	Instance instances[];
+};
+
+layout(push_constant, scalar) uniform PushConstants {
 	uvec2 scene_address;
 	uvec2 vertex_address;
 	uvec2 material_address;
-	uvec2 joint_address;
+	uvec2 instance_address;
 	uint material_id;
 	uint flags;
-	uint _pad0;
-	uint _pad1;
 } pc;
 
 layout(location = 0) out vec3 out_world_pos;
@@ -102,14 +109,15 @@ layout(location = 4) out vec4 out_tangent;
 void main() {
 	VertexBuffer vbuf = VertexBuffer(pc.vertex_address);
 	SceneFrameData scene = SceneFrameData(pc.scene_address);
+	Instance inst = InstanceBuffer(pc.instance_address).instances[gl_InstanceIndex];
 	Vertex v = vbuf.vertices[gl_VertexIndex];
 
 	vec3 local_pos = v.position.xyz;
 	vec3 local_normal = v.normal.xyz;
 	vec3 local_tangent = v.tangent.xyz;
 
-	if ((pc.joint_address.x | pc.joint_address.y) != 0u && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001) {
-		JointBuffer jbuf = JointBuffer(pc.joint_address);
+	if ((inst.joint_address.x | inst.joint_address.y) != 0u && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001) {
+		JointBuffer jbuf = JointBuffer(inst.joint_address);
 
 		vec4 r0 = v.weights.x * jbuf.joints[v.joints.x].row0 +
 		          v.weights.y * jbuf.joints[v.joints.y].row0 +
@@ -132,10 +140,11 @@ void main() {
 		local_tangent = normalize(vec3(dot(r0.xyz, local_tangent), dot(r1.xyz, local_tangent), dot(r2.xyz, local_tangent)));
 	}
 
-	vec4 world_pos = pc.model * vec4(local_pos, 1.0);
+	mat4 model = inst.model;
+	vec4 world_pos = model * vec4(local_pos, 1.0);
 	out_world_pos = world_pos.xyz;
-	out_normal = normalize(mat3(pc.model) * local_normal);
-	out_tangent = vec4(normalize(mat3(pc.model) * local_tangent), v.tangent.w);
+	out_normal = normalize(mat3(model) * local_normal);
+	out_tangent = vec4(normalize(mat3(model) * local_tangent), v.tangent.w);
 	out_color = v.color;
 	out_uv = v.uv0;
 

@@ -21,7 +21,7 @@ use crate::{
 };
 use crate::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
 use crate::RenderQueue;
-use crate::{CASCADE_COUNT, MAX_SHADOW_CASTING_SPOT_LIGHTS, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, ShadowPushConstants};
+use crate::{CASCADE_COUNT, MAX_SHADOW_CASTING_SPOT_LIGHTS, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, record_shadow_casters};
 use crate::{SmaaBlendPushConstants, SmaaEdgePushConstants, SmaaManager, SmaaNeighborPushConstants, SmaaResolvePushConstants};
 use crate::{Fsr3UpscalePushConstants, FsrManager, FsrRcasPushConstants};
 use crate::{TaaManager, TaaPushConstants, TaaSharpenPushConstants};
@@ -48,14 +48,12 @@ static FXAA_FRAG_SPV: &[u8] = include_bytes!("../../../../res/shaders/fxaa.frag.
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug)]
 pub struct ObjectPushConstants {
-	pub model: [f32; 16],
 	pub scene_addr: u64,
 	pub vertex_addr: u64,
 	pub material_addr: u64,
-	pub joint_addr: u64,
+	pub instance_addr: u64,
 	pub material_id: u32,
 	pub flags: u32,
-	pub _pad: [u32; 2],
 }
 
 #[repr(C, align(16))]
@@ -382,6 +380,10 @@ impl RenderingSystem {
 		self.aa_mode
 	}
 
+	pub fn draw_stats(&self) -> (crate::DrawStats, crate::DrawStats) {
+		(self.render_queue.stats(), self.shadow_queue.stats())
+	}
+
 	pub fn frame_gen_enabled(&self) -> bool {
 		self.frame_gen_enabled
 	}
@@ -674,32 +676,30 @@ mod tests {
 	fn test_object_push_constants_layout() {
 		assert_eq!(
 			std::mem::size_of::<ObjectPushConstants>(),
-			112,
-			"ObjectPushConstants must be 112 bytes to match pbr.vert and pbr.frag layout"
+			48,
+			"ObjectPushConstants must be 48 bytes (40 B shader block padded to 16) to match pbr.vert and pbr.frag"
 		);
 
 		let dummy = ObjectPushConstants {
-			model: [0.0; 16],
 			scene_addr: 0,
 			vertex_addr: 0,
 			material_addr: 0,
-			joint_addr: 0,
+			instance_addr: 0,
 			material_id: 0,
 			flags: 0,
-			_pad: [0; 2],
 		};
 
 		let base = &dummy as *const _ as usize;
 		let scene_addr_offset = &dummy.scene_addr as *const _ as usize - base;
 		let vertex_addr_offset = &dummy.vertex_addr as *const _ as usize - base;
 		let material_addr_offset = &dummy.material_addr as *const _ as usize - base;
-		let joint_addr_offset = &dummy.joint_addr as *const _ as usize - base;
+		let instance_addr_offset = &dummy.instance_addr as *const _ as usize - base;
 		let material_id_offset = &dummy.material_id as *const _ as usize - base;
 
-		assert_eq!(scene_addr_offset, 64);
-		assert_eq!(vertex_addr_offset, 72);
-		assert_eq!(material_addr_offset, 80);
-		assert_eq!(joint_addr_offset, 88);
-		assert_eq!(material_id_offset, 96);
+		assert_eq!(scene_addr_offset, 0);
+		assert_eq!(vertex_addr_offset, 8);
+		assert_eq!(material_addr_offset, 16);
+		assert_eq!(instance_addr_offset, 24);
+		assert_eq!(material_id_offset, 32);
 	}
 }

@@ -40,20 +40,31 @@ layout(buffer_reference, scalar) readonly buffer JointBuffer {
 	JointTransform joints[];
 };
 
+struct Instance {
+	mat4 model;
+	uvec2 joint_address;
+	uvec2 _pad;
+};
+
+layout(buffer_reference, scalar, row_major) readonly buffer InstanceBuffer {
+	Instance instances[];
+};
+
 layout(push_constant, scalar, row_major) uniform ShadowPushConstants {
-	mat4 mvp;
+	mat4 view_proj;
 	uvec2 vertex_addr;
-	uvec2 joint_addr;
+	uvec2 instance_addr;
 } pc;
 
 void main() {
 	VertexBuffer vb = VertexBuffer(pc.vertex_addr);
+	Instance inst = InstanceBuffer(pc.instance_addr).instances[gl_InstanceIndex];
 	Vertex v = vb.vertices[gl_VertexIndex];
 
 	vec3 local_pos = v.position.xyz;
 
-	if ((pc.joint_addr.x | pc.joint_addr.y) != 0u && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001) {
-		JointBuffer jbuf = JointBuffer(pc.joint_addr);
+	if ((inst.joint_address.x | inst.joint_address.y) != 0u && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001) {
+		JointBuffer jbuf = JointBuffer(inst.joint_address);
 
 		vec4 r0 = v.weights.x * jbuf.joints[v.joints.x].row0 +
 		          v.weights.y * jbuf.joints[v.joints.y].row0 +
@@ -74,5 +85,5 @@ void main() {
 		local_pos = vec3(dot(r0, pos_h), dot(r1, pos_h), dot(r2, pos_h));
 	}
 
-	gl_Position = pc.mvp * vec4(local_pos, 1.0);
+	gl_Position = pc.view_proj * (inst.model * vec4(local_pos, 1.0));
 }

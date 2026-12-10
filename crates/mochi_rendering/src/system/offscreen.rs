@@ -151,6 +151,8 @@ impl RenderingSystem {
 			&mut self.material_storage,
 		);
 		self.material_storage.update_gpu(alloc, uploader);
+		self.shadow_queue.upload_instances(alloc, uploader, frame);
+		self.render_queue.upload_instances(alloc, uploader, frame);
 
 		let scene_addr = self.frame_buffers[frame].address();
 		let material_addr = self.material_storage.buffer_address();
@@ -191,28 +193,7 @@ impl RenderingSystem {
 							pass.set_viewport_and_scissor(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
 							pass.bind_pipeline(sm.pipeline.as_ref());
 
-							let view_proj = mochi_math::Mat4x4::from_array(cascade.view_proj);
-							for packet in &self.shadow_queue.packets {
-								let model = mochi_math::Mat4x4::from_array(packet.model_matrix);
-								let mvp = (view_proj * model).to_array();
-								let pc = ShadowPushConstants {
-									mvp,
-									vertex_addr: packet.vertex_buffer_addr,
-									joint_addr: packet.joint_buffer_addr,
-								};
-								pass.push_constant(rhi::ShaderStage::Vertex, 0, &pc);
-
-								if packet.is_indexed && packet.index_count > 0 {
-									if let Some(idx_buf) = packet.mesh.index_buffer() {
-										pass.bind_index_buffer(idx_buf, 0, rhi::IndexType::Uint32);
-										pass.draw_indexed(packet.index_count, 1, 0, 0, 0);
-									} else {
-										pass.draw(packet.vertex_count, 1, 0, 0);
-									}
-								} else {
-									pass.draw(packet.vertex_count, 1, 0, 0);
-								}
-							}
+							record_shadow_casters(pass, &self.shadow_queue, cascade.view_proj);
 						});
 					}
 				}
@@ -225,31 +206,7 @@ impl RenderingSystem {
 						pass.set_viewport_and_scissor(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE);
 						pass.bind_pipeline(sm.pipeline.as_ref());
 
-						let view_proj = mochi_math::Mat4x4::from_array(spot.view_proj);
-
-						for packet in &self.shadow_queue.packets {
-							let model = mochi_math::Mat4x4::from_array(packet.model_matrix);
-							let mvp = (view_proj * model).to_array();
-
-							let pc = ShadowPushConstants {
-								mvp,
-								vertex_addr: packet.vertex_buffer_addr,
-								joint_addr: packet.joint_buffer_addr,
-							};
-
-							pass.push_constant(rhi::ShaderStage::Vertex, 0, &pc);
-
-							if packet.is_indexed && packet.index_count > 0 {
-								if let Some(index_buf) = packet.mesh.index_buffer() {
-									pass.bind_index_buffer(index_buf, 0, rhi::IndexType::Uint32);
-									pass.draw_indexed(packet.index_count, 1, 0, 0, 0);
-								} else {
-									pass.draw(packet.vertex_count, 1, 0, 0);
-								}
-							} else {
-								pass.draw(packet.vertex_count, 1, 0, 0);
-							}
-						}
+						record_shadow_casters(pass, &self.shadow_queue, spot.view_proj);
 					});
 				}
 			}
@@ -406,11 +363,18 @@ impl RenderingSystem {
 
 		// Opaque packets
 		let mut currently_bound_pipeline_id: Option<u16> = None;
-		for packet in &render_queue.packets {
-			if matches!(packet.material.blend_mode(), BlendMode::Transparent | BlendMode::Additive) {
+		for batch in &render_queue.batches {
+			if render_queue.batch_packet(batch).is_transparent() {
 				continue;
 			}
-			Self::draw_packet(pass, packet, scene_addr, material_addr, &mut currently_bound_pipeline_id);
+			Self::draw_batch(
+				pass,
+				render_queue,
+				batch,
+				scene_addr,
+				material_addr,
+				&mut currently_bound_pipeline_id,
+			);
 		}
 
 		// Skybox (depth LessOrEqual, z = 1.0, drawn after opaque for early-Z culling and before transparent for alpha blending)
@@ -420,21 +384,30 @@ impl RenderingSystem {
 
 		// Transparent / Additive packets
 		let mut currently_bound_pipeline_id: Option<u16> = None;
-		for packet in &render_queue.packets {
-			if !matches!(packet.material.blend_mode(), BlendMode::Transparent | BlendMode::Additive) {
+		for batch in &render_queue.batches {
+			if !render_queue.batch_packet(batch).is_transparent() {
 				continue;
 			}
-			Self::draw_packet(pass, packet, scene_addr, material_addr, &mut currently_bound_pipeline_id);
+			Self::draw_batch(
+				pass,
+				render_queue,
+				batch,
+				scene_addr,
+				material_addr,
+				&mut currently_bound_pipeline_id,
+			);
 		}
 	}
 
-	fn draw_packet(
+	fn draw_batch(
 		pass: &mut dyn rhi::RecordGraphics,
-		packet: &crate::RenderPacket,
+		render_queue: &RenderQueue,
+		batch: &crate::DrawBatch,
 		scene_addr: u64,
 		material_addr: u64,
 		currently_bound_pipeline_id: &mut Option<u16>,
 	) {
+		let packet = render_queue.batch_packet(batch);
 		let template = packet.material.template();
 		let template_id = template.id();
 
@@ -446,27 +419,15 @@ impl RenderingSystem {
 		}
 
 		let pc = ObjectPushConstants {
-			model: packet.model_matrix,
 			scene_addr,
 			vertex_addr: packet.vertex_buffer_addr,
 			material_addr,
-			joint_addr: packet.joint_buffer_addr,
+			instance_addr: render_queue.instance_address(),
 			material_id: packet.material_id,
 			flags: 0,
-			_pad: [0, 0],
 		};
 
 		pass.push_constant(rhi::ShaderStage::Vertex | rhi::ShaderStage::Pixel, 0, &pc);
-
-		if packet.is_indexed && packet.index_count > 0 {
-			if let Some(index_buf) = packet.mesh.index_buffer() {
-				pass.bind_index_buffer(index_buf, 0, rhi::IndexType::Uint32);
-				pass.draw_indexed(packet.index_count, 1, 0, 0, 0);
-			} else {
-				pass.draw(packet.vertex_count, 1, 0, 0);
-			}
-		} else {
-			pass.draw(packet.vertex_count, 1, 0, 0);
-		}
+		packet.record_draw(pass, batch.count, batch.first);
 	}
 }

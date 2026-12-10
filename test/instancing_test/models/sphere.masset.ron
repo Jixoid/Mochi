@@ -1,0 +1,12 @@
+RawAsset(
+	name: "Sphere",
+	source: Primitive(Sphere(radius: 0.5)),
+	materials: [
+		RawMaterial(
+			name: "SphereMaterial",
+			base_color: (0.3, 0.55, 0.9, 1.0),
+			roughness: 0.3,
+			metallic: 0.2,
+		),
+	],
+)

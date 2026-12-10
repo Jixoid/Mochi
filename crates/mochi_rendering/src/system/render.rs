@@ -232,6 +232,8 @@ impl RenderingSystem {
 
 		// Update material storage GPU buffer
 		self.material_storage.update_gpu(alloc, uploader);
+		self.shadow_queue.upload_instances(alloc, uploader, frame);
+		self.render_queue.upload_instances(alloc, uploader, frame);
 
 		let swapchain_format = display
 			.render_target(img_idx)
@@ -282,31 +284,7 @@ impl RenderingSystem {
 							pass.set_viewport_and_scissor(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
 							pass.bind_pipeline(sm.pipeline.as_ref());
 
-							let view_proj = mochi_math::Mat4x4::from_array(cascade.view_proj);
-
-							for packet in &self.shadow_queue.packets {
-								let model = mochi_math::Mat4x4::from_array(packet.model_matrix);
-								let mvp = (view_proj * model).to_array();
-
-								let pc = ShadowPushConstants {
-									mvp,
-									vertex_addr: packet.vertex_buffer_addr,
-									joint_addr: packet.joint_buffer_addr,
-								};
-
-								pass.push_constant(rhi::ShaderStage::Vertex, 0, &pc);
-
-								if packet.is_indexed && packet.index_count > 0 {
-									if let Some(index_buf) = packet.mesh.index_buffer() {
-										pass.bind_index_buffer(index_buf, 0, rhi::IndexType::Uint32);
-										pass.draw_indexed(packet.index_count, 1, 0, 0, 0);
-									} else {
-										pass.draw(packet.vertex_count, 1, 0, 0);
-									}
-								} else {
-									pass.draw(packet.vertex_count, 1, 0, 0);
-								}
-							}
+							record_shadow_casters(pass, &self.shadow_queue, cascade.view_proj);
 						});
 					}
 				}
@@ -319,31 +297,7 @@ impl RenderingSystem {
 						pass.set_viewport_and_scissor(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE);
 						pass.bind_pipeline(sm.pipeline.as_ref());
 
-						let view_proj = mochi_math::Mat4x4::from_array(spot.view_proj);
-
-						for packet in &self.shadow_queue.packets {
-							let model = mochi_math::Mat4x4::from_array(packet.model_matrix);
-							let mvp = (view_proj * model).to_array();
-
-							let pc = ShadowPushConstants {
-								mvp,
-								vertex_addr: packet.vertex_buffer_addr,
-								joint_addr: packet.joint_buffer_addr,
-							};
-
-							pass.push_constant(rhi::ShaderStage::Vertex, 0, &pc);
-
-							if packet.is_indexed && packet.index_count > 0 {
-								if let Some(index_buf) = packet.mesh.index_buffer() {
-									pass.bind_index_buffer(index_buf, 0, rhi::IndexType::Uint32);
-									pass.draw_indexed(packet.index_count, 1, 0, 0, 0);
-								} else {
-									pass.draw(packet.vertex_count, 1, 0, 0);
-								}
-							} else {
-								pass.draw(packet.vertex_count, 1, 0, 0);
-							}
-						}
+						record_shadow_casters(pass, &self.shadow_queue, spot.view_proj);
 					});
 				}
 			}

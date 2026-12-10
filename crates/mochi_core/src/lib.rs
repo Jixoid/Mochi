@@ -42,6 +42,8 @@ struct FrameBudget {
 	render_ns: u64,
 	total_ns: u64,
 	samples: u32,
+	forward_draws: mochi_rendering::DrawStats,
+	shadow_draws: mochi_rendering::DrawStats,
 }
 
 impl FrameBudget {
@@ -52,7 +54,7 @@ impl FrameBudget {
 		let n = self.samples as f64;
 		let to_ms = |ns: u64| (ns as f64 / n) / 1_000_000.0;
 		eprintln!(
-			"Frame budget ({fps} FPS): total={:.2}ms | phys_step={:.2}ms | phys_sync={:.3}ms ({} bodies) | script={:.2}ms | audio={:.3}ms | render={:.2}ms",
+			"Frame budget ({fps} FPS): total={:.2}ms | phys_step={:.2}ms | phys_sync={:.3}ms ({} bodies) | script={:.2}ms | audio={:.3}ms | render={:.2}ms | draws={}/{} inst, shadow={}/{} inst",
 			to_ms(self.total_ns),
 			to_ms(self.phys_step_ns),
 			to_ms(self.phys_sync_ns),
@@ -60,6 +62,10 @@ impl FrameBudget {
 			to_ms(self.script_ns),
 			to_ms(self.audio_ns),
 			to_ms(self.render_ns),
+			self.forward_draws.draw_calls,
+			self.forward_draws.instances,
+			self.shadow_draws.draw_calls,
+			self.shadow_draws.instances,
 		);
 		*self = Self::default();
 	}
@@ -831,6 +837,7 @@ impl ApplicationHandler for EngineApp {
 					let t_render = Instant::now();
 					self.rendering.render(display, &self.scene, time, dt);
 					self.budget.render_ns += t_render.elapsed().as_nanos() as u64;
+					(self.budget.forward_draws, self.budget.shadow_draws) = self.rendering.draw_stats();
 
 					if !is_fg_present {
 						self.frame_count += 1;
