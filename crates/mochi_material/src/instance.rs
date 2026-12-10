@@ -21,6 +21,7 @@ pub struct MaterialInstance {
 	id: u32,
 	template: Arc<MaterialTemplate>,
 	properties: RwLock<PbrProperties>,
+	alpha_masked: bool,
 	render_priority: AtomicI32,
 	dirty: AtomicBool,
 }
@@ -28,10 +29,12 @@ pub struct MaterialInstance {
 impl MaterialInstance {
 	pub fn new(template: Arc<MaterialTemplate>, properties: PbrProperties) -> Arc<Self> {
 		let id = NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed);
+		let alpha_masked = matches!(template.blend_mode(), BlendMode::Masked { .. }) || properties.alpha_cutoff > 0.001;
 		Arc::new(Self {
 			id,
 			template,
 			properties: RwLock::new(properties),
+			alpha_masked,
 			render_priority: AtomicI32::new(0),
 			dirty: AtomicBool::new(true),
 		})
@@ -55,7 +58,7 @@ impl MaterialInstance {
 
 	/// Alpha-tested surface: excluded from the depth prepass and drawn with a depth-writing pipeline.
 	pub fn is_alpha_masked(&self) -> bool {
-		matches!(self.blend_mode(), BlendMode::Masked { .. }) || self.properties.read().unwrap().alpha_cutoff > 0.001
+		self.alpha_masked
 	}
 
 	pub fn render_priority(&self) -> i32 {

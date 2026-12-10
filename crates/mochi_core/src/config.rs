@@ -37,6 +37,7 @@ impl Default for WindowConfig {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RenderingConfig {
 	pub validation: bool,
 }
@@ -61,7 +62,7 @@ pub struct ProjectConfig {
 	pub window: WindowConfig,
 	pub scene: SceneConfig,
 
-	#[serde(skip, default)]
+	#[serde(default)]
 	pub rendering: RenderingConfig,
 
 	#[serde(skip, default = "default_root_dir")]

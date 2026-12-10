@@ -16,7 +16,7 @@ use mochi_files::masset::AlphaMode;
 use mochi_files::masset_raw::{RawAsset, RawMaterial};
 use mochi_nimbus::{AssetKind, ColorValue, FileDropFieldConfig, insert_color_picker, insert_file_drop_field};
 use nimbus::core::{Anchor, ObjectID, UiTree};
-use nimbus::ui::{Button, ButtonVariant, FloatSpinBox, HBox, Switch, Text, VBox};
+use nimbus::ui::{Button, ButtonVariant, ComboBox, FloatSpinBox, HBox, Switch, Text, VBox};
 
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -201,11 +201,28 @@ where
 	);
 	tree.set_anchor(metal_id, Some(Anchor::TopFill));
 
+	const ALPHA_MODES: [AlphaMode; 3] = [AlphaMode::Opaque, AlphaMode::Mask, AlphaMode::Blend];
+	let st_mode = Arc::clone(&state);
+	let mode_id = tree.insert_child(
+		root,
+		ComboBox::builder()
+			.title("Alpha Mode")
+			.items(vec!["Opaque".to_string(), "Mask".to_string(), "Blend".to_string()])
+			.selected(ALPHA_MODES.iter().position(|m| *m == mat.alpha_mode).unwrap_or(0))
+			.on_changed(move |idx: usize, _label: String| {
+				let mut g = st_mode.lock().unwrap();
+				g.material_mut().alpha_mode = ALPHA_MODES[idx.min(ALPHA_MODES.len() - 1)];
+				g.dirty = true;
+			})
+			.build(),
+	);
+	tree.set_anchor(mode_id, Some(Anchor::TopFill));
+
 	let st_cut = Arc::clone(&state);
 	let cut_id = tree.insert_child(
 		root,
 		FloatSpinBox::builder()
-			.title("Alpha Cutoff")
+			.title("Alpha Cutoff (Mask)")
 			.value(mat.alpha_cutoff as f64)
 			.range(0.0, 1.0)
 			.step(0.02)

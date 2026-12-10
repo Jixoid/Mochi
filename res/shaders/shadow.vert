@@ -68,30 +68,29 @@ void main() {
 	Instance inst = InstanceBuffer(pc.instance_addr).instances[gl_InstanceIndex];
 	vec3 local_pos = PositionBuffer(pc.position_addr).positions[gl_VertexIndex];
 
-	Vertex v;
 	if ((inst.joint_address.x | inst.joint_address.y) != 0u) {
-		v = VertexBuffer(pc.vertex_addr).vertices[gl_VertexIndex];
-	}
-	if ((inst.joint_address.x | inst.joint_address.y) != 0u && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001) {
-		JointBuffer jbuf = JointBuffer(inst.joint_address);
+		Vertex v = VertexBuffer(pc.vertex_addr).vertices[gl_VertexIndex];
+		if ((v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001) {
+			JointBuffer jbuf = JointBuffer(inst.joint_address);
 
-		vec4 r0 = v.weights.x * jbuf.joints[v.joints.x].row0 +
-		          v.weights.y * jbuf.joints[v.joints.y].row0 +
-		          v.weights.z * jbuf.joints[v.joints.z].row0 +
-		          v.weights.w * jbuf.joints[v.joints.w].row0;
+			vec4 r0 = v.weights.x * jbuf.joints[v.joints.x].row0 +
+			          v.weights.y * jbuf.joints[v.joints.y].row0 +
+			          v.weights.z * jbuf.joints[v.joints.z].row0 +
+			          v.weights.w * jbuf.joints[v.joints.w].row0;
 
-		vec4 r1 = v.weights.x * jbuf.joints[v.joints.x].row1 +
-		          v.weights.y * jbuf.joints[v.joints.y].row1 +
-		          v.weights.z * jbuf.joints[v.joints.z].row1 +
-		          v.weights.w * jbuf.joints[v.joints.w].row1;
+			vec4 r1 = v.weights.x * jbuf.joints[v.joints.x].row1 +
+			          v.weights.y * jbuf.joints[v.joints.y].row1 +
+			          v.weights.z * jbuf.joints[v.joints.z].row1 +
+			          v.weights.w * jbuf.joints[v.joints.w].row1;
 
-		vec4 r2 = v.weights.x * jbuf.joints[v.joints.x].row2 +
-		          v.weights.y * jbuf.joints[v.joints.y].row2 +
-		          v.weights.z * jbuf.joints[v.joints.z].row2 +
-		          v.weights.w * jbuf.joints[v.joints.w].row2;
+			vec4 r2 = v.weights.x * jbuf.joints[v.joints.x].row2 +
+			          v.weights.y * jbuf.joints[v.joints.y].row2 +
+			          v.weights.z * jbuf.joints[v.joints.z].row2 +
+			          v.weights.w * jbuf.joints[v.joints.w].row2;
 
-		vec4 pos_h = vec4(local_pos, 1.0);
-		local_pos = vec3(dot(r0, pos_h), dot(r1, pos_h), dot(r2, pos_h));
+			vec4 pos_h = vec4(local_pos, 1.0);
+			local_pos = vec3(dot(r0, pos_h), dot(r1, pos_h), dot(r2, pos_h));
+		}
 	}
 
 	gl_Position = pc.view_proj * (inst.model * vec4(local_pos, 1.0));

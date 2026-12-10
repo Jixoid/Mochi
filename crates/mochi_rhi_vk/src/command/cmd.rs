@@ -106,8 +106,11 @@ impl Command for VkCommand {
 		let mut barriers = Vec::with_capacity(target.color.len() * 2 + 2);
 
 		for color in &target.color {
+			// Like depth: a multisampled attachment with a resolve target stays in the attachment layout.
 			let old_color_layout = if color.load_op != LoadOp::Load {
 				vk::ImageLayout::UNDEFINED
+			} else if color.resolve.0 != vk::Image::null() {
+				vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL
 			} else {
 				target.final_layout
 			};

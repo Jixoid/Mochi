@@ -1,62 +1,197 @@
-RawScene(
-	name: "SkinningTestScene",
-	entities: [
-		(
-			name: "MainCamera",
-			transform: (translation: (0.0, 1.8, 4.0)),
-			components: [
-				Camera(fov_deg: 60.0, near: 0.1, far: 1000.0, is_active: true, clear_color: (0.05, 0.06, 0.09, 1.0)),
-				Script(path: "scripts/free_cam.qw"),
-			],
-		),
-		(
-			name: "SunLight",
-			transform: (translation: (0.0, 15.0, 0.0)),
-			components: [
-				DirectionalLight(color: (1.0, 0.98, 0.92), intensity: 1.2, direction: (0.4, -1.0, 0.3)),
-			],
-		),
-		(
-			name: "SpotLight",
-			transform: (translation: (0.0, 4.0, 2.0), rotation: (-0.3826834, 0.0, 0.0, 0.9238795)),
-			components: [
-				SpotLight(color: (1.0, 0.9, 0.8), intensity: 5.0, radius: 12.0, inner_cone_angle_deg: 25.0, outer_cone_angle_deg: 45.0),
-			],
-		),
-		(
-			name: "Floor",
-			transform: (scale: (20.0, 1.0, 20.0)),
-			components: [
-				Mesh(asset: "models/floor.masset.ron"),
-			],
-		),
-		(
-			name: "CesiumManPedestal",
-			transform: (translation: (-1.2, 0.2, 0.0), scale: (1.6, 0.4, 1.6)),
-			components: [
-				Mesh(asset: "models/pedestal.masset.ron"),
-			],
-		),
-		(
-			name: "CesiumMan",
-			transform: (translation: (-1.2, 0.4, 0.0), rotation: (-0.5, -0.5, -0.5, 0.5)),
-			components: [
-				Mesh(asset: "models/cesium_man.masset.ron"),
-			],
-		),
-		(
-			name: "RiggedFigurePedestal",
-			transform: (translation: (1.2, 0.2, 0.0), scale: (1.6, 0.4, 1.6)),
-			components: [
-				Mesh(asset: "models/pedestal.masset.ron"),
-			],
-		),
-		(
-			name: "RiggedFigure",
-			transform: (translation: (1.2, 0.4, 0.0), rotation: (-0.7071068, 0.0, 0.0, 0.7071068)),
-			components: [
-				Mesh(asset: "models/rigged_figure.masset.ron"),
-			],
-		),
-	],
+(
+    name: "SkinningTestScene",
+    settings: (
+        gravity: (0.0, -9.81, 0.0),
+        ambient_color: (0.03, 0.03, 0.03, 1.0),
+        post_process: (
+            tonemapper: Aces,
+            exposure: 1.0,
+            bloom_enabled: true,
+            bloom_threshold: 1.0,
+            bloom_soft_knee: 0.5,
+            bloom_intensity: 0.04,
+            bloom_radius: 1.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            temperature: 0.0,
+            tint: 0.0,
+            vignette_intensity: 0.0,
+            vignette_smoothness: 0.5,
+            ssao_enabled: true,
+            ssao_radius: 0.5,
+            ssao_bias: 0.025,
+            ssao_intensity: 1.2,
+            auto_exposure_enabled: false,
+            auto_exposure_min_ev: -4.0,
+            auto_exposure_max_ev: 8.0,
+            auto_exposure_speed_up: 3.0,
+            auto_exposure_speed_down: 1.0,
+        ),
+        sky: (
+            mode: Procedural,
+            hdri_path: "",
+            ibl_intensity: 1.0,
+            sky_intensity: 1.0,
+            rotation_deg: 0.0,
+            sync_with_directional_light: true,
+            sun_elevation_deg: 35.0,
+            sun_azimuth_deg: 135.0,
+            sun_intensity: 20.0,
+            sun_size_deg: 1.5,
+            rayleigh_scale: 1.0,
+            mie_scale: 1.0,
+            ground_color: (0.15, 0.14, 0.13),
+        ),
+        fog: (
+            enabled: false,
+            color: (0.55, 0.62, 0.72),
+            density: 0.02,
+            height_falloff: 0.2,
+            base_height: 0.0,
+            start_distance: 0.0,
+            max_opacity: 1.0,
+            use_sky_color: false,
+            sun_scattering: 0.5,
+        ),
+    ),
+    entities: [
+        (
+            name: "MainCamera",
+            transform: (
+                translation: (0.0, 1.8, 4.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                Camera(
+                    fov_deg: 60.0,
+                    near: 0.1,
+                    far: 1000.0,
+                    is_active: true,
+                    clear_color: (0.05, 0.06, 0.09, 1.0),
+                ),
+                Script(
+                    path: "scripts/free_cam.qw",
+                    is_active: true,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "SunLight",
+            transform: (
+                translation: (0.0, 15.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                DirectionalLight(
+                    color: (1.0, 0.98, 0.92),
+                    intensity: 1.2,
+                    direction: (0.4, -1.0, 0.3),
+                    cast_shadows: true,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "SpotLight",
+            transform: (
+                translation: (0.0, 4.0, 2.0),
+                rotation: (-0.3826834, 0.0, 0.0, 0.9238795),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                SpotLight(
+                    color: (1.0, 0.9, 0.8),
+                    intensity: 5.0,
+                    radius: 12.0,
+                    inner_cone_angle_deg: 25.0,
+                    outer_cone_angle_deg: 45.0,
+                    cast_shadows: true,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "Floor",
+            transform: (
+                translation: (0.0, 0.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (20.0, 1.0, 20.0),
+            ),
+            components: [
+                Mesh(
+                    asset: "models/floor.masset.ron",
+                    is_visible: true,
+                    cast_shadows: true,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "CesiumManPedestal",
+            transform: (
+                translation: (-1.2, 0.2, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.6, 0.4, 1.6),
+            ),
+            components: [
+                Mesh(
+                    asset: "models/pedestal.masset.ron",
+                    is_visible: true,
+                    cast_shadows: true,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "CesiumMan",
+            transform: (
+                translation: (-1.2, 0.4, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                Mesh(
+                    asset: "models/cesium_man.masset.ron",
+                    is_visible: true,
+                    cast_shadows: true,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "RiggedFigurePedestal",
+            transform: (
+                translation: (1.2, 0.2, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.6, 0.4, 1.6),
+            ),
+            components: [
+                Mesh(
+                    asset: "models/pedestal.masset.ron",
+                    is_visible: true,
+                    cast_shadows: true,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "RiggedFigure",
+            transform: (
+                translation: (1.2, 0.4, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                Mesh(
+                    asset: "models/rigged_figure.masset.ron",
+                    is_visible: true,
+                    cast_shadows: true,
+                ),
+            ],
+            children: [],
+        ),
+    ],
 )
