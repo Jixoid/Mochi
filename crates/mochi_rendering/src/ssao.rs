@@ -165,13 +165,23 @@ impl SsaoManager {
 		}
 	}
 
-	/// Ensures per-frame SSAO targets exist for `(width, height)` and returns the final blurred AO texture descriptor ID.
-	pub fn ensure_targets(&mut self, device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, width: u32, height: u32, frame: usize) -> u32 {
+	/// Ensures half-resolution SSAO targets for a `(width, height)` frame; returns the (AO, depth) descriptor IDs
+	/// the forward pass needs for its depth-aware upsample.
+	pub fn ensure_targets(
+		&mut self,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		width: u32,
+		height: u32,
+		frame: usize,
+	) -> (u32, u32) {
+		let width = width.div_ceil(2).max(1);
+		let height = height.div_ceil(2).max(1);
 		if let Some(t) = &self.targets[frame]
 			&& t.width == width
 			&& t.height == height
 		{
-			return t.final_descriptor_id;
+			return (t.final_descriptor_id, t.depth_descriptor_id);
 		}
 
 		let depth_image = Image2Builder::new(width, height, Format::Depth32f)
@@ -215,7 +225,7 @@ impl SsaoManager {
 			final_descriptor_id,
 		});
 
-		final_descriptor_id
+		(final_descriptor_id, depth_descriptor_id)
 	}
 
 	/// Records Opaque Depth Prepass -> SSAO Evaluation -> Separable Depth-Aware Bilateral Blur (H + V).
@@ -262,7 +272,7 @@ impl SsaoManager {
 					instance_addr: render_queue.instance_address(),
 				};
 				pass.push_constant(ShaderStage::Vertex, 0, &pc);
-				packet.record_draw(pass, batch.count, batch.first);
+				packet.record_draw(pass, batch.count, batch.first_instance);
 			}
 		});
 

@@ -50,7 +50,8 @@ impl RenderPacket {
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct DrawBatch {
-	pub first: u32,
+	pub packet: u32,
+	pub first_instance: u32,
 	pub count: u32,
 }
 
@@ -82,6 +83,9 @@ pub struct RenderQueue {
 	instance_buffers: [InstanceBuffer; INSTANCE_FRAMES],
 	instance_scratch: Vec<GpuInstance>,
 	instance_address: u64,
+	views: Vec<Vec<DrawBatch>>,
+	view_count: usize,
+	view_instances: Vec<GpuInstance>,
 }
 
 impl RenderQueue {
@@ -92,12 +96,17 @@ impl RenderQueue {
 			instance_buffers: Default::default(),
 			instance_scratch: Vec::with_capacity(128),
 			instance_address: 0,
+			views: Vec::new(),
+			view_count: 0,
+			view_instances: Vec::new(),
 		}
 	}
 
 	pub fn clear(&mut self) {
 		self.packets.clear();
 		self.batches.clear();
+		self.view_count = 0;
+		self.view_instances.clear();
 	}
 
 	pub fn instance_address(&self) -> u64 {
@@ -112,7 +121,60 @@ impl RenderQueue {
 	}
 
 	pub fn batch_packet(&self, batch: &DrawBatch) -> &RenderPacket {
-		&self.packets[batch.first as usize]
+		&self.packets[batch.packet as usize]
+	}
+
+	pub fn view_stats(&self) -> DrawStats {
+		let views = &self.views[..self.view_count];
+		DrawStats {
+			draw_calls: views.iter().map(|v| v.len() as u32).sum(),
+			instances: views.iter().flatten().map(|b| b.count).sum(),
+		}
+	}
+
+	pub fn view_batches(&self, view: usize) -> &[DrawBatch] {
+		if view < self.view_count { &self.views[view] } else { &[] }
+	}
+
+	/// Must run before `upload_instances`. The near plane is ignored because shadow pipelines clamp depth:
+	/// casters between the light and the frustum still land in the map.
+	pub fn add_culled_view(&mut self, view_proj: &[f32; 16]) -> usize {
+		let mut frustum = Frustum::from_view_proj(view_proj);
+		frustum.planes[4] = frustum.planes[5];
+
+		if self.views.len() <= self.view_count {
+			self.views.push(Vec::new());
+		}
+		let mut batches = std::mem::take(&mut self.views[self.view_count]);
+		batches.clear();
+
+		let base = self.packets.len() as u32;
+		let mut prev: Option<usize> = None;
+		for (i, p) in self.packets.iter().enumerate() {
+			// Skinned poses can leave the bind-pose AABB.
+			if p.joint_buffer_addr == 0 && !frustum.intersects_transformed_aabb(p.mesh.aabb(), &p.model_matrix) {
+				continue;
+			}
+			let instance = base + self.view_instances.len() as u32;
+			self.view_instances.push(GpuInstance {
+				model: p.model_matrix,
+				joint_addr: p.joint_buffer_addr,
+				_pad: 0,
+			});
+			match (prev, batches.last_mut()) {
+				(Some(pi), Some(last)) if Arc::ptr_eq(&self.packets[pi].mesh, &p.mesh) => last.count += 1,
+				_ => batches.push(DrawBatch {
+					packet: i as u32,
+					first_instance: instance,
+					count: 1,
+				}),
+			}
+			prev = Some(i);
+		}
+
+		self.views[self.view_count] = batches;
+		self.view_count += 1;
+		self.view_count - 1
 	}
 
 	pub fn upload_instances(&mut self, alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader, frame: usize) {
@@ -122,6 +184,7 @@ impl RenderQueue {
 			joint_addr: p.joint_buffer_addr,
 			_pad: 0,
 		}));
+		self.instance_scratch.extend_from_slice(&self.view_instances);
 		let slot = &mut self.instance_buffers[frame % INSTANCE_FRAMES];
 		if self.instance_scratch.is_empty() {
 			self.instance_address = slot.buffer.as_ref().map_or(0, |b| b.address());
@@ -269,7 +332,8 @@ impl RenderQueue {
 				end += 1;
 			}
 			self.batches.push(DrawBatch {
-				first: i as u32,
+				packet: i as u32,
+				first_instance: i as u32,
 				count: (end - i) as u32,
 			});
 			i = end;

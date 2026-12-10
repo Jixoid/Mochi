@@ -39,8 +39,8 @@ pub struct ShadowPushConstants {
 
 unsafe impl rhi::NoUninit for ShadowPushConstants {}
 
-pub fn record_shadow_casters(pass: &mut dyn rhi::RecordGraphics, queue: &RenderQueue, view_proj: [f32; 16]) {
-	for batch in &queue.batches {
+pub fn record_shadow_casters(pass: &mut dyn rhi::RecordGraphics, queue: &RenderQueue, view: usize, view_proj: [f32; 16]) {
+	for batch in queue.view_batches(view) {
 		let packet = queue.batch_packet(batch);
 		let pc = ShadowPushConstants {
 			view_proj,
@@ -48,7 +48,7 @@ pub fn record_shadow_casters(pass: &mut dyn rhi::RecordGraphics, queue: &RenderQ
 			instance_addr: queue.instance_address(),
 		};
 		pass.push_constant(rhi::ShaderStage::Vertex, 0, &pc);
-		packet.record_draw(pass, batch.count, batch.first);
+		packet.record_draw(pass, batch.count, batch.first_instance);
 	}
 }
 
@@ -83,6 +83,18 @@ pub struct ShadowManager {
 }
 
 impl ShadowManager {
+	/// In draw order: cascades of each light, then spot lights.
+	pub fn shadow_view_projs(&self, frame: usize) -> Vec<[f32; 16]> {
+		let mut out = Vec::new();
+		for set in self.cascade_sets[frame].iter().flatten() {
+			out.extend(set.cascades.iter().take(CASCADE_COUNT).map(|c| c.view_proj));
+		}
+		for spot in self.spot_shadow_sets[frame].iter().take(self.active_spot_counts[frame]).flatten() {
+			out.push(spot.view_proj);
+		}
+		out
+	}
+
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Result<Self, String> {
 		let sampler = Sampler2Builder::new([SamplerAddressMode::ClampToBorder; 3], SamplerFilter::Linear, SamplerFilter::Linear).build(alloc);
 

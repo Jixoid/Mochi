@@ -49,7 +49,7 @@ layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
 	vec4 jitter;
 	uvec4 ibl_ids;    // x=irradiance_cube_id, y=prefilter_cube_id, z=brdf_lut_tex_id, w=ibl_flags (bit 0 = enabled)
 	vec4 ibl_params;  // x=ibl_intensity, y=ibl_max_lod, z=sky_rotation_rad, w=unused
-	uvec4 ssao_data;  // x=ssao_tex_id, y=ssao_enabled, z=unused, w=unused
+	uvec4 ssao_data;  // x=ssao_tex_id (half res), y=ssao_enabled, z=ssao_depth_tex_id, w=unused
 	vec4 fog_params0; // x=density, y=height_falloff, z=base_height, w=start_distance
 	vec4 fog_params1; // rgb=color, a=max_opacity
 	vec4 fog_params2; // x=enabled, y=use_sky_color, z=sun_scattering, w=unused

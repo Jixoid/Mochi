@@ -100,6 +100,32 @@ layout(location = 0) out vec4 out_color;
 const float PI = 3.14159265359;
 
 
+// AO is computed at half resolution: the 2x2 footprint is weighted by depth similarity so occlusion
+// does not bleed across silhouettes. `depth_fw` must come from uniform control flow.
+float sample_ssao_upsampled(SceneFrameData scene, vec3 frag, float depth_fw) {
+	uint ao_id = scene.ssao_data.x;
+	uint depth_id = scene.ssao_data.z;
+	ivec2 size = textureSize(u_textures[nonuniformEXT(ao_id)], 0);
+	vec2 p = frag.xy * vec2(size) / max(scene.cluster_screen_size, vec2(1.0)) - 0.5;
+	ivec2 base = ivec2(floor(p));
+	vec2 f = fract(p);
+	float sigma = max(4.0 * depth_fw, 1e-6);
+
+	float sum = 0.0;
+	float w_sum = 0.0;
+	for (int j = 0; j < 2; ++j) {
+		for (int i = 0; i < 2; ++i) {
+			ivec2 c = clamp(base + ivec2(i, j), ivec2(0), size - 1);
+			float bw = (i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y);
+			float d = texelFetch(u_textures[nonuniformEXT(depth_id)], c, 0).r;
+			float w = bw * (exp(-abs(d - frag.z) / sigma) + 1e-3);
+			sum += texelFetch(u_textures[nonuniformEXT(ao_id)], c, 0).r * w;
+			w_sum += w;
+		}
+	}
+	return sum / max(w_sum, 1e-6);
+}
+
 float distribution_ggx(vec3 N, vec3 H, float roughness) {
 	float a = roughness * roughness;
 	float a2 = a * a;
@@ -483,10 +509,9 @@ void main() {
 	float is_trans = step(albedo.a, 0.999);
 	float NdotV = max(dot(N, V), 0.0);
 	float effective_occlusion = occlusion;
+	float depth_fw = fwidth(gl_FragCoord.z);
 	if (scene.ssao_data.y != 0u && is_trans < 0.5) {
-		vec2 screen_uv = gl_FragCoord.xy / max(scene.cluster_screen_size, vec2(1.0));
-		float ssao = texture(u_textures[nonuniformEXT(scene.ssao_data.x)], screen_uv).r;
-		effective_occlusion *= ssao;
+		effective_occlusion *= sample_ssao_upsampled(scene, gl_FragCoord.xyz, depth_fw);
 	}
 	vec3 ambient;
 	if ((scene.ibl_ids.w & 1u) != 0u) {

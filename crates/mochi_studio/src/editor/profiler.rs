@@ -132,7 +132,7 @@ impl FrameProfiler {
 			tree,
 			w.draws,
 			format!(
-				"Draw call: ileri {} ({} nesne)  ·  gölge görünümü başına {} ({} nesne)",
+				"Draw call: ileri {} ({} nesne)  ·  gölge haritaları {} ({} nesne)",
 				avg.forward.draw_calls, avg.forward.instances, avg.shadow.draw_calls, avg.shadow.instances
 			),
 		);

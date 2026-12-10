@@ -168,8 +168,8 @@ impl RenderingSystem {
 			&& pp_settings.ssao_intensity > 0.0
 			&& let Some(ssao) = &mut self.ssao
 		{
-			let ssao_tex_id = ssao.ensure_targets(device, alloc, target_w, target_h, frame);
-			[ssao_tex_id, 1, 0, 0]
+			let (ao_tex_id, depth_tex_id) = ssao.ensure_targets(device, alloc, target_w, target_h, frame);
+			[ao_tex_id, 1, depth_tex_id, 0]
 		} else {
 			[0; 4]
 		};
@@ -232,6 +232,11 @@ impl RenderingSystem {
 
 		// Update material storage GPU buffer
 		self.material_storage.update_gpu(alloc, uploader);
+		if let Some(sm) = &self.shadow_manager {
+			for view_proj in sm.shadow_view_projs(frame) {
+				self.shadow_queue.add_culled_view(&view_proj);
+			}
+		}
 		self.shadow_queue.upload_instances(alloc, uploader, frame);
 		self.render_queue.upload_instances(alloc, uploader, frame);
 
@@ -278,6 +283,7 @@ impl RenderingSystem {
 
 		// Cascaded Shadow Map render passes for all active shadow-casting directional lights
 		if let Some(sm) = &self.shadow_manager {
+			let mut shadow_view = 0usize;
 			for light_idx in 0..MAX_DIRECTIONAL_LIGHTS {
 				if let Some(set) = &sm.cascade_sets[frame][light_idx] {
 					for cascade in set.cascades.iter().take(CASCADE_COUNT) {
@@ -285,8 +291,9 @@ impl RenderingSystem {
 							pass.set_viewport_and_scissor(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
 							pass.bind_pipeline(sm.pipeline.as_ref());
 
-							record_shadow_casters(pass, &self.shadow_queue, cascade.view_proj);
+							record_shadow_casters(pass, &self.shadow_queue, shadow_view, cascade.view_proj);
 						});
+						shadow_view += 1;
 					}
 				}
 			}
@@ -298,8 +305,9 @@ impl RenderingSystem {
 						pass.set_viewport_and_scissor(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE);
 						pass.bind_pipeline(sm.pipeline.as_ref());
 
-						record_shadow_casters(pass, &self.shadow_queue, spot.view_proj);
+						record_shadow_casters(pass, &self.shadow_queue, shadow_view, spot.view_proj);
 					});
+					shadow_view += 1;
 				}
 			}
 		}

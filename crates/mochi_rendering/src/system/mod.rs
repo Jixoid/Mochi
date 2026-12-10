@@ -383,7 +383,7 @@ impl RenderingSystem {
 	}
 
 	pub fn draw_stats(&self) -> (crate::DrawStats, crate::DrawStats) {
-		(self.render_queue.stats(), self.shadow_queue.stats())
+		(self.render_queue.stats(), self.shadow_queue.view_stats())
 	}
 
 	/// Per-pass GPU time of the most recently completed frame (one or two frames behind in the swapchain path).
