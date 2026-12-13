@@ -104,6 +104,7 @@ fn mscene_rejects_truncation_and_invalid_entity_asset_script_references() {
 			asset_id,
 			cast_shadows: true,
 			is_visible: true,
+			material_override: None,
 		}],
 	});
 	let valid = writer.save();
@@ -126,6 +127,7 @@ fn mscene_rejects_truncation_and_invalid_entity_asset_script_references() {
 			asset_id: 42,
 			cast_shadows: true,
 			is_visible: true,
+			material_override: None,
 		}],
 	});
 	assert!(matches!(MSceneReader::load(&bad_asset.save()), Err(MSceneError::InvalidReference)));

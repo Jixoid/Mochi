@@ -412,6 +412,15 @@ pub fun mochi_anim_clear_events(entity: u64);
 ![C, import]
 pub fun mochi_anim_is_blending(entity: u64) -> bool;
 
+![C, import]
+pub fun mochi_ik_set_look_at(entity: u64, bone_idx: u32, tx: f32, ty: f32, tz: f32, max_angle_deg: f32, weight: f32) -> bool;
+
+![C, import]
+pub fun mochi_ik_set_two_bone(entity: u64, root: u32, mid: u32, end: u32, tx: f32, ty: f32, tz: f32, px: f32, py: f32, pz: f32, weight: f32) -> bool;
+
+![C, import]
+pub fun mochi_ik_clear(entity: u64) -> bool;
+
 // Character Controller
 ![C, import]
 pub fun mochi_has_character_controller(entity: u64) -> bool;

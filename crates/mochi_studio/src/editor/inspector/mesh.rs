@@ -18,12 +18,13 @@ use super::fields::{insert_file_drop_field, insert_remove_component_button, inse
 
 
 pub fn build_mesh_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntity, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let Some((asset, is_visible, cast_shadows)) = entity.components.iter().find_map(|c| match c {
+	let Some((asset, is_visible, cast_shadows, material_override)) = entity.components.iter().find_map(|c| match c {
 		RawComponent::Mesh {
 			asset,
 			is_visible,
 			cast_shadows,
-		} => Some((asset.clone(), *is_visible, *cast_shadows)),
+			material_override,
+		} => Some((asset.clone(), *is_visible, *cast_shadows, material_override.clone().unwrap_or_default())),
 		_ => None,
 	}) else {
 		return;
@@ -43,6 +44,25 @@ pub fn build_mesh_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntit
 			for c in &mut e.components {
 				if let RawComponent::Mesh { asset, .. } = c {
 					*asset = val.clone();
+				}
+			}
+		},
+	);
+
+	insert_file_drop_field(
+		tree,
+		sec,
+		"Materyal Override (.masset.ron)",
+		mochi_nimbus::AssetKind::Material,
+		material_override,
+		true,
+		Arc::clone(state),
+		tasks.clone(),
+		|e, _idx, _vp, val| {
+			for c in &mut e.components {
+				if let RawComponent::Mesh { material_override, .. } = c {
+					let trimmed = val.trim();
+					*material_override = (!trimmed.is_empty()).then(|| trimmed.to_string());
 				}
 			}
 		},

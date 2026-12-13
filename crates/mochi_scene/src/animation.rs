@@ -230,6 +230,10 @@ impl AnimationPlayerComponent {
 	}
 
 	pub fn evaluate(&mut self, dt: f32, skeleton: &mut SkeletonComponent) {
+		self.evaluate_with_ik(dt, skeleton, None);
+	}
+
+	pub fn evaluate_with_ik(&mut self, dt: f32, skeleton: &mut SkeletonComponent, ik: Option<&crate::ik::IkComponent>) {
 		self.fired_events.clear();
 		let Some(skin) = self.rig.skins.get(self.skin_index) else {
 			return;
@@ -290,6 +294,10 @@ impl AnimationPlayerComponent {
 			} else {
 				local_mat
 			};
+		}
+
+		if let Some(ik) = ik {
+			crate::ik::apply_ik_constraints(&self.rig, &local_t, &mut local_r, &local_s, &mut globals, ik);
 		}
 
 		let joint_count = skin.joint_node_indices.len();

@@ -24,6 +24,7 @@ use crate::auto_exposure::AutoExposure;
 static FULLSCREEN_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen.vert.spv");
 static FULLSCREEN_BLIT_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen_blit.frag.spv");
 static MOTION_BLUR_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/motion_blur.frag.spv");
+static DOF_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/dof.frag.spv");
 static BLOOM_DOWNSAMPLE_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/bloom_downsample.frag.spv");
 static BLOOM_UPSAMPLE_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/bloom_upsample.frag.spv");
 static TONEMAP_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/tonemap.frag.spv");
@@ -90,6 +91,19 @@ pub struct MotionBlurPushConstants {
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
+pub struct DofPushConstants {
+	pub scene_address: u64,
+	pub color_tex_id: u32,
+	pub depth_tex_id: u32,
+	pub texel_size: [f32; 2],
+	pub focus_distance: f32,
+	pub aperture: f32,
+	pub max_blur: f32,
+	pub _pad0: u32,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
 pub struct CustomPostProcessPushConstants {
 	pub scene_addr: u64,
 	pub color_tex_id: u32,
@@ -103,6 +117,7 @@ pub struct CustomPostProcessPushConstants {
 
 unsafe impl rhi::NoUninit for CustomPostProcessPushConstants {}
 unsafe impl rhi::NoUninit for MotionBlurPushConstants {}
+unsafe impl rhi::NoUninit for DofPushConstants {}
 unsafe impl rhi::NoUninit for BloomDownsamplePushConstants {}
 unsafe impl rhi::NoUninit for BloomUpsamplePushConstants {}
 unsafe impl rhi::NoUninit for TonemapPushConstants {}
@@ -139,6 +154,9 @@ pub struct PostProcessManager {
 	pub motion_blur_layout: Arc<dyn PipelineLayout>,
 	pub motion_blur_pipeline: Arc<dyn PipelineGraphics>,
 
+	pub dof_layout: Arc<dyn PipelineLayout>,
+	pub dof_pipeline: Arc<dyn PipelineGraphics>,
+
 	pub bloom_downsample_layout: Arc<dyn PipelineLayout>,
 	pub bloom_downsample_pipeline: Arc<dyn PipelineGraphics>,
 
@@ -155,6 +173,7 @@ pub struct PostProcessManager {
 	pub bloom_base_extent: (u32, u32),
 	pub bloom_mips: Vec<BloomMip>,
 	pub motion_blur_targets: [Option<HdrIntermediateTarget>; 2],
+	pub dof_targets: [Option<HdrIntermediateTarget>; 2],
 	pub ldr_target: Option<LdrIntermediateTarget>,
 
 	pub custom_layout: Arc<dyn PipelineLayout>,
@@ -276,6 +295,14 @@ impl PostProcessManager {
 		.expect("Failed to create post-process motion blur layout");
 		let motion_blur_pipeline = Self::build_motion_blur_pipeline(pipemng, motion_blur_layout.as_ref());
 
+		let dof_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
+			stage: ShaderStage::Pixel,
+			types: vec![VT::new(std::mem::size_of::<DofPushConstants>() as u64, 4, Format::Undefined, 1)],
+		}])
+		.build(pipemng)
+		.expect("Failed to create post-process dof layout");
+		let dof_pipeline = Self::build_dof_pipeline(pipemng, dof_layout.as_ref());
+
 		let custom_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
 			types: vec![VT::new(std::mem::size_of::<CustomPostProcessPushConstants>() as u64, 4, Format::Undefined, 1)],
@@ -295,6 +322,8 @@ impl PostProcessManager {
 			linear_sampler,
 			motion_blur_layout,
 			motion_blur_pipeline,
+			dof_layout,
+			dof_pipeline,
 			bloom_downsample_layout,
 			bloom_downsample_pipeline,
 			bloom_upsample_layout,
@@ -307,6 +336,7 @@ impl PostProcessManager {
 			bloom_base_extent: (0, 0),
 			bloom_mips: Vec::new(),
 			motion_blur_targets: [None, None],
+			dof_targets: [None, None],
 			ldr_target: None,
 			custom_layout,
 			custom_pipelines: HashMap::new(),
@@ -347,6 +377,20 @@ impl PostProcessManager {
 			.color_targets(&[rhi::ColorTargetState::new(HDR_COLOR_FORMAT, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to create post-process motion blur pipeline")
+	}
+
+	fn build_dof_pipeline(pipemng: &dyn rhi::PipelineManager, layout: &dyn PipelineLayout) -> Arc<dyn PipelineGraphics> {
+		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create dof vert shader");
+		let frag = ShaderBuilder::new(ShaderStage::Pixel, DOF_FRAG_SPV, "main")
+			.build(pipemng)
+			.expect("Failed to create dof frag shader");
+
+		PipelineGraphicsBuilder::new(layout, vec![vert.as_ref(), frag.as_ref()])
+			.color_targets(&[rhi::ColorTargetState::new(HDR_COLOR_FORMAT, BlendState::DISABLED)])
+			.build(pipemng)
+			.expect("Failed to create post-process dof pipeline")
 	}
 
 	fn build_tonemap_pipeline(
@@ -529,6 +573,90 @@ impl PostProcessManager {
 				max_radius: 0.03,
 				_pad0: 0,
 				_pad1: 0,
+			};
+			pass.push_constant(ShaderStage::Pixel, 0, &pc);
+			pass.draw(3, 1, 0, 0);
+		});
+
+		target.descriptor_id
+	}
+
+	pub fn ensure_dof_target(
+		&mut self,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		width: u32,
+		height: u32,
+		frame_idx: usize,
+	) {
+		let slot = frame_idx % self.dof_targets.len();
+		if let Some(t) = &self.dof_targets[slot]
+			&& t.width == width
+			&& t.height == height
+		{
+			return;
+		}
+
+		let image = Image2Builder::new(width, height, HDR_COLOR_FORMAT)
+			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
+			.build(alloc);
+		let view = View2Builder::new(image.as_ref(), HDR_COLOR_FORMAT).build(alloc);
+		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.linear_sampler.as_ref());
+
+		self.dof_targets[slot] = Some(HdrIntermediateTarget {
+			width,
+			height,
+			image,
+			view,
+			descriptor_id,
+		});
+	}
+
+	/// Applies depth-based HDR Depth of Field (CoC + bokeh disc blur) and returns the resulting HDR texture descriptor ID.
+	#[allow(clippy::too_many_arguments)]
+	pub fn record_dof(
+		&mut self,
+		cmd: &mut dyn rhi::Command,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		frame_idx: usize,
+		hdr_tex_id: u32,
+		depth_tex_id: u32,
+		width: u32,
+		height: u32,
+		scene_address: u64,
+		settings: &PostProcessSettings,
+	) -> u32 {
+		if !settings.dof_enabled || settings.dof_max_blur <= 0.01 || settings.dof_aperture <= 0.0001 || depth_tex_id == 0 || width == 0 || height == 0 {
+			return hdr_tex_id;
+		}
+
+		let slot = frame_idx % self.dof_targets.len();
+		self.ensure_dof_target(device, alloc, width, height, slot);
+		let Some(target) = &self.dof_targets[slot] else {
+			return hdr_tex_id;
+		};
+
+		let rt = RenderTargetBuilder::new(width, height)
+			.colors(&[ColorAttachmentBuilder::new(target.image.as_ref(), target.view.as_ref(), HDR_COLOR_FORMAT)
+				.load_op(LoadOp::Clear)
+				.store_op(StoreOp::Store)
+				.build()])
+			.build(device);
+
+		cmd.record_graphics(rt.as_ref(), |pass| {
+			pass.set_viewport_and_scissor(width, height);
+			pass.bind_pipeline(self.dof_pipeline.as_ref());
+
+			let pc = DofPushConstants {
+				scene_address,
+				color_tex_id: hdr_tex_id,
+				depth_tex_id,
+				texel_size: [1.0 / width as f32, 1.0 / height as f32],
+				focus_distance: settings.dof_focus_distance,
+				aperture: settings.dof_aperture,
+				max_blur: settings.dof_max_blur,
+				_pad0: 0,
 			};
 			pass.push_constant(ShaderStage::Pixel, 0, &pc);
 			pass.draw(3, 1, 0, 0);

@@ -56,7 +56,7 @@ pub enum RenderCommand {
 		height: u32,
 	},
 	LoadScene {
-		asset: RawScene,
+		asset: Box<RawScene>,
 		scene_dir: Option<PathBuf>,
 		project_root: Option<PathBuf>,
 	},
@@ -196,7 +196,7 @@ impl ViewportController {
 
 	pub fn load_scene(&self, asset: RawScene, scene_dir: Option<PathBuf>, project_root: Option<PathBuf>) {
 		let _ = self.cmd_tx.send(RenderCommand::LoadScene {
-			asset,
+			asset: Box::new(asset),
 			scene_dir,
 			project_root,
 		});

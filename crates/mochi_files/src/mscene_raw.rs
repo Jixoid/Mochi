@@ -254,8 +254,28 @@ pub struct RawPostProcessSettings {
 	pub motion_blur_enabled: bool,
 	#[serde(default = "default_half")]
 	pub motion_blur_intensity: f32,
+	#[serde(default = "default_false")]
+	pub dof_enabled: bool,
+	#[serde(default = "default_dof_focus")]
+	pub dof_focus_distance: f32,
+	#[serde(default = "default_dof_aperture")]
+	pub dof_aperture: f32,
+	#[serde(default = "default_dof_max_blur")]
+	pub dof_max_blur: f32,
 	#[serde(default)]
 	pub custom_stages: Vec<CustomPostProcessStageDesc>,
+}
+
+fn default_dof_focus() -> f32 {
+	10.0
+}
+
+fn default_dof_aperture() -> f32 {
+	0.15
+}
+
+fn default_dof_max_blur() -> f32 {
+	8.0
 }
 
 impl Default for RawPostProcessSettings {
@@ -286,6 +306,10 @@ impl Default for RawPostProcessSettings {
 			auto_exposure_speed_down: d.auto_exposure_speed_down,
 			motion_blur_enabled: d.motion_blur_enabled,
 			motion_blur_intensity: d.motion_blur_intensity,
+			dof_enabled: d.dof_enabled,
+			dof_focus_distance: d.dof_focus_distance,
+			dof_aperture: d.dof_aperture,
+			dof_max_blur: d.dof_max_blur,
 			custom_stages: d.custom_stages,
 		}
 	}
@@ -318,6 +342,10 @@ impl From<&RawPostProcessSettings> for PostProcessSettings {
 			auto_exposure_speed_down: p.auto_exposure_speed_down,
 			motion_blur_enabled: p.motion_blur_enabled,
 			motion_blur_intensity: p.motion_blur_intensity,
+			dof_enabled: p.dof_enabled,
+			dof_focus_distance: p.dof_focus_distance,
+			dof_aperture: p.dof_aperture,
+			dof_max_blur: p.dof_max_blur,
 			custom_stages: p.custom_stages.clone(),
 		}
 	}
@@ -493,6 +521,8 @@ pub enum RawComponent {
 		is_visible: bool,
 		#[serde(default = "default_true")]
 		cast_shadows: bool,
+		#[serde(default)]
+		material_override: Option<String>,
 	},
 	Script {
 		path: String,
@@ -892,6 +922,7 @@ fn compile_raw_with_root(canon_root: &Path, canon_base: &Path, raw: &RawScene) -
 					asset,
 					is_visible,
 					cast_shadows,
+					material_override,
 				} => {
 					let normalized = normalize_project_ref(canon_root, canon_base, asset)?;
 					let cooked_path = normalized
@@ -899,10 +930,22 @@ fn compile_raw_with_root(canon_root: &Path, canon_base: &Path, raw: &RawScene) -
 						.map(|stem| format!("{stem}.masset"))
 						.unwrap_or(normalized);
 					let asset_id = writer.intern_asset(cooked_path);
+					let mat_override_id = match material_override {
+						Some(mat_ref) if !mat_ref.is_empty() => {
+							let norm_mat = normalize_project_ref(canon_root, canon_base, mat_ref)?;
+							let cooked_mat = norm_mat
+								.strip_suffix(".masset.ron")
+								.map(|stem| format!("{stem}.masset"))
+								.unwrap_or(norm_mat);
+							Some(writer.intern_asset(cooked_mat))
+						}
+						_ => None,
+					};
 					Component::MeshRenderer {
 						asset_id,
 						is_visible: *is_visible,
 						cast_shadows: *cast_shadows,
+						material_override: mat_override_id,
 					}
 				}
 				RawComponent::Script { path, is_active } => {

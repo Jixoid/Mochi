@@ -11,12 +11,14 @@
 pub mod animation;
 pub mod character;
 pub mod components;
+pub mod ik;
 pub mod mesh;
 pub mod particles;
 
 pub use animation::*;
 pub use character::*;
 pub use components::*;
+pub use ik::*;
 pub use mesh::*;
 pub use particles::*;
 pub use hecs::Entity;
@@ -109,6 +111,10 @@ pub struct PostProcessSettings {
 	pub auto_exposure_speed_down: f32,
 	pub motion_blur_enabled: bool,
 	pub motion_blur_intensity: f32,
+	pub dof_enabled: bool,
+	pub dof_focus_distance: f32,
+	pub dof_aperture: f32,
+	pub dof_max_blur: f32,
 	pub custom_stages: Vec<CustomPostProcessStage>,
 }
 
@@ -159,6 +165,10 @@ impl Default for PostProcessSettings {
 			auto_exposure_speed_down: 1.0,
 			motion_blur_enabled: false,
 			motion_blur_intensity: 0.5,
+			dof_enabled: false,
+			dof_focus_distance: 10.0,
+			dof_aperture: 0.15,
+			dof_max_blur: 8.0,
 			custom_stages: Vec::new(),
 		}
 	}
@@ -319,10 +329,13 @@ impl Scene {
 		self.fog = settings;
 	}
 
-	/// Evaluates all `AnimationPlayerComponent`s and updates their `SkeletonComponent` joint matrices.
+	/// Evaluates all `AnimationPlayerComponent`s (and optional `IkComponent`s) and updates their `SkeletonComponent` joint matrices.
 	pub fn update_animations(&mut self, dt: f32) {
-		for (_entity, (player, skeleton)) in self.world.query_mut::<(&mut AnimationPlayerComponent, &mut SkeletonComponent)>() {
-			player.evaluate(dt, skeleton);
+		for (_entity, (player, skeleton, ik)) in self
+			.world
+			.query_mut::<(&mut AnimationPlayerComponent, &mut SkeletonComponent, Option<&IkComponent>)>()
+		{
+			player.evaluate_with_ik(dt, skeleton, ik);
 		}
 	}
 

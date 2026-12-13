@@ -85,6 +85,7 @@ pub enum AssetSource {
 		entry: String,
 	},
 	ShaderGraph(String),
+	Material,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -361,9 +362,40 @@ fn compile_raw_with_root(
 			let graph_path = resolve_relative_in_project(canon_root, canon_base, rel_path)?;
 			cook_shader_graph(&graph_path, &raw.name, &mut writer)?;
 		}
+		AssetSource::Material => {
+			cook_standalone_material(canon_root, canon_base, raw, compression, &mut writer, &mut ext_tex_cache)?;
+		}
 	}
 
 	Ok(writer.save())
+}
+
+fn cook_standalone_material(
+	canon_root: &Path,
+	canon_base: &Path,
+	raw: &RawAsset,
+	compression: TextureCompression,
+	writer: &mut MAssetWriter,
+	ext_tex_cache: &mut HashMap<PathBuf, u32>,
+) -> Result<(), RawAssetError> {
+	let mut materials = vec![MaterialDesc {
+		name: raw.name.clone(),
+		..Default::default()
+	}];
+	primitive::apply_material_overrides(
+		canon_root,
+		canon_base,
+		&raw.materials,
+		&mut materials,
+		raw.options.generate_mipmaps,
+		compression,
+		writer,
+		ext_tex_cache,
+	)?;
+	for mat in materials {
+		writer.add_material(mat);
+	}
+	Ok(())
 }
 
 fn cook_shader(

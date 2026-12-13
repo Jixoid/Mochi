@@ -520,7 +520,7 @@ fn shader_asset_cooks_spv_and_scene_roundtrips_custom_post_process_stages() {
 		0x01, 0x00, 0x00, 0x00, // bound
 		0x00, 0x00, 0x00, 0x00, // schema
 	];
-	fs::write(tmp.path().join("shaders/invert.spv"), &dummy_spv).unwrap();
+	fs::write(tmp.path().join("shaders/invert.spv"), dummy_spv).unwrap();
 
 	let asset_ron = r#"RawAsset(
 		name: "InvertPost",
@@ -795,4 +795,65 @@ fn object_surface_shader_graph_generates_valid_qw_and_cooks_to_spirv() {
 	let prim_bytes = RawAsset::compile_str(tmp.path(), tmp.path(), prim_ron).unwrap();
 	let prim_reader = MAssetReader::load(&prim_bytes).unwrap();
 	assert_eq!(prim_reader.meta().materials[0].shader_asset.as_deref(), Some("shaders/rim.masset"));
+}
+
+#[test]
+fn standalone_material_and_mesh_override_roundtrip() {
+	let tmp = TempDir::new("standalone_mat_override");
+	let mat_dir = tmp.path().join("materials");
+	let scene_dir = tmp.path().join("scenes");
+	fs::create_dir_all(&mat_dir).unwrap();
+	fs::create_dir_all(&scene_dir).unwrap();
+
+	let mat_ron = r#"RawAsset(
+		name: "GoldMat",
+		source: Material,
+		materials: [
+			RawMaterial(
+				name: "Gold",
+				base_color: (1.0, 0.8, 0.2, 1.0),
+				roughness: 0.2,
+				metallic: 0.95,
+				shader: Some("shaders/custom.masset"),
+			),
+		],
+	)"#;
+	let mat_bytes = RawAsset::compile_str(tmp.path(), &mat_dir, mat_ron).unwrap();
+	let mat_reader = MAssetReader::load(&mat_bytes).unwrap();
+	assert!(mat_reader.meta().submeshes.is_empty());
+	assert_eq!(mat_reader.meta().materials.len(), 1);
+	assert_eq!(mat_reader.meta().materials[0].name, "Gold");
+	assert!((mat_reader.meta().materials[0].metallic - 0.95).abs() < 1e-6);
+	assert_eq!(mat_reader.meta().materials[0].shader_asset.as_deref(), Some("shaders/custom.masset"));
+
+	let scene_ron = r#"RawScene(
+		name: "OverrideScene",
+		entities: [
+			RawEntity(
+				name: "MeshWithOverride",
+				components: [
+					Mesh(
+						asset: "models/box.masset.ron",
+						material_override: Some("materials/gold.masset.ron"),
+					),
+				],
+			),
+		],
+	)"#;
+	let scene_bytes = RawScene::compile_str(tmp.path(), &scene_dir, scene_ron).unwrap();
+	let scene_reader = MSceneReader::load(&scene_bytes).unwrap();
+	let data = scene_reader.data();
+	assert_eq!(data.assets.len(), 2);
+	match &data.entities[0].components[0] {
+		mochi_files::mscene::Component::MeshRenderer {
+			asset_id,
+			material_override,
+			..
+		} => {
+			assert_eq!(data.assets[*asset_id as usize], "models/box.masset");
+			let ov = material_override.expect("material_override should be interned");
+			assert_eq!(data.assets[ov as usize], "materials/gold.masset");
+		}
+		other => panic!("unexpected component: {other:?}"),
+	}
 }

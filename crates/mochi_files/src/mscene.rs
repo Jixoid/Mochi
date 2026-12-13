@@ -104,7 +104,27 @@ pub struct PostProcessSettings {
 	pub motion_blur_enabled: bool,
 	pub motion_blur_intensity: f32,
 	#[serde(default)]
+	pub dof_enabled: bool,
+	#[serde(default = "default_dof_focus")]
+	pub dof_focus_distance: f32,
+	#[serde(default = "default_dof_aperture")]
+	pub dof_aperture: f32,
+	#[serde(default = "default_dof_max_blur")]
+	pub dof_max_blur: f32,
+	#[serde(default)]
 	pub custom_stages: Vec<CustomPostProcessStageDesc>,
+}
+
+fn default_dof_focus() -> f32 {
+	10.0
+}
+
+fn default_dof_aperture() -> f32 {
+	0.15
+}
+
+fn default_dof_max_blur() -> f32 {
+	8.0
 }
 
 impl Default for PostProcessSettings {
@@ -134,6 +154,10 @@ impl Default for PostProcessSettings {
 			auto_exposure_speed_down: 1.0,
 			motion_blur_enabled: false,
 			motion_blur_intensity: 0.5,
+			dof_enabled: false,
+			dof_focus_distance: 10.0,
+			dof_aperture: 0.15,
+			dof_max_blur: 8.0,
 			custom_stages: Vec::new(),
 		}
 	}
@@ -374,6 +398,8 @@ pub enum Component {
 		asset_id: u32,
 		is_visible: bool,
 		cast_shadows: bool,
+		#[serde(default)]
+		material_override: Option<u32>,
 	},
 	Script {
 		/// `MSceneData::scripts` indeksi
@@ -579,7 +605,11 @@ impl MSceneReader {
 			}
 			for comp in &entity.components {
 				match *comp {
-					Component::MeshRenderer { asset_id, .. } if asset_id >= asset_count => {
+					Component::MeshRenderer {
+						asset_id,
+						material_override,
+						..
+					} if asset_id >= asset_count || material_override.is_some_and(|m| m >= asset_count) => {
 						return Err(MSceneError::InvalidReference);
 					}
 					Component::Script { script_id, .. } if script_id >= script_count => {

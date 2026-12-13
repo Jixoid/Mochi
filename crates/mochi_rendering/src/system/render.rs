@@ -582,6 +582,18 @@ impl RenderingSystem {
 					hdr_h,
 					&pp_settings,
 				);
+				let hdr_tex_id = pp.record_dof(
+					cmd.as_mut(),
+					device,
+					alloc,
+					frame,
+					hdr_tex_id,
+					offscreen.depth_descriptor_id,
+					hdr_w,
+					hdr_h,
+					scene_addr,
+					&pp_settings,
+				);
 				let hdr_tex_id = pp.record_custom_stages_hdr(
 					pipemng,
 					cmd.as_mut(),

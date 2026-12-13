@@ -325,13 +325,12 @@ fn collect_sources(project_dir: &Path, dir: &Path, out: &mut Sources) {
 			out.mscenes.push(path);
 		} else if name.ends_with(".mprefab.ron") {
 			out.mprefabs.push(path);
-		} else if name.ends_with(".qw") {
-			if !path
+		} else if name.ends_with(".qw")
+			&& !path
 				.strip_prefix(project_dir)
 				.is_ok_and(|rel| rel.starts_with("shaders"))
-			{
-				out.scripts.push(path);
-			}
+		{
+			out.scripts.push(path);
 		}
 	}
 }

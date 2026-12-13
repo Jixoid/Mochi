@@ -17,7 +17,8 @@ use std::sync::Mutex;
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
 use mochi_scene::{
-	AnimationPlayerComponent, CameraComponent, CharacterControllerComponent, Children, ColliderComponent, MeshRendererComponent,
+	AnimationPlayerComponent, CameraComponent, CharacterControllerComponent, Children, ColliderComponent, IkComponent,
+	LookAtIkConstraint, MeshRendererComponent, TwoBoneIkConstraint,
 	NameComponent, Parent, ParticleEmitterComponent, PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent,
 	SpotLightComponent, TagComponent, TransformComponent,
 };
@@ -1767,6 +1768,91 @@ pub extern "C" fn mochi_anim_clear_events(entity_id: u64) {
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_is_blending(entity_id: u64) -> bool {
 	with_anim_players(entity_id, |anim| anim.is_blending())
+}
+
+fn with_ik_target_entities(entity_id: u64, mut f: impl FnMut(&mut IkComponent)) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return false;
+		};
+		let world = unsafe { &mut *ctx.world.as_ptr() };
+		let mut targets = Vec::new();
+		if world.get::<&AnimationPlayerComponent>(entity).is_ok() {
+			targets.push(entity);
+		}
+		for (child, parent) in world.query::<&Parent>().iter() {
+			if parent.0 == entity && world.get::<&AnimationPlayerComponent>(child).is_ok() {
+				targets.push(child);
+			}
+		}
+		if targets.is_empty() {
+			return false;
+		}
+		for target in targets {
+			if let Ok(mut ik) = world.get::<&mut IkComponent>(target) {
+				f(&mut ik);
+			} else {
+				let mut ik = IkComponent::default();
+				f(&mut ik);
+				let _ = world.insert_one(target, ik);
+			}
+		}
+		true
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_ik_set_look_at(
+	entity_id: u64,
+	bone_idx: u32,
+	tx: f32,
+	ty: f32,
+	tz: f32,
+	max_angle_deg: f32,
+	weight: f32,
+) -> bool {
+	let constraint = LookAtIkConstraint {
+		bone_index: bone_idx as usize,
+		target_model_pos: mochi_math::Vec3::new(tx, ty, tz),
+		forward_axis: mochi_math::Vec3::new(0.0, 0.0, 1.0),
+		max_angle_rad: max_angle_deg.max(0.0).to_radians(),
+		weight,
+	};
+	with_ik_target_entities(entity_id, |ik| ik.set_look_at(constraint.clone()))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_ik_set_two_bone(
+	entity_id: u64,
+	root: u32,
+	mid: u32,
+	end: u32,
+	tx: f32,
+	ty: f32,
+	tz: f32,
+	px: f32,
+	py: f32,
+	pz: f32,
+	weight: f32,
+) -> bool {
+	let constraint = TwoBoneIkConstraint {
+		root_bone: root as usize,
+		mid_bone: mid as usize,
+		end_bone: end as usize,
+		target_model_pos: mochi_math::Vec3::new(tx, ty, tz),
+		pole_model_pos: mochi_math::Vec3::new(px, py, pz),
+		weight,
+	};
+	with_ik_target_entities(entity_id, |ik| ik.set_two_bone(constraint.clone()))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_ik_clear(entity_id: u64) -> bool {
+	with_ik_target_entities(entity_id, IkComponent::clear)
 }
 
 #[unsafe(no_mangle)]

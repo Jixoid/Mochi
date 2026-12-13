@@ -513,6 +513,7 @@ impl EntityPreset {
 						asset: "models/cube.masset.ron".to_string(),
 						is_visible: true,
 						cast_shadows: true,
+						material_override: None,
 					},
 					RawComponent::RigidBody {
 						body_type: BodyType::Dynamic,

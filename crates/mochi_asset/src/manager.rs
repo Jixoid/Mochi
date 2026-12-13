@@ -41,6 +41,7 @@ use crate::source::{AssetError, AssetSource, DirSource, PakSource};
 #[derive(Clone)]
 pub struct LoadedModel {
 	pub submeshes: Vec<(Arc<Mesh>, Arc<MaterialInstance>)>,
+	pub materials: Vec<Arc<MaterialInstance>>,
 	pub submesh_skins: Vec<Option<usize>>,
 	pub rig: Option<Arc<SkeletonRig>>,
 	pub joint_count: Option<usize>,
@@ -400,6 +401,7 @@ impl AssetManager {
 
 		let loaded = Arc::new(LoadedModel {
 			submeshes,
+			materials: mat_instances,
 			submesh_skins,
 			rig,
 			joint_count,
@@ -407,6 +409,23 @@ impl AssetManager {
 		self.models.insert(path.to_string(), Arc::clone(&loaded));
 		self.owned_textures.insert(path.to_string(), tex_ids);
 		Ok(loaded)
+	}
+
+	/// Standalone material `.masset` loader (returns the first `MaterialInstance`).
+	pub fn load_material(
+		&mut self,
+		path: &str,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+	) -> Result<Arc<MaterialInstance>, AssetError> {
+		let model = self.load_model(path, device, alloc, uploader, rendering)?;
+		model
+			.materials
+			.first()
+			.cloned()
+			.ok_or_else(|| AssetError::Runtime(format!("Asset '{path}' contains no materials")))
 	}
 
 	/// .mscene
@@ -608,15 +627,20 @@ impl AssetManager {
 					asset_id,
 					is_visible,
 					cast_shadows,
-				} => Some((asset_id, is_visible, cast_shadows)),
+					material_override,
+				} => Some((asset_id, is_visible, cast_shadows, material_override)),
 				_ => None,
 			});
 
-			let spawned_entities: Vec<mochi_scene::Entity> = if let Some((asset_id, is_visible, cast_shadows)) = mesh_comp {
+			let spawned_entities: Vec<mochi_scene::Entity> = if let Some((asset_id, is_visible, cast_shadows, material_override)) = mesh_comp {
 				let mut spawned = Vec::new();
+				let override_mat = material_override
+					.and_then(|mat_id| loaded_assets.get(mat_id as usize)?.as_ref())
+					.and_then(|m| m.materials.first().cloned());
 				if let Some(Some(model)) = loaded_assets.get(asset_id as usize) {
 					for (sub_idx, (mesh, mat)) in model.submeshes.iter().enumerate() {
-						let mut renderer = MeshRendererComponent::new(Arc::clone(mesh), Arc::clone(mat));
+						let chosen_mat = override_mat.as_ref().unwrap_or(mat);
+						let mut renderer = MeshRendererComponent::new(Arc::clone(mesh), Arc::clone(chosen_mat));
 						renderer.is_visible = is_visible;
 						renderer.cast_shadows = cast_shadows;
 
@@ -1132,6 +1156,10 @@ pub fn post_process_from_desc(pp: &mochi_files::mscene::PostProcessSettings) -> 
 		auto_exposure_speed_down: pp.auto_exposure_speed_down,
 		motion_blur_enabled: pp.motion_blur_enabled,
 		motion_blur_intensity: pp.motion_blur_intensity,
+		dof_enabled: pp.dof_enabled,
+		dof_focus_distance: pp.dof_focus_distance,
+		dof_aperture: pp.dof_aperture,
+		dof_max_blur: pp.dof_max_blur,
 		custom_stages: pp
 			.custom_stages
 			.iter()

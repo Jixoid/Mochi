@@ -128,7 +128,11 @@ impl MPrefabReader {
 			}
 			for comp in &entity.components {
 				match *comp {
-					Component::MeshRenderer { asset_id, .. } if asset_id >= asset_count => {
+					Component::MeshRenderer {
+						asset_id,
+						material_override,
+						..
+					} if asset_id >= asset_count || material_override.is_some_and(|m| m >= asset_count) => {
 						return Err(MPrefabError::InvalidReference);
 					}
 					Component::Script { script_id, .. } if script_id >= script_count => {

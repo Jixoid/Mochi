@@ -480,6 +480,70 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 		|p, v| p.motion_blur_intensity = v.max(0.0),
 	);
 
+	// Depth of Field section (root)
+	let dof_sec = insert_section(tree, parent, "Depth of Field", false);
+	{
+		let state_dof = Arc::clone(state);
+		let tasks_dof = tasks.clone();
+		let sw = tree.insert_child(
+			dof_sec,
+			Switch::builder()
+				.text("DOF Enabled")
+				.checked(pp.dof_enabled)
+				.on_changed(move |checked: bool| {
+					{
+						let mut guard = state_dof.lock().unwrap();
+						guard.scene.settings.post_process.dof_enabled = checked;
+						guard.dirty = true;
+						let pp = PostProcessSettings::from(&guard.scene.settings.post_process);
+						guard.vp_ctrl.update_post_process(pp);
+					}
+					let state_inner = Arc::clone(&state_dof);
+					tasks_dof.push_tree(move |tree| {
+						update_header_and_status(tree, &state_inner, None);
+					});
+				})
+				.build(),
+		);
+		tree.set_anchor(sw, Some(Anchor::TopFill));
+	}
+	insert_pp_float(
+		tree,
+		dof_sec,
+		"Focus Distance",
+		pp.dof_focus_distance,
+		0.2,
+		200.0,
+		0.5,
+		Arc::clone(state),
+		tasks.clone(),
+		|p, v| p.dof_focus_distance = v.max(0.1),
+	);
+	insert_pp_float(
+		tree,
+		dof_sec,
+		"Aperture",
+		pp.dof_aperture,
+		0.0,
+		2.0,
+		0.02,
+		Arc::clone(state),
+		tasks.clone(),
+		|p, v| p.dof_aperture = v.max(0.0),
+	);
+	insert_pp_float(
+		tree,
+		dof_sec,
+		"Max Blur (px)",
+		pp.dof_max_blur,
+		0.0,
+		32.0,
+		0.5,
+		Arc::clone(state),
+		tasks.clone(),
+		|p, v| p.dof_max_blur = v.max(0.0),
+	);
+
 	// Custom Post-Process Stages section (root)
 	build_custom_post_process_stages_section(tree, parent, &pp, state, tasks);
 }

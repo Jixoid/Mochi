@@ -570,7 +570,8 @@ pub(super) fn build_editor_methods(
 								});
 							}
 							mochi_files::masset_raw::AssetSource::File(_)
-							| mochi_files::masset_raw::AssetSource::Primitive(_) => {
+							| mochi_files::masset_raw::AssetSource::Primitive(_)
+							| mochi_files::masset_raw::AssetSource::Material => {
 								let st = Arc::clone(&state);
 								let tk = tasks.clone();
 								tasks.push_tree(move |tree| {

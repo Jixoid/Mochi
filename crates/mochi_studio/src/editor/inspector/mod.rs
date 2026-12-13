@@ -154,6 +154,7 @@ impl AddableComponent {
 				asset: "models/cube.masset.ron".to_string(),
 				is_visible: true,
 				cast_shadows: true,
+				material_override: None,
 			},
 			Self::Script => RawComponent::Script {
 				path: "scripts/main.qw".to_string(),

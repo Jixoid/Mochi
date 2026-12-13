@@ -174,7 +174,7 @@ pub(super) fn mochi_render_thread_main(
 					project_root,
 				} => {
 					active = true;
-					pending_scene = Some((asset, scene_dir, project_root));
+					pending_scene = Some((*asset, scene_dir, project_root));
 					if is_playing {
 						is_playing = false;
 						pie_physics = None;
