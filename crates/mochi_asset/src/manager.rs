@@ -107,6 +107,7 @@ pub struct AssetManager {
 	shared_textures: SharedTextures,
 	models: HashMap<String, Arc<LoadedModel>>,
 	textures: HashMap<String, u32>,
+	shaders: std::sync::RwLock<HashMap<String, Arc<Vec<u8>>>>,
 	/// GPU textures uploaded per asset path, so they can be released when the asset is dropped or re-cooked
 	owned_textures: HashMap<String, Vec<u32>>,
 }
@@ -134,6 +135,7 @@ impl AssetManager {
 			shared_textures: SharedTextures::default(),
 			models: HashMap::new(),
 			textures: HashMap::new(),
+			shaders: std::sync::RwLock::new(HashMap::new()),
 			owned_textures: HashMap::new(),
 		}
 	}
@@ -149,6 +151,53 @@ impl AssetManager {
 	pub fn clear_cache(&mut self) {
 		self.models.clear();
 		self.textures.clear();
+		if let Ok(mut s) = self.shaders.write() {
+			s.clear();
+		}
+	}
+
+	pub fn load_shader_spirv(&self, path: &str) -> Result<Arc<Vec<u8>>, AssetError> {
+		let norm_path = if let Some(stem) = path.strip_suffix(".masset.ron") {
+			format!("{stem}.masset")
+		} else {
+			path.to_string()
+		};
+
+		if let Ok(cache) = self.shaders.read()
+			&& let Some(spv) = cache.get(&norm_path)
+		{
+			return Ok(Arc::clone(spv));
+		}
+
+		let bytes = self.source.read(&norm_path)?;
+		let reader = MAssetReader::load(&bytes)?;
+		let shader_desc = reader
+			.meta()
+			.shaders
+			.first()
+			.ok_or_else(|| AssetError::Runtime(format!("Asset '{norm_path}' contains no shaders")))?;
+		let spv = Arc::new(reader.blob(shader_desc.spirv).to_vec());
+
+		if let Ok(mut cache) = self.shaders.write() {
+			cache.insert(norm_path, Arc::clone(&spv));
+		}
+		Ok(spv)
+	}
+
+	pub fn resolve_post_process_shaders(&self, pp: &mut mochi_scene::PostProcessSettings) {
+		for stage in &mut pp.custom_stages {
+			if stage.shader_asset.is_empty() {
+				stage.spirv = None;
+				continue;
+			}
+			match self.load_shader_spirv(&stage.shader_asset) {
+				Ok(spv) => stage.spirv = Some(spv),
+				Err(err) => {
+					mochi_except::mochi_warn!("Failed to load custom post-process shader '{}': {err}", stage.shader_asset);
+					stage.spirv = None;
+				}
+			}
+		}
 	}
 
 	/// Drops the cached asset at `path` and frees its GPU textures. The GPU must be idle and no scene may still use it
@@ -293,11 +342,25 @@ impl AssetManager {
 			}
 
 			let is_transparent = mat.alpha_mode == AlphaMode::Blend || mat.base_color[3] < 0.999;
-			let chosen_template = if is_transparent {
+			let mut chosen_template = if is_transparent {
 				Arc::clone(&transparent_template)
 			} else {
 				Arc::clone(&template)
 			};
+
+			if let Some(shader_path) = mat.shader_asset.as_deref().filter(|s| !s.is_empty()) {
+				match self.load_shader_spirv(shader_path) {
+					Ok(spv) => match rendering.get_or_create_custom_material_template(&spv, is_transparent) {
+						Ok(custom_tpl) => chosen_template = custom_tpl,
+						Err(err) => {
+							mochi_except::mochi_warn!("Failed to build custom object shader '{shader_path}': {err}");
+						}
+					},
+					Err(err) => {
+						mochi_except::mochi_warn!("Failed to load custom object shader '{shader_path}': {err}");
+					}
+				}
+			}
 
 			mat_instances.push(MaterialInstance::new(chosen_template, props));
 		}
@@ -375,8 +438,9 @@ impl AssetManager {
 		let reader = MSceneReader::load(bytes)?;
 		let data = reader.data().clone();
 		scene.set_ambient_color(data.settings.ambient_color);
-		let pp = data.settings.post_process;
-		scene.set_post_process(post_process_from_desc(&pp));
+		let mut pp = post_process_from_desc(&data.settings.post_process);
+		self.resolve_post_process_shaders(&mut pp);
+		scene.set_post_process(pp);
 		scene.set_fog(fog_from_desc(&data.settings.fog));
 
 		let sky = &data.settings.sky;
@@ -1066,6 +1130,23 @@ pub fn post_process_from_desc(pp: &mochi_files::mscene::PostProcessSettings) -> 
 		auto_exposure_max_ev: pp.auto_exposure_max_ev,
 		auto_exposure_speed_up: pp.auto_exposure_speed_up,
 		auto_exposure_speed_down: pp.auto_exposure_speed_down,
+		motion_blur_enabled: pp.motion_blur_enabled,
+		motion_blur_intensity: pp.motion_blur_intensity,
+		custom_stages: pp
+			.custom_stages
+			.iter()
+			.map(|s| mochi_scene::CustomPostProcessStage {
+				name: s.name.clone(),
+				shader_asset: s.shader_asset.clone(),
+				injection: match s.injection {
+					mochi_files::mscene::PostProcessInjection::BeforeTonemap => mochi_scene::PostProcessInjection::BeforeTonemap,
+					mochi_files::mscene::PostProcessInjection::AfterTonemap => mochi_scene::PostProcessInjection::AfterTonemap,
+				},
+				enabled: s.enabled,
+				params: s.params,
+				spirv: None,
+			})
+			.collect(),
 	}
 }
 

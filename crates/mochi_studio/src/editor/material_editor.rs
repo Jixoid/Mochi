@@ -16,7 +16,7 @@ use mochi_files::masset::AlphaMode;
 use mochi_files::masset_raw::{RawAsset, RawMaterial};
 use mochi_nimbus::{AssetKind, ColorValue, FileDropFieldConfig, insert_color_picker, insert_file_drop_field};
 use nimbus::core::{Anchor, ObjectID, UiTree};
-use nimbus::ui::{Button, ButtonVariant, ComboBox, FloatSpinBox, HBox, Switch, Text, VBox};
+use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, FloatSpinBox, HBox, Switch, Text, VBox};
 
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -49,6 +49,7 @@ fn default_raw_material() -> RawMaterial {
 		metallic_roughness_texture: None,
 		occlusion_texture: None,
 		emissive_texture: None,
+		shader: None,
 	}
 }
 
@@ -235,6 +236,20 @@ where
 			.build(),
 	);
 	tree.set_anchor(cut_id, Some(Anchor::TopFill));
+
+	let st_sh = Arc::clone(&state);
+	let sh_id = tree.insert_child(
+		root,
+		Edit::builder()
+			.text(mat.shader.as_deref().unwrap_or(""))
+			.on_changed(move |val: String| {
+				let mut g = st_sh.lock().unwrap();
+				g.material_mut().shader = (!val.trim().is_empty()).then_some(val);
+				g.dirty = true;
+			})
+			.build(),
+	);
+	tree.set_anchor(sh_id, Some(Anchor::TopFill));
 
 	let ds_row = tree.insert_child(root, HBox::builder().spacing(8.0).build());
 	tree.set_anchor(ds_row, Some(Anchor::TopFill));

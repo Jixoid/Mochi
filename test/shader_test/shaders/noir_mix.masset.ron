@@ -1,0 +1,4 @@
+(
+	name: "noir_mix",
+	source: ShaderGraph("shaders/noir_mix.mshader.ron"),
+)

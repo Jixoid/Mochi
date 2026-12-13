@@ -10,10 +10,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use mochi_files::mscene::{PostProcessSettings, SkyMode, SkySettings, Tonemapper};
+use mochi_files::mscene::{CustomPostProcessStageDesc, PostProcessInjection, PostProcessSettings, SkyMode, SkySettings, Tonemapper};
 use mochi_files::mscene_raw::{RawPostProcessSettings, RawSkySettings};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
-use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, FloatSpinBox, Switch};
+use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, FloatSpinBox, HBox, Switch};
 
 use super::super::state::EditorState;
 use super::super::viewport::update_header_and_status;
@@ -72,7 +72,7 @@ fn insert_pp_float<F>(
 }
 
 pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let pp = state.lock().unwrap().scene.settings.post_process;
+	let pp = state.lock().unwrap().scene.settings.post_process.clone();
 	let sec = insert_section(tree, parent, "HDR & Post-Processing", true);
 
 	// Tonemapper selector
@@ -411,6 +411,49 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 		|p, v| p.vignette_smoothness = v.clamp(0.01, 1.0),
 	);
 
+	// Motion Blur subsection
+	let mb_sec = insert_section(tree, sec, "Motion Blur", false);
+	{
+		let state_mb = Arc::clone(state);
+		let tasks_mb = tasks.clone();
+		let sw = tree.insert_child(
+			mb_sec,
+			Switch::builder()
+				.text("Motion Blur Enabled")
+				.checked(pp.motion_blur_enabled)
+				.on_changed(move |checked: bool| {
+					{
+						let mut guard = state_mb.lock().unwrap();
+						guard.scene.settings.post_process.motion_blur_enabled = checked;
+						guard.dirty = true;
+						let pp = PostProcessSettings::from(&guard.scene.settings.post_process);
+						guard.vp_ctrl.update_post_process(pp);
+					}
+					let state_inner = Arc::clone(&state_mb);
+					tasks_mb.push_tree(move |tree| {
+						update_header_and_status(tree, &state_inner, None);
+					});
+				})
+				.build(),
+		);
+		tree.set_anchor(sw, Some(Anchor::TopFill));
+	}
+	insert_pp_float(
+		tree,
+		mb_sec,
+		"Motion Blur Intensity",
+		pp.motion_blur_intensity,
+		0.0,
+		2.0,
+		0.05,
+		Arc::clone(state),
+		tasks.clone(),
+		|p, v| p.motion_blur_intensity = v.max(0.0),
+	);
+
+	// Custom Post-Process Stages subsection
+	build_custom_post_process_stages_section(tree, sec, &pp, state, tasks);
+
 	{
 		let state_rst = Arc::clone(state);
 		let tasks_rst = tasks.clone();
@@ -704,5 +747,234 @@ fn build_scene_sky_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mute
 				.build(),
 		);
 		tree.set_anchor(btn, Some(Anchor::TopFill));
+	}
+}
+
+const INJECTION_POINTS: [(PostProcessInjection, &str); 2] = [
+	(PostProcessInjection::BeforeTonemap, "BeforeTonemap (HDR)"),
+	(PostProcessInjection::AfterTonemap, "AfterTonemap (LDR)"),
+];
+
+fn apply_pp_edit<F>(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, rebuild: bool, edit: F)
+where
+	F: FnOnce(&mut RawPostProcessSettings),
+{
+	{
+		let mut guard = state.lock().unwrap();
+		edit(&mut guard.scene.settings.post_process);
+		guard.dirty = true;
+		let pp = PostProcessSettings::from(&guard.scene.settings.post_process);
+		guard.vp_ctrl.update_post_process(pp);
+	}
+	let state_inner = Arc::clone(state);
+	let tasks_inner = tasks.clone();
+	tasks.push_tree(move |tree| {
+		update_header_and_status(tree, &state_inner, None);
+		if rebuild {
+			rebuild_inspector(tree, &state_inner, &tasks_inner);
+		}
+	});
+}
+
+fn build_custom_post_process_stages_section(
+	tree: &mut UiTree,
+	parent: ObjectID,
+	pp: &RawPostProcessSettings,
+	state: &Arc<Mutex<EditorState>>,
+	tasks: &TaskQueue,
+) {
+	let sec = insert_section(tree, parent, &format!("Custom Stages ({})", pp.custom_stages.len()), false);
+
+	{
+		let state_add = Arc::clone(state);
+		let tasks_add = tasks.clone();
+		let btn = tree.insert_child(
+			sec,
+			Button::builder()
+				.text("+ Add Custom Stage")
+				.font_size(12.0)
+				.variant(ButtonVariant::Outlined)
+				.on_click(move || {
+					apply_pp_edit(&state_add, &tasks_add, true, |p| {
+						let idx = p.custom_stages.len() + 1;
+						p.custom_stages.push(CustomPostProcessStageDesc {
+							name: format!("Custom Stage {idx}"),
+							..Default::default()
+						});
+					});
+				})
+				.build(),
+		);
+		tree.set_anchor(btn, Some(Anchor::TopFill));
+	}
+
+	let stage_count = pp.custom_stages.len();
+	for (idx, stage) in pp.custom_stages.iter().enumerate() {
+		let item_sec = insert_section(tree, sec, &format!("#{idx}: {}", stage.name), false);
+
+		{
+			let state_sw = Arc::clone(state);
+			let tasks_sw = tasks.clone();
+			let sw = tree.insert_child(
+				item_sec,
+				Switch::builder()
+					.text("Enabled")
+					.checked(stage.enabled)
+					.on_changed(move |checked: bool| {
+						apply_pp_edit(&state_sw, &tasks_sw, false, |p| {
+							if let Some(s) = p.custom_stages.get_mut(idx) {
+								s.enabled = checked;
+							}
+						});
+					})
+					.build(),
+			);
+			tree.set_anchor(sw, Some(Anchor::TopFill));
+		}
+
+		insert_label(tree, item_sec, "Stage Name");
+		{
+			let state_n = Arc::clone(state);
+			let tasks_n = tasks.clone();
+			let ed = tree.insert_child(
+				item_sec,
+				Edit::builder()
+					.text(&stage.name)
+					.on_changed(move |val: String| {
+						apply_pp_edit(&state_n, &tasks_n, false, |p| {
+							if let Some(s) = p.custom_stages.get_mut(idx) {
+								s.name = val;
+							}
+						});
+					})
+					.build(),
+			);
+			tree.set_anchor(ed, Some(Anchor::TopFill));
+		}
+
+		let sel_inj = INJECTION_POINTS.iter().position(|(i, _)| *i == stage.injection).unwrap_or(0);
+		let inj_labels: Vec<&str> = INJECTION_POINTS.iter().map(|(_, lbl)| *lbl).collect();
+		{
+			let state_inj = Arc::clone(state);
+			let tasks_inj = tasks.clone();
+			let cb = tree.insert_child(
+				item_sec,
+				ComboBox::builder()
+					.title("Injection")
+					.items(inj_labels)
+					.selected(sel_inj)
+					.on_changed(move |sel: usize, _: String| {
+						if let Some((inj, _)) = INJECTION_POINTS.get(sel) {
+							apply_pp_edit(&state_inj, &tasks_inj, false, |p| {
+								if let Some(s) = p.custom_stages.get_mut(idx) {
+									s.injection = *inj;
+								}
+							});
+						}
+					})
+					.build(),
+			);
+			tree.set_anchor(cb, Some(Anchor::TopFill));
+		}
+
+		insert_label(tree, item_sec, "Shader Asset (.masset / .masset.ron)");
+		{
+			let state_sh = Arc::clone(state);
+			let tasks_sh = tasks.clone();
+			let ed = tree.insert_child(
+				item_sec,
+				Edit::builder()
+					.text(&stage.shader_asset)
+					.on_changed(move |val: String| {
+						apply_pp_edit(&state_sh, &tasks_sh, false, |p| {
+							if let Some(s) = p.custom_stages.get_mut(idx) {
+								s.shader_asset = val;
+							}
+						});
+					})
+					.build(),
+			);
+			tree.set_anchor(ed, Some(Anchor::TopFill));
+		}
+
+		for param_idx in 0..4 {
+			insert_pp_float(
+				tree,
+				item_sec,
+				&format!("Param {param_idx}"),
+				stage.params[param_idx],
+				-100.0,
+				100.0,
+				0.05,
+				Arc::clone(state),
+				tasks.clone(),
+				move |p, v| {
+					if let Some(s) = p.custom_stages.get_mut(idx) {
+						s.params[param_idx] = v;
+					}
+				},
+			);
+		}
+
+		let row = tree.insert_child(item_sec, HBox::builder().spacing(4.0).build());
+		tree.set_anchor(row, Some(Anchor::TopFill));
+
+		if idx > 0 {
+			let state_up = Arc::clone(state);
+			let tasks_up = tasks.clone();
+			tree.insert_child(
+				row,
+				Button::builder()
+					.text("Up")
+					.font_size(11.0)
+					.variant(ButtonVariant::Outlined)
+					.on_click(move || {
+						apply_pp_edit(&state_up, &tasks_up, true, |p| {
+							if idx > 0 && idx < p.custom_stages.len() {
+								p.custom_stages.swap(idx - 1, idx);
+							}
+						});
+					})
+					.build(),
+			);
+		}
+
+		if idx + 1 < stage_count {
+			let state_dn = Arc::clone(state);
+			let tasks_dn = tasks.clone();
+			tree.insert_child(
+				row,
+				Button::builder()
+					.text("Down")
+					.font_size(11.0)
+					.variant(ButtonVariant::Outlined)
+					.on_click(move || {
+						apply_pp_edit(&state_dn, &tasks_dn, true, |p| {
+							if idx + 1 < p.custom_stages.len() {
+								p.custom_stages.swap(idx, idx + 1);
+							}
+						});
+					})
+					.build(),
+			);
+		}
+
+		let state_rm = Arc::clone(state);
+		let tasks_rm = tasks.clone();
+		tree.insert_child(
+			row,
+			Button::builder()
+				.text("Remove")
+				.font_size(11.0)
+				.variant(ButtonVariant::Outlined)
+				.on_click(move || {
+					apply_pp_edit(&state_rm, &tasks_rm, true, |p| {
+						if idx < p.custom_stages.len() {
+							p.custom_stages.remove(idx);
+						}
+					});
+				})
+				.build(),
+		);
 	}
 }

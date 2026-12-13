@@ -289,6 +289,13 @@ pub(super) fn build_editor_methods(
 					push_console_log(tree, &state_log, "UI", msg);
 				});
 			}
+			"OpenShaderBuilder" => {
+				let st = Arc::clone(&state);
+				let tk = tasks.clone();
+				tasks.push_tree(move |tree| {
+					super::shader_builder::open_shader_builder(tree, &st, &tk);
+				});
+			}
 			"ScenePlayPie" => do_toggle_pie(),
 			"ScenePlayExternal" | "ScenePlay" => do_play(),
 			"ProjectSettings" => {
@@ -407,7 +414,9 @@ pub(super) fn build_editor_methods(
 			let st = Arc::clone(&state);
 			let tk = tasks.clone();
 			tasks.push_tree(move |tree| {
-				if !super::commands::close_scene_pane_by_title(tree, &st, &tk, &title) {
+				if !super::shader_builder::handle_pane_closed(&st, &title)
+					&& !super::commands::close_scene_pane_by_title(tree, &st, &tk, &title)
+				{
 					Toast::builder()
 						.title("Panel Kapatıldı")
 						.message(format!("'{title}' paneli kapatıldı."))

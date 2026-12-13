@@ -158,7 +158,7 @@ impl RenderingSystem {
 			0.0
 		};
 
-		let pp_settings = *scene.post_process();
+		let pp_settings = scene.post_process().clone();
 		let sky_settings = scene.sky().clone();
 		let (ibl_ids, ibl_params) = self
 			.environment
@@ -407,8 +407,12 @@ impl RenderingSystem {
 			}
 			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Particles);
 
-			// On-demand Velocity Buffer generation (only if active mode or Frame Gen requires it)
-			if self.aa_mode.needs_velocity() || self.frame_gen_enabled {
+			// On-demand Velocity Buffer generation (only if active mode, Frame Gen, Motion Blur, or custom post-process requires it)
+			if self.aa_mode.needs_velocity()
+				|| self.frame_gen_enabled
+				|| pp_settings.motion_blur_enabled
+				|| !pp_settings.custom_stages.is_empty()
+			{
 				if let Some(vm) = &mut self.velocity_manager {
 					vm.ensure_target(device, alloc, target_w, target_h, frame);
 					if let Some(vt) = vm.target(frame) {
@@ -564,15 +568,43 @@ impl RenderingSystem {
 			};
 			let final_output_target = owned_fg_target.as_deref().or_else(|| display.render_target(img_idx));
 
-			// HDR Bloom + Tonemap / Color Grading + Post-LDR AA & Debug Overlay
+			// HDR Motion Blur + Bloom + Tonemap / Color Grading + Post-LDR AA & Debug Overlay
 			if let Some(pp) = &mut self.post_process {
+				let hdr_tex_id = pp.record_motion_blur(
+					cmd.as_mut(),
+					device,
+					alloc,
+					frame,
+					hdr_tex_id,
+					velocity_tex_id,
+					offscreen.depth_descriptor_id,
+					hdr_w,
+					hdr_h,
+					&pp_settings,
+				);
+				let hdr_tex_id = pp.record_custom_stages_hdr(
+					pipemng,
+					cmd.as_mut(),
+					device,
+					alloc,
+					frame,
+					hdr_tex_id,
+					offscreen.depth_descriptor_id,
+					velocity_tex_id,
+					hdr_w,
+					hdr_h,
+					scene_addr,
+					time,
+					&pp_settings,
+				);
 				pp.record_auto_exposure(cmd.as_mut(), hdr_tex_id, hdr_w, hdr_h, delta_time, &pp_settings);
 				let bloom_tex_id = pp.record_bloom(cmd.as_mut(), device, alloc, hdr_tex_id, hdr_w, hdr_h, &pp_settings);
 				self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Bloom);
 
 				let needs_ldr_post = self.aa_mode.is_fxaa() || self.aa_mode.is_smaa() || self.aa_mode.is_taa() || self.aa_mode.is_fsr();
+				let has_ldr_custom = pp_settings.has_active_custom_stages(mochi_scene::PostProcessInjection::AfterTonemap);
 
-				if needs_ldr_post || has_debug {
+				if needs_ldr_post || has_debug || has_ldr_custom {
 					pp.ensure_ldr_target(device, alloc, width, height);
 					if let Some(ldr) = &pp.ldr_target {
 						// Tonemap into LDR intermediate target
@@ -583,36 +615,65 @@ impl RenderingSystem {
 								.build()])
 							.build(device);
 						pp.record_tonemap(cmd.as_mut(), ldr_rt.as_ref(), width, height, hdr_tex_id, bloom_tex_id, &pp_settings);
+					}
+					if let Some(base_ldr_tex_id) = pp.ldr_target.as_ref().map(|l| l.descriptor_id) {
+						let custom_ldr_tex_id = pp.record_custom_stages_ldr(
+							pipemng,
+							cmd.as_mut(),
+							device,
+							alloc,
+							base_ldr_tex_id,
+							offscreen.depth_descriptor_id,
+							velocity_tex_id,
+							width,
+							height,
+							scene_addr,
+							time,
+							&pp_settings,
+						);
 
 						// Draw Debug Overlay (grid, gizmos, billboards) onto LDR target so it is not bloomed or tonemapped
 						if has_debug && let Some(dr) = &self.debug_renderer {
-							let mut debug_rt_builder = RenderTargetBuilder::new(width, height).colors(&[ColorAttachmentBuilder::new(
-								ldr.image.as_ref(),
-								ldr.view.as_ref(),
-								ldr.format,
-							)
-							.load_op(LoadOp::Load)
-							.store_op(StoreOp::Store)
-							.build()]);
-							if target_w == width && target_h == height {
-								debug_rt_builder = debug_rt_builder.depth(
-									DepthAttachmentBuilder::new(
-										offscreen.depth_image.as_ref(),
-										offscreen.depth_view.as_ref(),
-										offscreen.depth_format,
-									)
-									.load_op(LoadOp::Load)
-									.store_op(StoreOp::Store)
-									.build(),
-								);
+							if custom_ldr_tex_id != base_ldr_tex_id
+								&& let Some(ldr) = &pp.ldr_target
+							{
+								let blit_rt = RenderTargetBuilder::new(width, height)
+									.colors(&[ColorAttachmentBuilder::new(ldr.image.as_ref(), ldr.view.as_ref(), ldr.format)
+										.load_op(LoadOp::Clear)
+										.store_op(StoreOp::Store)
+										.build()])
+									.build(device);
+								pp.record_blit(cmd.as_mut(), blit_rt.as_ref(), width, height, custom_ldr_tex_id);
 							}
-							let debug_rt = debug_rt_builder.build(device);
-							cmd.record_graphics(debug_rt.as_ref(), |pass| {
-								dr.record(pass, width, height, scene_addr, frame, self.debug_draw.draw_grid);
-							});
+							if let Some(ldr) = &pp.ldr_target {
+								let mut debug_rt_builder = RenderTargetBuilder::new(width, height).colors(&[ColorAttachmentBuilder::new(
+									ldr.image.as_ref(),
+									ldr.view.as_ref(),
+									ldr.format,
+								)
+								.load_op(LoadOp::Load)
+								.store_op(StoreOp::Store)
+								.build()]);
+								if target_w == width && target_h == height {
+									debug_rt_builder = debug_rt_builder.depth(
+										DepthAttachmentBuilder::new(
+											offscreen.depth_image.as_ref(),
+											offscreen.depth_view.as_ref(),
+											offscreen.depth_format,
+										)
+										.load_op(LoadOp::Load)
+										.store_op(StoreOp::Store)
+										.build(),
+									);
+								}
+								let debug_rt = debug_rt_builder.build(device);
+								cmd.record_graphics(debug_rt.as_ref(), |pass| {
+									dr.record(pass, width, height, scene_addr, frame, self.debug_draw.draw_grid);
+								});
+							}
 						}
 
-						let ldr_tex_id = ldr.descriptor_id;
+						let ldr_tex_id = if has_debug { base_ldr_tex_id } else { custom_ldr_tex_id };
 						let display_metrics = [1.0 / width as f32, 1.0 / height as f32, width as f32, height as f32];
 
 						if self.aa_mode.is_fxaa() {

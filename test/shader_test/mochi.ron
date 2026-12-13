@@ -1,0 +1,13 @@
+(
+	name: "Mochi Engine - Shader Test",
+	version: "0.1.0",
+	window: WindowConfig(
+		title: "Mochi Engine - Custom Shader",
+		width: 1280,
+		height: 720,
+		vsync: true,
+	),
+	scene: SceneConfig(
+		start_scene: "scenes/main.mscene.ron",
+	)
+)

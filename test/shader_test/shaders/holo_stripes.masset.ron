@@ -1,0 +1,8 @@
+(
+	name: "holo_stripes",
+	source: Shader(
+		path: "shaders/holo_stripes.qw",
+		stage: Fragment,
+		entry: "main",
+	),
+)

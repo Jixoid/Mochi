@@ -46,21 +46,45 @@ impl MaterialTemplate {
 		push_constant_size: u32,
 		samples: rhi::MsaaSamples,
 	) -> Arc<Self> {
+		Self::try_new_forward(
+			pipe_mng,
+			vert_spv,
+			frag_spv,
+			blend_mode,
+			color_format,
+			depth_format,
+			push_constant_size,
+			samples,
+		)
+		.expect("Failed to create MaterialTemplate")
+	}
+
+	#[allow(clippy::too_many_arguments)]
+	pub fn try_new_forward(
+		pipe_mng: &dyn rhi::PipelineManager,
+		vert_spv: &[u8],
+		frag_spv: &[u8],
+		blend_mode: BlendMode,
+		color_format: Format,
+		depth_format: Format,
+		push_constant_size: u32,
+		samples: rhi::MsaaSamples,
+	) -> Result<Arc<Self>, String> {
 		let id = NEXT_TEMPLATE_ID.fetch_add(1, Ordering::Relaxed);
 
 		let vert = ShaderBuilder::new(ShaderStage::Vertex, vert_spv, "main")
 			.build(pipe_mng)
-			.expect("Failed to create vertex shader");
+			.map_err(|e| format!("Failed to create vertex shader: {e}"))?;
 		let frag = ShaderBuilder::new(ShaderStage::Pixel, frag_spv, "main")
 			.build(pipe_mng)
-			.expect("Failed to create fragment shader");
+			.map_err(|e| format!("Failed to create fragment shader: {e}"))?;
 
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Vertex | ShaderStage::Pixel,
 			types: vec![VT::new(push_constant_size as u64, 4, Format::Undefined, 1)],
 		}])
 		.build(pipe_mng)
-		.expect("Failed to create pipeline layout");
+		.map_err(|e| format!("Failed to create pipeline layout: {e}"))?;
 
 		let (forward, masked) = Self::build_forward_pipelines(
 			pipe_mng,
@@ -73,7 +97,7 @@ impl MaterialTemplate {
 			samples,
 		);
 
-		Arc::new(Self {
+		Ok(Arc::new(Self {
 			id,
 			blend_mode,
 			forward_pipeline: RwLock::new(forward),
@@ -86,7 +110,7 @@ impl MaterialTemplate {
 			color_format,
 			depth_format,
 			samples: AtomicU32::new(samples.count()),
-		})
+		}))
 	}
 
 	/// Opaque geometry is already in the depth buffer from the depth prepass, so the opaque pipeline only tests depth:

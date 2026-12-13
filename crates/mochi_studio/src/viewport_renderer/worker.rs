@@ -478,7 +478,16 @@ pub(super) fn mochi_render_thread_main(
 					needs_render = true;
 				}
 				RenderCommand::UpdatePostProcess(pp) => {
-					ctx.scene.set_post_process(mochi::asset::post_process_from_desc(&pp));
+					let mut resolved = mochi::asset::post_process_from_desc(&pp);
+					if let Some(pa) = project_assets.as_mut() {
+						for stage in &resolved.custom_stages {
+							if !stage.shader_asset.is_empty() {
+								pa.cook_if_stale(&stage.shader_asset);
+							}
+						}
+						pa.manager.resolve_post_process_shaders(&mut resolved);
+					}
+					ctx.scene.set_post_process(resolved);
 					needs_render = true;
 				}
 				RenderCommand::UpdateFog(fog) => {

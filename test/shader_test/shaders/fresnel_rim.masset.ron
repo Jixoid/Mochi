@@ -1,0 +1,4 @@
+(
+	name: "fresnel_rim",
+	source: ShaderGraph("shaders/fresnel_rim.mshader.ron"),
+)

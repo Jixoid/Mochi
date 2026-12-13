@@ -19,6 +19,7 @@ pub mod inspector;
 pub mod material_editor;
 pub mod profiler;
 pub mod project_settings;
+pub mod shader_builder;
 pub mod state;
 pub mod viewport;
 pub mod viewport_modes;
@@ -117,6 +118,7 @@ pub fn open_editor(
 		active_scene_tab: 0,
 		profiler: Default::default(),
 		component_clipboard: Vec::new(),
+		shader_builder: Default::default(),
 	}));
 
 	let methods = build_editor_methods(Arc::clone(&state), tasks.clone(), app_tasks, on_back);
@@ -353,6 +355,7 @@ mod tests {
 			active_scene_tab: 0,
 			profiler: Default::default(),
 			component_clipboard: Vec::new(),
+			shader_builder: Default::default(),
 		}));
 		let methods = build_editor_methods(state, tasks, app_tasks, Arc::new(|| {}));
 		let scene = nimbus::qdl::load_into_tree_with_registry(include_str!("../../design/editor.qdl"), &mut tree, &theme, &methods, &registry)

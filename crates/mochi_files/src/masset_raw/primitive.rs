@@ -382,6 +382,9 @@ pub(super) fn apply_material_overrides(
 			if em_tex.is_some() {
 				dst.emissive_texture = em_tex;
 			}
+			if ov.shader.is_some() {
+				dst.shader_asset = ov.shader.clone();
+			}
 		} else {
 			materials.push(MaterialDesc {
 				name: ov.name.clone(),
@@ -397,6 +400,7 @@ pub(super) fn apply_material_overrides(
 				metallic_roughness_texture: mr_tex,
 				occlusion_texture: occ_tex,
 				emissive_texture: em_tex,
+				shader_asset: ov.shader.clone(),
 			});
 		}
 	}

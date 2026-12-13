@@ -81,7 +81,7 @@ impl RenderingSystem {
 			(0, 0, 0)
 		};
 
-		let pp_settings = *scene.post_process();
+		let pp_settings = scene.post_process().clone();
 		let sky_settings = scene.sky().clone();
 		let (ibl_ids, ibl_params) = self
 			.environment
@@ -294,12 +294,66 @@ impl RenderingSystem {
 			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Particles);
 			self.gpu_profiler.mark(cmd.as_mut(), GpuPass::AaUpscale);
 
+			if (pp_settings.motion_blur_enabled || !pp_settings.custom_stages.is_empty())
+				&& let Some(vm) = &mut self.velocity_manager
+			{
+				vm.ensure_target(device, alloc, width, height, frame);
+				if let Some(vt) = vm.target(frame) {
+					cmd.record_graphics(vt.render_target.as_ref(), |pass| {
+						pass.set_viewport_and_scissor(width, height);
+						pass.bind_pipeline(vm.pipeline.as_ref());
+
+						let pc = VelocityPushConstants {
+							scene_addr,
+							depth_tex_id: offscreen.depth_descriptor_id,
+							_pad: 0,
+						};
+						pass.push_constant(rhi::ShaderStage::Pixel, 0, &pc);
+						pass.draw(3, 1, 0, 0);
+					});
+				}
+			}
+			let velocity_tex_id = self
+				.velocity_manager
+				.as_ref()
+				.and_then(|v| v.target(frame))
+				.map(|vt| vt.descriptor_id)
+				.unwrap_or(0);
+
 			if let Some(pp) = &mut self.post_process {
-				pp.record_auto_exposure(cmd.as_mut(), offscreen.descriptor_id, width, height, delta_time, &pp_settings);
-				let bloom_tex_id = pp.record_bloom(cmd.as_mut(), device, alloc, offscreen.descriptor_id, width, height, &pp_settings);
+				let hdr_tex_id = pp.record_motion_blur(
+					cmd.as_mut(),
+					device,
+					alloc,
+					frame,
+					offscreen.descriptor_id,
+					velocity_tex_id,
+					offscreen.depth_descriptor_id,
+					width,
+					height,
+					&pp_settings,
+				);
+				let hdr_tex_id = pp.record_custom_stages_hdr(
+					pipemng,
+					cmd.as_mut(),
+					device,
+					alloc,
+					frame,
+					hdr_tex_id,
+					offscreen.depth_descriptor_id,
+					velocity_tex_id,
+					width,
+					height,
+					scene_addr,
+					time,
+					&pp_settings,
+				);
+				pp.record_auto_exposure(cmd.as_mut(), hdr_tex_id, width, height, delta_time, &pp_settings);
+				let bloom_tex_id = pp.record_bloom(cmd.as_mut(), device, alloc, hdr_tex_id, width, height, &pp_settings);
 				self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Bloom);
 
-				if has_debug {
+				let has_ldr_custom = pp_settings.has_active_custom_stages(mochi_scene::PostProcessInjection::AfterTonemap);
+				if has_debug || has_ldr_custom {
 					pp.ensure_ldr_target(device, alloc, width, height);
 					if let Some(ldr) = &pp.ldr_target {
 						let ldr_rt = RenderTargetBuilder::new(width, height)
@@ -313,45 +367,67 @@ impl RenderingSystem {
 							ldr_rt.as_ref(),
 							width,
 							height,
-							offscreen.descriptor_id,
+							hdr_tex_id,
 							bloom_tex_id,
 							&pp_settings,
 						);
+					}
+					if let Some(base_ldr_tex_id) = pp.ldr_target.as_ref().map(|l| l.descriptor_id) {
+						let custom_ldr_tex_id = pp.record_custom_stages_ldr(
+							pipemng,
+							cmd.as_mut(),
+							device,
+							alloc,
+							base_ldr_tex_id,
+							offscreen.depth_descriptor_id,
+							velocity_tex_id,
+							width,
+							height,
+							scene_addr,
+							time,
+							&pp_settings,
+						);
 
-						if let Some(dr) = &self.debug_renderer {
-							let debug_rt = RenderTargetBuilder::new(width, height)
-								.colors(&[ColorAttachmentBuilder::new(ldr.image.as_ref(), ldr.view.as_ref(), ldr.format)
-									.load_op(LoadOp::Load)
-									.store_op(StoreOp::Store)
-									.build()])
-								.depth(
-									DepthAttachmentBuilder::new(
-										offscreen.depth_image.as_ref(),
-										offscreen.depth_view.as_ref(),
-										offscreen.depth_format,
+						if has_debug && let Some(dr) = &self.debug_renderer {
+							if custom_ldr_tex_id != base_ldr_tex_id
+								&& let Some(ldr) = &pp.ldr_target
+							{
+								let blit_rt = RenderTargetBuilder::new(width, height)
+									.colors(&[ColorAttachmentBuilder::new(ldr.image.as_ref(), ldr.view.as_ref(), ldr.format)
+										.load_op(LoadOp::Clear)
+										.store_op(StoreOp::Store)
+										.build()])
+									.build(device);
+								pp.record_blit(cmd.as_mut(), blit_rt.as_ref(), width, height, custom_ldr_tex_id);
+							}
+							if let Some(ldr) = &pp.ldr_target {
+								let debug_rt = RenderTargetBuilder::new(width, height)
+									.colors(&[ColorAttachmentBuilder::new(ldr.image.as_ref(), ldr.view.as_ref(), ldr.format)
+										.load_op(LoadOp::Load)
+										.store_op(StoreOp::Store)
+										.build()])
+									.depth(
+										DepthAttachmentBuilder::new(
+											offscreen.depth_image.as_ref(),
+											offscreen.depth_view.as_ref(),
+											offscreen.depth_format,
+										)
+										.load_op(LoadOp::Load)
+										.store_op(StoreOp::Store)
+										.build(),
 									)
-									.load_op(LoadOp::Load)
-									.store_op(StoreOp::Store)
-									.build(),
-								)
-								.build(device);
-							cmd.record_graphics(debug_rt.as_ref(), |pass| {
-								dr.record(pass, width, height, scene_addr, frame, self.debug_draw.draw_grid);
-							});
+									.build(device);
+								cmd.record_graphics(debug_rt.as_ref(), |pass| {
+									dr.record(pass, width, height, scene_addr, frame, self.debug_draw.draw_grid);
+								});
+							}
 						}
 
-						pp.record_blit(cmd.as_mut(), target, width, height, ldr.descriptor_id);
+						let blit_src = if has_debug { base_ldr_tex_id } else { custom_ldr_tex_id };
+						pp.record_blit(cmd.as_mut(), target, width, height, blit_src);
 					}
 				} else {
-					pp.record_tonemap(
-						cmd.as_mut(),
-						target,
-						width,
-						height,
-						offscreen.descriptor_id,
-						bloom_tex_id,
-						&pp_settings,
-					);
+					pp.record_tonemap(cmd.as_mut(), target, width, height, hdr_tex_id, bloom_tex_id, &pp_settings);
 				}
 			}
 		}

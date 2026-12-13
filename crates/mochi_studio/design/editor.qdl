@@ -85,6 +85,8 @@ root qstd::vbox {
             { text: "Işık & Kamera İkonları", action: "ViewToggleGizmos" },
             { text: "Tüm Collider'ları Göster", action: "ViewToggleColliders" },
             "-",
+            { text: "Shader Builder (PurplePrint)", action: "OpenShaderBuilder" },
+            "-",
             {
               text: "Tema Modu",
               items: [

@@ -171,6 +171,8 @@ pub struct MaterialDesc {
 	pub metallic_roughness_texture: Option<u32>,
 	pub occlusion_texture: Option<u32>,
 	pub emissive_texture: Option<u32>,
+	#[serde(default)]
+	pub shader_asset: Option<String>,
 }
 
 impl Default for MaterialDesc {
@@ -189,6 +191,7 @@ impl Default for MaterialDesc {
 			metallic_roughness_texture: None,
 			occlusion_texture: None,
 			emissive_texture: None,
+			shader_asset: None,
 		}
 	}
 }
@@ -259,6 +262,22 @@ pub struct AnimationDesc {
 }
 
 
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ShaderStageKind {
+	Vertex,
+	#[default]
+	Fragment,
+	Compute,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct ShaderDesc {
+	pub name: String,
+	pub stage: ShaderStageKind,
+	pub entry: String,
+	pub spirv: BlobSlice,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct MAssetMeta {
 	pub name: String,
@@ -269,6 +288,8 @@ pub struct MAssetMeta {
 	pub nodes: Vec<NodeDesc>,
 	pub skins: Vec<SkinDesc>,
 	pub animations: Vec<AnimationDesc>,
+	#[serde(default)]
+	pub shaders: Vec<ShaderDesc>,
 }
 
 
@@ -467,6 +488,18 @@ impl MAssetWriter {
 		index
 	}
 
+	pub fn add_shader(&mut self, name: impl Into<String>, stage: ShaderStageKind, entry: impl Into<String>, spirv: &[u8]) -> u32 {
+		let spirv_slice = self.push_bytes(spirv, 4);
+		let index = self.meta.shaders.len() as u32;
+		self.meta.shaders.push(ShaderDesc {
+			name: name.into(),
+			stage,
+			entry: entry.into(),
+			spirv: spirv_slice,
+		});
+		index
+	}
+
 	pub fn save(&self) -> Vec<u8> {
 		const {
 			assert!(MAGIC.len() + MASSET_MAGIC.len() == 32);
@@ -590,6 +623,9 @@ impl<'a> MAssetReader<'a> {
 				validate(ch.timestamps)?;
 				validate(ch.values)?;
 			}
+		}
+		for sh in &meta.shaders {
+			validate(sh.spirv)?;
 		}
 
 		Ok(Self { buffer, meta })

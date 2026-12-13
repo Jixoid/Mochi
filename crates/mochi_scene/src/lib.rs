@@ -53,7 +53,37 @@ impl Tonemapper {
 	}
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum PostProcessInjection {
+	#[default]
+	BeforeTonemap,
+	AfterTonemap,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CustomPostProcessStage {
+	pub name: String,
+	pub shader_asset: String,
+	pub injection: PostProcessInjection,
+	pub enabled: bool,
+	pub params: [f32; 8],
+	pub spirv: Option<std::sync::Arc<Vec<u8>>>,
+}
+
+impl Default for CustomPostProcessStage {
+	fn default() -> Self {
+		Self {
+			name: "Custom Stage".to_string(),
+			shader_asset: String::new(),
+			injection: PostProcessInjection::BeforeTonemap,
+			enabled: true,
+			params: [0.0; 8],
+			spirv: None,
+		}
+	}
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct PostProcessSettings {
 	pub tonemapper: Tonemapper,
 	pub exposure: f32,
@@ -77,6 +107,29 @@ pub struct PostProcessSettings {
 	pub auto_exposure_max_ev: f32,
 	pub auto_exposure_speed_up: f32,
 	pub auto_exposure_speed_down: f32,
+	pub motion_blur_enabled: bool,
+	pub motion_blur_intensity: f32,
+	pub custom_stages: Vec<CustomPostProcessStage>,
+}
+
+impl PostProcessSettings {
+	pub fn add_custom_stage(&mut self, stage: CustomPostProcessStage) {
+		self.custom_stages.push(stage);
+	}
+
+	pub fn remove_custom_stage(&mut self, index: usize) -> Option<CustomPostProcessStage> {
+		if index < self.custom_stages.len() {
+			Some(self.custom_stages.remove(index))
+		} else {
+			None
+		}
+	}
+
+	pub fn has_active_custom_stages(&self, injection: PostProcessInjection) -> bool {
+		self.custom_stages
+			.iter()
+			.any(|s| s.enabled && s.injection == injection && s.spirv.as_ref().is_some_and(|b| !b.is_empty()))
+	}
 }
 
 impl Default for PostProcessSettings {
@@ -104,6 +157,9 @@ impl Default for PostProcessSettings {
 			auto_exposure_max_ev: 8.0,
 			auto_exposure_speed_up: 3.0,
 			auto_exposure_speed_down: 1.0,
+			motion_blur_enabled: false,
+			motion_blur_intensity: 0.5,
+			custom_stages: Vec::new(),
 		}
 	}
 }

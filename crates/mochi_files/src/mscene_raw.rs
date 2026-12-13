@@ -15,13 +15,18 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::mscene::{
-	BodyType, CharacterControllerDesc, ColliderShape, Component, EntityRecord, FogSettings, JointKind, MSceneWriter, ParticleBlendMode,
-	ParticleEmitterDesc, ParticleSimulationSpace, PostProcessSettings, SceneSettings, SkyMode, SkySettings, Tonemapper, Transform,
+	BodyType, CharacterControllerDesc, ColliderShape, Component, CustomPostProcessStageDesc, EntityRecord, FogSettings, JointKind,
+	MSceneWriter, ParticleBlendMode, ParticleEmitterDesc, ParticleSimulationSpace, PostProcessSettings, SceneSettings, SkyMode, SkySettings,
+	Tonemapper, Transform,
 };
 
 
 fn default_true() -> bool {
 	true
+}
+
+fn default_false() -> bool {
+	false
 }
 
 fn default_fov() -> f32 {
@@ -199,7 +204,7 @@ fn default_auto_exposure_speed_up() -> f32 {
 	PostProcessSettings::default().auto_exposure_speed_up
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct RawPostProcessSettings {
 	#[serde(default)]
 	pub tonemapper: Tonemapper,
@@ -245,6 +250,12 @@ pub struct RawPostProcessSettings {
 	pub auto_exposure_speed_up: f32,
 	#[serde(default = "default_one")]
 	pub auto_exposure_speed_down: f32,
+	#[serde(default = "default_false")]
+	pub motion_blur_enabled: bool,
+	#[serde(default = "default_half")]
+	pub motion_blur_intensity: f32,
+	#[serde(default)]
+	pub custom_stages: Vec<CustomPostProcessStageDesc>,
 }
 
 impl Default for RawPostProcessSettings {
@@ -273,6 +284,9 @@ impl Default for RawPostProcessSettings {
 			auto_exposure_max_ev: d.auto_exposure_max_ev,
 			auto_exposure_speed_up: d.auto_exposure_speed_up,
 			auto_exposure_speed_down: d.auto_exposure_speed_down,
+			motion_blur_enabled: d.motion_blur_enabled,
+			motion_blur_intensity: d.motion_blur_intensity,
+			custom_stages: d.custom_stages,
 		}
 	}
 }
@@ -302,6 +316,9 @@ impl From<&RawPostProcessSettings> for PostProcessSettings {
 			auto_exposure_max_ev: p.auto_exposure_max_ev,
 			auto_exposure_speed_up: p.auto_exposure_speed_up,
 			auto_exposure_speed_down: p.auto_exposure_speed_down,
+			motion_blur_enabled: p.motion_blur_enabled,
+			motion_blur_intensity: p.motion_blur_intensity,
+			custom_stages: p.custom_stages.clone(),
 		}
 	}
 }

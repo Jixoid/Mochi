@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// Copyright Kadir Aydın
+
+use core::gpu::*;
+
+![layout: scalar]
+struct DirectionalLight {
+	pub direction: vec4;
+	pub color: vec4;
+}
+
+![layout: scalar, matrix: row_major]
+struct SceneFrameData {
+	pub view: mat4;
+	pub proj: mat4;
+	pub view_proj: mat4;
+	pub inv_view_proj: mat4;
+	pub camera_position: vec4;
+	pub ambient_color: vec4;
+	pub _addrs: [u64; 5];
+	pub cluster_screen_size: vec2;
+	pub z_near: f32;
+	pub z_far: f32;
+	pub cluster_dims: uvec4;
+	pub dir_light_count: u32;
+	pub point_light_count: u32;
+	pub spot_light_count: u32;
+	pub mip_bias: f32;
+	pub _pad1_0: u32;
+	pub _pad1_1: u32;
+	pub dir_lights: [DirectionalLight; 4];
+}
+
+![layout: scalar]
+struct PbrMaterialData {
+	pub base_color: vec4;
+	pub emissive: vec4;
+	pub roughness: f32;
+	pub metallic: f32;
+	pub normal_scale: f32;
+	pub occlusion: f32;
+	pub alpha_cutoff: f32;
+	pub albedo_texture_id: u32;
+	pub normal_texture_id: u32;
+	pub orm_texture_id: u32;
+	pub emissive_texture_id: u32;
+	pub _pad0: u32;
+	pub _pad1: u32;
+	pub _pad2: u32;
+}
+
+![layout: scalar]
+struct PushConstants {
+	pub scene_address: BufPtr<SceneFrameData>;
+	pub vertex_address: u64;
+	pub material_address: BufPtr<[PbrMaterialData]>;
+	pub instance_address: u64;
+	pub material_id: u32;
+	pub _flags: u32;
+}
+
+![fragment]
+pub fun main(
+	![loc = 0] in_world_pos: vec3,
+	![loc = 1] in_normal: vec3,
+	![loc = 2] in_color: vec4,
+	![loc = 3] in_uv: vec2,
+	![loc = 4] in_tangent: vec4,
+	![push_constant] pc: PushConstants,
+	![group = 0, binding = 0] u_textures: &[SampledTexture2D]
+) -> ![loc = 0] vec4 {
+	let scene_ptr = pc.scene_address;
+	let scene = scene_ptr.^;
+	let mat_buf = pc.material_address;
+	let mat = mat_buf[pc.material_id as usize];
+
+	let n = in_normal.normalize();
+	let v = (scene.camera_position.:xyz - in_world_pos).normalize();
+	let f_base = 1.0 - n.dot(v).clamp(0.0, 1.0);
+	let fresnel = f_base * f_base * f_base;
+
+	let stripe_wave = 0.5 + 0.5 * (in_world_pos.y * 18.0).sin();
+	let stripe = if stripe_wave > 0.55 { 1.0 } else { 0.35 };
+
+	let ambient_contrib = scene.ambient_color.:xyz * 0.25;
+	let dir_contrib = if scene.dir_light_count > 0 {
+		let l = (-scene.dir_lights[0].direction.:xyz).normalize();
+		let ndotl = n.dot(l).clamp(0.0, 1.0);
+		scene.dir_lights[0].color.:xyz * ndotl
+	} else {
+		vec3::splat(0.0)
+	};
+	let light_accum = ambient_contrib + dir_contrib;
+
+	let base = mat.base_color.:xyz * in_color.:xyz * light_accum * stripe;
+	let holo_glow = vec3::new(0.15, 0.9, 1.0) * (fresnel * 1.4 + stripe * 0.25);
+	let final_col = base + holo_glow + mat.emissive.:xyz;
+	ret vec4::new(final_col.x, final_col.y, final_col.z, mat.base_color.w);
+}

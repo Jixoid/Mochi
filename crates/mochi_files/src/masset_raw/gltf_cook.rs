@@ -132,6 +132,7 @@ pub(super) fn cook_gltf(
 			metallic_roughness_texture: orm_texture,
 			occlusion_texture: None,
 			emissive_texture,
+			shader_asset: None,
 		});
 	}
 

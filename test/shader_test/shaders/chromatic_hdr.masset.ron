@@ -1,0 +1,8 @@
+(
+	name: "chromatic_hdr",
+	source: Shader(
+		path: "shaders/chromatic_hdr.qw",
+		stage: Fragment,
+		entry: "main",
+	),
+)

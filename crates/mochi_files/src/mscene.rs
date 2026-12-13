@@ -42,7 +42,42 @@ pub enum Tonemapper {
 	None,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PostProcessInjection {
+	#[default]
+	BeforeTonemap,
+	AfterTonemap,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct CustomPostProcessStageDesc {
+	pub name: String,
+	pub shader_asset: String,
+	#[serde(default)]
+	pub injection: PostProcessInjection,
+	#[serde(default = "default_stage_enabled")]
+	pub enabled: bool,
+	#[serde(default)]
+	pub params: [f32; 8],
+}
+
+fn default_stage_enabled() -> bool {
+	true
+}
+
+impl Default for CustomPostProcessStageDesc {
+	fn default() -> Self {
+		Self {
+			name: "Custom Stage".to_string(),
+			shader_asset: String::new(),
+			injection: PostProcessInjection::BeforeTonemap,
+			enabled: true,
+			params: [0.0; 8],
+		}
+	}
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct PostProcessSettings {
 	pub tonemapper: Tonemapper,
 	pub exposure: f32,
@@ -66,6 +101,10 @@ pub struct PostProcessSettings {
 	pub auto_exposure_max_ev: f32,
 	pub auto_exposure_speed_up: f32,
 	pub auto_exposure_speed_down: f32,
+	pub motion_blur_enabled: bool,
+	pub motion_blur_intensity: f32,
+	#[serde(default)]
+	pub custom_stages: Vec<CustomPostProcessStageDesc>,
 }
 
 impl Default for PostProcessSettings {
@@ -93,6 +132,9 @@ impl Default for PostProcessSettings {
 			auto_exposure_max_ev: 8.0,
 			auto_exposure_speed_up: 3.0,
 			auto_exposure_speed_down: 1.0,
+			motion_blur_enabled: false,
+			motion_blur_intensity: 0.5,
+			custom_stages: Vec::new(),
 		}
 	}
 }

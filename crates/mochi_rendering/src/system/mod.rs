@@ -8,6 +8,8 @@
 // Copyright Kadir Aydın
 
 
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use mochi_material::{BlendMode, MaterialInstance, MaterialStorage, MaterialTemplate, PassKind, TextureManager};
 use crate::AntiAliasingMode;
@@ -116,6 +118,9 @@ pub struct RenderingSystem {
 	texture_manager: Option<TextureManager>,
 	default_template: Option<Arc<MaterialTemplate>>,
 	transparent_template: Option<Arc<MaterialTemplate>>,
+	custom_object_templates: HashMap<(u64, bool), Arc<MaterialTemplate>>,
+	pipeline_depth_format: Format,
+	pipeline_samples: rhi::MsaaSamples,
 	default_material: Option<Arc<MaterialInstance>>,
 	transparent_material: Option<Arc<MaterialInstance>>,
 	aa_mode: AntiAliasingMode,
@@ -186,6 +191,9 @@ impl RenderingSystem {
 			texture_manager: None,
 			default_template: None,
 			transparent_template: None,
+			custom_object_templates: HashMap::new(),
+			pipeline_depth_format: Format::Depth32f,
+			pipeline_samples: rhi::MsaaSamples::Off,
 			default_material: None,
 			transparent_material: None,
 			aa_mode: AntiAliasingMode::Off,
@@ -254,6 +262,8 @@ impl RenderingSystem {
 
 	pub fn init_pipeline(&mut self, color_format: Format, depth_format: Format, samples: rhi::MsaaSamples) {
 		mochi_verb!("Initializing PBR graphics pipeline");
+		self.pipeline_depth_format = depth_format;
+		self.pipeline_samples = samples;
 
 		let gpu = Arc::clone(&self.gpu);
 		let device = gpu.device.as_ref();
@@ -483,11 +493,15 @@ impl RenderingSystem {
 			display.set_msaa(rhi::MsaaSamples::Off);
 		}
 
+		self.pipeline_samples = msaa_samples;
 		if let Some(template) = &self.default_template {
 			template.set_msaa(pipemng, msaa_samples);
 		}
 		if let Some(transparent_template) = &self.transparent_template {
 			transparent_template.set_msaa(pipemng, msaa_samples);
+		}
+		for tpl in self.custom_object_templates.values() {
+			tpl.set_msaa(pipemng, msaa_samples);
 		}
 
 		let width = display.width();
@@ -679,6 +693,38 @@ impl RenderingSystem {
 
 	pub fn transparent_template(&self) -> Option<Arc<MaterialTemplate>> {
 		self.transparent_template.as_ref().map(Arc::clone)
+	}
+
+	pub fn get_or_create_custom_material_template(
+		&mut self,
+		frag_spv: &[u8],
+		is_transparent: bool,
+	) -> Result<Arc<MaterialTemplate>, String> {
+		let mut h = std::hash::DefaultHasher::new();
+		frag_spv.hash(&mut h);
+		let key = (h.finish(), is_transparent);
+		if let Some(tpl) = self.custom_object_templates.get(&key) {
+			return Ok(Arc::clone(tpl));
+		}
+
+		let pipemng = self.gpu.pipeline_manager.as_ref();
+		let blend = if is_transparent {
+			BlendMode::Transparent
+		} else {
+			BlendMode::Opaque
+		};
+		let tpl = MaterialTemplate::try_new_forward(
+			pipemng,
+			PBR_VERT_SPV,
+			frag_spv,
+			blend,
+			HDR_COLOR_FORMAT,
+			self.pipeline_depth_format,
+			std::mem::size_of::<ObjectPushConstants>() as u32,
+			self.pipeline_samples,
+		)?;
+		self.custom_object_templates.insert(key, Arc::clone(&tpl));
+		Ok(tpl)
 	}
 
 	pub fn transparent_material(&self) -> Option<Arc<MaterialInstance>> {

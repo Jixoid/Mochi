@@ -559,6 +559,7 @@ pub struct EditorState {
 	pub active_scene_tab: usize,
 	pub profiler: super::profiler::FrameProfiler,
 	pub component_clipboard: Vec<RawComponent>,
+	pub shader_builder: super::shader_builder::ShaderBuilderState,
 }
 
 impl EditorState {

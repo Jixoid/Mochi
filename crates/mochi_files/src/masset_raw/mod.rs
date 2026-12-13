@@ -16,8 +16,8 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::masset::{
-	AlphaMode, AnimationChannelInput, AnimationInterpolation, AnimationPath, MAssetWriter, MaterialDesc, NodeDesc, Position, SubmeshInput,
-	TextureFormat, VertexAttr, VertexSkin, VertexUv1,
+	AlphaMode, AnimationChannelInput, AnimationInterpolation, AnimationPath, MAssetWriter, MaterialDesc, NodeDesc, Position,
+	ShaderStageKind, SubmeshInput, TextureFormat, VertexAttr, VertexSkin, VertexUv1,
 };
 
 
@@ -68,11 +68,23 @@ pub struct RawAsset {
 	pub options: CookOptions,
 }
 
+fn default_shader_entry() -> String {
+	"main".to_string()
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub enum AssetSource {
 	File(String),
 	Primitive(PrimitiveKind),
 	Hdri(String),
+	Shader {
+		path: String,
+		#[serde(default)]
+		stage: ShaderStageKind,
+		#[serde(default = "default_shader_entry")]
+		entry: String,
+	},
+	ShaderGraph(String),
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -138,6 +150,8 @@ pub struct RawMaterial {
 	pub occlusion_texture: Option<String>,
 	#[serde(default)]
 	pub emissive_texture: Option<String>,
+	#[serde(default)]
+	pub shader: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -206,6 +220,7 @@ pub enum RawAssetError {
 	Ron(ron::error::SpannedError),
 	Gltf(String),
 	Image(String),
+	Shader(String),
 }
 
 impl std::fmt::Display for RawAssetError {
@@ -217,6 +232,7 @@ impl std::fmt::Display for RawAssetError {
 			Self::Ron(e) => write!(f, "invalid .masset.ron: {e}"),
 			Self::Gltf(e) => write!(f, "gltf import error: {e}"),
 			Self::Image(e) => write!(f, "image decode error: {e}"),
+			Self::Shader(e) => write!(f, "shader compile error: {e}"),
 		}
 	}
 }
@@ -337,9 +353,140 @@ fn compile_raw_with_root(
 			let hdri_path = resolve_relative_in_project(canon_root, canon_base, rel_path)?;
 			texture::cook_hdri(&hdri_path, &raw.name, &mut writer)?;
 		}
+		AssetSource::Shader { path, stage, entry } => {
+			let shader_path = resolve_relative_in_project(canon_root, canon_base, path)?;
+			cook_shader(&shader_path, &raw.name, *stage, entry, &mut writer)?;
+		}
+		AssetSource::ShaderGraph(rel_path) => {
+			let graph_path = resolve_relative_in_project(canon_root, canon_base, rel_path)?;
+			cook_shader_graph(&graph_path, &raw.name, &mut writer)?;
+		}
 	}
 
 	Ok(writer.save())
+}
+
+fn cook_shader(
+	shader_path: &Path,
+	name: &str,
+	stage: ShaderStageKind,
+	entry: &str,
+	writer: &mut MAssetWriter,
+) -> Result<(), RawAssetError> {
+	let ext = shader_path
+		.extension()
+		.and_then(|e| e.to_str())
+		.map(|e| e.to_ascii_lowercase())
+		.unwrap_or_default();
+
+	let spirv = if ext == "spv" {
+		fs::read(shader_path).map_err(RawAssetError::Io)?
+	} else {
+		let unique = format!(
+			"mochi_shader_{}_{}",
+			std::process::id(),
+			std::time::SystemTime::now()
+				.duration_since(std::time::UNIX_EPOCH)
+				.map(|d| d.as_nanos())
+				.unwrap_or(0)
+		);
+		let tmp_dir = std::env::temp_dir().join(unique);
+		fs::create_dir_all(&tmp_dir).map_err(RawAssetError::Io)?;
+		let out_spv = tmp_dir.join("out.spv");
+
+		let res = if ext == "qw" {
+			let out_dir = tmp_dir.join("qw_out");
+			fs::create_dir_all(&out_dir).map_err(RawAssetError::Io)?;
+			let args = [
+				"compile",
+				"--path",
+				shader_path.to_str().unwrap_or(""),
+				"--outdir",
+				out_dir.to_str().unwrap_or(""),
+				"--target",
+				"spirv64-unknown-vulkan",
+				"-o",
+				out_spv.to_str().unwrap_or(""),
+			];
+			let cmd_out = match std::process::Command::new("qw").args(args).output() {
+				Ok(o) => Ok(o),
+				Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::process::Command::new("qw.debug").args(args).output(),
+				Err(e) => Err(e),
+			};
+			match cmd_out {
+				Ok(o) if o.status.success() => fs::read(&out_spv).map_err(RawAssetError::Io),
+				Ok(o) => {
+					let stderr = String::from_utf8_lossy(&o.stderr);
+					Err(RawAssetError::Shader(format!(
+						"QW shader compile failed for '{}': {}",
+						shader_path.display(),
+						stderr.trim()
+					)))
+				}
+				Err(e) => Err(RawAssetError::Shader(format!("Failed to invoke QW compiler: {e}"))),
+			}
+		} else {
+			let cmd_out = std::process::Command::new("glslc")
+				.args([
+					"--target-env=vulkan1.3",
+					shader_path.to_str().unwrap_or(""),
+					"-o",
+					out_spv.to_str().unwrap_or(""),
+				])
+				.output();
+			match cmd_out {
+				Ok(o) if o.status.success() => fs::read(&out_spv).map_err(RawAssetError::Io),
+				Ok(o) => {
+					let stderr = String::from_utf8_lossy(&o.stderr);
+					Err(RawAssetError::Shader(format!(
+						"glslc compile failed for '{}': {}",
+						shader_path.display(),
+						stderr.trim()
+					)))
+				}
+				Err(e) => Err(RawAssetError::Shader(format!("Failed to invoke glslc: {e}"))),
+			}
+		};
+
+		let _ = fs::remove_dir_all(&tmp_dir);
+		res?
+	};
+
+	if spirv.len() < 20 || spirv.len() % 4 != 0 {
+		return Err(RawAssetError::Shader(format!(
+			"Invalid SPIR-V output for '{}': {} bytes",
+			shader_path.display(),
+			spirv.len()
+		)));
+	}
+
+	writer.add_shader(name, stage, entry, &spirv);
+	Ok(())
+}
+
+fn cook_shader_graph(graph_path: &Path, name: &str, writer: &mut MAssetWriter) -> Result<(), RawAssetError> {
+	let src = fs::read_to_string(graph_path).map_err(RawAssetError::Io)?;
+	let graph: crate::shader_graph::ShaderGraph =
+		ron::from_str(&src).map_err(|e| RawAssetError::Shader(format!("Invalid .mshader.ron '{}': {e}", graph_path.display())))?;
+	let qw_src = graph
+		.generate_qw()
+		.map_err(|e| RawAssetError::Shader(format!("ShaderGraph codegen failed for '{}': {e}", graph_path.display())))?;
+
+	let unique = format!(
+		"mochi_sg_{}_{}",
+		std::process::id(),
+		std::time::SystemTime::now()
+			.duration_since(std::time::UNIX_EPOCH)
+			.map(|d| d.as_nanos())
+			.unwrap_or(0)
+	);
+	let tmp_dir = std::env::temp_dir().join(unique);
+	fs::create_dir_all(&tmp_dir).map_err(RawAssetError::Io)?;
+	let tmp_qw = tmp_dir.join("shader.qw");
+	fs::write(&tmp_qw, &qw_src).map_err(RawAssetError::Io)?;
+	let res = cook_shader(&tmp_qw, name, ShaderStageKind::Fragment, "main", writer);
+	let _ = fs::remove_dir_all(&tmp_dir);
+	res
 }
 
 

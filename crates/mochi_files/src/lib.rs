@@ -18,6 +18,7 @@ pub mod mprefab_raw;
 pub mod mscene;
 #[cfg(feature = "raw")]
 pub mod mscene_raw;
+pub mod shader_graph;
 
 
 const MAGIC: [u8; 10] = *b"\x1b<<QAOS!>>";

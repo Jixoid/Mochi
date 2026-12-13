@@ -505,3 +505,294 @@ fn character_controller_cooks_with_defaults_and_overrides() {
 	let raw = mochi_files::mscene_raw::RawComponent::from_character_controller_desc(custom);
 	assert_eq!(raw.to_character_controller_desc(), Some(*custom));
 }
+
+#[test]
+fn shader_asset_cooks_spv_and_scene_roundtrips_custom_post_process_stages() {
+	let tmp = TempDir::new("custom_pp");
+	fs::create_dir_all(tmp.path().join("shaders")).unwrap();
+	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
+
+	// Minimal valid SPIR-V magic + 4 words (20 bytes)
+	let dummy_spv: [u8; 20] = [
+		0x03, 0x02, 0x23, 0x07, // SPIR-V magic
+		0x00, 0x06, 0x01, 0x00, // version 1.6
+		0x00, 0x00, 0x00, 0x00, // generator
+		0x01, 0x00, 0x00, 0x00, // bound
+		0x00, 0x00, 0x00, 0x00, // schema
+	];
+	fs::write(tmp.path().join("shaders/invert.spv"), &dummy_spv).unwrap();
+
+	let asset_ron = r#"RawAsset(
+		name: "InvertPost",
+		source: Shader(
+			path: "invert.spv",
+			stage: Fragment,
+			entry: "main",
+		),
+	)"#;
+	let compiled_asset = RawAsset::compile_str(tmp.path(), tmp.path().join("shaders"), asset_ron).unwrap();
+	let asset_reader = MAssetReader::load(&compiled_asset).unwrap();
+	assert_eq!(asset_reader.meta().shaders.len(), 1);
+	let sh = &asset_reader.meta().shaders[0];
+	assert_eq!(sh.name, "InvertPost");
+	assert_eq!(sh.stage, mochi_files::masset::ShaderStageKind::Fragment);
+	assert_eq!(sh.entry, "main");
+	assert_eq!(asset_reader.blob(sh.spirv), &dummy_spv);
+
+	let scene_ron = r#"RawScene(
+		name: "CustomPPScene",
+		settings: (
+			post_process: (
+				custom_stages: [
+					(
+						name: "Invert",
+						shader_asset: "shaders/invert.masset",
+						injection: AfterTonemap,
+						enabled: true,
+						params: (1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+					),
+				],
+			),
+		),
+		entities: [],
+	)"#;
+	let scene_bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), scene_ron).unwrap();
+	let scene_reader = MSceneReader::load(&scene_bytes).unwrap();
+	let stages = &scene_reader.data().settings.post_process.custom_stages;
+	assert_eq!(stages.len(), 1);
+	assert_eq!(stages[0].name, "Invert");
+	assert_eq!(stages[0].shader_asset, "shaders/invert.masset");
+	assert_eq!(stages[0].injection, mochi_files::mscene::PostProcessInjection::AfterTonemap);
+	assert!(stages[0].enabled);
+	assert_eq!(stages[0].params[0], 1.0);
+	assert_eq!(stages[0].params[1], 0.5);
+}
+
+#[test]
+fn shader_graph_generates_valid_qw_and_cooks_to_spirv() {
+	use mochi_files::shader_graph::{ShaderGraph, ShaderGraphLink, ShaderGraphNode, ShaderKind, ShaderNodeKind};
+
+	let graph = ShaderGraph {
+		name: "InvertMix".to_string(),
+		kind: ShaderKind::PostProcess,
+		nodes: vec![
+			ShaderGraphNode {
+				id: 1,
+				kind: ShaderNodeKind::ScreenColor,
+				position: [40.0, 80.0],
+			},
+			ShaderGraphNode {
+				id: 2,
+				kind: ShaderNodeKind::OneMinus,
+				position: [240.0, 180.0],
+			},
+			ShaderGraphNode {
+				id: 3,
+				kind: ShaderNodeKind::ParamFloat { index: 0 },
+				position: [240.0, 280.0],
+			},
+			ShaderGraphNode {
+				id: 4,
+				kind: ShaderNodeKind::Mix,
+				position: [440.0, 120.0],
+			},
+			ShaderGraphNode {
+				id: 5,
+				kind: ShaderNodeKind::PostProcessOutput,
+				position: [660.0, 120.0],
+			},
+		],
+		links: vec![
+			ShaderGraphLink {
+				from_node: 1,
+				from_pin: 0,
+				to_node: 2,
+				to_pin: 0,
+			},
+			ShaderGraphLink {
+				from_node: 1,
+				from_pin: 0,
+				to_node: 4,
+				to_pin: 0,
+			},
+			ShaderGraphLink {
+				from_node: 2,
+				from_pin: 0,
+				to_node: 4,
+				to_pin: 1,
+			},
+			ShaderGraphLink {
+				from_node: 3,
+				from_pin: 0,
+				to_node: 4,
+				to_pin: 2,
+			},
+			ShaderGraphLink {
+				from_node: 4,
+				from_pin: 0,
+				to_node: 5,
+				to_pin: 0,
+			},
+		],
+	};
+
+	let qw_src = graph.generate_qw().unwrap();
+	assert!(qw_src.contains("![fragment]"));
+	assert!(qw_src.contains("pc.params[0]"));
+
+	let qw_available = std::process::Command::new("qw")
+		.arg("--version")
+		.output()
+		.is_ok_and(|o| o.status.success());
+	if !qw_available {
+		return;
+	}
+
+	let tmp = TempDir::new("shader_graph_cook");
+	fs::create_dir_all(tmp.path().join("shaders")).unwrap();
+	let graph_ron = ron::ser::to_string_pretty(&graph, ron::ser::PrettyConfig::default()).unwrap();
+	fs::write(tmp.path().join("shaders/invert_mix.mshader.ron"), &graph_ron).unwrap();
+
+	let asset_ron = r#"RawAsset(
+		name: "InvertMix",
+		source: ShaderGraph("invert_mix.mshader.ron"),
+	)"#;
+	let compiled = RawAsset::compile_str(tmp.path(), tmp.path().join("shaders"), asset_ron).unwrap();
+	let reader = MAssetReader::load(&compiled).unwrap();
+	assert_eq!(reader.meta().shaders.len(), 1);
+	let spv = reader.blob(reader.meta().shaders[0].spirv);
+	assert!(spv.len() >= 20 && spv.len() % 4 == 0);
+
+	if std::process::Command::new("spirv-val")
+		.arg("--version")
+		.output()
+		.is_ok_and(|o| o.status.success())
+	{
+		let spv_path = tmp.path().join("out.spv");
+		fs::write(&spv_path, spv).unwrap();
+		let val = std::process::Command::new("spirv-val")
+			.args(["--target-env", "vulkan1.3", "--scalar-block-layout", spv_path.to_str().unwrap()])
+			.output()
+			.unwrap();
+		assert!(val.status.success(), "spirv-val failed: {}", String::from_utf8_lossy(&val.stderr));
+	}
+}
+
+#[test]
+fn object_surface_shader_graph_generates_valid_qw_and_cooks_to_spirv() {
+	use mochi_files::shader_graph::{ShaderGraph, ShaderGraphLink, ShaderGraphNode, ShaderKind, ShaderNodeKind};
+
+	let graph = ShaderGraph {
+		name: "RimSurface".to_string(),
+		kind: ShaderKind::ObjectSurface,
+		nodes: vec![
+			ShaderGraphNode {
+				id: 1,
+				kind: ShaderNodeKind::BaseColor,
+				position: [40.0, 80.0],
+			},
+			ShaderGraphNode {
+				id: 2,
+				kind: ShaderNodeKind::Fresnel,
+				position: [40.0, 220.0],
+			},
+			ShaderGraphNode {
+				id: 3,
+				kind: ShaderNodeKind::ConstVec3([0.2, 0.7, 1.0]),
+				position: [40.0, 340.0],
+			},
+			ShaderGraphNode {
+				id: 4,
+				kind: ShaderNodeKind::Mul,
+				position: [260.0, 260.0],
+			},
+			ShaderGraphNode {
+				id: 5,
+				kind: ShaderNodeKind::SurfaceOutput,
+				position: [480.0, 140.0],
+			},
+		],
+		links: vec![
+			ShaderGraphLink {
+				from_node: 1,
+				from_pin: 0,
+				to_node: 5,
+				to_pin: 0,
+			},
+			ShaderGraphLink {
+				from_node: 3,
+				from_pin: 0,
+				to_node: 4,
+				to_pin: 0,
+			},
+			ShaderGraphLink {
+				from_node: 2,
+				from_pin: 0,
+				to_node: 4,
+				to_pin: 1,
+			},
+			ShaderGraphLink {
+				from_node: 4,
+				from_pin: 0,
+				to_node: 5,
+				to_pin: 1,
+			},
+		],
+	};
+
+	let qw_src = graph.generate_qw().unwrap();
+	assert!(qw_src.contains("![fragment]"));
+	assert!(qw_src.contains("in_world_pos"));
+
+	let qw_available = std::process::Command::new("qw")
+		.arg("--version")
+		.output()
+		.is_ok_and(|o| o.status.success());
+	if !qw_available {
+		return;
+	}
+
+	let tmp = TempDir::new("obj_surface_cook");
+	fs::create_dir_all(tmp.path().join("shaders")).unwrap();
+	let graph_ron = ron::ser::to_string_pretty(&graph, ron::ser::PrettyConfig::default()).unwrap();
+	fs::write(tmp.path().join("shaders/rim.mshader.ron"), &graph_ron).unwrap();
+
+	let asset_ron = r#"RawAsset(
+		name: "RimSurface",
+		source: ShaderGraph("rim.mshader.ron"),
+	)"#;
+	let compiled = RawAsset::compile_str(tmp.path(), tmp.path().join("shaders"), asset_ron).unwrap();
+	let reader = MAssetReader::load(&compiled).unwrap();
+	assert_eq!(reader.meta().shaders.len(), 1);
+	let spv = reader.blob(reader.meta().shaders[0].spirv);
+	assert!(spv.len() >= 20 && spv.len() % 4 == 0);
+
+	if std::process::Command::new("spirv-val")
+		.arg("--version")
+		.output()
+		.is_ok_and(|o| o.status.success())
+	{
+		let spv_path = tmp.path().join("out.spv");
+		fs::write(&spv_path, spv).unwrap();
+		let val = std::process::Command::new("spirv-val")
+			.args(["--target-env", "vulkan1.3", "--scalar-block-layout", spv_path.to_str().unwrap()])
+			.output()
+			.unwrap();
+		assert!(val.status.success(), "spirv-val failed: {}", String::from_utf8_lossy(&val.stderr));
+	}
+
+	// Verify RawMaterial.shader cooks into MaterialDesc.shader_asset
+	let prim_ron = r#"RawAsset(
+		name: "RimSphere",
+		source: Primitive(Sphere(radius: 1.0)),
+		materials: [
+			RawMaterial(
+				name: "RimMat",
+				shader: Some("shaders/rim.masset"),
+			),
+		],
+	)"#;
+	let prim_bytes = RawAsset::compile_str(tmp.path(), tmp.path(), prim_ron).unwrap();
+	let prim_reader = MAssetReader::load(&prim_bytes).unwrap();
+	assert_eq!(prim_reader.meta().materials[0].shader_asset.as_deref(), Some("shaders/rim.masset"));
+}
