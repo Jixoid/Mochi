@@ -12,7 +12,6 @@ use std::collections::HashMap;
 use std::fs;
 use std::sync::{Arc, Mutex};
 
-use mochi_files::masset::ShaderStageKind;
 use mochi_files::masset_raw::{AssetSource, CookOptions, RawAsset};
 use mochi_files::mscene::PostProcessSettings;
 use mochi_files::shader_graph::{ShaderGraph, ShaderGraphLink, ShaderGraphNode, ShaderKind, ShaderNodeCategory, ShaderNodeKind};
@@ -267,11 +266,7 @@ fn save_and_compile_graph(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 
 	let raw_asset = RawAsset {
 		name: safe_name.clone(),
-		source: AssetSource::Shader {
-			path: format!("{safe_name}.qw"),
-			stage: ShaderStageKind::Fragment,
-			entry: "main".to_string(),
-		},
+		source: AssetSource::ShaderGraph(format!("shaders/{safe_name}.mshader.ron")),
 		scale: 1.0,
 		exclude_meshes: Vec::new(),
 		materials: Vec::new(),
@@ -366,6 +361,70 @@ pub fn open_shader_builder(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, t
 		dock.dock_pane(pane_id, DockZone::Center);
 	}
 
+	build_shader_builder_contents(tree, pane_id, state, tasks);
+
+	if let Some(dock) = tree.get_widget_mut::<DockArea>(dock_id) {
+		dock.activate_pane(pane_id);
+	}
+}
+
+pub fn open_shader_builder_file(
+	tree: &mut UiTree,
+	state: &Arc<Mutex<EditorState>>,
+	tasks: &TaskQueue,
+	path: std::path::PathBuf,
+) {
+	let src = match fs::read_to_string(&path) {
+		Ok(s) => s,
+		Err(err) => {
+			let msg = format!("Shader graph okunamadı: {err}");
+			push_console_log(tree, state, "SHADER", &msg);
+			Toast::builder().title("Shader Hatası").message(msg).kind(ToastKind::Error).show(tree);
+			return;
+		}
+	};
+	let graph: ShaderGraph = match ron::from_str(&src) {
+		Ok(g) => g,
+		Err(err) => {
+			let msg = format!("Geçersiz .mshader.ron: {err}");
+			push_console_log(tree, state, "SHADER", &msg);
+			Toast::builder().title("Shader Hatası").message(msg).kind(ToastKind::Error).show(tree);
+			return;
+		}
+	};
+
+	let next_id = graph.nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
+	let existing_pane = {
+		let mut guard = state.lock().unwrap();
+		guard.shader_builder.graph = graph;
+		guard.shader_builder.next_node_id = next_id;
+		guard.shader_builder.selected_add_kind = 0;
+		guard.shader_builder.node_widgets.clear();
+		guard.shader_builder.pane_id
+	};
+
+	if let Some(pane_id) = existing_pane
+		&& tree.get_widget::<DockPane>(pane_id).is_some()
+	{
+		super::state::clear_children(tree, pane_id);
+		build_shader_builder_contents(tree, pane_id, state, tasks);
+		let dock_id = state.lock().unwrap().ids.map(|i| i.dock_area);
+		if let Some(dock_id) = dock_id
+			&& let Some(dock) = tree.get_widget_mut::<DockArea>(dock_id)
+		{
+			dock.activate_pane(pane_id);
+		}
+	} else {
+		open_shader_builder(tree, state, tasks);
+	}
+
+	let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("shader.mshader.ron");
+	let msg = format!("Shader Graph açıldı: {name}");
+	push_console_log(tree, state, "SHADER", &msg);
+	update_header_and_status(tree, state, Some(msg));
+}
+
+fn build_shader_builder_contents(tree: &mut UiTree, pane_id: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let root_vbox = tree.insert_child(pane_id, VBox::builder().spacing(6.0).color(Color::TRANSPARENT).build());
 	tree.set_anchor(root_vbox, Some(Anchor::Fill));
 
@@ -549,10 +608,6 @@ pub fn open_shader_builder(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, t
 	}
 
 	populate_purple_print(tree, state);
-
-	if let Some(dock) = tree.get_widget_mut::<DockArea>(dock_id) {
-		dock.activate_pane(pane_id);
-	}
 }
 
 pub fn handle_pane_closed(state: &Arc<Mutex<EditorState>>, title: &str) -> bool {

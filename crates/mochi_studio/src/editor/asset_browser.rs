@@ -156,9 +156,12 @@ fn build_vfs_tree_children(root: &Path, dir: &Path) -> Vec<TreeItem> {
 	for (name, path) in files {
 		let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
 		let is_prefab = name.ends_with(".mprefab.ron");
+		let is_shader_graph = name.ends_with(".mshader.ron");
 		let kind = AssetKind::from_path(&path);
 		let (badge, color) = if is_prefab {
 			("PREFAB", DColor::from(Color::rgb(0.32, 0.86, 0.78)))
+		} else if is_shader_graph {
+			("SHADER", DColor::from(Color::rgb(0.42, 0.82, 0.98)))
 		} else {
 			(kind.badge(), asset_kind_color(kind))
 		};

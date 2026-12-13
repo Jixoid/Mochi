@@ -12,9 +12,19 @@ Diğer diller: [en](README.md)
 
 ## Neler Sunuyor?
 
-- **3D Görüntüleme ve Animasyon:** Yönsel/nokta/spot ışıklar, gölgeler (statik spot gölge haritaları önbelleklenir), ortak derinlik ön geçişi (opak yüzeyler bir kez gölgelendirilir, SSAO aynı derinliği kullanır), Procedural/HDRI Gökyüzü, Split-Sum IBL, Forward+ SSAO, üstel yükseklik sisi, Bloom, histogram tabanlı otomatik pozlama (göz adaptasyonu), ACES/AgX/Reinhard/Neutral tonemapping, color grading, HDR parçacık sistemleri (additive/alpha blend, yumuşak parçacıklar), yapılandırılabilir kenar yumuşatma (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen), cross-fade geçişli ve zaman çizelgesi olaylı iskelet animasyonu ve 2D HUD katmanıyla Vulkan tabanlı lineer HDR fiziksel render (PBR); aynı mesh/materyal çizimleri ileri, derinlik ve gölge geçişlerinde otomatik GPU instancing ile birleştirilir.
-- **Sahne ve Varlıklar:** Varlık-bileşen (ECS) tabanlı sahne yapısı, glTF/GLB model içe aktarma, okunabilir `.ron` proje/sahne dosyaları ile BC7/ASTC doku sıkıştırmalı derlenmiş ikili varlık/paket hattı (`.masset`, `.mscene`, `.mpak`, VFS).
-- **Mochi Studio:** Parçacık önizlemeli canlı 3D viewport, transform gizmo'ları, çoklu bileşen kopyala/yapıştır destekli bileşen denetçisi, varlık tarayıcı (`.hdr` dosyasından tek tıkla HDRI gökyüzü), konsol ve GPU profiler paneli (geçiş bazında GPU süreleri, draw call/instance sayıları, VRAM kullanımı) içeren, Nimbus ile geliştirilmiş görsel editör ve proje yöneticisi.
+- **3D Görüntüleme ve Animasyon:**
+  - **PBR ve Işıklandırma:** Vulkan tabanlı lineer HDR PBR, otomatik GPU instancing, ortak derinlik ön geçişi, yönsel/nokta/spot ışıklar, cascaded ve önbellekli spot gölgeler, Procedural/HDRI Gökyüzü ve Split-Sum IBL.
+  - **Post-Processing:** Forward+ SSAO, üstel yükseklik sisi, Bloom, histogram otomatik pozlama, ACES/AgX/Reinhard/Neutral tonemapping, color grading, hız tabanlı Motion Blur ve yapılandırılabilir kenar yumuşatma (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen).
+  - **Özel Shader'lar:** **[QW](https://github.com/Jixoid/QW)** ile Vulkan SPIR-V'ye derlenen özel post-process aşamaları (`BeforeTonemap` HDR ve `AfterTonemap` LDR, aşama başı parametrelerle) ve özel nesne yüzey shader'ları.
+  - **Efektler ve Animasyon:** HDR yumuşak/additive/alpha-blend parçacıklar, cross-fade geçişli ve zaman çizelgesi olaylı iskelet animasyonu ve 2D HUD katmanı.
+- **Sahne ve Varlıklar:**
+  - Varlık-bileşen (ECS) tabanlı sahneler ve glTF/GLB model içe aktarma.
+  - Okunabilir `.ron` proje, sahne, prefab ve shader-graph dosyaları (`.mscene.ron`, `.mprefab.ron`, `.mshader.ron`) ile `.qw` GPU shader'ları.
+  - BC7/ASTC doku sıkıştırmalı derlenmiş ikili hat (`.masset`, `.mscene`, `.mpak`) ve VFS desteği.
+- **Mochi Studio:**
+  - **Viewport ve Çalışma Alanı:** Parçacık önizlemeli canlı 3D viewport, transform gizmo'ları, kalıcı panel (dock) düzeni, konsol ve GPU profiler (geçiş bazında süreler, draw/instance sayıları, VRAM).
+  - **Denetçiler ve Editörler:** Sade Sahne ve Bileşen Denetçisi (çoklu bileşen kopyala/yapıştır), düğüm tabanlı **PurplePrint Görsel Shader Editörü** (canlı Kaydet & Derle destekli `Post-Process` ve `Object Surface` grafikleri) ve `.masset.ron` için sekmeli **Materyal Editörü**.
+  - **Varlık Tarayıcı:** Yenileme butonlu VFS ağacı, `.hdr` dosyasından tek tıkla gökyüzü içe aktarma ve doğrudan editör açma.
 - **Modüler Fizik, Ses ve Script:**
   - **Fizik (PHI):** `--backend-phi` ile seçilebilen değiştirilebilir arka uçlar — **Baryon** *(varsayılan, saf Rust)*, **Jolt Physics**, **NVIDIA PhysX** ve **Dummy**; ayrıca arka uçtan bağımsız kinematik kapsül `CharacterController` (eğim sınırı, otomatik basamak çıkma, zemine yapışma).
   - **Ses (AHI):** `cpal` tabanlı, platformlar arası 3D konumsal ses çıkışı.
@@ -25,7 +35,7 @@ Diğer diller: [en](README.md)
 
 ## Başlangıç
 
-> **Gereksinimler:** Rust araç zinciri, Vulkan destekli GPU/sürücü, **[QW derleyicisi](https://github.com/Jixoid/QW)** (`.qw` proje script'lerini derlemek için zorunludur) ve varsayılan Jolt/PhysX arka uçları için `cmake` + C++ derleyici (`clang++` veya `g++`).
+> **Gereksinimler:** Rust araç zinciri, Vulkan destekli GPU/sürücü, **[QW derleyicisi](https://github.com/Jixoid/QW)** (`.qw` proje script'lerini ve özel GPU shader'larını derlemek için zorunludur) ve varsayılan Jolt/PhysX arka uçları için `cmake` + C++ derleyici (`clang++` veya `g++`).
 
 Mochi Studio'yu açmak için:
 
@@ -60,6 +70,9 @@ mochi init yeni_proje
 
 ![Mochi Studio](images/MochiStudioEditor.png)
 *Mochi Studio — 3D viewport, gizmo'lar, hiyerarşi ve bileşen denetçisi.*
+
+![Mochi Studio Shader Builder](images/MochiStudioShader.png)
+*Mochi Studio — düğüm tabanlı PurplePrint Shader Builder (QW ile SPIR-V'ye derlenen `Object Surface` ve `Post-Process` grafikleri).*
 
 ![Damaged Helmet](images/DamagedHelmet.png)
 *PBR render testi.*

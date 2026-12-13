@@ -1,134 +1,180 @@
 (
-	name: "Shader Test",
-	settings: (
-		sky: (
-			mode: Procedural,
-			sync_with_directional_light: true,
-			sun_elevation_deg: 38.0,
-			sun_azimuth_deg: 135.0,
-		),
-		post_process: (
-			tonemapper: Aces,
-			exposure: 1.0,
-			bloom_enabled: true,
-			bloom_intensity: 0.35,
-			motion_blur_enabled: true,
-			motion_blur_intensity: 0.6,
-			custom_stages: [
-				(
-					name: "Chromatic HDR",
-					shader_asset: "shaders/chromatic_hdr.masset",
-					injection: BeforeTonemap,
-					enabled: true,
-					params: (0.012, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-				),
-				(
-					name: "Noir Mix",
-					shader_asset: "shaders/noir_mix.masset",
-					injection: AfterTonemap,
-					enabled: true,
-					params: (0.35, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-				),
-			],
-		),
-	),
-	entities: [
-		(
-			name: "Camera",
-			transform: (
-				translation: (0.0, 2.2, 8.5),
-				rotation: (-0.06, 0.0, 0.0, 0.998),
-				scale: (1.0, 1.0, 1.0),
-			),
-			components: [
-				Camera(
-					fov_deg: 60.0,
-					near: 0.1,
-					far: 500.0,
-					is_active: true,
-					clear_color: (0.05, 0.06, 0.09, 1.0),
-				),
-				Script(
-					path: "scripts/free_cam.qw",
-					is_active: true,
-				),
-			],
-		),
-		(
-			name: "Sun",
-			transform: (
-				translation: (0.0, 10.0, 0.0),
-				rotation: (-0.31, 0.26, 0.09, 0.91),
-				scale: (1.0, 1.0, 1.0),
-			),
-			components: [
-				DirectionalLight(
-					direction: (-0.4, -0.8, -0.45),
-					color: (1.0, 0.96, 0.9),
-					intensity: 3.0,
-					cast_shadows: true,
-				),
-			],
-		),
-		(
-			name: "Floor",
-			transform: (
-				translation: (0.0, 0.0, 0.0),
-				rotation: (0.0, 0.0, 0.0, 1.0),
-				scale: (12.0, 1.0, 12.0),
-			),
-			components: [
-				Mesh(
-					asset: "models/floor.masset",
-					is_visible: true,
-					cast_shadows: true,
-				),
-			],
-		),
-		(
-			name: "PBR Gold Sphere",
-			transform: (
-				translation: (-3.2, 1.2, 0.0),
-				rotation: (0.0, 0.0, 0.0, 1.0),
-				scale: (1.0, 1.0, 1.0),
-			),
-			components: [
-				Mesh(
-					asset: "models/pbr_sphere.masset",
-					is_visible: true,
-					cast_shadows: true,
-				),
-			],
-		),
-		(
-			name: "Fresnel Rim Sphere (PurplePrint)",
-			transform: (
-				translation: (0.0, 1.2, 0.0),
-				rotation: (0.0, 0.0, 0.0, 1.0),
-				scale: (1.0, 1.0, 1.0),
-			),
-			components: [
-				Mesh(
-					asset: "models/rim_sphere.masset",
-					is_visible: true,
-					cast_shadows: true,
-				),
-			],
-		),
-		(
-			name: "Holo Stripes Cube (QW Shader)",
-			transform: (
-				translation: (3.2, 1.2, 0.0),
-				rotation: (0.0, 0.22, 0.0, 0.975),
-				scale: (1.0, 1.0, 1.0),
-			),
-			components: [
-				Mesh(
-					asset: "models/holo_cube.masset",
-					is_visible: true,
-					cast_shadows: true,
-				),
-			],
-		),
-	],
+    name: "Shader Test",
+    settings: (
+        gravity: (0.0, -9.81, 0.0),
+        ambient_color: (0.03, 0.03, 0.03, 1.0),
+        post_process: (
+            tonemapper: Aces,
+            exposure: 1.0,
+            bloom_enabled: true,
+            bloom_threshold: 1.0,
+            bloom_soft_knee: 0.5,
+            bloom_intensity: 0.35,
+            bloom_radius: 1.0,
+            contrast: 1.0,
+            saturation: 1.0,
+            temperature: 0.0,
+            tint: 0.0,
+            vignette_intensity: 0.0,
+            vignette_smoothness: 0.5,
+            ssao_enabled: true,
+            ssao_radius: 0.5,
+            ssao_bias: 0.025,
+            ssao_intensity: 1.2,
+            auto_exposure_enabled: false,
+            auto_exposure_min_ev: -4.0,
+            auto_exposure_max_ev: 8.0,
+            auto_exposure_speed_up: 3.0,
+            auto_exposure_speed_down: 1.0,
+            motion_blur_enabled: false,
+            motion_blur_intensity: 0.6,
+            custom_stages: [
+                (
+                    name: "Chromatic HDR",
+                    shader_asset: "shaders/chromatic_hdr.masset",
+                    injection: BeforeTonemap,
+                    enabled: true,
+                    params: (0.012, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                ),
+                (
+                    name: "Noir Mix",
+                    shader_asset: "shaders/noir_mix.masset",
+                    injection: AfterTonemap,
+                    enabled: true,
+                    params: (0.35, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                ),
+            ],
+        ),
+        sky: (
+            mode: Procedural,
+            hdri_path: "",
+            ibl_intensity: 1.0,
+            sky_intensity: 1.0,
+            rotation_deg: 0.0,
+            sync_with_directional_light: true,
+            sun_elevation_deg: 38.0,
+            sun_azimuth_deg: 135.0,
+            sun_intensity: 20.0,
+            sun_size_deg: 1.5,
+            rayleigh_scale: 1.0,
+            mie_scale: 1.0,
+            ground_color: (0.15, 0.14, 0.13),
+        ),
+        fog: (
+            enabled: false,
+            color: (0.55, 0.62, 0.72),
+            density: 0.02,
+            height_falloff: 0.2,
+            base_height: 0.0,
+            start_distance: 0.0,
+            max_opacity: 1.0,
+            use_sky_color: false,
+            sun_scattering: 0.5,
+        ),
+    ),
+    entities: [
+        (
+            name: "Camera",
+            transform: (
+                translation: (0.0, 2.2, 8.5),
+                rotation: (-0.06, 0.0, 0.0, 0.998),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                Camera(
+                    fov_deg: 60.0,
+                    near: 0.1,
+                    far: 500.0,
+                    is_active: true,
+                    clear_color: (0.05, 0.06, 0.09, 1.0),
+                ),
+                Script(
+                    path: "scripts/free_cam.qw",
+                    is_active: true,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "Sun",
+            transform: (
+                translation: (0.0, 10.0, 0.0),
+                rotation: (-0.31, 0.26, 0.09, 0.91),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                DirectionalLight(
+                    color: (1.0, 0.96, 0.9),
+                    intensity: 3.0,
+                    direction: (-0.4, -0.8, -0.45),
+                    cast_shadows: true,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "Floor",
+            transform: (
+                translation: (0.0, 0.0, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (12.0, 1.0, 12.0),
+            ),
+            components: [
+                Mesh(
+                    asset: "models/floor.masset",
+                    is_visible: true,
+                    cast_shadows: true,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "PBR Gold Sphere",
+            transform: (
+                translation: (-3.2, 1.2, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                Mesh(
+                    asset: "models/pbr_sphere.masset",
+                    is_visible: true,
+                    cast_shadows: true,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "Fresnel Rim Sphere (PurplePrint)",
+            transform: (
+                translation: (0.0, 1.2, 0.0),
+                rotation: (0.0, 0.0, 0.0, 1.0),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                Mesh(
+                    asset: "models/rim_sphere.masset",
+                    is_visible: true,
+                    cast_shadows: true,
+                ),
+            ],
+            children: [],
+        ),
+        (
+            name: "Holo Stripes Cube (QW Shader)",
+            transform: (
+                translation: (3.2, 1.2, 0.0),
+                rotation: (0.0, 0.22, 0.0, 0.975),
+                scale: (1.0, 1.0, 1.0),
+            ),
+            components: [
+                Mesh(
+                    asset: "models/holo_cube.masset",
+                    is_visible: true,
+                    cast_shadows: true,
+                ),
+            ],
+            children: [],
+        ),
+    ],
 )

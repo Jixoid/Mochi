@@ -86,6 +86,7 @@ root qstd::vbox {
             { text: "Tüm Collider'ları Göster", action: "ViewToggleColliders" },
             "-",
             { text: "Shader Builder (PurplePrint)", action: "OpenShaderBuilder" },
+            { text: "Panel Düzenini Sıfırla", action: "ViewResetDockLayout" },
             "-",
             {
               text: "Tema Modu",
@@ -273,7 +274,7 @@ root qstd::vbox {
     }
 
     // Bottom: Console
-    node dock::pane {
+    node dock::pane "console_pane" {
       title: "Konsol"
       slot: "bottom"
       paddings: 8
@@ -287,7 +288,7 @@ root qstd::vbox {
     }
 
     // Bottom: Profiler (CPU / GPU / VRAM)
-    node dock::pane {
+    node dock::pane "profiler_pane" {
       title: "Profiler"
       slot: "bottom"
       paddings: 8
@@ -367,6 +368,12 @@ root qstd::vbox {
             variant: "outlined"
             on_click: "OnVfsReveal"
           }
+
+          node qstd::button {
+            text: "↻"
+            variant: "outlined"
+            on_click: "OnVfsReload"
+          }
         }
 
         node qstd::treeview "vfs_tree" {
@@ -380,7 +387,7 @@ root qstd::vbox {
     }
 
     // Right: Inspector
-    node dock::pane {
+    node dock::pane "inspector_pane" {
       title: "Inspector"
       slot: "right"
       closable: false

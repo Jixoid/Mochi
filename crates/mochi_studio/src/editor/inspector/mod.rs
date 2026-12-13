@@ -214,6 +214,8 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 				.color(DColor::from(MonetRole::OnSurfaceVariant))
 				.build(),
 		);
+		post_process::build_scene_sky_section(tree, ids.inspector_content, state, tasks);
+		fog::build_scene_fog_section(tree, ids.inspector_content, state, tasks);
 		post_process::build_scene_post_process_section(tree, ids.inspector_content, state, tasks);
 		tree.needs_layout = true;
 		tree.needs_redraw = true;

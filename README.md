@@ -12,9 +12,19 @@ Other languages: [tr](README.tr.md)
 
 ## What's Inside
 
-- **3D Rendering & Animation:** Linear HDR physically-based rendering on Vulkan with automatic GPU instancing (identical mesh/material draws are merged across the forward, depth and shadow passes), a shared depth prepass (opaque surfaces are shaded once and SSAO reuses the depth), directional/point/spot lights, cascaded & spot shadows (static spot shadow maps are cached), Procedural/HDRI Skybox, Split-Sum IBL, Forward+ SSAO, exponential height fog, Bloom, histogram-based auto-exposure (eye adaptation), ACES/AgX/Reinhard/Neutral tonemapping, color grading, HDR particle systems (additive/alpha-blended, soft particles), configurable anti-aliasing (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen), skeletal animation with cross-fade blending and timeline events, and a 2D HUD overlay pass.
-- **Scenes & Assets:** Entity-component (ECS) scenes, glTF/GLB model importing, readable `.ron` project/scene files, and a compiled binary pipeline (`.masset`, `.mscene`, `.mpak`) with BC7/ASTC texture compression and VFS support.
-- **Mochi Studio:** A visual editor and project hub built with Nimbus featuring a live 3D viewport with particle preview, transform gizmos, component inspector with multi-component copy/paste, asset browser (one-click HDRI sky import from `.hdr` files), console, and a GPU profiler panel (per-pass GPU timings, draw call/instance counts, VRAM usage).
+- **3D Rendering & Animation:**
+  - **PBR & Lighting:** Linear HDR Vulkan PBR, automatic GPU instancing, shared depth prepass, directional/point/spot lights, cascaded & cached spot shadows, Procedural/HDRI Skybox, and Split-Sum IBL.
+  - **Post-Processing:** Forward+ SSAO, exponential height fog, Bloom, histogram auto-exposure, ACES/AgX/Reinhard/Neutral tonemapping, color grading, velocity-based Motion Blur, and configurable anti-aliasing (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen).
+  - **Custom Shaders:** Custom post-process stages (`BeforeTonemap` HDR & `AfterTonemap` LDR with per-stage parameters) and custom object surface shaders compiled from **[QW](https://github.com/Jixoid/QW)** to Vulkan SPIR-V.
+  - **Effects & Animation:** HDR soft/additive/alpha-blended particles, skeletal animation with cross-fade blending and timeline events, and a 2D HUD overlay pass.
+- **Scenes & Assets:**
+  - Entity-component (ECS) scenes and glTF/GLB model importing.
+  - Readable `.ron` project, scene, prefab, and shader-graph files (`.mscene.ron`, `.mprefab.ron`, `.mshader.ron`) plus `.qw` GPU shaders.
+  - Compiled binary pipeline (`.masset`, `.mscene`, `.mpak`) with BC7/ASTC texture compression and VFS support.
+- **Mochi Studio:**
+  - **Viewport & Workspace:** Live 3D viewport with particle preview, transform gizmos, persistent dock layouts, console, and GPU profiler (per-pass timings, draw/instance counts, VRAM).
+  - **Inspectors & Editors:** Flat Scene & Component Inspector (multi-component copy/paste), node-based **PurplePrint Visual Shader Builder** (`Post-Process` & `Object Surface` with live Save & Compile), and docked **Material Editor** tabs for `.masset.ron`.
+  - **Asset Browser:** VFS tree with reload, one-click `.hdr` sky import, and direct editor dispatch.
 - **Modular Physics, Audio & Scripting:**
   - **Physics (PHI):** Pluggable backends selectable via `--backend-phi` — **Baryon** *(default, pure Rust)*, **Jolt Physics**, **NVIDIA PhysX**, and **Dummy**, plus a backend-agnostic kinematic capsule `CharacterController` (slope limit, auto step-up, ground snapping).
   - **Audio (AHI):** Cross-platform 3D spatial audio powered by `cpal`.
@@ -25,7 +35,7 @@ Other languages: [tr](README.tr.md)
 
 ## Getting Started
 
-> **Requirements:** Rust toolchain, Vulkan-capable GPU/driver, the **[QW compiler](https://github.com/Jixoid/QW)** (required to compile `.qw` project scripts), and `cmake` + a C++ compiler (`clang++` or `g++`) when building with the default Jolt and PhysX backends.
+> **Requirements:** Rust toolchain, Vulkan-capable GPU/driver, the **[QW compiler](https://github.com/Jixoid/QW)** (required to compile `.qw` project scripts and custom GPU shaders), and `cmake` + a C++ compiler (`clang++` or `g++`) when building with the default Jolt and PhysX backends.
 
 Launch Mochi Studio:
 
@@ -60,6 +70,9 @@ mochi init my_project
 
 ![Mochi Studio](images/MochiStudioEditor.png)
 *Mochi Studio — 3D viewport, gizmos, hierarchy, and inspector.*
+
+![Mochi Studio Shader Builder](images/MochiStudioShader.png)
+*Mochi Studio — node-based PurplePrint Shader Builder (`Object Surface` & `Post-Process` graphs compiled to SPIR-V via QW).*
 
 ![Damaged Helmet](images/DamagedHelmet.png)
 *PBR rendering test.*

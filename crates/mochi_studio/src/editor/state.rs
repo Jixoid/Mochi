@@ -26,6 +26,13 @@ use crate::viewport_renderer::ViewportController;
 const MAX_HISTORY_LEN: usize = 64;
 
 
+#[derive(Clone, Debug)]
+pub struct OpenMaterialTab {
+	pub path: std::path::PathBuf,
+	pub title: String,
+	pub pane_id: ObjectID,
+}
+
 #[derive(Clone, Copy)]
 pub struct EditorIds {
 	pub titlebar: ObjectID,
@@ -33,6 +40,9 @@ pub struct EditorIds {
 	pub hierarchy_pane: ObjectID,
 	pub vfs_pane: ObjectID,
 	pub initial_scene_pane: ObjectID,
+	pub console_pane: ObjectID,
+	pub profiler_pane: ObjectID,
+	pub inspector_pane: ObjectID,
 	pub scene_title: ObjectID,
 	pub btn_pie_play: ObjectID,
 	pub hierarchy_tree: ObjectID,
@@ -557,9 +567,11 @@ pub struct EditorState {
 	pub settings_window: Option<WindowHandle>,
 	pub open_scenes: Vec<OpenSceneTab>,
 	pub active_scene_tab: usize,
+	pub open_material_tabs: Vec<OpenMaterialTab>,
 	pub profiler: super::profiler::FrameProfiler,
 	pub component_clipboard: Vec<RawComponent>,
 	pub shader_builder: super::shader_builder::ShaderBuilderState,
+	pub last_saved_dock_layout: String,
 }
 
 impl EditorState {

@@ -73,7 +73,7 @@ fn insert_pp_float<F>(
 
 pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let pp = state.lock().unwrap().scene.settings.post_process.clone();
-	let sec = insert_section(tree, parent, "HDR & Post-Processing", true);
+	let sec = insert_section(tree, parent, "HDR & Tonemapping", true);
 
 	// Tonemapper selector
 	let selected_tm = TONEMAPPERS.iter().position(|(t, _)| *t == pp.tonemapper).unwrap_or(0);
@@ -195,8 +195,37 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 		|p, v| p.auto_exposure_speed_down = v.max(0.0),
 	);
 
+	{
+		let state_rst = Arc::clone(state);
+		let tasks_rst = tasks.clone();
+		let btn = tree.insert_child(
+			sec,
+			Button::builder()
+				.text("Post-Processing Varsayılana Sıfırla")
+				.font_size(12.0)
+				.variant(ButtonVariant::Outlined)
+				.on_click(move || {
+					{
+						let mut guard = state_rst.lock().unwrap();
+						guard.scene.settings.post_process = RawPostProcessSettings::default();
+						guard.dirty = true;
+						let pp = PostProcessSettings::from(&guard.scene.settings.post_process);
+						guard.vp_ctrl.update_post_process(pp);
+					}
+					let state_inner = Arc::clone(&state_rst);
+					let tasks_inner = tasks_rst.clone();
+					tasks_rst.push_tree(move |tree| {
+						update_header_and_status(tree, &state_inner, None);
+						rebuild_inspector(tree, &state_inner, &tasks_inner);
+					});
+				})
+				.build(),
+		);
+		tree.set_anchor(btn, Some(Anchor::TopFill));
+	}
+
 	// Bloom section
-	let bloom_sec = insert_section(tree, parent, "Bloom", true);
+	let bloom_sec = insert_section(tree, parent, "Bloom", false);
 	{
 		let state_b = Arc::clone(state);
 		let tasks_b = tasks.clone();
@@ -273,7 +302,7 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 	);
 
 	// SSAO section
-	let ssao_sec = insert_section(tree, parent, "Ambient Occlusion", true);
+	let ssao_sec = insert_section(tree, parent, "Ambient Occlusion", false);
 	{
 		let state_a = Arc::clone(state);
 		let tasks_a = tasks.clone();
@@ -337,7 +366,7 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 	);
 
 	// Color Grading & Vignette section
-	let cg_sec = insert_section(tree, parent, "Color Grading & Vignette", true);
+	let cg_sec = insert_section(tree, parent, "Color Grading & Vignette", false);
 	insert_pp_float(
 		tree,
 		cg_sec,
@@ -411,8 +440,8 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 		|p, v| p.vignette_smoothness = v.clamp(0.01, 1.0),
 	);
 
-	// Motion Blur subsection
-	let mb_sec = insert_section(tree, sec, "Motion Blur", false);
+	// Motion Blur section (root)
+	let mb_sec = insert_section(tree, parent, "Motion Blur", false);
 	{
 		let state_mb = Arc::clone(state);
 		let tasks_mb = tasks.clone();
@@ -451,40 +480,8 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 		|p, v| p.motion_blur_intensity = v.max(0.0),
 	);
 
-	// Custom Post-Process Stages subsection
-	build_custom_post_process_stages_section(tree, sec, &pp, state, tasks);
-
-	{
-		let state_rst = Arc::clone(state);
-		let tasks_rst = tasks.clone();
-		let btn = tree.insert_child(
-			sec,
-			Button::builder()
-				.text("Post-Processing Varsayılana Sıfırla")
-				.font_size(12.0)
-				.variant(ButtonVariant::Outlined)
-				.on_click(move || {
-					{
-						let mut guard = state_rst.lock().unwrap();
-						guard.scene.settings.post_process = RawPostProcessSettings::default();
-						guard.dirty = true;
-						let pp = PostProcessSettings::from(&guard.scene.settings.post_process);
-						guard.vp_ctrl.update_post_process(pp);
-					}
-					let state_inner = Arc::clone(&state_rst);
-					let tasks_inner = tasks_rst.clone();
-					tasks_rst.push_tree(move |tree| {
-						update_header_and_status(tree, &state_inner, None);
-						rebuild_inspector(tree, &state_inner, &tasks_inner);
-					});
-				})
-				.build(),
-		);
-		tree.set_anchor(btn, Some(Anchor::TopFill));
-	}
-
-	build_scene_sky_section(tree, parent, state, tasks);
-	super::fog::build_scene_fog_section(tree, parent, state, tasks);
+	// Custom Post-Process Stages section (root)
+	build_custom_post_process_stages_section(tree, parent, &pp, state, tasks);
 }
 
 const SKY_MODES: [(SkyMode, &str); 3] = [
@@ -535,7 +532,7 @@ fn insert_sky_float<F>(
 	tree.set_anchor(spin, Some(Anchor::TopFill));
 }
 
-fn build_scene_sky_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+pub fn build_scene_sky_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let sky = state.lock().unwrap().scene.settings.sky.clone();
 	let sec = insert_section(tree, parent, "Gökyüzü & IBL", true);
 

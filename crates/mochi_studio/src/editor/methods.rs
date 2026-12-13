@@ -207,7 +207,13 @@ pub(super) fn build_editor_methods(
 		let app_tasks = app_tasks.clone();
 		methods.register("OnMenuAction", move |action: String, _menu: String| match action.as_str() {
 			"FileSave" => save_scene(&state, &tasks),
-			"FileBackToHub" => do_back(),
+			"FileBackToHub" => {
+				let st = Arc::clone(&state);
+				tasks.push_tree(move |tree| {
+					super::save_dock_layout(tree, &st);
+				});
+				do_back();
+			}
 			"EditUndo" => undo(&state, &tasks),
 			"EditRedo" => redo(&state, &tasks),
 			"EditAddEntity" | "CreateEmpty" => {
@@ -294,6 +300,12 @@ pub(super) fn build_editor_methods(
 				let tk = tasks.clone();
 				tasks.push_tree(move |tree| {
 					super::shader_builder::open_shader_builder(tree, &st, &tk);
+				});
+			}
+			"ViewResetDockLayout" => {
+				let st = Arc::clone(&state);
+				tasks.push_tree(move |tree| {
+					super::reset_dock_layout(tree, &st);
 				});
 			}
 			"ScenePlayPie" => do_toggle_pie(),
@@ -402,6 +414,7 @@ pub(super) fn build_editor_methods(
 			let tk = tasks.clone();
 			tasks.push_tree(move |tree| {
 				super::commands::activate_scene_pane_by_title(tree, &st, &tk, &title);
+				super::save_dock_layout(tree, &st);
 			});
 		});
 	}
@@ -415,6 +428,7 @@ pub(super) fn build_editor_methods(
 			let tk = tasks.clone();
 			tasks.push_tree(move |tree| {
 				if !super::shader_builder::handle_pane_closed(&st, &title)
+					&& !super::material_editor::handle_pane_closed(&st, &title)
 					&& !super::commands::close_scene_pane_by_title(tree, &st, &tk, &title)
 				{
 					Toast::builder()
@@ -423,6 +437,7 @@ pub(super) fn build_editor_methods(
 						.kind(ToastKind::Info)
 						.show(tree);
 				}
+				super::save_dock_layout(tree, &st);
 			});
 		});
 	}
@@ -496,6 +511,16 @@ pub(super) fn build_editor_methods(
 	{
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
+		methods.register("OnVfsReload", move || {
+			let st = Arc::clone(&state);
+			tasks.push_tree(move |tree| {
+				asset_browser::populate_asset_browser(tree, &st);
+			});
+		});
+	}
+	{
+		let state = Arc::clone(&state);
+		let tasks = tasks.clone();
 		methods.register("OnVfsSelected", move |id: String, _label: String| {
 			let dir = state.lock().unwrap().entry.project_dir.clone();
 			if let Some(vfs_uri) = id.strip_prefix("file:")
@@ -512,6 +537,70 @@ pub(super) fn build_editor_methods(
 					let tk = tasks.clone();
 					let rel = parsed.rel.clone();
 					tasks.push_tree(move |tree| super::hdri_import::open_hdri_import_dialog(tree, &st, &tk, rel));
+					return;
+				}
+				if parsed.rel.ends_with(".mshader.ron") {
+					let st = Arc::clone(&state);
+					let tk = tasks.clone();
+					tasks.push_tree(move |tree| {
+						super::shader_builder::open_shader_builder_file(tree, &st, &tk, os_path);
+					});
+					return;
+				}
+				if parsed.rel.ends_with(".masset.ron") {
+					let asset_res = std::fs::read_to_string(&os_path)
+						.map_err(|e| format!("Asset okunamadı: {e}"))
+						.and_then(|src| {
+							ron::from_str::<mochi_files::masset_raw::RawAsset>(&src)
+								.map_err(|e| format!("Geçersiz .masset.ron: {e}"))
+						});
+					match asset_res {
+						Ok(raw) => match raw.source {
+							mochi_files::masset_raw::AssetSource::ShaderGraph(rel) => {
+								let candidate = dir.join(&rel);
+								let graph_path = if candidate.exists() {
+									candidate
+								} else {
+									os_path.parent().unwrap_or(&dir).join(&rel)
+								};
+								let st = Arc::clone(&state);
+								let tk = tasks.clone();
+								tasks.push_tree(move |tree| {
+									super::shader_builder::open_shader_builder_file(tree, &st, &tk, graph_path);
+								});
+							}
+							mochi_files::masset_raw::AssetSource::File(_)
+							| mochi_files::masset_raw::AssetSource::Primitive(_) => {
+								let st = Arc::clone(&state);
+								let tk = tasks.clone();
+								tasks.push_tree(move |tree| {
+									super::material_editor::open_material_editor_tab(tree, &st, &tk, os_path);
+								});
+							}
+							mochi_files::masset_raw::AssetSource::Hdri(_) => {
+								let msg = format!("HDRI asset: {vfs_uri} (Gökyüzü & IBL bölümünden atanabilir)");
+								let st = Arc::clone(&state);
+								tasks.push_tree(move |tree| {
+									push_console_log(tree, &st, "VFS", &msg);
+									update_header_and_status(tree, &st, Some(msg));
+								});
+							}
+							mochi_files::masset_raw::AssetSource::Shader { .. } => {
+								let msg = format!("QW shader asset: {vfs_uri}");
+								let st = Arc::clone(&state);
+								tasks.push_tree(move |tree| {
+									push_console_log(tree, &st, "VFS", &msg);
+									update_header_and_status(tree, &st, Some(msg));
+								});
+							}
+						},
+						Err(err) => {
+							let st = Arc::clone(&state);
+							tasks.push_tree(move |tree| {
+								push_console_log(tree, &st, "ERROR", &err);
+							});
+						}
+					}
 					return;
 				}
 				if parsed.rel.ends_with(".mprefab.ron") {

@@ -15,8 +15,14 @@ use std::sync::{Arc, Mutex};
 use mochi_files::masset::AlphaMode;
 use mochi_files::masset_raw::{RawAsset, RawMaterial};
 use mochi_nimbus::{AssetKind, ColorValue, FileDropFieldConfig, insert_color_picker, insert_file_drop_field};
-use nimbus::core::{Anchor, ObjectID, UiTree};
-use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, FloatSpinBox, HBox, Switch, Text, VBox};
+use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
+use nimbus::ext::dock::{DockArea, DockPane, DockZone};
+use nimbus::math::Color;
+use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, FloatSpinBox, HBox, Switch, Text, Toast, ToastKind, VBox};
+
+use super::console::push_console_log;
+use super::state::{EditorState, OpenMaterialTab};
+use super::viewport::update_header_and_status;
 
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -374,6 +380,167 @@ where
 	tree.set_anchor(save_id, Some(Anchor::TopFill));
 
 	root
+}
+
+
+pub fn open_material_editor_tab(
+	tree: &mut UiTree,
+	state: &Arc<Mutex<EditorState>>,
+	tasks: &TaskQueue,
+	path: PathBuf,
+) {
+	let (dock_id, anchor_pane, existing_pane) = {
+		let guard = state.lock().unwrap();
+		let Some(ids) = guard.ids else {
+			return;
+		};
+		let existing = guard
+			.open_material_tabs
+			.iter()
+			.find(|t| t.path == path)
+			.map(|t| t.pane_id);
+		(ids.dock_area, ids.initial_scene_pane, existing)
+	};
+
+	if let Some(pane_id) = existing_pane
+		&& tree.get_widget::<DockPane>(pane_id).is_some()
+	{
+		if let Some(dock) = tree.get_widget_mut::<DockArea>(dock_id) {
+			dock.activate_pane(pane_id);
+		}
+		return;
+	}
+
+	let mat_state = match MaterialEditorState::load(&path) {
+		Ok(ms) => ms,
+		Err(err) => {
+			push_console_log(tree, state, "MATERIAL", &err);
+			Toast::builder()
+				.title("Materyal Hatası")
+				.message(err)
+				.kind(ToastKind::Error)
+				.show(tree);
+			return;
+		}
+	};
+
+	let file_name = path
+		.file_name()
+		.and_then(|s| s.to_str())
+		.unwrap_or("material.masset.ron")
+		.to_string();
+	let title = format!("Material: {file_name}");
+
+	let pane_id = tree.insert_child(
+		dock_id,
+		DockPane::builder()
+			.title(&title)
+			.closable(true)
+			.slot(DockZone::Center)
+			.padding(8.0)
+			.build(),
+	);
+	if let Some(dock) = tree.get_widget_mut::<DockArea>(dock_id)
+		&& !dock.root.move_pane_to(pane_id, anchor_pane, DockZone::Center)
+	{
+		dock.dock_pane(pane_id, DockZone::Center);
+	}
+
+	let scroll_box = tree.insert_child(
+		pane_id,
+		VBox::builder()
+			.spacing(8.0)
+			.scrollable(true)
+			.color(Color::TRANSPARENT)
+			.build(),
+	);
+	tree.set_anchor(scroll_box, Some(Anchor::Fill));
+
+	let st_save = Arc::clone(state);
+	let tk_save = tasks.clone();
+	build_material_editor_panel(tree, scroll_box, Arc::new(Mutex::new(mat_state)), move |res| {
+		let st = Arc::clone(&st_save);
+		tk_save.push_tree(move |tree| match res {
+			Ok(saved_path) => {
+				let project_dir = st.lock().unwrap().entry.project_dir.clone();
+				let cook_res = RawAsset::compile_file(&project_dir, &saved_path)
+					.map_err(|e| format!("{e}"))
+					.and_then(|bytes| {
+					let rel = saved_path
+						.strip_prefix(&project_dir)
+						.unwrap_or(&saved_path);
+					let rel_str = rel.to_string_lossy().replace('\\', "/");
+					let cooked_rel = rel_str
+						.strip_suffix(".masset.ron")
+						.map(|stem| format!("{stem}.masset"))
+						.unwrap_or(rel_str);
+					let out_path = project_dir.join("target").join(&cooked_rel);
+					if let Some(parent) = out_path.parent() {
+						fs::create_dir_all(parent).map_err(|e| format!("Klasör hatası: {e}"))?;
+					}
+					fs::write(&out_path, &bytes).map_err(|e| format!("Yazma hatası: {e}"))?;
+					Ok((cooked_rel, bytes.len()))
+				});
+
+				match cook_res {
+					Ok((cooked_rel, len)) => {
+						st.lock().unwrap().reload_viewport_scene();
+						let msg = format!("Materyal kaydedildi ve derlendi: {cooked_rel} ({len} B)");
+						push_console_log(tree, &st, "MATERIAL", &msg);
+						update_header_and_status(tree, &st, Some(msg.clone()));
+						Toast::builder()
+							.title("Materyal Kaydedildi")
+							.message(msg)
+							.kind(ToastKind::Success)
+							.show(tree);
+					}
+					Err(err) => {
+						let msg = format!("Materyal kaydedildi ancak derlenemedi: {err}");
+						push_console_log(tree, &st, "MATERIAL", &msg);
+						Toast::builder()
+							.title("Derleme Hatası")
+							.message(msg)
+							.kind(ToastKind::Error)
+							.show(tree);
+					}
+				}
+			}
+			Err(err) => {
+				push_console_log(tree, &st, "MATERIAL", &err);
+				Toast::builder()
+					.title("Kaydetme Hatası")
+					.message(err)
+					.kind(ToastKind::Error)
+					.show(tree);
+			}
+		});
+	});
+
+	{
+		let mut guard = state.lock().unwrap();
+		guard.open_material_tabs.retain(|t| t.path != path);
+		guard.open_material_tabs.push(OpenMaterialTab {
+			path,
+			title: title.clone(),
+			pane_id,
+		});
+	}
+
+	if let Some(dock) = tree.get_widget_mut::<DockArea>(dock_id) {
+		dock.activate_pane(pane_id);
+	}
+
+	let msg = format!("Materyal editörü açıldı: {file_name}");
+	push_console_log(tree, state, "MATERIAL", &msg);
+	update_header_and_status(tree, state, Some(msg));
+}
+
+
+pub fn handle_pane_closed(state: &Arc<Mutex<EditorState>>, title: &str) -> bool {
+	let mut guard = state.lock().unwrap();
+	let before = guard.open_material_tabs.len();
+	guard.open_material_tabs.retain(|t| t.title != title);
+	guard.open_material_tabs.len() != before
 }
 
 

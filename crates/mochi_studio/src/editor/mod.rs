@@ -116,9 +116,11 @@ pub fn open_editor(
 		settings_window: None,
 		open_scenes: vec![initial_tab],
 		active_scene_tab: 0,
+		open_material_tabs: Vec::new(),
 		profiler: Default::default(),
 		component_clipboard: Vec::new(),
 		shader_builder: Default::default(),
+		last_saved_dock_layout: String::new(),
 	}));
 
 	let methods = build_editor_methods(Arc::clone(&state), tasks.clone(), app_tasks, on_back);
@@ -147,15 +149,20 @@ pub fn open_editor(
 			.move_pane_to(ids.vfs_pane, ids.hierarchy_pane, nimbus::ext::dock::DockZone::Bottom);
 
 		// Restore persisted dock layout if present
-		let layout_file = state.lock().unwrap().entry.project_dir.join(".mochi_dock_layout.txt");
+		let layout_file = dock_layout_path();
 		if let Ok(txt) = std::fs::read_to_string(&layout_file)
 			&& let Some(layout) = nimbus::ext::dock::DockLayout::deserialize(&txt)
 		{
 			dock.restore_layout(&layout, |name| match name {
+				"initial_scene_pane" => Some(ids.initial_scene_pane),
+				"console_pane" => Some(ids.console_pane),
+				"profiler_pane" => Some(ids.profiler_pane),
 				"hierarchy_pane" => Some(ids.hierarchy_pane),
 				"vfs_pane" => Some(ids.vfs_pane),
+				"inspector_pane" => Some(ids.inspector_pane),
 				_ => None,
 			});
+			state.lock().unwrap().last_saved_dock_layout = txt;
 		}
 	}
 
@@ -222,6 +229,7 @@ pub fn open_editor(
 					guard.profiler.refresh(tree, panel);
 				}
 			}
+			save_dock_layout(tree, &state_tick);
 			let cam_update = {
 				let mut guard = state_tick.lock().unwrap();
 				if guard.camera.step_fly(dt) {
@@ -266,6 +274,86 @@ fn clear_tree_roots(tree: &mut UiTree) {
 }
 
 
+fn dock_layout_path() -> std::path::PathBuf {
+	std::env::var_os("HOME")
+		.or_else(|| std::env::var_os("USERPROFILE"))
+		.map(std::path::PathBuf::from)
+		.unwrap_or_else(std::env::temp_dir)
+		.join(".mochi")
+		.join("dock_layout.txt")
+}
+
+
+pub fn save_dock_layout(tree: &UiTree, state: &Arc<Mutex<EditorState>>) {
+	let (ids, last_saved) = {
+		let guard = state.lock().unwrap();
+		let Some(ids) = guard.ids else { return };
+		(ids, guard.last_saved_dock_layout.clone())
+	};
+
+	let Some(dock) = tree.get_widget::<nimbus::ext::dock::DockArea>(ids.dock_area) else {
+		return;
+	};
+	let layout = dock.save_layout(|id| {
+		if id == ids.initial_scene_pane {
+			Some("initial_scene_pane".to_string())
+		} else if id == ids.console_pane {
+			Some("console_pane".to_string())
+		} else if id == ids.profiler_pane {
+			Some("profiler_pane".to_string())
+		} else if id == ids.hierarchy_pane {
+			Some("hierarchy_pane".to_string())
+		} else if id == ids.vfs_pane {
+			Some("vfs_pane".to_string())
+		} else if id == ids.inspector_pane {
+			Some("inspector_pane".to_string())
+		} else {
+			None
+		}
+	});
+	let serialized = layout.serialize();
+	if serialized == last_saved {
+		return;
+	}
+
+	let layout_file = dock_layout_path();
+	if let Some(parent) = layout_file.parent() {
+		let _ = std::fs::create_dir_all(parent);
+	}
+	if std::fs::write(&layout_file, &serialized).is_ok() {
+		state.lock().unwrap().last_saved_dock_layout = serialized;
+	}
+}
+
+
+pub fn reset_dock_layout(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
+	let ids = {
+		let mut guard = state.lock().unwrap();
+		let Some(ids) = guard.ids else { return };
+		guard.last_saved_dock_layout.clear();
+		ids
+	};
+
+	let layout_file = dock_layout_path();
+	let _ = std::fs::remove_file(&layout_file);
+
+	if let Some(dock) = tree.get_widget_mut::<nimbus::ext::dock::DockArea>(ids.dock_area) {
+		use nimbus::ext::dock::DockZone;
+		dock.dock_pane(ids.initial_scene_pane, DockZone::Center);
+		dock.dock_pane(ids.hierarchy_pane, DockZone::Left);
+		dock.dock_pane(ids.console_pane, DockZone::Bottom);
+		dock.dock_pane(ids.profiler_pane, DockZone::Bottom);
+		dock.dock_pane(ids.inspector_pane, DockZone::Right);
+		dock.root.move_pane_to(ids.vfs_pane, ids.hierarchy_pane, DockZone::Bottom);
+		dock.activate_pane(ids.initial_scene_pane);
+		dock.activate_pane(ids.console_pane);
+	}
+
+	tree.needs_layout = true;
+	tree.needs_redraw = true;
+}
+
+
 fn extract_editor_ids(scene: &nimbus::qdl::QdlScene) -> Result<EditorIds, String> {
 	let get = |name: &str| {
 		scene
@@ -279,6 +367,9 @@ fn extract_editor_ids(scene: &nimbus::qdl::QdlScene) -> Result<EditorIds, String
 		hierarchy_pane: get("hierarchy_pane")?,
 		vfs_pane: get("vfs_pane")?,
 		initial_scene_pane: get("initial_scene_pane")?,
+		console_pane: get("console_pane")?,
+		profiler_pane: get("profiler_pane")?,
+		inspector_pane: get("inspector_pane")?,
 		scene_title: get("editor_scene_title")?,
 		btn_pie_play: get("btn_pie_play")?,
 		hierarchy_tree: get("hierarchy_tree")?,
@@ -353,9 +444,11 @@ mod tests {
 			settings_window: None,
 			open_scenes: Vec::new(),
 			active_scene_tab: 0,
+			open_material_tabs: Vec::new(),
 			profiler: Default::default(),
 			component_clipboard: Vec::new(),
 			shader_builder: Default::default(),
+			last_saved_dock_layout: String::new(),
 		}));
 		let methods = build_editor_methods(state, tasks, app_tasks, Arc::new(|| {}));
 		let scene = nimbus::qdl::load_into_tree_with_registry(include_str!("../../design/editor.qdl"), &mut tree, &theme, &methods, &registry)
