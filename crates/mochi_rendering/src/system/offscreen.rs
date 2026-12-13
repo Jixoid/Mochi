@@ -131,7 +131,7 @@ impl RenderingSystem {
 		self.prev_jitter = curr_jitter;
 
 		for (_entity, skeleton) in scene.world().query::<&mut SkeletonComponent>().iter() {
-			skeleton.update_gpu(alloc, uploader);
+			skeleton.update_gpu(alloc, uploader, frame);
 		}
 
 		let camera_frustum = crate::queue::Frustum::from_view_proj(&curr_vp);

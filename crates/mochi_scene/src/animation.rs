@@ -485,10 +485,7 @@ mod tests {
 	}
 
 	fn skeleton() -> SkeletonComponent {
-		SkeletonComponent {
-			joint_matrices: Vec::new(),
-			joint_buffer: None,
-		}
+		SkeletonComponent::from_matrices(Vec::new())
 	}
 
 	fn joint_x(skel: &SkeletonComponent) -> f32 {

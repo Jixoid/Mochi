@@ -222,40 +222,47 @@ impl MeshRendererComponent {
 	}
 }
 
+const JOINT_BUFFER_FRAMES: usize = 2;
+
 pub struct SkeletonComponent {
 	pub joint_matrices: Vec<Mat3x4<f32>>,
-	pub joint_buffer: Option<Box<dyn mochi_rhi::Buffer>>,
+	pub joint_buffers: [Option<Box<dyn mochi_rhi::Buffer>>; JOINT_BUFFER_FRAMES],
+	active_joint_frame: usize,
 }
 
 impl SkeletonComponent {
 	pub fn new(joint_count: usize) -> Self {
 		Self {
 			joint_matrices: vec![Mat3x4::IDENTITY; joint_count],
-			joint_buffer: None,
+			joint_buffers: [None, None],
+			active_joint_frame: 0,
 		}
 	}
 
 	pub fn from_matrices(matrices: Vec<Mat3x4<f32>>) -> Self {
 		Self {
 			joint_matrices: matrices,
-			joint_buffer: None,
+			joint_buffers: [None, None],
+			active_joint_frame: 0,
 		}
 	}
 
-	pub fn update_gpu(&mut self, alloc: &dyn mochi_rhi::Allocator, uploader: &dyn mochi_rhi::Uploader) {
+	pub fn update_gpu(&mut self, alloc: &dyn mochi_rhi::Allocator, uploader: &dyn mochi_rhi::Uploader, frame_index: usize) {
 		if self.joint_matrices.is_empty() {
 			return;
 		}
 
+		let slot = frame_index % JOINT_BUFFER_FRAMES;
+		self.active_joint_frame = slot;
 		let byte_size = (self.joint_matrices.len() * std::mem::size_of::<Mat3x4<f32>>()) as u64;
 
-		let needs_realloc = match &self.joint_buffer {
+		let needs_realloc = match &self.joint_buffers[slot] {
 			Some(buf) => buf.size() < byte_size,
 			None => true,
 		};
 
 		if needs_realloc {
-			self.joint_buffer = Some(
+			self.joint_buffers[slot] = Some(
 				mochi_rhi::BufferBuilder::new(byte_size.max(256))
 					.usage(mochi_rhi::BufferUsage::StorageBuffer | mochi_rhi::BufferUsage::DeviceAddress)
 					.create(mochi_rhi::AllocationCreate::Mapped)
@@ -264,7 +271,7 @@ impl SkeletonComponent {
 			);
 		}
 
-		if let Some(buf) = &mut self.joint_buffer {
+		if let Some(buf) = &mut self.joint_buffers[slot] {
 			let bytes = unsafe {
 				std::slice::from_raw_parts(
 					self.joint_matrices.as_ptr() as *const u8,
@@ -278,7 +285,9 @@ impl SkeletonComponent {
 	}
 
 	pub fn joint_buffer_address(&self) -> u64 {
-		self.joint_buffer.as_ref().map_or(0, |b| b.address())
+		self.joint_buffers[self.active_joint_frame]
+			.as_ref()
+			.map_or(0, |b| b.address())
 	}
 }
 

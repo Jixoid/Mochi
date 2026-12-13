@@ -127,7 +127,7 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 		let sw = tree.insert_child(
 			sec,
 			Switch::builder()
-				.text("Otomatik Pozlama (Göz Adaptasyonu)")
+				.text("Otomatik Pozlama")
 				.checked(pp.auto_exposure_enabled)
 				.on_changed(move |checked: bool| {
 					{
@@ -203,7 +203,7 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 		let sw = tree.insert_child(
 			bloom_sec,
 			Switch::builder()
-				.text("Bloom Aktif")
+				.text("Aktif")
 				.checked(pp.bloom_enabled)
 				.on_changed(move |checked: bool| {
 					{
@@ -273,14 +273,14 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 	);
 
 	// SSAO section
-	let ssao_sec = insert_section(tree, parent, "SSAO (Ambient Occlusion)", true);
+	let ssao_sec = insert_section(tree, parent, "Ambient Occlusion", true);
 	{
 		let state_a = Arc::clone(state);
 		let tasks_a = tasks.clone();
 		let sw = tree.insert_child(
 			ssao_sec,
 			Switch::builder()
-				.text("SSAO Aktif")
+				.text("Aktif")
 				.checked(pp.ssao_enabled)
 				.on_changed(move |checked: bool| {
 					{
@@ -337,7 +337,7 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 	);
 
 	// Color Grading & Vignette section
-	let cg_sec = insert_section(tree, parent, "Color Grading & Vignette", false);
+	let cg_sec = insert_section(tree, parent, "Color Grading & Vignette", true);
 	insert_pp_float(
 		tree,
 		cg_sec,

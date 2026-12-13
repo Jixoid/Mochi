@@ -94,9 +94,9 @@ fn insert_fog_switch<F>(
 
 pub fn build_scene_fog_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let fog = state.lock().unwrap().scene.settings.fog;
-	let sec = insert_section(tree, parent, "Yükseklik Sisi (Height Fog)", false);
+	let sec = insert_section(tree, parent, "Height Fog", true);
 
-	insert_fog_switch(tree, sec, "Sis Aktif", fog.enabled, state, tasks, |f, v| f.enabled = v);
+	insert_fog_switch(tree, sec, "Aktif", fog.enabled, state, tasks, |f, v| f.enabled = v);
 
 	insert_label(tree, sec, "Renk (Linear RGB)");
 	{
