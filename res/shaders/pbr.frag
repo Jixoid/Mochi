@@ -286,6 +286,54 @@ float evaluate_spot_shadow(SpotLight spot, vec3 world_pos, vec3 N) {
 	return shadow * 0.25;
 }
 
+uint select_cube_face(vec3 d) {
+	vec3 a = abs(d);
+	if (a.x >= a.y && a.x >= a.z) {
+		return (d.x >= 0.0) ? 0u : 1u;
+	} else if (a.y >= a.x && a.y >= a.z) {
+		return (d.y >= 0.0) ? 2u : 3u;
+	} else {
+		return (d.z >= 0.0) ? 4u : 5u;
+	}
+}
+
+float evaluate_point_shadow(SceneFrameData scene, uint slot, vec3 light_pos, vec3 world_pos, vec3 N) {
+	vec3 light_vec = light_pos - world_pos;
+	vec3 L = normalize(light_vec);
+	float NdotL = max(dot(N, L), 0.0);
+
+	float normal_bias = max(0.008, 0.03 * (1.0 - NdotL));
+	vec3 biased_pos = world_pos + N * normal_bias;
+
+	vec3 from_light = biased_pos - light_pos;
+	uint face = select_cube_face(from_light);
+	uint shadow_tex_id = scene.point_shadow_ids[slot][face];
+	if (shadow_tex_id == 0u) {
+		return 1.0;
+	}
+
+	vec4 shadow_clip = scene.point_shadow_view_proj[slot][face] * vec4(biased_pos, 1.0);
+	if (shadow_clip.w <= 0.001) {
+		return 1.0;
+	}
+
+	vec3 proj_coords = shadow_clip.xyz / shadow_clip.w;
+	vec2 shadow_uv = proj_coords.xy * 0.5 + 0.5;
+	float current_depth = proj_coords.z;
+	if (current_depth > 1.0 || current_depth < 0.0) {
+		return 1.0;
+	}
+
+	float bias = max(0.0004, 0.002 * (1.0 - NdotL));
+	vec2 inv_size = vec2(1.0 / 512.0);
+	float shadow = 0.0;
+	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2(-0.75, -0.75) * inv_size, current_depth, bias, vec2(512.0));
+	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2( 0.75, -0.75) * inv_size, current_depth, bias, vec2(512.0));
+	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2(-0.75,  0.75) * inv_size, current_depth, bias, vec2(512.0));
+	shadow += sample_shadow_bilinear(shadow_tex_id, shadow_uv + vec2( 0.75,  0.75) * inv_size, current_depth, bias, vec2(512.0));
+	return shadow * 0.25;
+}
+
 
 void main() {
 	SceneFrameData scene = SceneFrameData(pc.scene_address);
@@ -414,6 +462,13 @@ void main() {
 				atten = (atten * atten) / (distance * distance + 1.0);
 
 				vec3 radiance = pl.color.rgb * pl.color.w * atten;
+
+				for (uint s = 0u; s < 4u; ++s) {
+					if (scene.point_shadow_light_indices[s] == light_idx) {
+						radiance *= evaluate_point_shadow(scene, s, pl.position.xyz, in_world_pos, N);
+						break;
+					}
+				}
 
 				float NDF = distribution_ggx(N, H, roughness);
 				float G = geometry_smith(N, V, L, roughness);

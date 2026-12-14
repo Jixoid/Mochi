@@ -38,6 +38,8 @@ impl RenderingSystem {
 		let cascade_split_depths = [2.5, 8.0, 24.0, 80.0];
 		let mut spot_shadow_view_proj = [[mochi_math::Mat4x4::IDENTITY.to_array(); MAX_SHADOW_CASTING_SPOT_LIGHTS]; 1][0];
 		let mut spot_shadow_ids = [0u32; MAX_SHADOW_CASTING_SPOT_LIGHTS];
+		let mut point_shadow_view_proj = [[mochi_math::Mat4x4::IDENTITY.to_array(); 6]; MAX_SHADOW_CASTING_POINT_LIGHTS];
+		let mut point_shadow_ids = [[0u32; 6]; MAX_SHADOW_CASTING_POINT_LIGHTS];
 
 		if let Some(sm) = &mut self.shadow_manager {
 			for (light_idx, (_e, (t, light))) in scene
@@ -69,6 +71,19 @@ impl RenderingSystem {
 				}
 			}
 			sm.active_spot_count = spot_slot;
+
+			let mut pt_slot = 0;
+			for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &PointLightComponent)>().iter() {
+				if light.cast_shadows && pt_slot < MAX_SHADOW_CASTING_POINT_LIGHTS {
+					let pos = t.translation;
+					sm.ensure_point_shadow_set(device, alloc, pt_slot).ok();
+					sm.update_point_shadow(pt_slot, pos, light.radius);
+					point_shadow_view_proj[pt_slot] = sm.point_shadow_view_projs(pt_slot);
+					point_shadow_ids[pt_slot] = sm.point_shadow_ids(pt_slot);
+					pt_slot += 1;
+				}
+			}
+			sm.active_point_count = pt_slot;
 		}
 
 		let (grid_addr, pt_index_addr, spot_index_addr) = if let Some(cm) = &self.cluster_manager {
@@ -119,6 +134,8 @@ impl RenderingSystem {
 			cascade_shadow_ids,
 			spot_shadow_view_proj,
 			spot_shadow_ids,
+			point_shadow_view_proj,
+			point_shadow_ids,
 			(0.0, 0.0),
 			0.0,
 			self.prev_view_proj,
@@ -218,6 +235,22 @@ impl RenderingSystem {
 						});
 					}
 					shadow_view += 1;
+				}
+			}
+
+			// Point Light 6-Face Shadow Map render passes for all active shadow-casting point lights
+			for slot in 0..sm.active_point_count {
+				if let Some(pt) = &sm.point_shadow_sets[slot] {
+					for face in &pt.faces {
+						if face.needs_redraw(self.shadow_queue.view_signature(shadow_view, &face.view_proj)) {
+							cmd.record_graphics(face.render_target.as_ref(), |pass| {
+								pass.set_viewport_and_scissor(POINT_SHADOW_MAP_SIZE, POINT_SHADOW_MAP_SIZE);
+								pass.bind_pipeline(sm.pipeline.as_ref());
+								record_shadow_casters(pass, &self.shadow_queue, shadow_view, face.view_proj);
+							});
+						}
+						shadow_view += 1;
+					}
 				}
 			}
 		}

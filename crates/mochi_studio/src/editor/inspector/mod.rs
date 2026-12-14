@@ -141,6 +141,7 @@ impl AddableComponent {
 				color: [1.0, 0.9, 0.75],
 				intensity: 3.0,
 				radius: 10.0,
+				cast_shadows: false,
 			},
 			Self::SpotLight => RawComponent::SpotLight {
 				color: [1.0, 0.95, 0.85],

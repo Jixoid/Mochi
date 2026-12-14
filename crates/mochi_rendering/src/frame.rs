@@ -81,10 +81,13 @@ pub struct SceneFrameData {
 	/// `[1]` = (color.rgb, max_opacity),
 	/// `[2]` = (enabled, use_sky_color, sun_scattering, unused)
 	pub fog_params: [[f32; 4]; 3],
+	pub point_shadow_view_proj: [[[f32; 16]; 6]; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
+	pub point_shadow_ids: [[u32; 6]; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
+	pub point_shadow_light_indices: [u32; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
 }
 
 const _: () = {
-	assert!(std::mem::size_of::<SceneFrameData>() == 1792);
+	assert!(std::mem::size_of::<SceneFrameData>() == 3440);
 	assert!(std::mem::offset_of!(SceneFrameData, cluster_grid_address) == 288);
 	assert!(std::mem::offset_of!(SceneFrameData, point_light_index_list_address) == 296);
 	assert!(std::mem::offset_of!(SceneFrameData, spot_light_index_list_address) == 304);
@@ -107,6 +110,9 @@ const _: () = {
 	assert!(std::mem::offset_of!(SceneFrameData, ibl_params) == 1712);
 	assert!(std::mem::offset_of!(SceneFrameData, ssao_data) == 1728);
 	assert!(std::mem::offset_of!(SceneFrameData, fog_params) == 1744);
+	assert!(std::mem::offset_of!(SceneFrameData, point_shadow_view_proj) == 1792);
+	assert!(std::mem::offset_of!(SceneFrameData, point_shadow_ids) == 3328);
+	assert!(std::mem::offset_of!(SceneFrameData, point_shadow_light_indices) == 3424);
 };
 
 impl Default for SceneFrameData {
@@ -143,6 +149,9 @@ impl Default for SceneFrameData {
 			ibl_params: [1.0, 4.0, 0.0, 0.0],
 			ssao_data: [0; 4],
 			fog_params: [[0.0; 4]; 3],
+			point_shadow_view_proj: [[identity_mat; 6]; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
+			point_shadow_ids: [[0; 6]; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
+			point_shadow_light_indices: [u32::MAX; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
 		}
 	}
 }
@@ -220,6 +229,8 @@ impl SceneFrameBuffer {
 		cascade_shadow_ids: [[u32; 4]; MAX_DIRECTIONAL_LIGHTS],
 		spot_shadow_view_proj: [[f32; 16]; MAX_SHADOW_CASTING_SPOT_LIGHTS],
 		spot_shadow_ids: [u32; MAX_SHADOW_CASTING_SPOT_LIGHTS],
+		point_shadow_view_proj: [[[f32; 16]; 6]; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
+		point_shadow_ids: [[u32; 6]; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
 		jitter: (f32, f32),
 		mip_bias: f32,
 		prev_view_proj: Option<[f32; 16]>,
@@ -276,7 +287,17 @@ impl SceneFrameBuffer {
 
 		// Query Dynamic Point Lights (reusing scratch buffer to avoid per-frame allocations)
 		self.point_lights_scratch.clear();
+		let mut point_shadow_light_indices = [u32::MAX; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS];
+		let mut pt_shadow_slot = 0usize;
 		for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &PointLightComponent)>().iter() {
+			let light_idx = self.point_lights_scratch.len() as u32;
+			if light.cast_shadows
+				&& pt_shadow_slot < crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS
+				&& point_shadow_ids[pt_shadow_slot][0] != 0
+			{
+				point_shadow_light_indices[pt_shadow_slot] = light_idx;
+				pt_shadow_slot += 1;
+			}
 			let pos = t.translation;
 			self.point_lights_scratch.push(PointLightGpuData {
 				position: [pos.x, pos.y, pos.z, light.radius],
@@ -403,6 +424,9 @@ impl SceneFrameBuffer {
 			ibl_params,
 			ssao_data,
 			fog_params: fog_gpu_params(scene.fog()),
+			point_shadow_view_proj,
+			point_shadow_ids,
+			point_shadow_light_indices,
 		};
 
 		let buffer_size = std::mem::size_of::<SceneFrameData>() as u64;

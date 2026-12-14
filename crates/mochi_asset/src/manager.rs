@@ -700,13 +700,19 @@ impl AssetManager {
 								},
 							);
 						}
-						Component::PointLight { color, intensity, radius } => {
+						Component::PointLight {
+							color,
+							intensity,
+							radius,
+							cast_shadows,
+						} => {
 							let _ = scene.world_mut().insert_one(
 								entity,
 								PointLightComponent {
 									color: Vec3::new(color[0], color[1], color[2]),
 									intensity: *intensity,
 									radius: *radius,
+									cast_shadows: *cast_shadows,
 								},
 							);
 						}

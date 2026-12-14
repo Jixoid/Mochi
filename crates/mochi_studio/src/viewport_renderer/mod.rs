@@ -82,6 +82,7 @@ pub enum RenderCommand {
 		color: [f32; 3],
 		intensity: f32,
 		radius: f32,
+		cast_shadows: bool,
 	},
 	UpdateSpotLight {
 		index: usize,
@@ -225,12 +226,13 @@ impl ViewportController {
 		});
 	}
 
-	pub fn update_point_light(&self, index: usize, color: [f32; 3], intensity: f32, radius: f32) {
+	pub fn update_point_light(&self, index: usize, color: [f32; 3], intensity: f32, radius: f32, cast_shadows: bool) {
 		let _ = self.cmd_tx.send(RenderCommand::UpdatePointLight {
 			index,
 			color,
 			intensity,
 			radius,
+			cast_shadows,
 		});
 	}
 

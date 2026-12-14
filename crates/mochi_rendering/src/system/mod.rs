@@ -23,7 +23,10 @@ use crate::{
 };
 use crate::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
 use crate::{DepthPrepass, GpuPass, GpuPassTimings, GpuProfiler, RenderQueue};
-use crate::{CASCADE_COUNT, MAX_SHADOW_CASTING_SPOT_LIGHTS, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, record_shadow_casters};
+use crate::{
+	CASCADE_COUNT, MAX_SHADOW_CASTING_POINT_LIGHTS, MAX_SHADOW_CASTING_SPOT_LIGHTS, POINT_SHADOW_MAP_SIZE, SHADOW_MAP_SIZE,
+	SPOT_SHADOW_MAP_SIZE, ShadowManager, record_shadow_casters,
+};
 use crate::{SmaaBlendPushConstants, SmaaEdgePushConstants, SmaaManager, SmaaNeighborPushConstants, SmaaResolvePushConstants};
 use crate::{Fsr3UpscalePushConstants, FsrManager, FsrRcasPushConstants};
 use crate::{TaaManager, TaaPushConstants, TaaSharpenPushConstants};
@@ -33,7 +36,9 @@ use mochi_rhi::{
 	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder, ShaderBuilder,
 	ShaderStage, StoreOp, VT, View2Builder,
 };
-use mochi_scene::{CameraComponent, DirectionalLightComponent, Scene, SkeletonComponent, SpotLightComponent, TransformComponent};
+use mochi_scene::{
+	CameraComponent, DirectionalLightComponent, PointLightComponent, Scene, SkeletonComponent, SpotLightComponent, TransformComponent,
+};
 mod offscreen;
 mod render;
 use mochi_except::*;

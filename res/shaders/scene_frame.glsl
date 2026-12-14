@@ -8,7 +8,7 @@
 // Copyright Kadir Aydın
 
 
-// Full per-frame scene data (mirrors `mochi_rendering::SceneFrameData`, 1792 bytes).
+// Full per-frame scene data (mirrors `mochi_rendering::SceneFrameData`, 3440 bytes).
 // Requires: GL_EXT_buffer_reference, GL_EXT_buffer_reference_uvec2, GL_EXT_scalar_block_layout.
 
 #ifndef MOCHI_SCENE_FRAME_GLSL
@@ -53,6 +53,9 @@ layout(buffer_reference, scalar, row_major) readonly buffer SceneFrameData {
 	vec4 fog_params0; // x=density, y=height_falloff, z=base_height, w=start_distance
 	vec4 fog_params1; // rgb=color, a=max_opacity
 	vec4 fog_params2; // x=enabled, y=use_sky_color, z=sun_scattering, w=unused
+	mat4 point_shadow_view_proj[4][6];
+	uint point_shadow_ids[4][6];
+	uint point_shadow_light_indices[4];
 };
 
 #endif

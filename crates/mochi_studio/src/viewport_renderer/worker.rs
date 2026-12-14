@@ -379,6 +379,7 @@ pub(super) fn mochi_render_thread_main(
 					color,
 					intensity,
 					radius,
+					cast_shadows,
 				} => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
@@ -386,6 +387,7 @@ pub(super) fn mochi_render_thread_main(
 								pl.color = Vec3::new(color[0], color[1], color[2]);
 								pl.intensity = intensity;
 								pl.radius = radius;
+								pl.cast_shadows = cast_shadows;
 							}
 						}
 						needs_render = true;

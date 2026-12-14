@@ -23,9 +23,34 @@ use mochi_scene::{CameraComponent, TransformComponent};
 
 pub const SHADOW_MAP_SIZE: u32 = 2048;
 pub const SPOT_SHADOW_MAP_SIZE: u32 = 1024;
+pub const POINT_SHADOW_MAP_SIZE: u32 = 512;
 pub const CASCADE_COUNT: usize = 4;
 pub const CASCADE_SPLITS: [f32; CASCADE_COUNT] = [2.5, 8.0, 24.0, 80.0];
 pub const MAX_SHADOW_CASTING_SPOT_LIGHTS: usize = 4;
+pub const MAX_SHADOW_CASTING_POINT_LIGHTS: usize = 4;
+
+const POINT_SHADOW_FACE_AXES: [([f32; 3], [f32; 3]); 6] = [
+	([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),   // +X
+	([-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),  // -X
+	([0.0, 1.0, 0.0], [0.0, 0.0, -1.0]),  // +Y
+	([0.0, -1.0, 0.0], [0.0, 0.0, 1.0]),  // -Y
+	([0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),   // +Z
+	([0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),  // -Z
+];
+
+pub fn compute_point_shadow_face_vps(pos: Vec3<f32>, radius: f32) -> [[f32; 16]; 6] {
+	let near_z = 0.05_f32;
+	let far_z = radius.max(near_z + 0.1);
+	let proj = Mat4x4::perspective(90.0, 1.0, near_z, far_z);
+	let mut out = [Mat4x4::IDENTITY.to_array(); 6];
+	for (i, (dir, up)) in POINT_SHADOW_FACE_AXES.iter().enumerate() {
+		let dir_v = Vec3::new(dir[0], dir[1], dir[2]);
+		let up_v = Vec3::new(up[0], up[1], up[2]);
+		let view = Mat4x4::look_at(pos, pos + dir_v, up_v);
+		out[i] = (proj * view).to_array();
+	}
+	out
+}
 
 pub const SHADOW_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/shadow.vert.spv");
 
@@ -85,11 +110,17 @@ impl SpotShadowData {
 	}
 }
 
+pub struct PointShadowSet {
+	pub faces: [SpotShadowData; 6],
+}
+
 pub struct ShadowManager {
 	/// Shared by all frames in flight: the depth attachment barrier waits for the previous frame's shadow reads.
 	pub cascade_sets: [Option<CascadeSet>; MAX_DIRECTIONAL_LIGHTS],
 	pub spot_shadow_sets: [Option<SpotShadowData>; MAX_SHADOW_CASTING_SPOT_LIGHTS],
 	pub active_spot_count: usize,
+	pub point_shadow_sets: [Option<PointShadowSet>; MAX_SHADOW_CASTING_POINT_LIGHTS],
+	pub active_point_count: usize,
 	pub sampler: Box<dyn rhi::Sampler2>,
 	pub pipeline: Arc<dyn PipelineGraphics>,
 	pub layout: Arc<dyn PipelineLayout>,
@@ -105,6 +136,9 @@ impl ShadowManager {
 		}
 		for spot in self.spot_shadow_sets.iter().take(self.active_spot_count).flatten() {
 			out.push(spot.view_proj);
+		}
+		for pt in self.point_shadow_sets.iter().take(self.active_point_count).flatten() {
+			out.extend(pt.faces.iter().map(|f| f.view_proj));
 		}
 		out
 	}
@@ -137,6 +171,8 @@ impl ShadowManager {
 			cascade_sets: [None, None, None, None],
 			spot_shadow_sets: [None, None, None, None],
 			active_spot_count: 0,
+			point_shadow_sets: [None, None, None, None],
+			active_point_count: 0,
 			sampler,
 			pipeline,
 			layout,
@@ -408,6 +444,81 @@ impl ShadowManager {
 		}
 		0
 	}
+
+	pub fn ensure_point_shadow_set(
+		&mut self,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		slot: usize,
+	) -> Result<(), String> {
+		if slot >= MAX_SHADOW_CASTING_POINT_LIGHTS {
+			return Err(format!("Point shadow slot {slot} exceeds MAX_SHADOW_CASTING_POINT_LIGHTS"));
+		}
+
+		if self.point_shadow_sets[slot].is_some() {
+			return Ok(());
+		}
+
+		let make_face = || {
+			let image = Image2Builder::new(POINT_SHADOW_MAP_SIZE, POINT_SHADOW_MAP_SIZE, Format::Depth32f)
+				.usage(ImageUsage::DepthStencilAttachment | ImageUsage::Sampled)
+				.build(alloc);
+			let view = View2Builder::new(image.as_ref(), Format::Depth32f).build(alloc);
+			let render_target = RenderTargetBuilder::new(POINT_SHADOW_MAP_SIZE, POINT_SHADOW_MAP_SIZE)
+				.depth(
+					DepthAttachmentBuilder::new(image.as_ref(), view.as_ref(), Format::Depth32f)
+						.load_op(LoadOp::Clear)
+						.store_op(StoreOp::Store)
+						.build(),
+				)
+				.build(device);
+			let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.sampler.as_ref());
+			SpotShadowData {
+				image,
+				view,
+				render_target,
+				descriptor_id,
+				view_proj: Mat4x4::IDENTITY.to_array(),
+				drawn_signature: std::cell::Cell::new(None),
+			}
+		};
+
+		self.point_shadow_sets[slot] = Some(PointShadowSet {
+			faces: std::array::from_fn(|_| make_face()),
+		});
+		Ok(())
+	}
+
+	pub fn update_point_shadow(&mut self, slot: usize, pos: Vec3<f32>, radius: f32) {
+		if slot >= MAX_SHADOW_CASTING_POINT_LIGHTS {
+			return;
+		}
+		let Some(pt) = &mut self.point_shadow_sets[slot] else {
+			return;
+		};
+		let vps = compute_point_shadow_face_vps(pos, radius);
+		for (face, vp) in pt.faces.iter_mut().zip(vps) {
+			face.view_proj = vp;
+		}
+	}
+
+	pub fn point_shadow_view_projs(&self, slot: usize) -> [[f32; 16]; 6] {
+		if slot < MAX_SHADOW_CASTING_POINT_LIGHTS
+			&& let Some(pt) = &self.point_shadow_sets[slot]
+		{
+			return std::array::from_fn(|i| pt.faces[i].view_proj);
+		}
+		[Mat4x4::IDENTITY.to_array(); 6]
+	}
+
+	pub fn point_shadow_ids(&self, slot: usize) -> [u32; 6] {
+		if slot < MAX_SHADOW_CASTING_POINT_LIGHTS
+			&& let Some(pt) = &self.point_shadow_sets[slot]
+		{
+			return std::array::from_fn(|i| pt.faces[i].descriptor_id);
+		}
+		[0; 6]
+	}
 }
 
 #[cfg(test)]
@@ -501,5 +612,34 @@ mod tests {
 		let p_behind = Vec4::new_with(0.0, 10.0, 0.0, 1.0);
 		let clip_behind = vp * p_behind;
 		assert!(clip_behind.w < 0.0, "Point behind light must have w < 0, got {}", clip_behind.w);
+	}
+
+	#[test]
+	fn test_point_shadow_six_faces_projection() {
+		let light_pos = Vec3::new(1.0_f32, 2.0, -3.0);
+		let radius = 12.0_f32;
+		let vps = compute_point_shadow_face_vps(light_pos, radius);
+
+		let offsets = [
+			Vec3::new(3.0, 0.0, 0.0),  // +X
+			Vec3::new(-3.0, 0.0, 0.0), // -X
+			Vec3::new(0.0, 3.0, 0.0),  // +Y
+			Vec3::new(0.0, -3.0, 0.0), // -Y
+			Vec3::new(0.0, 0.0, 3.0),  // +Z
+			Vec3::new(0.0, 0.0, -3.0), // -Z
+		];
+
+		for (face_idx, offset) in offsets.iter().enumerate() {
+			let p = light_pos + *offset;
+			let vp = Mat4x4::from_array(vps[face_idx]);
+			let clip = vp * Vec4::new_with(p.x, p.y, p.z, 1.0);
+			assert!(clip.w > 0.0, "face {face_idx} w should be positive, got {}", clip.w);
+			let ndc_x = clip.x / clip.w;
+			let ndc_y = clip.y / clip.w;
+			let ndc_z = clip.z / clip.w;
+			assert!(ndc_x.abs() < 1e-4, "face {face_idx} ndc_x={ndc_x}");
+			assert!(ndc_y.abs() < 1e-4, "face {face_idx} ndc_y={ndc_y}");
+			assert!(ndc_z > 0.0 && ndc_z < 1.0, "face {face_idx} ndc_z={ndc_z}");
+		}
 	}
 }

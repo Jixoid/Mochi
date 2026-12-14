@@ -167,6 +167,7 @@ pub struct PointLightComponent {
 	pub color: Vec3<f32>,
 	pub intensity: f32,
 	pub radius: f32,
+	pub cast_shadows: bool,
 }
 
 impl Default for PointLightComponent {
@@ -175,6 +176,7 @@ impl Default for PointLightComponent {
 			color: Vec3::ONE,
 			intensity: 1.0,
 			radius: 10.0,
+			cast_shadows: false,
 		}
 	}
 }

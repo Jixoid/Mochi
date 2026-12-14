@@ -505,6 +505,8 @@ pub enum RawComponent {
 		color: [f32; 3],
 		intensity: f32,
 		radius: f32,
+		#[serde(default)]
+		cast_shadows: bool,
 	},
 	SpotLight {
 		color: [f32; 3],
@@ -898,10 +900,16 @@ fn compile_raw_with_root(canon_root: &Path, canon_base: &Path, raw: &RawScene) -
 					direction: *direction,
 					cast_shadows: *cast_shadows,
 				},
-				RawComponent::PointLight { color, intensity, radius } => Component::PointLight {
+				RawComponent::PointLight {
+					color,
+					intensity,
+					radius,
+					cast_shadows,
+				} => Component::PointLight {
 					color: *color,
 					intensity: *intensity,
 					radius: *radius,
+					cast_shadows: *cast_shadows,
 				},
 				RawComponent::SpotLight {
 					color,

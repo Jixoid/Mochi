@@ -384,6 +384,8 @@ pub enum Component {
 		color: [f32; 3],
 		intensity: f32,
 		radius: f32,
+		#[serde(default)]
+		cast_shadows: bool,
 	},
 	SpotLight {
 		color: [f32; 3],

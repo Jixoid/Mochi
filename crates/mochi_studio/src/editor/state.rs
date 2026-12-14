@@ -459,6 +459,7 @@ impl EntityPreset {
 					color: [1.0, 0.85, 0.65],
 					intensity: 4.0,
 					radius: 12.0,
+					cast_shadows: false,
 				}],
 				..Default::default()
 			},

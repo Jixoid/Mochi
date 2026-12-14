@@ -140,8 +140,13 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		});
 	}
 
-	if let Some((color, intensity, radius)) = entity.components.iter().find_map(|c| match *c {
-		RawComponent::PointLight { color, intensity, radius } => Some((color, intensity, radius)),
+	if let Some((color, intensity, radius, cast_shadows)) = entity.components.iter().find_map(|c| match *c {
+		RawComponent::PointLight {
+			color,
+			intensity,
+			radius,
+			cast_shadows,
+		} => Some((color, intensity, radius, cast_shadows)),
 		_ => None,
 	}) {
 		let sec = insert_section(tree, parent, "Point Light", true);
@@ -160,9 +165,15 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 			tasks.clone(),
 			|e, idx, vp, val| {
 				for c in &mut e.components {
-					if let RawComponent::PointLight { color, intensity, radius } = c {
+					if let RawComponent::PointLight {
+						color,
+						intensity,
+						radius,
+						cast_shadows,
+					} = c
+					{
 						*color = val;
-						vp.update_point_light(idx, *color, *intensity, *radius);
+						vp.update_point_light(idx, *color, *intensity, *radius, *cast_shadows);
 					}
 				}
 			},
@@ -181,9 +192,15 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 			tasks.clone(),
 			|e, idx, vp, val| {
 				for c in &mut e.components {
-					if let RawComponent::PointLight { color, intensity, radius } = c {
+					if let RawComponent::PointLight {
+						color,
+						intensity,
+						radius,
+						cast_shadows,
+					} = c
+					{
 						*intensity = val.max(0.0);
-						vp.update_point_light(idx, *color, *intensity, *radius);
+						vp.update_point_light(idx, *color, *intensity, *radius, *cast_shadows);
 					}
 				}
 			},
@@ -202,9 +219,38 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 			tasks.clone(),
 			|e, idx, vp, val| {
 				for c in &mut e.components {
-					if let RawComponent::PointLight { color, intensity, radius } = c {
+					if let RawComponent::PointLight {
+						color,
+						intensity,
+						radius,
+						cast_shadows,
+					} = c
+					{
 						*radius = val.max(0.1);
-						vp.update_point_light(idx, *color, *intensity, *radius);
+						vp.update_point_light(idx, *color, *intensity, *radius, *cast_shadows);
+					}
+				}
+			},
+		);
+
+		insert_switch_field(
+			tree,
+			sec,
+			"Gölge Düşür",
+			cast_shadows,
+			Arc::clone(state),
+			tasks.clone(),
+			|e, idx, vp, checked| {
+				for c in &mut e.components {
+					if let RawComponent::PointLight {
+						color,
+						intensity,
+						radius,
+						cast_shadows,
+					} = c
+					{
+						*cast_shadows = checked;
+						vp.update_point_light(idx, *color, *intensity, *radius, *cast_shadows);
 					}
 				}
 			},
