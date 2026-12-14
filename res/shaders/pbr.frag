@@ -14,10 +14,12 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
 
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
-layout(set = 0, binding = 1) uniform samplerCube u_cubemaps[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 1) uniform textureCube u_cubemaps[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 #include "scene_frame.glsl"
 #include "fog.glsl"
@@ -168,7 +170,7 @@ float sample_shadow_bilinear(uint tex_id, vec2 uv, float current_depth, float bi
 	vec2 f = fract(texel_pos);
 
 	// One gather at the shared corner returns the 2x2 footprint: (x, y, z, w) = (01, 11, 10, 00).
-	vec4 d = textureGather(u_textures[nonuniformEXT(tex_id)], (base_coord + 1.0) / tex_size, 0);
+	vec4 d = textureGather(sampler2D(u_textures[nonuniformEXT(tex_id)], u_samplers[3]), (base_coord + 1.0) / tex_size, 0);
 	float d00 = d.w;
 	float d10 = d.z;
 	float d01 = d.x;
@@ -199,7 +201,7 @@ float sample_single_cascade_shadow(uvec2 scene_address, uint light_idx, int casc
 	vec4 shadow_clip = scene.cascade_view_proj[light_idx][cascade_idx] * vec4(biased_pos, 1.0);
 	vec3 proj_coords = shadow_clip.xyz / shadow_clip.w;
 
-	vec2 shadow_uv = proj_coords.xy * 0.5 + 0.5;
+	vec2 shadow_uv = vec2(proj_coords.x * 0.5 + 0.5, 0.5 - proj_coords.y * 0.5);
 	float current_depth = proj_coords.z;
 
 	if (current_depth > 1.0 || current_depth < 0.0 || shadow_uv.x < 0.0 || shadow_uv.x > 1.0 || shadow_uv.y < 0.0 || shadow_uv.y > 1.0) {
@@ -266,7 +268,7 @@ float evaluate_spot_shadow(SpotLight spot, vec3 world_pos, vec3 N) {
 	}
 
 	vec3 proj_coords = shadow_clip.xyz / shadow_clip.w;
-	vec2 shadow_uv = proj_coords.xy * 0.5 + 0.5;
+	vec2 shadow_uv = vec2(proj_coords.x * 0.5 + 0.5, 0.5 - proj_coords.y * 0.5);
 	float current_depth = proj_coords.z;
 
 	if (current_depth > 1.0 || current_depth < 0.0 || shadow_uv.x < 0.0 || shadow_uv.x > 1.0 || shadow_uv.y < 0.0 || shadow_uv.y > 1.0) {
@@ -318,7 +320,7 @@ float evaluate_point_shadow(SceneFrameData scene, uint slot, vec3 light_pos, vec
 	}
 
 	vec3 proj_coords = shadow_clip.xyz / shadow_clip.w;
-	vec2 shadow_uv = proj_coords.xy * 0.5 + 0.5;
+	vec2 shadow_uv = vec2(proj_coords.x * 0.5 + 0.5, 0.5 - proj_coords.y * 0.5);
 	float current_depth = proj_coords.z;
 	if (current_depth > 1.0 || current_depth < 0.0) {
 		return 1.0;
@@ -342,7 +344,7 @@ void main() {
 
 	vec4 albedo = mat.base_color * in_color;
 	if (mat.albedo_texture_id != 0xFFFFFFFFu) {
-		vec4 tex_albedo = texture(u_textures[nonuniformEXT(mat.albedo_texture_id)], in_uv, scene.mip_bias);
+		vec4 tex_albedo = texture(sampler2D(u_textures[nonuniformEXT(mat.albedo_texture_id)], u_samplers[2]), in_uv, scene.mip_bias);
 		albedo *= tex_albedo;
 	}
 
@@ -355,7 +357,7 @@ void main() {
 	float occlusion = mat.occlusion;
 
 	if (mat.orm_texture_id != 0xFFFFFFFFu) {
-		vec3 orm = texture(u_textures[nonuniformEXT(mat.orm_texture_id)], in_uv, scene.mip_bias).rgb;
+		vec3 orm = texture(sampler2D(u_textures[nonuniformEXT(mat.orm_texture_id)], u_samplers[2]), in_uv, scene.mip_bias).rgb;
 		occlusion *= orm.r;
 		roughness *= orm.g;
 		metallic *= orm.b;
@@ -370,7 +372,7 @@ void main() {
 		vec3 B = cross(N, T) * in_tangent.w;
 		mat3 TBN = mat3(T, B, N);
 
-		vec3 raw_normal = texture(u_textures[nonuniformEXT(mat.normal_texture_id)], in_uv, scene.mip_bias).rgb * 2.0 - 1.0;
+		vec3 raw_normal = texture(sampler2D(u_textures[nonuniformEXT(mat.normal_texture_id)], u_samplers[2]), in_uv, scene.mip_bias).rgb * 2.0 - 1.0;
 		raw_normal.xy *= mat.normal_scale;
 		N = normalize(TBN * raw_normal);
 	}
@@ -553,7 +555,7 @@ void main() {
 
 	vec3 emissive = mat.emissive.rgb * mat.emissive.w;
 	if (mat.emissive_texture_id != 0xFFFFFFFFu) {
-		vec3 tex_emissive = texture(u_textures[nonuniformEXT(mat.emissive_texture_id)], in_uv, scene.mip_bias).rgb;
+		vec3 tex_emissive = texture(sampler2D(u_textures[nonuniformEXT(mat.emissive_texture_id)], u_samplers[2]), in_uv, scene.mip_bias).rgb;
 		emissive *= tex_emissive;
 	}
 
@@ -575,12 +577,12 @@ void main() {
 		vec3 N_env = rotate_y(N, rot);
 		vec3 R_env = rotate_y(reflect(-V, N), rot);
 
-		vec3 irradiance = max(texture(u_cubemaps[nonuniformEXT(scene.ibl_ids.x)], N_env).rgb, vec3(0.0));
+		vec3 irradiance = max(texture(samplerCube(u_cubemaps[nonuniformEXT(scene.ibl_ids.x)], u_samplers[0]), N_env).rgb, vec3(0.0));
 		vec3 diffuse_ibl = irradiance * albedo.rgb;
 
 		float lod = roughness * scene.ibl_params.y;
-		vec3 prefiltered = max(textureLod(u_cubemaps[nonuniformEXT(scene.ibl_ids.y)], R_env, lod).rgb, vec3(0.0));
-		vec2 brdf = texture(u_textures[nonuniformEXT(scene.ibl_ids.z)], vec2(NdotV, roughness)).rg;
+		vec3 prefiltered = max(textureLod(samplerCube(u_cubemaps[nonuniformEXT(scene.ibl_ids.y)], u_samplers[0]), R_env, lod).rgb, vec3(0.0));
+		vec2 brdf = texture(sampler2D(u_textures[nonuniformEXT(scene.ibl_ids.z)], u_samplers[0]), vec2(NdotV, roughness)).rg;
 		vec3 specular_ibl = prefiltered * (F_ibl * brdf.x + brdf.y);
 
 		ambient = (kD_ibl_eff * diffuse_ibl + specular_ibl) * effective_occlusion * scene.ibl_params.x;

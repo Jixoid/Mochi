@@ -248,7 +248,7 @@ impl SceneFrameBuffer {
 			0.0
 		};
 		let jitter_ndc_y = if jitter.1 != 0.0 {
-			2.0 * jitter.1 / screen_height as f32
+			-2.0 * jitter.1 / screen_height as f32
 		} else {
 			0.0
 		};

@@ -45,7 +45,6 @@ pub struct ImportedExternalTexture {
 	image: vk::Image,
 	memory: vk::DeviceMemory,
 	view: vk::ImageView,
-	sampler: vk::Sampler,
 	texture_id: u32,
 	width: u32,
 	height: u32,
@@ -169,30 +168,12 @@ impl ImportedExternalTexture {
 			})?
 		};
 
-		let sampler_info = vk::SamplerCreateInfo::default()
-			.mag_filter(vk::Filter::LINEAR)
-			.min_filter(vk::Filter::LINEAR)
-			.mipmap_mode(vk::SamplerMipmapMode::LINEAR)
-			.address_mode_u(vk::SamplerAddressMode::CLAMP_TO_EDGE)
-			.address_mode_v(vk::SamplerAddressMode::CLAMP_TO_EDGE)
-			.address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE)
-			.max_lod(1.0);
-
-		let sampler = unsafe {
-			vk_dev.create_sampler(&sampler_info, None).map_err(|e| {
-				vk_dev.destroy_image_view(view, None);
-				vk_dev.destroy_image(image, None);
-				vk_dev.free_memory(memory, None);
-				RhiError::ResourceCreation(format!("Failed to create imported sampler: {e}"))
-			})?
-		};
-
 		let texture_id = match existing_texture_id {
 			Some(id) => {
-				vk_device.update_raw_texture_descriptor(id, view, sampler);
+				vk_device.update_raw_texture_descriptor(id, view);
 				id
 			}
-			None => vk_device.write_raw_texture_descriptor(view, sampler),
+			None => vk_device.write_raw_texture_descriptor(view),
 		};
 
 		Ok(Self {
@@ -200,7 +181,6 @@ impl ImportedExternalTexture {
 			image,
 			memory,
 			view,
-			sampler,
 			texture_id,
 			width,
 			height,
@@ -286,7 +266,6 @@ impl Drop for ImportedExternalTexture {
 	fn drop(&mut self) {
 		unsafe {
 			let _ = self.device.device_wait_idle();
-			self.device.destroy_sampler(self.sampler, None);
 			self.device.destroy_image_view(self.view, None);
 			self.device.destroy_image(self.image, None);
 			self.device.free_memory(self.memory, None);

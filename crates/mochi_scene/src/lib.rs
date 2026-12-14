@@ -70,6 +70,7 @@ pub struct CustomPostProcessStage {
 	pub enabled: bool,
 	pub params: [f32; 8],
 	pub spirv: Option<std::sync::Arc<Vec<u8>>>,
+	pub dxil: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 impl Default for CustomPostProcessStage {
@@ -81,6 +82,7 @@ impl Default for CustomPostProcessStage {
 			enabled: true,
 			params: [0.0; 8],
 			spirv: None,
+			dxil: None,
 		}
 	}
 }
@@ -132,9 +134,11 @@ impl PostProcessSettings {
 	}
 
 	pub fn has_active_custom_stages(&self, injection: PostProcessInjection) -> bool {
-		self.custom_stages
-			.iter()
-			.any(|s| s.enabled && s.injection == injection && s.spirv.as_ref().is_some_and(|b| !b.is_empty()))
+		self.custom_stages.iter().any(|s| {
+			s.enabled
+				&& s.injection == injection
+				&& (s.spirv.as_ref().is_some_and(|b| !b.is_empty()) || s.dxil.as_ref().is_some_and(|b| !b.is_empty()))
+		})
 	}
 }
 

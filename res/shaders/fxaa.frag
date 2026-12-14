@@ -4,7 +4,8 @@
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 layout(push_constant) uniform FxaaPushConstants {
 	uint texture_id;
@@ -31,14 +32,14 @@ void main() {
 	vec2 texel = vec2(pc.texel_w, pc.texel_h);
 
 	// Sample center pixel
-	vec3 rgbM = texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv).rgb;
+	vec3 rgbM = texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv).rgb;
 	float lumaM = rgb_to_luma(rgbM);
 
 	// Sample 4 cross neighbors (North, South, West, East)
-	float lumaN = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(0.0, -texel.y)).rgb);
-	float lumaS = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(0.0,  texel.y)).rgb);
-	float lumaW = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(-texel.x, 0.0)).rgb);
-	float lumaE = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2( texel.x, 0.0)).rgb);
+	float lumaN = rgb_to_luma(texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv + vec2(0.0, -texel.y)).rgb);
+	float lumaS = rgb_to_luma(texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv + vec2(0.0,  texel.y)).rgb);
+	float lumaW = rgb_to_luma(texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv + vec2(-texel.x, 0.0)).rgb);
+	float lumaE = rgb_to_luma(texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv + vec2( texel.x, 0.0)).rgb);
 
 	// Early exit on flat / low-contrast regions (skips corner and edge sampling on ~90% of screen pixels)
 	float lumaMin = min(lumaM, min(min(lumaN, lumaW), min(lumaS, lumaE)));
@@ -51,10 +52,10 @@ void main() {
 	}
 
 	// Sample corners only on detected high-contrast edges
-	float lumaNW = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(-texel.x, -texel.y)).rgb);
-	float lumaNE = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2( texel.x, -texel.y)).rgb);
-	float lumaSW = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(-texel.x,  texel.y)).rgb);
-	float lumaSE = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2( texel.x,  texel.y)).rgb);
+	float lumaNW = rgb_to_luma(texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv + vec2(-texel.x, -texel.y)).rgb);
+	float lumaNE = rgb_to_luma(texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv + vec2( texel.x, -texel.y)).rgb);
+	float lumaSW = rgb_to_luma(texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv + vec2(-texel.x,  texel.y)).rgb);
+	float lumaSE = rgb_to_luma(texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv + vec2( texel.x,  texel.y)).rgb);
 
 	// Sub-pixel antialiasing test (smoothstep S-curve prevents texture blurring)
 	float lumaL = (lumaN + lumaS + lumaE + lumaW) * 2.0 + (lumaNW + lumaNE + lumaSW + lumaSE);
@@ -105,8 +106,8 @@ void main() {
 
 	float lumaEdgeCenter = (lumaM + lumaOpposite) * 0.5;
 
-	float lumaEnd1 = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], uv1).rgb) - lumaEdgeCenter;
-	float lumaEnd2 = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], uv2).rgb) - lumaEdgeCenter;
+	float lumaEnd1 = rgb_to_luma(texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), uv1).rgb) - lumaEdgeCenter;
+	float lumaEnd2 = rgb_to_luma(texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), uv2).rgb) - lumaEdgeCenter;
 
 	bool reached1 = abs(lumaEnd1) >= gradientScaled;
 	bool reached2 = abs(lumaEnd2) >= gradientScaled;
@@ -117,12 +118,12 @@ void main() {
 	for (int i = 0; i < ITERATIONS; i++) {
 		if (!reached1) {
 			uv1 -= offset * steps[i];
-			lumaEnd1 = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], uv1).rgb) - lumaEdgeCenter;
+			lumaEnd1 = rgb_to_luma(texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), uv1).rgb) - lumaEdgeCenter;
 			reached1 = abs(lumaEnd1) >= gradientScaled;
 		}
 		if (!reached2) {
 			uv2 += offset * steps[i];
-			lumaEnd2 = rgb_to_luma(texture(u_textures[nonuniformEXT(pc.texture_id)], uv2).rgb) - lumaEdgeCenter;
+			lumaEnd2 = rgb_to_luma(texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), uv2).rgb) - lumaEdgeCenter;
 			reached2 = abs(lumaEnd2) >= gradientScaled;
 		}
 		if (reached1 && reached2) {
@@ -157,5 +158,5 @@ void main() {
 		finalUv.x += finalBlend * stepLength;
 	}
 
-	out_color = vec4(texture(u_textures[nonuniformEXT(pc.texture_id)], finalUv).rgb, 1.0);
+	out_color = vec4(texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), finalUv).rgb, 1.0);
 }

@@ -276,6 +276,8 @@ pub struct ShaderDesc {
 	pub stage: ShaderStageKind,
 	pub entry: String,
 	pub spirv: BlobSlice,
+	#[serde(default)]
+	pub dxil: BlobSlice,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
@@ -489,13 +491,26 @@ impl MAssetWriter {
 	}
 
 	pub fn add_shader(&mut self, name: impl Into<String>, stage: ShaderStageKind, entry: impl Into<String>, spirv: &[u8]) -> u32 {
+		self.add_shader_with_dxil(name, stage, entry, spirv, &[])
+	}
+
+	pub fn add_shader_with_dxil(
+		&mut self,
+		name: impl Into<String>,
+		stage: ShaderStageKind,
+		entry: impl Into<String>,
+		spirv: &[u8],
+		dxil: &[u8],
+	) -> u32 {
 		let spirv_slice = self.push_bytes(spirv, 4);
+		let dxil_slice = self.push_bytes(dxil, 4);
 		let index = self.meta.shaders.len() as u32;
 		self.meta.shaders.push(ShaderDesc {
 			name: name.into(),
 			stage,
 			entry: entry.into(),
 			spirv: spirv_slice,
+			dxil: dxil_slice,
 		});
 		index
 	}
@@ -626,6 +641,7 @@ impl<'a> MAssetReader<'a> {
 		}
 		for sh in &meta.shaders {
 			validate(sh.spirv)?;
+			validate(sh.dxil)?;
 		}
 
 		Ok(Self { buffer, meta })

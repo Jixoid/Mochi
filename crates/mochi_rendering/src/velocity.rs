@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, ColorAttachmentBuilder, Format, Image2Builder, LoadOp, PipelineGraphics, PipelineGraphicsBuilder,
-	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder, ShaderBuilder, ShaderStage, StoreOp, VT,
+	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, ShaderBuilder, ShaderStage, StoreOp, VT,
 	View2Builder,
 };
 
@@ -42,7 +42,6 @@ pub struct VelocityTarget {
 pub struct VelocityManager {
 	pub pipeline: Arc<dyn PipelineGraphics>,
 	pub layout: Arc<dyn PipelineLayout>,
-	pub sampler: Box<dyn rhi::Sampler2>,
 	pub targets: [Option<VelocityTarget>; 2],
 }
 
@@ -70,17 +69,10 @@ impl VelocityManager {
 			.build(pipemng)
 			.expect("Failed to create velocity pipeline");
 
-		let sampler = Sampler2Builder::new(
-			[rhi::SamplerAddressMode::ClampToEdge; 3],
-			rhi::SamplerFilter::Nearest,
-			rhi::SamplerFilter::Nearest,
-		)
-		.build(alloc);
-
+		let _ = alloc;
 		Self {
 			pipeline,
 			layout,
-			sampler,
 			targets: [None, None],
 		}
 	}
@@ -103,7 +95,7 @@ impl VelocityManager {
 				.store_op(StoreOp::Store)
 				.build()])
 			.build(device);
-		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.sampler.as_ref());
+		let descriptor_id = device.write_texture_descriptor(view.as_ref());
 
 		self.targets[frame_idx] = Some(VelocityTarget {
 			width,

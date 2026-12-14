@@ -566,7 +566,8 @@ impl ShaderGraph {
 					pub fun main(\n\
 					\t![loc = 0] uv: vec2,\n\
 					\t![push_constant] pc: Push,\n\
-					\t![group = 0, binding = 0] u_textures: &[SampledTexture2D],\n\
+					\t![group = 0, binding = 0] u_textures: &[Texture2D],\n\
+					\t![group = 0, binding = 2] u_samplers: &[Sampler],\n\
 					) -> ![loc = 0] vec4 {\n",
 				);
 			}
@@ -634,7 +635,8 @@ impl ShaderGraph {
 					\t![loc = 3] in_uv: vec2,\n\
 					\t![loc = 4] in_tangent: vec4,\n\
 					\t![push_constant] pc: PushConstants,\n\
-					\t![group = 0, binding = 0] u_textures: &[SampledTexture2D],\n\
+					\t![group = 0, binding = 0] u_textures: &[Texture2D],\n\
+					\t![group = 0, binding = 2] u_samplers: &[Sampler],\n\
 					) -> ![loc = 0] vec4 {\n\
 					\tlet scene_ptr = pc.scene_address;\n\
 					\tlet scene = scene_ptr.^;\n\
@@ -668,15 +670,15 @@ impl ShaderGraph {
 			let var = format!("n_{id}");
 			match &node.kind {
 				ShaderNodeKind::ScreenColor => {
-					let _ = writeln!(out, "\tlet {var} = u_textures[pc.color_tex_id.nonuniform() as usize].sample(uv);");
+					let _ = writeln!(out, "\tlet {var} = u_textures[pc.color_tex_id.nonuniform() as usize].sample(u_samplers[0], uv);");
 					pin_exprs.insert((id, 0), (var, ShaderPinType::Vec4));
 				}
 				ShaderNodeKind::SceneDepth => {
-					let _ = writeln!(out, "\tlet {var} = u_textures[pc.depth_tex_id.nonuniform() as usize].sample(uv).x;");
+					let _ = writeln!(out, "\tlet {var} = u_textures[pc.depth_tex_id.nonuniform() as usize].sample(u_samplers[1], uv).x;");
 					pin_exprs.insert((id, 0), (var, ShaderPinType::Float));
 				}
 				ShaderNodeKind::Velocity => {
-					let _ = writeln!(out, "\tlet {var} = u_textures[pc.velocity_tex_id.nonuniform() as usize].sample(uv).:xy;");
+					let _ = writeln!(out, "\tlet {var} = u_textures[pc.velocity_tex_id.nonuniform() as usize].sample(u_samplers[1], uv).:xy;");
 					pin_exprs.insert((id, 0), (var, ShaderPinType::Vec2));
 				}
 				ShaderNodeKind::Uv => {
@@ -822,7 +824,7 @@ impl ShaderGraph {
 					let off = resolve_input(&pin_exprs, id, 0, ShaderPinType::Vec2, ShaderPinType::Vec2.zero_expr());
 					let _ = writeln!(
 						out,
-						"\tlet {var} = u_textures[pc.color_tex_id.nonuniform() as usize].sample(uv + {off});"
+						"\tlet {var} = u_textures[pc.color_tex_id.nonuniform() as usize].sample(u_samplers[0], uv + {off});"
 					);
 					pin_exprs.insert((id, 0), (var, ShaderPinType::Vec4));
 				}
@@ -861,7 +863,7 @@ impl ShaderGraph {
 					let _ = writeln!(
 						out,
 						"\tvar {var} = vec4::splat(1.0);\n\
-						\tif mat.albedo_texture_id != 0xFFFFFFFF {{ {var} = u_textures[mat.albedo_texture_id.nonuniform() as usize].sample(uv); }}"
+						\tif mat.albedo_texture_id != 0xFFFFFFFF {{ {var} = u_textures[mat.albedo_texture_id.nonuniform() as usize].sample(u_samplers[2], uv); }}"
 					);
 					pin_exprs.insert((id, 0), (var, ShaderPinType::Vec4));
 				}
@@ -895,7 +897,7 @@ impl ShaderGraph {
 						id,
 						0,
 						ShaderPinType::Vec4,
-						"u_textures[pc.color_tex_id.nonuniform() as usize].sample(uv)",
+						"u_textures[pc.color_tex_id.nonuniform() as usize].sample(u_samplers[0], uv)",
 					);
 					let _ = writeln!(out, "\t{col}");
 				}

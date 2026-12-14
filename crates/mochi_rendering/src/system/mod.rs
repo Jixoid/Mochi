@@ -33,7 +33,7 @@ use crate::{TaaManager, TaaPushConstants, TaaSharpenPushConstants};
 use crate::{VelocityManager, VelocityPushConstants};
 use mochi_rhi::{
 	self as rhi, BlendState, ColorAttachmentBuilder, DepthAttachmentBuilder, Format, Image2Builder, LoadOp, PipelineGraphics,
-	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder, ShaderBuilder,
+	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, ShaderBuilder,
 	ShaderStage, StoreOp, VT, View2Builder,
 };
 use mochi_scene::{
@@ -133,8 +133,6 @@ pub struct RenderingSystem {
 	history_target: Option<HistoryTarget>,
 	fxaa_pipeline: Option<Arc<dyn PipelineGraphics>>,
 	fxaa_layout: Option<Arc<dyn PipelineLayout>>,
-	fxaa_sampler: Option<Box<dyn rhi::Sampler2>>,
-	point_sampler: Option<Box<dyn rhi::Sampler2>>,
 	smaa_manager: Option<SmaaManager>,
 	velocity_manager: Option<VelocityManager>,
 	taa_manager: Option<TaaManager>,
@@ -206,8 +204,6 @@ impl RenderingSystem {
 			history_target: None,
 			fxaa_pipeline: None,
 			fxaa_layout: None,
-			fxaa_sampler: None,
-			point_sampler: None,
 			smaa_manager: None,
 			velocity_manager: None,
 			taa_manager: None,
@@ -323,27 +319,11 @@ impl RenderingSystem {
 			.color_targets(&[rhi::ColorTargetState::new(color_format, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to create FXAA pipeline");
-		let fxaa_sampler = Sampler2Builder::new(
-			[rhi::SamplerAddressMode::ClampToEdge; 3],
-			rhi::SamplerFilter::Linear,
-			rhi::SamplerFilter::Linear,
-		)
-		.build(alloc);
-
 		self.fxaa_layout = Some(fxaa_layout);
 		self.fxaa_pipeline = Some(fxaa_pipeline);
-		self.fxaa_sampler = Some(fxaa_sampler);
 
 		let smaa_manager = SmaaManager::new(device, alloc, pipemng, uploader, color_format);
 		self.smaa_manager = Some(smaa_manager);
-
-		let point_sampler = Sampler2Builder::new(
-			[rhi::SamplerAddressMode::ClampToEdge; 3],
-			rhi::SamplerFilter::Nearest,
-			rhi::SamplerFilter::Nearest,
-		)
-		.build(alloc);
-		self.point_sampler = Some(point_sampler);
 
 		let velocity_manager = VelocityManager::new(pipemng, alloc);
 		self.velocity_manager = Some(velocity_manager);
@@ -588,17 +568,8 @@ impl RenderingSystem {
 			.build(alloc);
 		let depth_view = View2Builder::new(depth_image.as_ref(), depth_format).build(alloc);
 
-		let descriptor_id = if let Some(sampler) = &self.fxaa_sampler {
-			device.write_texture_descriptor(color_view.as_ref(), sampler.as_ref())
-		} else {
-			0
-		};
-
-		let depth_descriptor_id = if let Some(sampler) = &self.point_sampler {
-			device.write_texture_descriptor(depth_view.as_ref(), sampler.as_ref())
-		} else {
-			0
-		};
+		let descriptor_id = device.write_texture_descriptor(color_view.as_ref());
+		let depth_descriptor_id = device.write_texture_descriptor(depth_view.as_ref());
 
 		let msaa_attachments = if needs_msaa {
 			let (msaa_col_img, msaa_col_view, msaa_depth_img, msaa_depth_view) =

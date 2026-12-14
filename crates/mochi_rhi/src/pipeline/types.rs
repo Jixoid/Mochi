@@ -317,6 +317,12 @@ pub struct StencilOpState {
 	pub reference: u32,
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ShaderFormat {
+	Spirv,
+	Dxil,
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct StencilState {
 	pub front: StencilOpState,

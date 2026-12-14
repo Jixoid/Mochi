@@ -9,8 +9,9 @@
 #version 450
 
 #extension GL_EXT_nonuniform_qualifier : enable
+#extension GL_EXT_samplerless_texture_functions : require
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
 
 layout(push_constant) uniform DepthDownsamplePushConstants {
 	uint src_depth_tex_id;

@@ -700,11 +700,12 @@ impl Command for VkCommand {
 
 impl RecordGraphics for VkCommand {
 	fn set_viewport(&mut self, x: f32, y: f32, width: f32, height: f32, min_depth: f32, max_depth: f32) {
+		// Flip viewport height (Vulkan 1.1 maintenance1) so Vulkan shares Y-up NDC with DX12.
 		let viewport = vk::Viewport {
 			x,
-			y,
+			y: y + height,
 			width,
-			height,
+			height: -height,
 			min_depth,
 			max_depth,
 		};

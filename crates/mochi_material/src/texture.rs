@@ -10,16 +10,13 @@
 
 use std::collections::HashMap;
 
-use mochi_rhi::{
-	self as rhi, Format, Image2Builder, Sampler2Builder, SamplerAddressMode, SamplerFilter, TransferTime, UploadImage2Builder, View2Builder,
-};
+use mochi_rhi::{self as rhi, Format, Image2Builder, TransferTime, UploadImage2Builder, View2Builder};
 use mochi_except::*;
 
 
 pub struct Texture {
 	pub image: Box<dyn rhi::Image2>,
 	pub view: Box<dyn rhi::View2>,
-	pub sampler: Box<dyn rhi::Sampler2>,
 	pub descriptor_id: u32,
 	pub width: u32,
 	pub height: u32,
@@ -103,14 +100,12 @@ impl TextureManager {
 
 		let view = View2Builder::new(image.as_ref(), format).build(alloc);
 
-		let sampler = Sampler2Builder::new([SamplerAddressMode::Repeat; 3], SamplerFilter::Linear, SamplerFilter::Linear).build(alloc);
-
 		let descriptor_id = match self.free_ids.pop() {
 			Some(id) => {
-				device.update_texture_descriptor(id, view.as_ref(), sampler.as_ref());
+				device.update_texture_descriptor(id, view.as_ref());
 				id
 			}
-			None => device.write_texture_descriptor(view.as_ref(), sampler.as_ref()),
+			None => device.write_texture_descriptor(view.as_ref()),
 		};
 
 		self.textures.insert(
@@ -118,7 +113,6 @@ impl TextureManager {
 			Texture {
 				image,
 				view,
-				sampler,
 				descriptor_id,
 				width,
 				height,
@@ -136,7 +130,7 @@ impl TextureManager {
 		}
 		let Some(texture) = self.textures.remove(&id) else { return };
 		if let Some(white) = self.textures.get(&self.default_albedo_id()) {
-			device.update_texture_descriptor(id, white.view.as_ref(), white.sampler.as_ref());
+			device.update_texture_descriptor(id, white.view.as_ref());
 		}
 		drop(texture);
 		self.free_ids.push(id);

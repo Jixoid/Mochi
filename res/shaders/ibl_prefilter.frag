@@ -13,7 +13,8 @@
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
-layout(set = 0, binding = 1) uniform samplerCube u_cubemaps[];
+layout(set = 0, binding = 1) uniform textureCube u_cubemaps[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 layout(push_constant) uniform IblPrefilterPushConstants {
 	uint env_cubemap_id;
@@ -82,7 +83,7 @@ void main() {
 
 		float NdotL = max(dot(N, L), 0.0);
 		if (NdotL > 0.0) {
-			vec3 sample_col = max(texture(u_cubemaps[nonuniformEXT(pc.env_cubemap_id)], L).rgb, vec3(0.0));
+			vec3 sample_col = max(texture(samplerCube(u_cubemaps[nonuniformEXT(pc.env_cubemap_id)], u_samplers[0]), L).rgb, vec3(0.0));
 			sample_col = min(sample_col, vec3(500.0));
 			prefiltered_color += sample_col * NdotL;
 			total_weight += NdotL;

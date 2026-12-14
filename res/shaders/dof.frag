@@ -17,7 +17,8 @@
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 layout(buffer_reference, scalar, row_major) readonly buffer SceneMatrices {
 	mat4 view;
@@ -42,7 +43,7 @@ float depth_to_distance(SceneMatrices scene, vec2 uv, float depth) {
 	if (depth >= 0.9999) {
 		return 1000.0;
 	}
-	vec2 ndc = uv * 2.0 - 1.0;
+	vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
 	vec4 world_h = scene.inv_view_proj * vec4(ndc, depth, 1.0);
 	vec3 world_pos = world_h.xyz / max(abs(world_h.w), 1e-6) * sign(world_h.w);
 	return length(world_pos - scene.camera_position.xyz);
@@ -53,14 +54,14 @@ float compute_coc(float dist) {
 }
 
 void main() {
-	vec4 center = texture(u_textures[nonuniformEXT(pc.color_tex_id)], in_uv);
+	vec4 center = texture(sampler2D(u_textures[nonuniformEXT(pc.color_tex_id)], u_samplers[0]), in_uv);
 	if (pc.max_blur <= 0.01 || pc.aperture <= 0.0001) {
 		out_color = center;
 		return;
 	}
 
 	SceneMatrices scene = SceneMatrices(pc.scene_address);
-	float center_depth = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], in_uv).r;
+	float center_depth = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), in_uv).r;
 	float center_dist = depth_to_distance(scene, in_uv, center_depth);
 	float center_coc = compute_coc(center_dist);
 
@@ -82,12 +83,12 @@ void main() {
 		vec2 offset = vec2(cos(theta), sin(theta)) * r * radius;
 		vec2 sample_uv = clamp(in_uv + offset, vec2(0.001), vec2(0.999));
 
-		float sample_depth = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], sample_uv).r;
+		float sample_depth = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), sample_uv).r;
 		float sample_dist = depth_to_distance(scene, sample_uv, sample_depth);
 		float sample_coc = compute_coc(sample_dist);
 
 		float w = (sample_coc >= center_coc) ? 1.0 : sample_coc;
-		vec3 s = texture(u_textures[nonuniformEXT(pc.color_tex_id)], sample_uv).rgb;
+		vec3 s = texture(sampler2D(u_textures[nonuniformEXT(pc.color_tex_id)], u_samplers[0]), sample_uv).rgb;
 		accum += s * w;
 		w_sum += w;
 	}

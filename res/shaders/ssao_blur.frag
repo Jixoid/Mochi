@@ -13,7 +13,8 @@
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out float out_ao;
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 layout(push_constant) uniform SsaoBlurPushConstants {
 	vec2 direction_texel; // (1/w, 0) for H pass, (0, 1/h) for V pass
@@ -22,8 +23,8 @@ layout(push_constant) uniform SsaoBlurPushConstants {
 } pc;
 
 void main() {
-	float center_ao = texture(u_textures[nonuniformEXT(pc.ssao_tex_id)], in_uv).r;
-	float center_depth = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], in_uv).r;
+	float center_ao = texture(sampler2D(u_textures[nonuniformEXT(pc.ssao_tex_id)], u_samplers[0]), in_uv).r;
+	float center_depth = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), in_uv).r;
 	if (center_depth >= 0.99999) {
 		out_ao = 1.0;
 		return;
@@ -42,15 +43,15 @@ void main() {
 		vec2 off = pc.direction_texel * float(i);
 
 		vec2 uv_p = in_uv + off;
-		float dp = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], uv_p).r;
-		float aop = texture(u_textures[nonuniformEXT(pc.ssao_tex_id)], uv_p).r;
+		float dp = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), uv_p).r;
+		float aop = texture(sampler2D(u_textures[nonuniformEXT(pc.ssao_tex_id)], u_samplers[0]), uv_p).r;
 		float wp = weights[i] * exp(-abs(dp - center_depth) / depth_sigma);
 		accum += aop * wp;
 		w_sum += wp;
 
 		vec2 uv_n = in_uv - off;
-		float dn = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], uv_n).r;
-		float aon = texture(u_textures[nonuniformEXT(pc.ssao_tex_id)], uv_n).r;
+		float dn = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), uv_n).r;
+		float aon = texture(sampler2D(u_textures[nonuniformEXT(pc.ssao_tex_id)], u_samplers[0]), uv_n).r;
 		float wn = weights[i] * exp(-abs(dn - center_depth) / depth_sigma);
 		accum += aon * wn;
 		w_sum += wn;

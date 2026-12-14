@@ -4,7 +4,8 @@
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 layout(push_constant) uniform BloomDownsamplePushConstants {
 	vec2 src_texel_size;
@@ -35,7 +36,7 @@ vec3 prefilter(vec3 color) {
 }
 
 vec3 sample_src(vec2 offset) {
-	vec3 c = max(texture(u_textures[nonuniformEXT(pc.src_tex_id)], in_uv + offset * pc.src_texel_size).rgb, vec3(0.0));
+	vec3 c = max(texture(sampler2D(u_textures[nonuniformEXT(pc.src_tex_id)], u_samplers[0]), in_uv + offset * pc.src_texel_size).rgb, vec3(0.0));
 	// Guard against NaN/Inf from extreme HDR values
 	c = min(c, vec3(65504.0));
 	if (pc.mip_level == 0u) {

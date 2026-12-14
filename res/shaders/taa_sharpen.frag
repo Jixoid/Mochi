@@ -4,7 +4,8 @@
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 layout(push_constant) uniform TaaSharpenPushConstants {
 	vec4 rt_metrics; // (1.0/w, 1.0/h, w, h)
@@ -17,7 +18,7 @@ layout(push_constant) uniform TaaSharpenPushConstants {
 void main() {
 	vec2 texel = pc.rt_metrics.xy;
 
-	vec3 e = texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv).rgb;
+	vec3 e = texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv).rgb;
 
 	// If sharpness is 0, pass-through directly
 	if (pc.sharpness <= 0.001) {
@@ -25,10 +26,10 @@ void main() {
 		return;
 	}
 
-	vec3 b = texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(0.0, -texel.y)).rgb;
-	vec3 d = texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(-texel.x, 0.0)).rgb;
-	vec3 f = texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(texel.x, 0.0)).rgb;
-	vec3 h = texture(u_textures[nonuniformEXT(pc.texture_id)], in_uv + vec2(0.0, texel.y)).rgb;
+	vec3 b = texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv + vec2(0.0, -texel.y)).rgb;
+	vec3 d = texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv + vec2(-texel.x, 0.0)).rgb;
+	vec3 f = texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv + vec2(texel.x, 0.0)).rgb;
+	vec3 h = texture(sampler2D(u_textures[nonuniformEXT(pc.texture_id)], u_samplers[0]), in_uv + vec2(0.0, texel.y)).rgb;
 
 	// Contrast-Adaptive Sharpening (RCAS):
 	// Min/max contrast in cross neighborhood

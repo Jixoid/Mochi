@@ -7,7 +7,8 @@
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec2 out_velocity;
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 struct DirectionalLight {
 	vec4 direction;
@@ -51,11 +52,11 @@ layout(push_constant) uniform VelocityPushConstants {
 } pc;
 
 void main() {
-	float depth = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], in_uv).r;
+	float depth = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), in_uv).r;
 
 	SceneFrameData scene = SceneFrameData(pc.scene_addr);
 
-	vec2 ndc_xy = in_uv * 2.0 - 1.0;
+	vec2 ndc_xy = vec2(in_uv.x * 2.0 - 1.0, 1.0 - in_uv.y * 2.0);
 	vec4 clip_pos = vec4(ndc_xy, depth, 1.0);
 	vec4 world_pos = scene.inv_view_proj * clip_pos;
 	world_pos /= world_pos.w;
@@ -66,7 +67,10 @@ void main() {
 	// Remove subpixel camera jitter so that static geometry yields exactly zero velocity
 	vec2 curr_unjittered_ndc = ndc_xy - scene.jitter.xy;
 	vec2 prev_unjittered_ndc = prev_ndc - scene.jitter.zw;
-	vec2 velocity = (curr_unjittered_ndc - prev_unjittered_ndc) * 0.5;
+	vec2 velocity = vec2(
+		(curr_unjittered_ndc.x - prev_unjittered_ndc.x) * 0.5,
+		-(curr_unjittered_ndc.y - prev_unjittered_ndc.y) * 0.5
+	);
 
 	out_velocity = velocity;
 }

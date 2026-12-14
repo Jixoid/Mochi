@@ -13,7 +13,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendFactor, BlendOp, BlendState, ColorAttachmentBuilder, ColorWriteMask, Format, Image2Builder, LoadOp, PipelineGraphics,
-	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder, ShaderBuilder,
+	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, ShaderBuilder,
 	ShaderStage, StoreOp, VT, View2Builder,
 };
 use mochi_except::mochi_warn;
@@ -149,8 +149,6 @@ pub struct LdrIntermediateTarget {
 }
 
 pub struct PostProcessManager {
-	pub linear_sampler: Box<dyn rhi::Sampler2>,
-	
 	pub motion_blur_layout: Arc<dyn PipelineLayout>,
 	pub motion_blur_pipeline: Arc<dyn PipelineGraphics>,
 
@@ -202,13 +200,6 @@ pub fn srgb_to_linear_rgba(rgba: [f32; 4]) -> [f32; 4] {
 
 impl PostProcessManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator, output_color_format: Format) -> Self {
-		let linear_sampler = Sampler2Builder::new(
-			[rhi::SamplerAddressMode::ClampToEdge; 3],
-			rhi::SamplerFilter::Linear,
-			rhi::SamplerFilter::Linear,
-		)
-		.build(alloc);
-
 		let fs_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create post-process fullscreen vert shader");
@@ -319,7 +310,6 @@ impl PostProcessManager {
 		};
 
 		Self {
-			linear_sampler,
 			motion_blur_layout,
 			motion_blur_pipeline,
 			dof_layout,
@@ -454,7 +444,7 @@ impl PostProcessManager {
 				.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 				.build(alloc);
 			let view = View2Builder::new(image.as_ref(), HDR_COLOR_FORMAT).build(alloc);
-			let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.linear_sampler.as_ref());
+			let descriptor_id = device.write_texture_descriptor(view.as_ref());
 
 			self.bloom_mips.push(BloomMip {
 				width: mip_w,
@@ -485,7 +475,7 @@ impl PostProcessManager {
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view = View2Builder::new(image.as_ref(), self.output_color_format).build(alloc);
-		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.linear_sampler.as_ref());
+		let descriptor_id = device.write_texture_descriptor(view.as_ref());
 
 		self.ldr_target = Some(LdrIntermediateTarget {
 			width,
@@ -517,7 +507,7 @@ impl PostProcessManager {
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view = View2Builder::new(image.as_ref(), HDR_COLOR_FORMAT).build(alloc);
-		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.linear_sampler.as_ref());
+		let descriptor_id = device.write_texture_descriptor(view.as_ref());
 
 		self.motion_blur_targets[slot] = Some(HdrIntermediateTarget {
 			width,
@@ -601,7 +591,7 @@ impl PostProcessManager {
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view = View2Builder::new(image.as_ref(), HDR_COLOR_FORMAT).build(alloc);
-		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.linear_sampler.as_ref());
+		let descriptor_id = device.write_texture_descriptor(view.as_ref());
 
 		self.dof_targets[slot] = Some(HdrIntermediateTarget {
 			width,
@@ -726,7 +716,7 @@ impl PostProcessManager {
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view = View2Builder::new(image.as_ref(), HDR_COLOR_FORMAT).build(alloc);
-		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.linear_sampler.as_ref());
+		let descriptor_id = device.write_texture_descriptor(view.as_ref());
 		self.hdr_ping_pong[frame_slot][ping_idx] = Some(HdrIntermediateTarget {
 			width,
 			height,
@@ -748,7 +738,7 @@ impl PostProcessManager {
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view = View2Builder::new(image.as_ref(), self.output_color_format).build(alloc);
-		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.linear_sampler.as_ref());
+		let descriptor_id = device.write_texture_descriptor(view.as_ref());
 		self.ldr_ping_pong[ping_idx] = Some(LdrIntermediateTarget {
 			width,
 			height,
@@ -787,7 +777,11 @@ impl PostProcessManager {
 			if !stage.enabled || stage.injection != PostProcessInjection::BeforeTonemap {
 				continue;
 			}
-			let Some(spirv) = stage.spirv.as_deref() else {
+			let bytecode = match device.shader_format() {
+				rhi::ShaderFormat::Spirv => stage.spirv.as_deref(),
+				rhi::ShaderFormat::Dxil => stage.dxil.as_deref(),
+			};
+			let Some(spirv) = bytecode else {
 				continue;
 			};
 			if spirv.is_empty() {
@@ -861,7 +855,11 @@ impl PostProcessManager {
 			if !stage.enabled || stage.injection != PostProcessInjection::AfterTonemap {
 				continue;
 			}
-			let Some(spirv) = stage.spirv.as_deref() else {
+			let bytecode = match device.shader_format() {
+				rhi::ShaderFormat::Spirv => stage.spirv.as_deref(),
+				rhi::ShaderFormat::Dxil => stage.dxil.as_deref(),
+			};
+			let Some(spirv) = bytecode else {
 				continue;
 			};
 			if spirv.is_empty() {

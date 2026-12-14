@@ -17,9 +17,9 @@ void main() {
 		vec2(2.0, 0.0)
 	);
 	vec2 positions[3] = vec2[3](
-		vec2(-1.0, -1.0),
-		vec2(-1.0,  3.0),
-		vec2( 3.0, -1.0)
+		vec2(-1.0,  1.0),
+		vec2(-1.0, -3.0),
+		vec2( 3.0,  1.0)
 	);
 	out_uv = uvs[gl_VertexIndex];
 	// On the far plane so the depth test rejects sky fragments behind geometry before shading.

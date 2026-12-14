@@ -31,6 +31,10 @@ impl Device for VkDevice {
 		}
 	}
 
+	fn shader_format(&self) -> mochi_rhi::ShaderFormat {
+		mochi_rhi::ShaderFormat::Spirv
+	}
+
 	fn main_q(&self) -> &Queue {
 		&self.inner.main_q
 	}
@@ -51,8 +55,51 @@ impl Device for VkDevice {
 		None
 	}
 
-	fn init_descriptor_heap(&self, _alloc: &dyn Allocator) {}
-	fn fini_descriptor_heap(&self) {}
+	fn init_descriptor_heap(&self, alloc: &dyn Allocator) {
+		let Some(heap) = &self.inner.bindless_heap else {
+			return;
+		};
+		let specs = [
+			(
+				[mochi_rhi::SamplerAddressMode::ClampToEdge; 3],
+				mochi_rhi::SamplerFilter::Linear,
+				mochi_rhi::SamplerMipmapMode::Linear,
+			),
+			(
+				[mochi_rhi::SamplerAddressMode::ClampToEdge; 3],
+				mochi_rhi::SamplerFilter::Nearest,
+				mochi_rhi::SamplerMipmapMode::Nearest,
+			),
+			(
+				[mochi_rhi::SamplerAddressMode::Repeat; 3],
+				mochi_rhi::SamplerFilter::Linear,
+				mochi_rhi::SamplerMipmapMode::Linear,
+			),
+			(
+				[mochi_rhi::SamplerAddressMode::ClampToBorder; 3],
+				mochi_rhi::SamplerFilter::Linear,
+				mochi_rhi::SamplerMipmapMode::Nearest,
+			),
+		];
+		for (addr, filter, mip) in specs {
+			let sampler = mochi_rhi::Sampler2Builder::new(addr, filter, filter)
+				.mipmap_mode(mip)
+				.lod_range(0.0, f32::MAX)
+				.build(alloc);
+			let vk_sampler = sampler
+				.as_any()
+				.downcast_ref::<VkSampler2>()
+				.expect("Invalid Sampler2 backend type");
+			heap.write_sampler_raw(self.inner.device(), vk_sampler.handle());
+			heap.keep_sampler(sampler);
+		}
+	}
+
+	fn fini_descriptor_heap(&self) {
+		if let Some(heap) = &self.inner.bindless_heap {
+			heap.clear_samplers();
+		}
+	}
 
 	fn create_allocator(&self) -> RhiResult<Box<dyn Allocator>> {
 		Ok(Box::new(self.create_allocator()))
@@ -93,40 +140,40 @@ impl Device for VkDevice {
 		Ok(Box::new(sc))
 	}
 
-	fn write_texture_descriptor(&self, view: &dyn View2, sampler: &dyn Sampler2) -> u32 {
+	fn write_texture_descriptor(&self, view: &dyn View2) -> u32 {
 		let vk_view = view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type");
-		let vk_sampler = sampler
-			.as_any()
-			.downcast_ref::<VkSampler2>()
-			.expect("Invalid Sampler2 backend type");
-		VkDevice::write_texture_descriptor(self, vk_view, vk_sampler)
+		VkDevice::write_texture_descriptor(self, vk_view)
 	}
 
-	fn update_texture_descriptor(&self, id: u32, view: &dyn View2, sampler: &dyn Sampler2) {
+	fn update_texture_descriptor(&self, id: u32, view: &dyn View2) {
 		let vk_view = view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type");
-		let vk_sampler = sampler
-			.as_any()
-			.downcast_ref::<VkSampler2>()
-			.expect("Invalid Sampler2 backend type");
-		VkDevice::update_texture_descriptor(self, id, vk_view, vk_sampler);
+		VkDevice::update_texture_descriptor(self, id, vk_view);
 	}
 
-	fn write_cubemap_descriptor(&self, view: &dyn View2, sampler: &dyn Sampler2) -> u32 {
+	fn write_cubemap_descriptor(&self, view: &dyn View2) -> u32 {
 		let vk_view = view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type");
-		let vk_sampler = sampler
-			.as_any()
-			.downcast_ref::<VkSampler2>()
-			.expect("Invalid Sampler2 backend type");
-		VkDevice::write_cubemap_descriptor(self, vk_view, vk_sampler)
+		VkDevice::write_cubemap_descriptor(self, vk_view)
 	}
 
-	fn update_cubemap_descriptor(&self, id: u32, view: &dyn View2, sampler: &dyn Sampler2) {
+	fn update_cubemap_descriptor(&self, id: u32, view: &dyn View2) {
 		let vk_view = view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type");
+		VkDevice::update_cubemap_descriptor(self, id, vk_view);
+	}
+
+	fn write_sampler_descriptor(&self, sampler: &dyn Sampler2) -> u32 {
 		let vk_sampler = sampler
 			.as_any()
 			.downcast_ref::<VkSampler2>()
 			.expect("Invalid Sampler2 backend type");
-		VkDevice::update_cubemap_descriptor(self, id, vk_view, vk_sampler);
+		VkDevice::write_sampler_descriptor(self, vk_sampler)
+	}
+
+	fn update_sampler_descriptor(&self, id: u32, sampler: &dyn Sampler2) {
+		let vk_sampler = sampler
+			.as_any()
+			.downcast_ref::<VkSampler2>()
+			.expect("Invalid Sampler2 backend type");
+		VkDevice::update_sampler_descriptor(self, id, vk_sampler);
 	}
 
 	fn create_exportable_target(&self, width: u32, height: u32, format: Format) -> RhiResult<Box<dyn ExportableTarget>> {

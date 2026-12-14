@@ -11,8 +11,8 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, ColorAttachmentBuilder, CompareOp, DepthAttachmentBuilder, DepthStateBuilder, Format, Image2Builder, LoadOp,
-	PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder,
-	SamplerAddressMode, SamplerFilter, ShaderBuilder, ShaderStage, StoreOp, VT, View2Builder,
+	PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder,
+	ShaderBuilder, ShaderStage, StoreOp, VT, View2Builder,
 };
 use mochi_scene::PostProcessSettings;
 
@@ -77,9 +77,6 @@ pub struct SsaoFrameTargets {
 }
 
 pub struct SsaoManager {
-	point_sampler: Box<dyn rhi::Sampler2>,
-	linear_sampler: Box<dyn rhi::Sampler2>,
-
 	_downsample_layout: Arc<dyn PipelineLayout>,
 	downsample_pipeline: Arc<dyn PipelineGraphics>,
 
@@ -94,11 +91,7 @@ pub struct SsaoManager {
 
 impl SsaoManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Self {
-		let point_sampler =
-			Sampler2Builder::new([SamplerAddressMode::ClampToEdge; 3], SamplerFilter::Nearest, SamplerFilter::Nearest).build(alloc);
-		let linear_sampler =
-			Sampler2Builder::new([SamplerAddressMode::ClampToEdge; 3], SamplerFilter::Linear, SamplerFilter::Linear).build(alloc);
-
+		let _ = alloc;
 		let fs_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)
 			.expect("Failed to create SSAO fullscreen vert shader");
@@ -159,8 +152,6 @@ impl SsaoManager {
 			.expect("Failed to create SSAO blur pipeline");
 
 		Self {
-			point_sampler,
-			linear_sampler,
 			_downsample_layout: downsample_layout,
 			downsample_pipeline,
 			_ssao_layout: ssao_layout,
@@ -194,25 +185,25 @@ impl SsaoManager {
 			.usage(rhi::ImageUsage::DepthStencilAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let depth_view = View2Builder::new(depth_image.as_ref(), Format::Depth32f).build(alloc);
-		let depth_descriptor_id = device.write_texture_descriptor(depth_view.as_ref(), self.point_sampler.as_ref());
+		let depth_descriptor_id = device.write_texture_descriptor(depth_view.as_ref());
 
 		let raw_image = Image2Builder::new(width, height, Format::Norm8U)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let raw_view = View2Builder::new(raw_image.as_ref(), Format::Norm8U).build(alloc);
-		let raw_descriptor_id = device.write_texture_descriptor(raw_view.as_ref(), self.linear_sampler.as_ref());
+		let raw_descriptor_id = device.write_texture_descriptor(raw_view.as_ref());
 
 		let blur_h_image = Image2Builder::new(width, height, Format::Norm8U)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let blur_h_view = View2Builder::new(blur_h_image.as_ref(), Format::Norm8U).build(alloc);
-		let blur_h_descriptor_id = device.write_texture_descriptor(blur_h_view.as_ref(), self.linear_sampler.as_ref());
+		let blur_h_descriptor_id = device.write_texture_descriptor(blur_h_view.as_ref());
 
 		let final_image = Image2Builder::new(width, height, Format::Norm8U)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let final_view = View2Builder::new(final_image.as_ref(), Format::Norm8U).build(alloc);
-		let final_descriptor_id = device.write_texture_descriptor(final_view.as_ref(), self.linear_sampler.as_ref());
+		let final_descriptor_id = device.write_texture_descriptor(final_view.as_ref());
 
 		self.targets[frame] = Some(SsaoFrameTargets {
 			width,

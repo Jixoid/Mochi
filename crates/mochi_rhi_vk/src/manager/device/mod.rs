@@ -229,39 +229,53 @@ impl VkDevice {
 		)
 	}
 
-	pub fn write_texture_descriptor(&self, view: &VkView2, sampler: &VkSampler2) -> u32 {
-		self.write_raw_texture_descriptor(view.handle(), sampler.handle())
+	pub fn write_texture_descriptor(&self, view: &VkView2) -> u32 {
+		self.write_raw_texture_descriptor(view.handle())
 	}
 
-	pub fn update_texture_descriptor(&self, id: u32, view: &VkView2, sampler: &VkSampler2) {
-		self.update_raw_texture_descriptor(id, view.handle(), sampler.handle());
+	pub fn update_texture_descriptor(&self, id: u32, view: &VkView2) {
+		self.update_raw_texture_descriptor(id, view.handle());
 	}
 
-	pub fn write_raw_texture_descriptor(&self, view: vk::ImageView, sampler: vk::Sampler) -> u32 {
+	pub fn write_raw_texture_descriptor(&self, view: vk::ImageView) -> u32 {
 		if let Some(heap) = &self.inner.bindless_heap {
-			heap.write_raw(self.inner.device(), view, sampler)
+			heap.write_raw(self.inner.device(), view)
 		} else {
 			0
 		}
 	}
 
-	pub fn update_raw_texture_descriptor(&self, id: u32, view: vk::ImageView, sampler: vk::Sampler) {
+	pub fn update_raw_texture_descriptor(&self, id: u32, view: vk::ImageView) {
 		if let Some(heap) = &self.inner.bindless_heap {
-			heap.update_raw(self.inner.device(), id, view, sampler);
+			heap.update_raw(self.inner.device(), id, view);
 		}
 	}
 
-	pub fn write_cubemap_descriptor(&self, view: &VkView2, sampler: &VkSampler2) -> u32 {
+	pub fn write_cubemap_descriptor(&self, view: &VkView2) -> u32 {
 		if let Some(heap) = &self.inner.bindless_heap {
-			heap.write_cubemap_raw(self.inner.device(), view.handle(), sampler.handle())
+			heap.write_cubemap_raw(self.inner.device(), view.handle())
 		} else {
 			0
 		}
 	}
 
-	pub fn update_cubemap_descriptor(&self, id: u32, view: &VkView2, sampler: &VkSampler2) {
+	pub fn update_cubemap_descriptor(&self, id: u32, view: &VkView2) {
 		if let Some(heap) = &self.inner.bindless_heap {
-			heap.update_cubemap_raw(self.inner.device(), id, view.handle(), sampler.handle());
+			heap.update_cubemap_raw(self.inner.device(), id, view.handle());
+		}
+	}
+
+	pub fn write_sampler_descriptor(&self, sampler: &VkSampler2) -> u32 {
+		if let Some(heap) = &self.inner.bindless_heap {
+			heap.write_sampler_raw(self.inner.device(), sampler.handle())
+		} else {
+			0
+		}
+	}
+
+	pub fn update_sampler_descriptor(&self, id: u32, sampler: &VkSampler2) {
+		if let Some(heap) = &self.inner.bindless_heap {
+			heap.update_sampler_raw(self.inner.device(), id, sampler.handle());
 		}
 	}
 }

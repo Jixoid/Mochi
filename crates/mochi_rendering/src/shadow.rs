@@ -15,7 +15,7 @@ use crate::frame::MAX_DIRECTIONAL_LIGHTS;
 use crate::queue::RenderQueue;
 use mochi_rhi::{
 	self as rhi, DepthAttachmentBuilder, Format, Image2Builder, ImageUsage, LoadOp, PipelineGraphics, PipelineGraphicsBuilder,
-	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder, SamplerAddressMode, SamplerFilter,
+	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder,
 	ShaderBuilder, ShaderStage, StoreOp, View2Builder, VT,
 };
 use mochi_scene::{CameraComponent, TransformComponent};
@@ -121,7 +121,6 @@ pub struct ShadowManager {
 	pub active_spot_count: usize,
 	pub point_shadow_sets: [Option<PointShadowSet>; MAX_SHADOW_CASTING_POINT_LIGHTS],
 	pub active_point_count: usize,
-	pub sampler: Box<dyn rhi::Sampler2>,
 	pub pipeline: Arc<dyn PipelineGraphics>,
 	pub layout: Arc<dyn PipelineLayout>,
 	pub split_depths: [f32; CASCADE_COUNT],
@@ -144,8 +143,7 @@ impl ShadowManager {
 	}
 
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Result<Self, String> {
-		let sampler = Sampler2Builder::new([SamplerAddressMode::ClampToBorder; 3], SamplerFilter::Linear, SamplerFilter::Linear).build(alloc);
-
+		let _ = alloc;
 		let shadow_vert = ShaderBuilder::new(ShaderStage::Vertex, SHADOW_VERT_SPV, "main")
 			.build(pipemng)
 			.map_err(|e| format!("Failed to create shadow shader: {e}"))?;
@@ -173,7 +171,6 @@ impl ShadowManager {
 			active_spot_count: 0,
 			point_shadow_sets: [None, None, None, None],
 			active_point_count: 0,
-			sampler,
 			pipeline,
 			layout,
 			split_depths: CASCADE_SPLITS,
@@ -212,7 +209,7 @@ impl ShadowManager {
 				)
 				.build(device);
 
-			let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.sampler.as_ref());
+			let descriptor_id = device.write_texture_descriptor(view.as_ref());
 
 			cascade_list.push(CascadeData {
 				image,
@@ -374,7 +371,7 @@ impl ShadowManager {
 			)
 			.build(device);
 
-		let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.sampler.as_ref());
+		let descriptor_id = device.write_texture_descriptor(view.as_ref());
 
 		self.spot_shadow_sets[slot] = Some(SpotShadowData {
 			image,
@@ -472,7 +469,7 @@ impl ShadowManager {
 						.build(),
 				)
 				.build(device);
-			let descriptor_id = device.write_texture_descriptor(view.as_ref(), self.sampler.as_ref());
+			let descriptor_id = device.write_texture_descriptor(view.as_ref());
 			SpotShadowData {
 				image,
 				view,
@@ -566,7 +563,7 @@ mod tests {
 			let center = base_center + Vec3::new(step as f32 * 0.03, step as f32 * -0.02, step as f32 * 0.05);
 			let vp = valient_vp(center);
 			let clip = vp * p_world;
-			let uv = (clip.x * 0.5 + 0.5, clip.y * 0.5 + 0.5);
+			let uv = (clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5);
 			let tex = (uv.0 * shadow_map_size, uv.1 * shadow_map_size);
 			let frac_x = (tex.0 - tex.0.round()).abs();
 			let frac_y = (tex.1 - tex.1.round()).abs();
@@ -604,7 +601,7 @@ mod tests {
 		let p_mid = Vec4::new_with(0.0, 2.0, 0.0, 1.0);
 		let clip_mid = vp * p_mid;
 		let uv_x = (clip_mid.x / clip_mid.w) * 0.5 + 0.5;
-		let uv_y = (clip_mid.y / clip_mid.w) * 0.5 + 0.5;
+		let uv_y = 0.5 - (clip_mid.y / clip_mid.w) * 0.5;
 		assert!((uv_x - 0.5).abs() < 1e-4, "Center point UV X should be 0.5, got {uv_x}");
 		assert!((uv_y - 0.5).abs() < 1e-4, "Center point UV Y should be 0.5, got {uv_y}");
 

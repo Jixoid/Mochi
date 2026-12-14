@@ -17,7 +17,8 @@
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out float out_ao;
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 layout(buffer_reference, scalar, row_major) readonly buffer SceneMatrices {
 	mat4 view;
@@ -42,7 +43,7 @@ const float PI = 3.14159265359;
 const float TWO_PI = 6.28318530718;
 
 vec3 reconstruct_world_pos(SceneMatrices scene, vec2 uv, float depth) {
-	vec2 ndc = uv * 2.0 - 1.0;
+	vec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
 	vec4 world_h = scene.inv_view_proj * vec4(ndc, depth, 1.0);
 	return world_h.xyz / max(abs(world_h.w), 1e-6) * sign(world_h.w);
 }
@@ -54,10 +55,10 @@ vec3 reconstruct_normal(SceneMatrices scene, vec2 uv, vec3 center_pos, float cen
 	vec2 uv_u = uv - vec2(0.0, pc.texel_size.y);
 	vec2 uv_d = uv + vec2(0.0, pc.texel_size.y);
 
-	float dl = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], uv_l).r;
-	float dr = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], uv_r).r;
-	float du = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], uv_u).r;
-	float dd = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], uv_d).r;
+	float dl = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), uv_l).r;
+	float dr = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), uv_r).r;
+	float du = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), uv_u).r;
+	float dd = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), uv_d).r;
 
 	vec3 pos_x = abs(dr - center_depth) < abs(dl - center_depth)
 		? reconstruct_world_pos(scene, uv_r, dr) - center_pos
@@ -80,7 +81,7 @@ float interleaved_gradient_noise(vec2 pixel) {
 }
 
 void main() {
-	float depth = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], in_uv).r;
+	float depth = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), in_uv).r;
 	if (depth >= 0.99999) {
 		out_ao = 1.0;
 		return;
@@ -130,12 +131,13 @@ void main() {
 		if (clip.w <= 1e-5) {
 			continue;
 		}
-		vec2 sample_uv = (clip.xy / clip.w) * 0.5 + 0.5;
+		vec2 ndc_xy = clip.xy / clip.w;
+		vec2 sample_uv = vec2(ndc_xy.x * 0.5 + 0.5, 0.5 - ndc_xy.y * 0.5);
 		if (sample_uv.x < 0.0 || sample_uv.x > 1.0 || sample_uv.y < 0.0 || sample_uv.y > 1.0) {
 			continue;
 		}
 
-		float sample_depth = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], sample_uv).r;
+		float sample_depth = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), sample_uv).r;
 		if (sample_depth >= 0.99999) {
 			continue;
 		}

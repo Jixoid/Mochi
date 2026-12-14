@@ -66,7 +66,7 @@ fn mat4_inverse_roundtrip_for_affine_view_proj_and_singular_safety() {
 }
 
 #[test]
-fn perspective_maps_vulkan_ndc_depth_zero_to_one_and_inverts_y() {
+fn perspective_maps_ndc_depth_zero_to_one_and_y_up() {
 	let fov_deg = 60.0f32;
 	let aspect = 16.0 / 9.0;
 	let near = 0.5f32;
@@ -89,13 +89,13 @@ fn perspective_maps_vulkan_ndc_depth_zero_to_one_and_inverts_y() {
 	// Far plane center -> NDC (0, 0, 1)
 	assert_vec3_approx_eq(project_ndc(Vec3::new(0.0, 0.0, -far)), Vec3::new(0.0, 0.0, 1.0), 1e-5, "far plane");
 
-	// Top edge of near frustum (+Y in view space) -> NDC y = -1.0 (Vulkan inverted Y)
+	// Top edge of near frustum (+Y in view space) -> NDC y = +1.0 (Y-up NDC)
 	let top_y = near * (fov_deg.to_radians() * 0.5).tan();
 	assert_vec3_approx_eq(
 		project_ndc(Vec3::new(0.0, top_y, -near)),
-		Vec3::new(0.0, -1.0, 0.0),
+		Vec3::new(0.0, 1.0, 0.0),
 		1e-5,
-		"Vulkan inverted-Y top edge",
+		"Y-up NDC top edge",
 	);
 
 	// Unproject via inverse(proj * view) recovers exact world point

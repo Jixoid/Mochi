@@ -13,7 +13,8 @@
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
-layout(set = 0, binding = 1) uniform samplerCube u_cubemaps[];
+layout(set = 0, binding = 1) uniform textureCube u_cubemaps[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 layout(push_constant) uniform IblIrradiancePushConstants {
 	uint env_cubemap_id;
@@ -49,7 +50,7 @@ void main() {
 			vec3 tangent_sample = vec3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta));
 			vec3 sample_vec = tangent_sample.x * right + tangent_sample.y * up + tangent_sample.z * N;
 
-			vec3 c = max(texture(u_cubemaps[nonuniformEXT(pc.env_cubemap_id)], sample_vec).rgb, vec3(0.0));
+			vec3 c = max(texture(samplerCube(u_cubemaps[nonuniformEXT(pc.env_cubemap_id)], u_samplers[0]), sample_vec).rgb, vec3(0.0));
 			c = min(c, vec3(100.0)); // Prevent extreme sun spikes from ringing diffuse irradiance
 			irradiance += c * cos(theta) * sin(theta);
 			nr_samples += 1.0;

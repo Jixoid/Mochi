@@ -6,7 +6,8 @@ layout(location = 1) in vec2 in_pixcoord;
 layout(location = 2) in vec4 in_offsets[3];
 layout(location = 0) out vec4 out_weights;
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 layout(push_constant) uniform SmaaBlendPushConstants {
 	vec4 rt_metrics;
@@ -22,6 +23,7 @@ layout(push_constant) uniform SmaaBlendPushConstants {
 #define SMAA_INCLUDE_VS 0
 #define SMAA_INCLUDE_PS 1
 #define SMAA_RT_METRICS pc.rt_metrics
+#define MOCHI_SPLIT_SAMPLERS 1
 #include "SMAA.h"
 
 void main() {

@@ -42,6 +42,7 @@ void main() {
 
 	vec2 px = q.rect.xy + uv * q.rect.zw;
 	vec2 ndc = (px / max(pc.screen_size, vec2(1.0))) * 2.0 - 1.0;
+	ndc.y = -ndc.y;
 
 	out_color = q.color;
 	out_uv = uv;

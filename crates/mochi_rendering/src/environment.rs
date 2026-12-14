@@ -11,8 +11,8 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, ColorAttachmentBuilder, CompareOp, DepthStateBuilder, Format, Image2Builder, LoadOp, PipelineGraphics,
-	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Sampler2Builder,
-	SamplerAddressMode, SamplerFilter, SamplerMipmapMode, ShaderBuilder, ShaderStage, StoreOp, VT, View2Builder, View2Type,
+	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder,
+	ShaderBuilder, ShaderStage, StoreOp, VT, View2Builder, View2Type,
 };
 use mochi_scene::{DirectionalLightComponent, Scene, SkyMode, SkySettings, TransformComponent};
 
@@ -107,9 +107,9 @@ fn q(v: f32) -> i32 {
 }
 
 pub struct EnvironmentManager {
-	_lut_sampler: Box<dyn rhi::Sampler2>,
-	_cube_sampler: Box<dyn rhi::Sampler2>,
-	_prefilter_sampler: Box<dyn rhi::Sampler2>,
+	_lut_sampler: (),
+	_cube_sampler: (),
+	_prefilter_sampler: (),
 
 	brdf_lut_image: Box<dyn rhi::Image2>,
 	brdf_lut_view: Box<dyn rhi::View2>,
@@ -163,21 +163,12 @@ impl EnvironmentManager {
 		depth_format: Format,
 		samples: rhi::MsaaSamples,
 	) -> Self {
-		let lut_sampler = Sampler2Builder::new([SamplerAddressMode::ClampToEdge; 3], SamplerFilter::Linear, SamplerFilter::Linear).build(alloc);
-		let cube_sampler = Sampler2Builder::new([SamplerAddressMode::ClampToEdge; 3], SamplerFilter::Linear, SamplerFilter::Linear)
-			.mipmap_mode(SamplerMipmapMode::Linear)
-			.build(alloc);
-		let prefilter_sampler = Sampler2Builder::new([SamplerAddressMode::ClampToEdge; 3], SamplerFilter::Linear, SamplerFilter::Linear)
-			.mipmap_mode(SamplerMipmapMode::Linear)
-			.lod_range(0.0, (PREFILTER_MIP_LEVELS - 1) as f32)
-			.build(alloc);
-
 		// BRDF LUT (256x256 RG16F)
 		let brdf_lut_image = Image2Builder::new(BRDF_LUT_SIZE, BRDF_LUT_SIZE, Format::V2Float16)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let brdf_lut_view = View2Builder::new(brdf_lut_image.as_ref(), Format::V2Float16).build(alloc);
-		let brdf_lut_tex_id = device.write_texture_descriptor(brdf_lut_view.as_ref(), lut_sampler.as_ref());
+		let brdf_lut_tex_id = device.write_texture_descriptor(brdf_lut_view.as_ref());
 
 		// Environment Cubemap (256x256x6 RGBA16F)
 		let env_image = Image2Builder::new(ENV_CUBE_SIZE, ENV_CUBE_SIZE, HDR_COLOR_FORMAT)
@@ -188,7 +179,7 @@ impl EnvironmentManager {
 			.view_type(View2Type::Cube)
 			.layer_range(0, Some(6))
 			.build(alloc);
-		let env_cubemap_id = device.write_cubemap_descriptor(env_cube_view.as_ref(), cube_sampler.as_ref());
+		let env_cubemap_id = device.write_cubemap_descriptor(env_cube_view.as_ref());
 		let env_face_views: Vec<_> = (0..6)
 			.map(|face| {
 				View2Builder::new(env_image.as_ref(), HDR_COLOR_FORMAT)
@@ -208,7 +199,7 @@ impl EnvironmentManager {
 			.view_type(View2Type::Cube)
 			.layer_range(0, Some(6))
 			.build(alloc);
-		let irradiance_cubemap_id = device.write_cubemap_descriptor(irradiance_cube_view.as_ref(), cube_sampler.as_ref());
+		let irradiance_cubemap_id = device.write_cubemap_descriptor(irradiance_cube_view.as_ref());
 		let irradiance_face_views: Vec<_> = (0..6)
 			.map(|face| {
 				View2Builder::new(irradiance_image.as_ref(), HDR_COLOR_FORMAT)
@@ -230,7 +221,7 @@ impl EnvironmentManager {
 			.mip_range(0, Some(PREFILTER_MIP_LEVELS))
 			.layer_range(0, Some(6))
 			.build(alloc);
-		let prefilter_cubemap_id = device.write_cubemap_descriptor(prefilter_cube_view.as_ref(), prefilter_sampler.as_ref());
+		let prefilter_cubemap_id = device.write_cubemap_descriptor(prefilter_cube_view.as_ref());
 		let prefilter_mip_face_views: Vec<Vec<_>> = (0..PREFILTER_MIP_LEVELS)
 			.map(|mip| {
 				(0..6)
@@ -341,9 +332,9 @@ impl EnvironmentManager {
 		let skybox_pipeline = Self::build_skybox_pipeline(pipemng, skybox_layout.as_ref(), depth_format, samples);
 
 		Self {
-			_lut_sampler: lut_sampler,
-			_cube_sampler: cube_sampler,
-			_prefilter_sampler: prefilter_sampler,
+			_lut_sampler: (),
+			_cube_sampler: (),
+			_prefilter_sampler: (),
 			brdf_lut_image,
 			brdf_lut_view,
 			brdf_lut_tex_id,

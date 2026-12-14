@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
-	PushConstantSlot, Sampler2Builder, ShaderBuilder, ShaderStage, VT, View2Builder,
+	PushConstantSlot, ShaderBuilder, ShaderStage, VT, View2Builder,
 };
 
 
@@ -57,8 +57,6 @@ pub struct TaaTargets {
 }
 
 pub struct TaaManager {
-	pub linear_sampler: Box<dyn rhi::Sampler2>,
-
 	// TAA Temporal Resolve pipeline
 	pub resolve_pipeline: Arc<dyn PipelineGraphics>,
 	pub resolve_layout: Arc<dyn PipelineLayout>,
@@ -77,13 +75,7 @@ pub struct TaaManager {
 
 impl TaaManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator, swapchain_color_format: Format) -> Self {
-		let linear_sampler = Sampler2Builder::new(
-			[rhi::SamplerAddressMode::ClampToEdge; 3],
-			rhi::SamplerFilter::Linear,
-			rhi::SamplerFilter::Linear,
-		)
-		.build(alloc);
-
+		let _ = alloc;
 		// Pipeline: TAA Resolve
 		let resolve_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)
@@ -126,7 +118,6 @@ impl TaaManager {
 			.expect("Failed to create TAA sharpen pipeline");
 
 		Self {
-			linear_sampler,
 			resolve_pipeline,
 			resolve_layout,
 			sharpen_pipeline,
@@ -148,7 +139,7 @@ impl TaaManager {
 		}
 
 		let (history_images, history_views, history_descriptor_ids) =
-			Self::create_history_targets(device, alloc, width, height, crate::HDR_COLOR_FORMAT, self.linear_sampler.as_ref());
+			Self::create_history_targets(device, alloc, width, height, crate::HDR_COLOR_FORMAT);
 
 		self.has_history = false;
 		self.targets = Some(TaaTargets {
@@ -190,19 +181,18 @@ impl TaaManager {
 		width: u32,
 		height: u32,
 		format: Format,
-		sampler: &dyn rhi::Sampler2,
 	) -> crate::HistoryTargetPair {
 		let img0 = Image2Builder::new(width, height, format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view0 = View2Builder::new(img0.as_ref(), format).build(alloc);
-		let desc0 = device.write_texture_descriptor(view0.as_ref(), sampler);
+		let desc0 = device.write_texture_descriptor(view0.as_ref());
 
 		let img1 = Image2Builder::new(width, height, format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view1 = View2Builder::new(img1.as_ref(), format).build(alloc);
-		let desc1 = device.write_texture_descriptor(view1.as_ref(), sampler);
+		let desc1 = device.write_texture_descriptor(view1.as_ref());
 
 		([img0, img1], [view0, view1], [desc0, desc1])
 	}
@@ -269,7 +259,7 @@ mod tests {
 		// Now simulate velocity.frag:
 		// in_uv corresponds to ndc1:
 		let in_uv_x = ndc1.x * 0.5 + 0.5;
-		let in_uv_y = ndc1.y * 0.5 + 0.5;
+		let in_uv_y = 0.5 - ndc1.y * 0.5;
 		let depth = ndc1.z;
 
 		let reconstructed_clip = Vec4::new(ndc1.x, ndc1.y, depth, 1.0);
@@ -292,7 +282,7 @@ mod tests {
 		let prev_unjittered_ndc_y = prev_ndc.y - j_ndc_y0;
 
 		let velocity_x = (curr_unjittered_ndc_x - prev_unjittered_ndc_x) * 0.5;
-		let velocity_y = (curr_unjittered_ndc_y - prev_unjittered_ndc_y) * 0.5;
+		let velocity_y = -(curr_unjittered_ndc_y - prev_unjittered_ndc_y) * 0.5;
 
 		// Pure motion vector should be ZERO for static scene regardless of jitter!
 		assert!(velocity_x.abs() < 1e-4, "velocity_x was {}", velocity_x);

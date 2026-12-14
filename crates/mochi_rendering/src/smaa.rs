@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
-	PushConstantSlot, Sampler2Builder, ShaderBuilder, ShaderStage, TransferTime, UploadImage2Builder, VT, View2Builder,
+	PushConstantSlot, ShaderBuilder, ShaderStage, TransferTime, UploadImage2Builder, VT, View2Builder,
 };
 use mochi_except::*;
 
@@ -112,9 +112,6 @@ pub struct SmaaManager {
 	pub search_view: Box<dyn rhi::View2>,
 	pub search_descriptor_id: u32,
 
-	pub linear_sampler: Box<dyn rhi::Sampler2>,
-	pub point_sampler: Box<dyn rhi::Sampler2>,
-
 	// Edge detection pipeline
 	pub edge_pipeline: Arc<dyn PipelineGraphics>,
 	pub edge_layout: Arc<dyn PipelineLayout>,
@@ -150,20 +147,6 @@ impl SmaaManager {
 		uploader: &dyn rhi::Uploader,
 		swapchain_color_format: Format,
 	) -> Self {
-		let linear_sampler = Sampler2Builder::new(
-			[rhi::SamplerAddressMode::ClampToEdge; 3],
-			rhi::SamplerFilter::Linear,
-			rhi::SamplerFilter::Linear,
-		)
-		.build(alloc);
-
-		let point_sampler = Sampler2Builder::new(
-			[rhi::SamplerAddressMode::ClampToEdge; 3],
-			rhi::SamplerFilter::Nearest,
-			rhi::SamplerFilter::Nearest,
-		)
-		.build(alloc);
-
 		// Upload precomputed AreaTex (160x560 R8G8_UNORM)
 		let mut area_image = Image2Builder::new(AREATEX_WIDTH, AREATEX_HEIGHT, Format::V2Norm8U)
 			.usage(rhi::ImageUsage::Sampled | rhi::ImageUsage::TransferDst)
@@ -172,7 +155,7 @@ impl SmaaManager {
 			.time(TransferTime::Now)
 			.upload(uploader);
 		let area_view = View2Builder::new(area_image.as_ref(), Format::V2Norm8U).build(alloc);
-		let area_descriptor_id = device.write_texture_descriptor(area_view.as_ref(), linear_sampler.as_ref());
+		let area_descriptor_id = device.write_texture_descriptor(area_view.as_ref());
 
 		// Upload precomputed SearchTex (64x16 R8_UNORM)
 		let mut search_image = Image2Builder::new(SEARCHTEX_WIDTH, SEARCHTEX_HEIGHT, Format::Norm8U)
@@ -182,7 +165,7 @@ impl SmaaManager {
 			.time(TransferTime::Now)
 			.upload(uploader);
 		let search_view = View2Builder::new(search_image.as_ref(), Format::Norm8U).build(alloc);
-		let search_descriptor_id = device.write_texture_descriptor(search_view.as_ref(), point_sampler.as_ref());
+		let search_descriptor_id = device.write_texture_descriptor(search_view.as_ref());
 
 		// Create Pass 1 Pipeline (Edge Detection)
 		let edge_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_EDGE_VERT_SPV, "main")
@@ -323,8 +306,6 @@ impl SmaaManager {
 			search_image,
 			search_view,
 			search_descriptor_id,
-			linear_sampler,
-			point_sampler,
 			edge_pipeline,
 			edge_layout,
 			blend_pipeline,
@@ -347,14 +328,8 @@ impl SmaaManager {
 			&& targets.height == height
 		{
 			if needs_history && targets.history_images.is_none() {
-				let (imgs, views, descs) = Self::create_history_targets(
-					device,
-					alloc,
-					width,
-					height,
-					self.swapchain_color_format,
-					self.linear_sampler.as_ref(),
-				);
+				let (imgs, views, descs) =
+					Self::create_history_targets(device, alloc, width, height, self.swapchain_color_format);
 				targets.history_images = Some(imgs);
 				targets.history_views = Some(views);
 				targets.history_descriptor_ids = Some(descs);
@@ -374,7 +349,7 @@ impl SmaaManager {
 			.build(alloc);
 
 		let edges_view = View2Builder::new(edges_image.as_ref(), Format::V2Norm8U).build(alloc);
-		let edges_descriptor_id = device.write_texture_descriptor(edges_view.as_ref(), self.linear_sampler.as_ref());
+		let edges_descriptor_id = device.write_texture_descriptor(edges_view.as_ref());
 
 		// Blending Weights (RGBA8_UNORM)
 		let blend_image = Image2Builder::new(width, height, Format::V4Norm8U)
@@ -382,17 +357,11 @@ impl SmaaManager {
 			.build(alloc);
 
 		let blend_view = View2Builder::new(blend_image.as_ref(), Format::V4Norm8U).build(alloc);
-		let blend_descriptor_id = device.write_texture_descriptor(blend_view.as_ref(), self.linear_sampler.as_ref());
+		let blend_descriptor_id = device.write_texture_descriptor(blend_view.as_ref());
 
 		let (history_images, history_views, history_descriptor_ids) = if needs_history {
-			let (imgs, views, descs) = Self::create_history_targets(
-				device,
-				alloc,
-				width,
-				height,
-				self.swapchain_color_format,
-				self.linear_sampler.as_ref(),
-			);
+			let (imgs, views, descs) =
+				Self::create_history_targets(device, alloc, width, height, self.swapchain_color_format);
 			(Some(imgs), Some(views), Some(descs))
 		} else {
 			(None, None, None)
@@ -420,19 +389,18 @@ impl SmaaManager {
 		width: u32,
 		height: u32,
 		format: Format,
-		sampler: &dyn rhi::Sampler2,
 	) -> crate::HistoryTargetPair {
 		let img0 = Image2Builder::new(width, height, format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view0 = View2Builder::new(img0.as_ref(), format).build(alloc);
-		let desc0 = device.write_texture_descriptor(view0.as_ref(), sampler);
+		let desc0 = device.write_texture_descriptor(view0.as_ref());
 
 		let img1 = Image2Builder::new(width, height, format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view1 = View2Builder::new(img1.as_ref(), format).build(alloc);
-		let desc1 = device.write_texture_descriptor(view1.as_ref(), sampler);
+		let desc1 = device.write_texture_descriptor(view1.as_ref());
 
 		([img0, img1], [view0, view1], [desc0, desc1])
 	}

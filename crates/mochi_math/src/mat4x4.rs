@@ -101,9 +101,9 @@ impl<T: Float> Mat4x4<T> {
 		let mut res = Self::ZERO;
 		let tan_half_fov = (fov * T::HALF).tan();
 
-		// Vulkan standard depth clip [0, 1] with inverted Y for Vulkan NDC
+		// Standard Y-up NDC with depth clip [0, 1] (DX12 native; Vulkan uses negative viewport height)
 		res.rows[0].x = T::ONE / (aspect * tan_half_fov);
-		res.rows[1].y = -(T::ONE / tan_half_fov);
+		res.rows[1].y = T::ONE / tan_half_fov;
 		res.rows[2].z = -far_z / (far_z - near_z);
 		res.rows[2].w = -(far_z * near_z) / (far_z - near_z);
 		res.rows[3].z = -T::ONE;
@@ -119,8 +119,8 @@ impl<T: Float> Mat4x4<T> {
 		res.rows[0].x = two / (right - left);
 		res.rows[0].w = -(right + left) / (right - left);
 
-		res.rows[1].y = -two / (top - bottom); // Inverted Y for Vulkan
-		res.rows[1].w = (top + bottom) / (top - bottom);
+		res.rows[1].y = two / (top - bottom);
+		res.rows[1].w = -(top + bottom) / (top - bottom);
 
 		res.rows[2].z = -T::ONE / (far_z - near_z);
 		res.rows[2].w = -near_z / (far_z - near_z);
@@ -326,19 +326,19 @@ mod tests {
 
 		let proj = Mat4x4::orthographic(left, right, bottom, top, near, far);
 
-		// In Vulkan:
+		// In Y-up NDC:
 		// x = left -> -1.0, x = right -> +1.0
-		// y = top -> -1.0 (top is -1 in Vulkan NDC), y = bottom -> +1.0 (bottom is +1 in Vulkan NDC)
+		// y = top -> +1.0, y = bottom -> -1.0
 		// z_cam = -near -> 0.0, z_cam = -far -> 1.0
 
 		let top_left = proj * Vec4::new_with(left, top, -near, 1.0);
 		assert!((top_left.x - (-1.0)).abs() < 1e-5, "top_left.x was {}", top_left.x);
-		assert!((top_left.y - (-1.0)).abs() < 1e-5, "top_left.y was {}", top_left.y);
+		assert!((top_left.y - 1.0).abs() < 1e-5, "top_left.y was {}", top_left.y);
 		assert!(top_left.z.abs() < 1e-5, "top_left.z was {}", top_left.z);
 
 		let bottom_right = proj * Vec4::new_with(right, bottom, -far, 1.0);
 		assert!((bottom_right.x - 1.0).abs() < 1e-5, "bottom_right.x was {}", bottom_right.x);
-		assert!((bottom_right.y - 1.0).abs() < 1e-5, "bottom_right.y was {}", bottom_right.y);
+		assert!((bottom_right.y - (-1.0)).abs() < 1e-5, "bottom_right.y was {}", bottom_right.y);
 		assert!((bottom_right.z - 1.0).abs() < 1e-5, "bottom_right.z was {}", bottom_right.z);
 	}
 }

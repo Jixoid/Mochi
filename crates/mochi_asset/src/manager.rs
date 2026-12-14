@@ -103,12 +103,27 @@ impl SharedTextures {
 	}
 }
 
+#[derive(Clone)]
+pub struct LoadedShaderCode {
+	pub spirv: Arc<Vec<u8>>,
+	pub dxil: Arc<Vec<u8>>,
+}
+
+impl LoadedShaderCode {
+	pub fn for_format(&self, format: rhi::ShaderFormat) -> &[u8] {
+		match format {
+			rhi::ShaderFormat::Spirv => &self.spirv,
+			rhi::ShaderFormat::Dxil => &self.dxil,
+		}
+	}
+}
+
 pub struct AssetManager {
 	source: Box<dyn AssetSource>,
 	shared_textures: SharedTextures,
 	models: HashMap<String, Arc<LoadedModel>>,
 	textures: HashMap<String, u32>,
-	shaders: std::sync::RwLock<HashMap<String, Arc<Vec<u8>>>>,
+	shaders: std::sync::RwLock<HashMap<String, LoadedShaderCode>>,
 	/// GPU textures uploaded per asset path, so they can be released when the asset is dropped or re-cooked
 	owned_textures: HashMap<String, Vec<u32>>,
 }
@@ -157,7 +172,7 @@ impl AssetManager {
 		}
 	}
 
-	pub fn load_shader_spirv(&self, path: &str) -> Result<Arc<Vec<u8>>, AssetError> {
+	pub fn load_shader_code(&self, path: &str) -> Result<LoadedShaderCode, AssetError> {
 		let norm_path = if let Some(stem) = path.strip_suffix(".masset.ron") {
 			format!("{stem}.masset")
 		} else {
@@ -165,9 +180,9 @@ impl AssetManager {
 		};
 
 		if let Ok(cache) = self.shaders.read()
-			&& let Some(spv) = cache.get(&norm_path)
+			&& let Some(code) = cache.get(&norm_path)
 		{
-			return Ok(Arc::clone(spv));
+			return Ok(code.clone());
 		}
 
 		let bytes = self.source.read(&norm_path)?;
@@ -177,25 +192,37 @@ impl AssetManager {
 			.shaders
 			.first()
 			.ok_or_else(|| AssetError::Runtime(format!("Asset '{norm_path}' contains no shaders")))?;
-		let spv = Arc::new(reader.blob(shader_desc.spirv).to_vec());
+		let code = LoadedShaderCode {
+			spirv: Arc::new(reader.blob(shader_desc.spirv).to_vec()),
+			dxil: Arc::new(reader.blob(shader_desc.dxil).to_vec()),
+		};
 
 		if let Ok(mut cache) = self.shaders.write() {
-			cache.insert(norm_path, Arc::clone(&spv));
+			cache.insert(norm_path, code.clone());
 		}
-		Ok(spv)
+		Ok(code)
+	}
+
+	pub fn load_shader_spirv(&self, path: &str) -> Result<Arc<Vec<u8>>, AssetError> {
+		Ok(self.load_shader_code(path)?.spirv)
 	}
 
 	pub fn resolve_post_process_shaders(&self, pp: &mut mochi_scene::PostProcessSettings) {
 		for stage in &mut pp.custom_stages {
 			if stage.shader_asset.is_empty() {
 				stage.spirv = None;
+				stage.dxil = None;
 				continue;
 			}
-			match self.load_shader_spirv(&stage.shader_asset) {
-				Ok(spv) => stage.spirv = Some(spv),
+			match self.load_shader_code(&stage.shader_asset) {
+				Ok(code) => {
+					stage.spirv = (!code.spirv.is_empty()).then_some(code.spirv);
+					stage.dxil = (!code.dxil.is_empty()).then_some(code.dxil);
+				}
 				Err(err) => {
 					mochi_except::mochi_warn!("Failed to load custom post-process shader '{}': {err}", stage.shader_asset);
 					stage.spirv = None;
+					stage.dxil = None;
 				}
 			}
 		}
@@ -350,13 +377,21 @@ impl AssetManager {
 			};
 
 			if let Some(shader_path) = mat.shader_asset.as_deref().filter(|s| !s.is_empty()) {
-				match self.load_shader_spirv(shader_path) {
-					Ok(spv) => match rendering.get_or_create_custom_material_template(&spv, is_transparent) {
-						Ok(custom_tpl) => chosen_template = custom_tpl,
-						Err(err) => {
-							mochi_except::mochi_warn!("Failed to build custom object shader '{shader_path}': {err}");
+				let shader_fmt = rendering.gpu().device.shader_format();
+				match self.load_shader_code(shader_path) {
+					Ok(code) => {
+						let bytecode = code.for_format(shader_fmt);
+						if bytecode.is_empty() {
+							mochi_except::mochi_warn!("Custom object shader '{shader_path}' has no bytecode for {shader_fmt:?}");
+						} else {
+							match rendering.get_or_create_custom_material_template(bytecode, is_transparent) {
+								Ok(custom_tpl) => chosen_template = custom_tpl,
+								Err(err) => {
+									mochi_except::mochi_warn!("Failed to build custom object shader '{shader_path}': {err}");
+								}
+							}
 						}
-					},
+					}
 					Err(err) => {
 						mochi_except::mochi_warn!("Failed to load custom object shader '{shader_path}': {err}");
 					}
@@ -1179,6 +1214,7 @@ pub fn post_process_from_desc(pp: &mochi_files::mscene::PostProcessSettings) -> 
 				enabled: s.enabled,
 				params: s.params,
 				spirv: None,
+				dxil: None,
 			})
 			.collect(),
 	}

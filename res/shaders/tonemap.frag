@@ -9,7 +9,8 @@
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 layout(push_constant) uniform TonemapPushConstants {
 	uint hdr_tex_id;
@@ -133,10 +134,10 @@ float interleaved_gradient_noise(vec2 pixel) {
 }
 
 void main() {
-	vec3 color = max(texture(u_textures[nonuniformEXT(pc.hdr_tex_id)], in_uv).rgb, vec3(0.0));
+	vec3 color = max(texture(sampler2D(u_textures[nonuniformEXT(pc.hdr_tex_id)], u_samplers[0]), in_uv).rgb, vec3(0.0));
 
 	if (pc.bloom_enabled != 0u && pc.bloom_intensity > 0.0) {
-		vec3 bloom = max(texture(u_textures[nonuniformEXT(pc.bloom_tex_id)], in_uv).rgb, vec3(0.0));
+		vec3 bloom = max(texture(sampler2D(u_textures[nonuniformEXT(pc.bloom_tex_id)], u_samplers[0]), in_uv).rgb, vec3(0.0));
 		color += bloom * pc.bloom_intensity;
 	}
 

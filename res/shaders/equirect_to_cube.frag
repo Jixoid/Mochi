@@ -13,7 +13,8 @@
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 layout(push_constant) uniform EquirectToCubePushConstants {
 	uint equirect_tex_id;
@@ -44,7 +45,7 @@ vec2 dir_to_equirect_uv(vec3 dir) {
 void main() {
 	vec3 dir = face_uv_to_dir(pc.face_index, in_uv);
 	vec2 eq_uv = dir_to_equirect_uv(dir);
-	vec3 color = max(texture(u_textures[nonuniformEXT(pc.equirect_tex_id)], eq_uv).rgb, vec3(0.0));
+	vec3 color = max(texture(sampler2D(u_textures[nonuniformEXT(pc.equirect_tex_id)], u_samplers[0]), eq_uv).rgb, vec3(0.0));
 	color = min(color * pc.sky_intensity, vec3(65504.0));
 	out_color = vec4(color, 1.0);
 }

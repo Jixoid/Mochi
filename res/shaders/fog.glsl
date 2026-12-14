@@ -9,8 +9,8 @@
 
 
 // Exponential height fog (analytic ray integral, UE-style).
-// Requires: scene_frame.glsl and `layout(set = 0, binding = 1) uniform samplerCube u_cubemaps[]`
-// (+ GL_EXT_nonuniform_qualifier) declared before inclusion.
+// Requires: scene_frame.glsl, `layout(set = 0, binding = 1) uniform textureCube u_cubemaps[]`,
+// and `layout(set = 0, binding = 2) uniform sampler u_samplers[]` (+ GL_EXT_nonuniform_qualifier).
 
 #ifndef MOCHI_FOG_GLSL
 #define MOCHI_FOG_GLSL
@@ -54,7 +54,7 @@ vec3 fog_inscatter(SceneFrameData scene, vec3 view_dir) {
 		vec3 d = vec3(c * view_dir.x + s * view_dir.z, view_dir.y, -s * view_dir.x + c * view_dir.z);
 		// Keep the lookup near the horizon so fog does not pick up the zenith/ground colors
 		d.y = clamp(d.y, -0.1, 0.25);
-		vec3 sky = textureLod(u_cubemaps[nonuniformEXT(scene.ibl_ids.y)], normalize(d), scene.ibl_params.y).rgb;
+		vec3 sky = textureLod(samplerCube(u_cubemaps[nonuniformEXT(scene.ibl_ids.y)], u_samplers[0]), normalize(d), scene.ibl_params.y).rgb;
 		color *= max(sky, vec3(0.0)) * scene.ibl_params.x;
 	}
 

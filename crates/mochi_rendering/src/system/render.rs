@@ -528,7 +528,7 @@ impl RenderingSystem {
 					let render_metrics = [1.0 / render_w as f32, 1.0 / render_h as f32, render_w as f32, render_h as f32];
 					let display_metrics = [1.0 / width as f32, 1.0 / height as f32, width as f32, height as f32];
 					let jitter_ndc_x = if jitter.0 != 0.0 { 2.0 * jitter.0 / render_w as f32 } else { 0.0 };
-					let jitter_ndc_y = if jitter.1 != 0.0 { 2.0 * jitter.1 / render_h as f32 } else { 0.0 };
+					let jitter_ndc_y = if jitter.1 != 0.0 { -2.0 * jitter.1 / render_h as f32 } else { 0.0 };
 					let jitter_params = [jitter_ndc_x, jitter_ndc_y, jitter.0, jitter.1];
 
 					let resolve_rt = RenderTargetBuilder::new(width, height)

@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
-	PushConstantSlot, Sampler2Builder, ShaderBuilder, ShaderStage, VT, View2Builder,
+	PushConstantSlot, ShaderBuilder, ShaderStage, VT, View2Builder,
 };
 
 
@@ -60,8 +60,6 @@ pub struct FsrTargets {
 }
 
 pub struct FsrManager {
-	pub linear_sampler: Box<dyn rhi::Sampler2>,
-
 	// AMD FSR 3.1 Temporal Super Resolution Upscale pipeline
 	pub upscale_pipeline: Arc<dyn PipelineGraphics>,
 	pub upscale_layout: Arc<dyn PipelineLayout>,
@@ -80,13 +78,7 @@ pub struct FsrManager {
 
 impl FsrManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator, swapchain_color_format: Format) -> Self {
-		let linear_sampler = Sampler2Builder::new(
-			[rhi::SamplerAddressMode::ClampToEdge; 3],
-			rhi::SamplerFilter::Linear,
-			rhi::SamplerFilter::Linear,
-		)
-		.build(alloc);
-
+		let _ = alloc;
 		// Pipeline: FSR 3.1 Upscale
 		let upscale_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)
@@ -129,7 +121,6 @@ impl FsrManager {
 			.expect("Failed to create FSR RCAS pipeline");
 
 		Self {
-			linear_sampler,
 			upscale_pipeline,
 			upscale_layout,
 			rcas_pipeline,
@@ -151,7 +142,7 @@ impl FsrManager {
 		}
 
 		let (history_images, history_views, history_descriptor_ids) =
-			Self::create_history_targets(device, alloc, width, height, crate::HDR_COLOR_FORMAT, self.linear_sampler.as_ref());
+			Self::create_history_targets(device, alloc, width, height, crate::HDR_COLOR_FORMAT);
 
 		self.has_history = false;
 		self.targets = Some(FsrTargets {
@@ -174,19 +165,18 @@ impl FsrManager {
 		width: u32,
 		height: u32,
 		format: Format,
-		sampler: &dyn rhi::Sampler2,
 	) -> crate::HistoryTargetPair {
 		let img0 = Image2Builder::new(width, height, format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view0 = View2Builder::new(img0.as_ref(), format).build(alloc);
-		let desc0 = device.write_texture_descriptor(view0.as_ref(), sampler);
+		let desc0 = device.write_texture_descriptor(view0.as_ref());
 
 		let img1 = Image2Builder::new(width, height, format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view1 = View2Builder::new(img1.as_ref(), format).build(alloc);
-		let desc1 = device.write_texture_descriptor(view1.as_ref(), sampler);
+		let desc1 = device.write_texture_descriptor(view1.as_ref());
 
 		([img0, img1], [view0, view1], [desc0, desc1])
 	}

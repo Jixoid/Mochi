@@ -4,7 +4,8 @@
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 layout(push_constant) uniform Fsr3UpscalePushConstants {
 	vec4 render_metrics;   // (1.0/render_w, 1.0/render_h, render_w, render_h)
@@ -87,24 +88,24 @@ vec4 sample_history_catmull_rom(uint tex_id, vec2 uv, vec2 texel) {
 	vec2 texPos12 = (texPos1 + offset12) * texel;
 
 	vec4 result = vec4(0.0);
-	result += texture(u_textures[nonuniformEXT(tex_id)], vec2(texPos0.x, texPos0.y)) * (w0.x * w0.y);
-	result += texture(u_textures[nonuniformEXT(tex_id)], vec2(texPos12.x, texPos0.y)) * (w12.x * w0.y);
-	result += texture(u_textures[nonuniformEXT(tex_id)], vec2(texPos3.x, texPos0.y)) * (w3.x * w0.y);
+	result += texture(sampler2D(u_textures[nonuniformEXT(tex_id)], u_samplers[0]), vec2(texPos0.x, texPos0.y)) * (w0.x * w0.y);
+	result += texture(sampler2D(u_textures[nonuniformEXT(tex_id)], u_samplers[0]), vec2(texPos12.x, texPos0.y)) * (w12.x * w0.y);
+	result += texture(sampler2D(u_textures[nonuniformEXT(tex_id)], u_samplers[0]), vec2(texPos3.x, texPos0.y)) * (w3.x * w0.y);
 
-	result += texture(u_textures[nonuniformEXT(tex_id)], vec2(texPos0.x, texPos12.y)) * (w0.x * w12.y);
-	result += texture(u_textures[nonuniformEXT(tex_id)], vec2(texPos12.x, texPos12.y)) * (w12.x * w12.y);
-	result += texture(u_textures[nonuniformEXT(tex_id)], vec2(texPos3.x, texPos12.y)) * (w3.x * w12.y);
+	result += texture(sampler2D(u_textures[nonuniformEXT(tex_id)], u_samplers[0]), vec2(texPos0.x, texPos12.y)) * (w0.x * w12.y);
+	result += texture(sampler2D(u_textures[nonuniformEXT(tex_id)], u_samplers[0]), vec2(texPos12.x, texPos12.y)) * (w12.x * w12.y);
+	result += texture(sampler2D(u_textures[nonuniformEXT(tex_id)], u_samplers[0]), vec2(texPos3.x, texPos12.y)) * (w3.x * w12.y);
 
-	result += texture(u_textures[nonuniformEXT(tex_id)], vec2(texPos0.x, texPos3.y)) * (w0.x * w3.y);
-	result += texture(u_textures[nonuniformEXT(tex_id)], vec2(texPos12.x, texPos3.y)) * (w12.x * w3.y);
-	result += texture(u_textures[nonuniformEXT(tex_id)], vec2(texPos3.x, texPos3.y)) * (w3.x * w3.y);
+	result += texture(sampler2D(u_textures[nonuniformEXT(tex_id)], u_samplers[0]), vec2(texPos0.x, texPos3.y)) * (w0.x * w3.y);
+	result += texture(sampler2D(u_textures[nonuniformEXT(tex_id)], u_samplers[0]), vec2(texPos12.x, texPos3.y)) * (w12.x * w3.y);
+	result += texture(sampler2D(u_textures[nonuniformEXT(tex_id)], u_samplers[0]), vec2(texPos3.x, texPos3.y)) * (w3.x * w3.y);
 
 	return max(vec4(0.0), result);
 }
 
 // 5-tap Cross Dilated Velocity: finds foreground velocity using closest depth in cross neighborhood
 vec2 get_dilated_velocity_5tap(vec2 uv, vec2 render_texel) {
-	float min_depth = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], uv).r;
+	float min_depth = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), uv).r;
 	vec2 best_uv = uv;
 
 	vec2 offsets[4] = vec2[](
@@ -116,14 +117,14 @@ vec2 get_dilated_velocity_5tap(vec2 uv, vec2 render_texel) {
 
 	for (int i = 0; i < 4; ++i) {
 		vec2 sample_uv = uv + offsets[i];
-		float d = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], sample_uv).r;
+		float d = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), sample_uv).r;
 		if (d < min_depth) {
 			min_depth = d;
 			best_uv = sample_uv;
 		}
 	}
 
-	return texture(u_textures[nonuniformEXT(pc.velocity_tex_id)], best_uv).xy;
+	return texture(sampler2D(u_textures[nonuniformEXT(pc.velocity_tex_id)], u_samplers[1]), best_uv).xy;
 }
 
 void main() {
@@ -131,7 +132,7 @@ void main() {
 	vec2 display_texel = pc.display_metrics.xy;
 
 	// Sample current frame at exact in_uv (no inverted jitter, matches proven TAA reconstruction)
-	vec3 current_rgb = max(texture(u_textures[nonuniformEXT(pc.color_tex_id)], in_uv).rgb, vec3(0.0));
+	vec3 current_rgb = max(texture(sampler2D(u_textures[nonuniformEXT(pc.color_tex_id)], u_samplers[0]), in_uv).rgb, vec3(0.0));
 	vec3 current_ycocg = rgb_to_ycocg(hdr_tonemap(current_rgb));
 
 	// Early out if no valid history exists yet
@@ -148,7 +149,7 @@ void main() {
 		for (int x = -1; x <= 1; ++x) {
 			if (x == 0 && y == 0) continue;
 			vec2 tap_uv = in_uv + vec2(float(x), float(y)) * render_texel;
-			vec3 c_raw = max(texture(u_textures[nonuniformEXT(pc.color_tex_id)], tap_uv).rgb, vec3(0.0));
+			vec3 c_raw = max(texture(sampler2D(u_textures[nonuniformEXT(pc.color_tex_id)], u_samplers[0]), tap_uv).rgb, vec3(0.0));
 			vec3 c = rgb_to_ycocg(hdr_tonemap(c_raw));
 			box_min = min(box_min, c);
 			box_max = max(box_max, c);

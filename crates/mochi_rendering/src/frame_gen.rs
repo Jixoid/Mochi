@@ -11,7 +11,7 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
-	PushConstantSlot, Sampler2Builder, ShaderBuilder, ShaderStage, VT, View2Builder,
+	PushConstantSlot, ShaderBuilder, ShaderStage, VT, View2Builder,
 };
 
 
@@ -57,8 +57,6 @@ pub struct FsrFrameGenTargets {
 }
 
 pub struct FsrFrameGenManager {
-	pub linear_sampler: Box<dyn rhi::Sampler2>,
-
 	// Pipeline: AMD FSR 3.1 Optical Flow Frame Generation
 	pub frame_gen_pipeline: Arc<dyn PipelineGraphics>,
 	pub frame_gen_layout: Arc<dyn PipelineLayout>,
@@ -77,13 +75,7 @@ pub struct FsrFrameGenManager {
 
 impl FsrFrameGenManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator, swapchain_color_format: Format) -> Self {
-		let linear_sampler = Sampler2Builder::new(
-			[rhi::SamplerAddressMode::ClampToEdge; 3],
-			rhi::SamplerFilter::Linear,
-			rhi::SamplerFilter::Linear,
-		)
-		.build(alloc);
-
+		let _ = alloc;
 		// Frame Generation Pipeline
 		let fg_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
 			.build(pipemng)
@@ -131,7 +123,6 @@ impl FsrFrameGenManager {
 			.expect("Failed to create blit pipeline");
 
 		Self {
-			linear_sampler,
 			frame_gen_pipeline,
 			frame_gen_layout,
 			blit_pipeline,
@@ -152,14 +143,8 @@ impl FsrFrameGenManager {
 			return;
 		}
 
-		let (color_images, color_views, color_descriptor_ids) = Self::create_history_targets(
-			device,
-			alloc,
-			width,
-			height,
-			self.swapchain_color_format,
-			self.linear_sampler.as_ref(),
-		);
+		let (color_images, color_views, color_descriptor_ids) =
+			Self::create_history_targets(device, alloc, width, height, self.swapchain_color_format);
 
 		self.has_history = false;
 		self.targets = Some(FsrFrameGenTargets {
@@ -182,19 +167,18 @@ impl FsrFrameGenManager {
 		width: u32,
 		height: u32,
 		format: Format,
-		sampler: &dyn rhi::Sampler2,
 	) -> crate::HistoryTargetPair {
 		let img0 = Image2Builder::new(width, height, format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view0 = View2Builder::new(img0.as_ref(), format).build(alloc);
-		let desc0 = device.write_texture_descriptor(view0.as_ref(), sampler);
+		let desc0 = device.write_texture_descriptor(view0.as_ref());
 
 		let img1 = Image2Builder::new(width, height, format)
 			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
 			.build(alloc);
 		let view1 = View2Builder::new(img1.as_ref(), format).build(alloc);
-		let desc1 = device.write_texture_descriptor(view1.as_ref(), sampler);
+		let desc1 = device.write_texture_descriptor(view1.as_ref());
 
 		([img0, img1], [view0, view1], [desc0, desc1])
 	}

@@ -16,9 +16,11 @@
 #extension GL_EXT_scalar_block_layout : require
 
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
 
-layout(set = 0, binding = 1) uniform samplerCube u_cubemaps[];
+layout(set = 0, binding = 1) uniform textureCube u_cubemaps[];
+
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 #include "scene_frame.glsl"
 #include "fog.glsl"
@@ -48,7 +50,7 @@ void main() {
 	SceneFrameData scene = SceneFrameData(pc.scene_address);
 
 	// Manual depth test + soft fade against the opaque scene depth (standard Z, [0, 1])
-	float d = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], gl_FragCoord.xy * pc.inv_screen_size).r;
+	float d = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), gl_FragCoord.xy * pc.inv_screen_size).r;
 	float n = scene.z_near;
 	float f = scene.z_far;
 	float scene_depth = (n * f) / max(f - d * (f - n), 1e-6);
@@ -65,7 +67,7 @@ void main() {
 		tex = vec4(1.0, 1.0, 1.0, a * a);
 	} else {
 		vec2 uv = vec2(in_uv.x * 0.5 + 0.5, 0.5 - in_uv.y * 0.5);
-		tex = texture(u_textures[nonuniformEXT(in_texture_id)], uv);
+		tex = texture(sampler2D(u_textures[nonuniformEXT(in_texture_id)], u_samplers[2]), uv);
 	}
 
 	vec4 c = in_color * tex;

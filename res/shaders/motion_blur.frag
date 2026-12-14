@@ -16,7 +16,8 @@
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
-layout(set = 0, binding = 0) uniform sampler2D u_textures[];
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 layout(push_constant) uniform MotionBlurPushConstants {
 	uint color_tex_id;
@@ -30,8 +31,8 @@ layout(push_constant) uniform MotionBlurPushConstants {
 } pc;
 
 void main() {
-	vec4 center = texture(u_textures[nonuniformEXT(pc.color_tex_id)], in_uv);
-	vec2 vel = texture(u_textures[nonuniformEXT(pc.velocity_tex_id)], in_uv).rg * pc.intensity;
+	vec4 center = texture(sampler2D(u_textures[nonuniformEXT(pc.color_tex_id)], u_samplers[0]), in_uv);
+	vec2 vel = texture(sampler2D(u_textures[nonuniformEXT(pc.velocity_tex_id)], u_samplers[1]), in_uv).rg * pc.intensity;
 
 	float speed = length(vel);
 	if (speed < 1e-5 || pc.sample_count <= 1u) {
@@ -43,7 +44,7 @@ void main() {
 		vel *= pc.max_radius / speed;
 	}
 
-	float center_depth = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], in_uv).r;
+	float center_depth = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), in_uv).r;
 
 	vec3 accum = center.rgb;
 	float w_sum = 1.0;
@@ -53,11 +54,11 @@ void main() {
 		float t = (float(i) / float(count - 1u)) - 0.5;
 		vec2 sample_uv = clamp(in_uv + vel * t, vec2(0.001), vec2(0.999));
 
-		float sample_depth = texture(u_textures[nonuniformEXT(pc.depth_tex_id)], sample_uv).r;
+		float sample_depth = texture(sampler2D(u_textures[nonuniformEXT(pc.depth_tex_id)], u_samplers[1]), sample_uv).r;
 		// Prevent far background from bleeding onto static foreground objects.
 		float depth_w = smoothstep(center_depth - 0.002, center_depth - 0.0002, sample_depth);
 
-		vec3 s = texture(u_textures[nonuniformEXT(pc.color_tex_id)], sample_uv).rgb;
+		vec3 s = texture(sampler2D(u_textures[nonuniformEXT(pc.color_tex_id)], u_samplers[0]), sample_uv).rgb;
 		accum += s * depth_w;
 		w_sum += depth_w;
 	}
