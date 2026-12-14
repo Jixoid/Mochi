@@ -21,13 +21,10 @@ use mochi_scene::{PostProcessInjection, PostProcessSettings};
 use crate::auto_exposure::AutoExposure;
 
 
-static FULLSCREEN_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen.vert.spv");
-static FULLSCREEN_BLIT_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen_blit.frag.spv");
-static MOTION_BLUR_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/motion_blur.frag.spv");
-static DOF_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/dof.frag.spv");
-static BLOOM_DOWNSAMPLE_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/bloom_downsample.frag.spv");
-static BLOOM_UPSAMPLE_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/bloom_upsample.frag.spv");
-static TONEMAP_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/tonemap.frag.spv");
+use crate::shaders::{
+	BLOOM_DOWNSAMPLE_FRAG, BLOOM_UPSAMPLE_FRAG, DOF_FRAG, FULLSCREEN_BLIT_FRAG, FULLSCREEN_VERT, MOTION_BLUR_FRAG,
+	TONEMAP_FRAG,
+};
 
 /// Floating-point linear HDR format used for all scene and HDR post-processing targets.
 pub const HDR_COLOR_FORMAT: Format = Format::V4Float16;
@@ -200,12 +197,12 @@ pub fn srgb_to_linear_rgba(rgba: [f32; 4]) -> [f32; 4] {
 
 impl PostProcessManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator, output_color_format: Format) -> Self {
-		let fs_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let fs_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create post-process fullscreen vert shader");
 
 		// Bloom Downsample pipeline (HDR_COLOR_FORMAT, Blend Disabled)
-		let bloom_down_frag = ShaderBuilder::new(ShaderStage::Pixel, BLOOM_DOWNSAMPLE_FRAG_SPV, "main")
+		let bloom_down_frag = ShaderBuilder::new(ShaderStage::Pixel, BLOOM_DOWNSAMPLE_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create bloom downsample frag shader");
 		let bloom_downsample_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
@@ -226,7 +223,7 @@ impl PostProcessManager {
 				.expect("Failed to create bloom downsample pipeline");
 
 		// Bloom Upsample pipeline (HDR_COLOR_FORMAT, Additive Blend)
-		let bloom_up_frag = ShaderBuilder::new(ShaderStage::Pixel, BLOOM_UPSAMPLE_FRAG_SPV, "main")
+		let bloom_up_frag = ShaderBuilder::new(ShaderStage::Pixel, BLOOM_UPSAMPLE_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create bloom upsample frag shader");
 		let bloom_upsample_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
@@ -343,10 +340,10 @@ impl PostProcessManager {
 		layout: &dyn PipelineLayout,
 		output_color_format: Format,
 	) -> Arc<dyn PipelineGraphics> {
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create post-process blit vert shader");
-		let frag = ShaderBuilder::new(ShaderStage::Pixel, FULLSCREEN_BLIT_FRAG_SPV, "main")
+		let frag = ShaderBuilder::new(ShaderStage::Pixel, FULLSCREEN_BLIT_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create post-process blit frag shader");
 		PipelineGraphicsBuilder::new(layout, vec![vert.as_ref(), frag.as_ref()])
@@ -356,10 +353,10 @@ impl PostProcessManager {
 	}
 
 	fn build_motion_blur_pipeline(pipemng: &dyn rhi::PipelineManager, layout: &dyn PipelineLayout) -> Arc<dyn PipelineGraphics> {
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create motion blur vert shader");
-		let frag = ShaderBuilder::new(ShaderStage::Pixel, MOTION_BLUR_FRAG_SPV, "main")
+		let frag = ShaderBuilder::new(ShaderStage::Pixel, MOTION_BLUR_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create motion blur frag shader");
 
@@ -370,10 +367,10 @@ impl PostProcessManager {
 	}
 
 	fn build_dof_pipeline(pipemng: &dyn rhi::PipelineManager, layout: &dyn PipelineLayout) -> Arc<dyn PipelineGraphics> {
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create dof vert shader");
-		let frag = ShaderBuilder::new(ShaderStage::Pixel, DOF_FRAG_SPV, "main")
+		let frag = ShaderBuilder::new(ShaderStage::Pixel, DOF_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create dof frag shader");
 
@@ -388,10 +385,10 @@ impl PostProcessManager {
 		layout: &dyn PipelineLayout,
 		output_color_format: Format,
 	) -> Arc<dyn PipelineGraphics> {
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create tonemap vert shader");
-		let frag = ShaderBuilder::new(ShaderStage::Pixel, TONEMAP_FRAG_SPV, "main")
+		let frag = ShaderBuilder::new(ShaderStage::Pixel, TONEMAP_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create tonemap frag shader");
 		PipelineGraphicsBuilder::new(layout, vec![vert.as_ref(), frag.as_ref()])
@@ -668,7 +665,7 @@ impl PostProcessManager {
 			return Some(Arc::clone(p));
 		}
 
-		let vert = match ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main").build(pipemng) {
+		let vert = match ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main").build(pipemng) {
 			Ok(v) => v,
 			Err(e) => {
 				mochi_warn!("Custom post-process vertex shader build failed: {e}");

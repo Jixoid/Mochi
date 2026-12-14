@@ -1,0 +1,47 @@
+use core::gpu::*;
+
+![layout: scalar]
+pub struct DirectionalLight {
+	pub direction: vec4;
+	pub color: vec4;
+}
+
+![layout: scalar]
+pub struct SceneFrameData {
+	pub view: mat4;
+	pub proj: mat4;
+	pub view_proj: mat4;
+	pub inv_view_proj: mat4;
+	pub camera_position: vec4;
+	pub ambient_color: vec4;
+	pub cluster_grid_address: u64;
+	pub point_light_index_list_address: u64;
+	pub spot_light_index_list_address: u64;
+	pub point_lights_address: u64;
+	pub spot_lights_address: u64;
+	pub cluster_screen_size: vec2;
+	pub z_near: f32;
+	pub z_far: f32;
+	pub cluster_dims: uvec4;
+	pub dir_light_count: u32;
+	pub point_light_count: u32;
+	pub spot_light_count: u32;
+	pub mip_bias: f32;
+	pub _pad1_0: u32;
+	pub _pad1_1: u32;
+	pub dir_lights: [DirectionalLight; 4];
+	pub cascade_view_proj: [mat4; 16];
+	pub cascade_split_depths: vec4;
+	pub cascade_shadow_ids: [uvec4; 4];
+	pub prev_view_proj: mat4;
+	pub jitter: vec4;
+	pub ibl_ids: uvec4;
+	pub ibl_params: vec4;
+	pub ssao_data: uvec4;
+	pub fog_params0: vec4;
+	pub fog_params1: vec4;
+	pub fog_params2: vec4;
+	pub point_shadow_view_proj: [mat4; 24];
+	pub point_shadow_ids: [u32; 24];
+	pub point_shadow_light_indices: [u32; 4];
+}

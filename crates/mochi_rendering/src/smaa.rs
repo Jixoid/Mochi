@@ -19,15 +19,10 @@ use mochi_except::*;
 static SMAA_AREA_BYTES: &[u8] = include_bytes!("../../../res/textures/smaa_area.bin");
 static SMAA_SEARCH_BYTES: &[u8] = include_bytes!("../../../res/textures/smaa_search.bin");
 
-static SMAA_EDGE_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/smaa_edge.vert.spv");
-static SMAA_EDGE_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/smaa_edge.frag.spv");
-static SMAA_BLEND_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/smaa_blend.vert.spv");
-static SMAA_BLEND_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/smaa_blend.frag.spv");
-static SMAA_NEIGHBOR_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/smaa_neighbor.vert.spv");
-static SMAA_NEIGHBOR_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/smaa_neighbor.frag.spv");
-static SMAA_NEIGHBOR_REPROJECT_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/smaa_neighbor_reproject.frag.spv");
-static SMAA_RESOLVE_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/smaa_resolve.vert.spv");
-static SMAA_RESOLVE_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/smaa_resolve.frag.spv");
+use crate::shaders::{
+	SMAA_BLEND_FRAG, SMAA_BLEND_VERT, SMAA_EDGE_FRAG, SMAA_EDGE_VERT, SMAA_NEIGHBOR_FRAG,
+	SMAA_NEIGHBOR_REPROJECT_FRAG, SMAA_NEIGHBOR_VERT, SMAA_RESOLVE_FRAG, SMAA_RESOLVE_VERT,
+};
 
 pub const AREATEX_WIDTH: u32 = 160;
 pub const AREATEX_HEIGHT: u32 = 560;
@@ -168,10 +163,10 @@ impl SmaaManager {
 		let search_descriptor_id = device.write_texture_descriptor(search_view.as_ref());
 
 		// Create Pass 1 Pipeline (Edge Detection)
-		let edge_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_EDGE_VERT_SPV, "main")
+		let edge_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_EDGE_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA edge vert shader");
-		let edge_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_EDGE_FRAG_SPV, "main")
+		let edge_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_EDGE_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA edge frag shader");
 		let edge_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
@@ -194,10 +189,10 @@ impl SmaaManager {
 			.expect("Failed to create SMAA edge pipeline");
 
 		// Create Pass 2 Pipeline (Blending Weights)
-		let blend_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_BLEND_VERT_SPV, "main")
+		let blend_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_BLEND_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA blend vert shader");
-		let blend_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_BLEND_FRAG_SPV, "main")
+		let blend_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_BLEND_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA blend frag shader");
 		let blend_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
@@ -220,10 +215,10 @@ impl SmaaManager {
 			.expect("Failed to create SMAA blend pipeline");
 
 		// Create Pass 3 Pipeline (Neighborhood Blending - Non-reprojected)
-		let neighbor_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_NEIGHBOR_VERT_SPV, "main")
+		let neighbor_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_NEIGHBOR_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA neighbor vert shader");
-		let neighbor_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_FRAG_SPV, "main")
+		let neighbor_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA neighbor frag shader");
 		let neighbor_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
@@ -246,7 +241,7 @@ impl SmaaManager {
 			.expect("Failed to create SMAA neighbor pipeline");
 
 		// Create Pass 3 Pipeline (Neighborhood Blending - Reprojected with Velocity)
-		let neighbor_reproject_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_REPROJECT_FRAG_SPV, "main")
+		let neighbor_reproject_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_REPROJECT_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA neighbor reproject frag shader");
 		let neighbor_reproject_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
@@ -272,10 +267,10 @@ impl SmaaManager {
 		.expect("Failed to create SMAA neighbor reproject pipeline");
 
 		// Create Pass 4 Pipeline (Temporal Resolve)
-		let resolve_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_RESOLVE_VERT_SPV, "main")
+		let resolve_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_RESOLVE_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA resolve vert shader");
-		let resolve_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_RESOLVE_FRAG_SPV, "main")
+		let resolve_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_RESOLVE_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA resolve frag shader");
 		let resolve_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
@@ -414,10 +409,10 @@ impl SmaaManager {
 		self.targets = None;
 		self.has_history = false;
 
-		let neighbor_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_NEIGHBOR_VERT_SPV, "main")
+		let neighbor_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_NEIGHBOR_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA neighbor vert shader");
-		let neighbor_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_FRAG_SPV, "main")
+		let neighbor_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA neighbor frag shader");
 		self.neighbor_pipeline =
@@ -429,7 +424,7 @@ impl SmaaManager {
 				.build(pipemng)
 				.expect("Failed to recreate SMAA neighbor pipeline");
 
-		let neighbor_reproject_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_REPROJECT_FRAG_SPV, "main")
+		let neighbor_reproject_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_REPROJECT_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA neighbor reproject frag shader");
 		self.neighbor_reproject_pipeline = PipelineGraphicsBuilder::new(
@@ -443,10 +438,10 @@ impl SmaaManager {
 		.build(pipemng)
 		.expect("Failed to recreate SMAA neighbor reproject pipeline");
 
-		let resolve_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_RESOLVE_VERT_SPV, "main")
+		let resolve_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_RESOLVE_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA resolve vert shader");
-		let resolve_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_RESOLVE_FRAG_SPV, "main")
+		let resolve_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_RESOLVE_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create SMAA resolve frag shader");
 		self.resolve_pipeline = PipelineGraphicsBuilder::new(self.resolve_layout.as_ref(), vec![resolve_vert.as_ref(), resolve_frag.as_ref()])

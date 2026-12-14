@@ -1,0 +1,19 @@
+use core::gpu::*;
+
+![layout: scalar]
+pub struct FullscreenBlitPushConstants {
+	pub texture_id: u32;
+	pub _pad0: u32;
+	pub _pad1: u32;
+	pub _pad2: u32;
+}
+
+![fragment]
+pub fun main(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: FullscreenBlitPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	u_textures[pc.texture_id.nonuniform() as usize].sample(u_samplers[0], uv)
+}

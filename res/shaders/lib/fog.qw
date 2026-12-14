@@ -1,0 +1,67 @@
+use core::gpu::*;
+use super::math::*;
+use super::scene_frame::SceneFrameData;
+
+pub fun fog_enabled(scene_ptr: BufPtr<SceneFrameData>) -> bool {
+	let scene = scene_ptr.^;
+	scene.fog_params2.x > 0.5
+}
+
+pub fun fog_transmittance(scene_ptr: BufPtr<SceneFrameData>, world_pos: vec3) -> f32 {
+	let scene = scene_ptr.^;
+	let p0 = scene.fog_params0;
+	let cam = vec3::new(scene.camera_position.x, scene.camera_position.y, scene.camera_position.z);
+	let ray = world_pos - cam;
+	let dist = ray.length();
+	if dist <= p0.w || dist < 0.0001 {
+		ret 1.0;
+	}
+
+	let dir = ray / dist;
+	let start = cam + dir * p0.w;
+	let len = dist - p0.w;
+
+	let falloff = p0.y;
+	let density_start = p0.x * (-falloff * (start.y - p0.z)).min(80.0).exp();
+	let k = falloff * (world_pos.y - start.y);
+	let height_term = if k.abs() > 0.0001 {
+		(1.0 - (-k).min(80.0).exp()) / k
+	} else {
+		1.0
+	};
+	let optical_depth = (density_start * len * height_term).max(0.0);
+
+	(-optical_depth).exp().max(1.0 - scene.fog_params1.w)
+}
+
+pub fun fog_sky_dir(rot: f32, view_dir: vec3) -> vec3 {
+	let c = rot.cos();
+	let s = rot.sin();
+	let dy = clamp_f32(view_dir.y, -0.1, 0.25);
+	vec3::new(c * view_dir.x + s * view_dir.z, dy, -s * view_dir.x + c * view_dir.z).normalize()
+}
+
+pub fun fog_inscatter_with_sky(
+	scene_ptr: BufPtr<SceneFrameData>,
+	view_dir: vec3,
+	sky_rgb: vec3,
+) -> vec3 {
+	let scene = scene_ptr.^;
+	var color = vec3::new(scene.fog_params1.x, scene.fog_params1.y, scene.fog_params1.z);
+
+	if scene.fog_params2.y > 0.5 && (scene.ibl_ids.w & 1) != 0 {
+		color = color * sky_rgb.max(vec3::splat(0.0)) * scene.ibl_params.x;
+	}
+
+	if scene.fog_params2.z > 0.0 && scene.dir_light_count > 0 {
+		let dir0 = scene.dir_lights[0].direction;
+		let to_sun = -(vec3::new(dir0.x, dir0.y, dir0.z).normalize());
+		let lobe = pow_f32(view_dir.dot(to_sun).max(0.0), 8.0);
+		let col0 = scene.dir_lights[0].color;
+		let col0_rgb = vec3::new(col0.x, col0.y, col0.z);
+		let fog_rgb = vec3::new(scene.fog_params1.x, scene.fog_params1.y, scene.fog_params1.z);
+		color = color + col0_rgb * col0.w * lobe * scene.fog_params2.z * fog_rgb;
+	}
+
+	color
+}

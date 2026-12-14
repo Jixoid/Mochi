@@ -16,7 +16,8 @@ use mochi_rhi::{
 };
 
 use crate::queue::RenderQueue;
-use crate::shadow::{SHADOW_VERT_SPV, ShadowPushConstants};
+use crate::shaders::SHADOW_VERT;
+use crate::shadow::ShadowPushConstants;
 use crate::system::OffscreenSceneTarget;
 
 
@@ -30,7 +31,7 @@ pub struct DepthPrepass {
 
 impl DepthPrepass {
 	pub fn new(pipemng: &dyn rhi::PipelineManager) -> Self {
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, SHADOW_VERT_SPV, "main")
+		let vert = ShaderBuilder::new(ShaderStage::Vertex, SHADOW_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create depth prepass vert shader");
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {

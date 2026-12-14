@@ -46,10 +46,7 @@ use mochi_except::*;
 type MsaaAttachments = (Box<dyn rhi::Image2>, Box<dyn rhi::View2>, Box<dyn rhi::Image2>, Box<dyn rhi::View2>);
 
 
-static PBR_VERT_SPV: &[u8] = include_bytes!("../../../../res/shaders/pbr.vert.spv");
-static PBR_FRAG_SPV: &[u8] = include_bytes!("../../../../res/shaders/pbr.frag.spv");
-static FULLSCREEN_VERT_SPV: &[u8] = include_bytes!("../../../../res/shaders/fullscreen.vert.spv");
-static FXAA_FRAG_SPV: &[u8] = include_bytes!("../../../../res/shaders/fxaa.frag.spv");
+use crate::shaders::{FULLSCREEN_VERT, FXAA_FRAG, PBR_FRAG, PBR_VERT};
 
 
 #[repr(C, align(16))]
@@ -277,8 +274,8 @@ impl RenderingSystem {
 
 		let template = MaterialTemplate::new_forward(
 			pipemng,
-			PBR_VERT_SPV,
-			PBR_FRAG_SPV,
+			PBR_VERT.for_format(pipemng.shader_format()),
+			PBR_FRAG.for_format(pipemng.shader_format()),
 			BlendMode::Opaque,
 			HDR_COLOR_FORMAT,
 			depth_format,
@@ -288,8 +285,8 @@ impl RenderingSystem {
 
 		let transparent_template = MaterialTemplate::new_forward(
 			pipemng,
-			PBR_VERT_SPV,
-			PBR_FRAG_SPV,
+			PBR_VERT.for_format(pipemng.shader_format()),
+			PBR_FRAG.for_format(pipemng.shader_format()),
 			BlendMode::Transparent,
 			HDR_COLOR_FORMAT,
 			depth_format,
@@ -303,10 +300,10 @@ impl RenderingSystem {
 		self.material_storage.register(Arc::clone(&transparent_mat));
 		self.material_storage.update_gpu(alloc, uploader);
 
-		let fxaa_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let fxaa_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create FXAA vertex shader");
-		let fxaa_frag = ShaderBuilder::new(ShaderStage::Pixel, FXAA_FRAG_SPV, "main")
+		let fxaa_frag = ShaderBuilder::new(ShaderStage::Pixel, FXAA_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create FXAA fragment shader");
 		let fxaa_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
@@ -691,7 +688,7 @@ impl RenderingSystem {
 		};
 		let tpl = MaterialTemplate::try_new_forward(
 			pipemng,
-			PBR_VERT_SPV,
+			PBR_VERT.for_format(pipemng.shader_format()),
 			frag_spv,
 			blend,
 			HDR_COLOR_FORMAT,

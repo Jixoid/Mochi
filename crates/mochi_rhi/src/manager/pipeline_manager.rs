@@ -17,6 +17,10 @@ use crate::{
 
 
 pub trait PipelineManager: Send + Sync {
+	fn shader_format(&self) -> crate::ShaderFormat {
+		crate::ShaderFormat::Spirv
+	}
+
 	fn create_shader(&self, desc: ShaderBuilder) -> RhiResult<Box<dyn Shader>>;
 
 	fn create_pipeline_layout(&self, desc: PipelineLayoutBuilder) -> RhiResult<Arc<dyn PipelineLayout>>;

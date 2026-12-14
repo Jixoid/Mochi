@@ -22,8 +22,7 @@ use mochi_scene::{ParticleBlendMode, ParticleEmitterComponent, Scene};
 use crate::{HDR_COLOR_FORMAT, OffscreenSceneTarget};
 
 
-static PARTICLE_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/particle.vert.spv");
-static PARTICLE_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/particle.frag.spv");
+use crate::shaders::{PARTICLE_FRAG, PARTICLE_VERT};
 
 pub const PARTICLE_NO_TEXTURE: u32 = u32::MAX;
 
@@ -88,10 +87,11 @@ impl ParticleRenderer {
 		.build(pipemng)
 		.expect("Failed to create particle pipeline layout");
 
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, PARTICLE_VERT_SPV, "main")
+		let fmt = pipemng.shader_format();
+		let vert = ShaderBuilder::new(ShaderStage::Vertex, PARTICLE_VERT.for_format(fmt), "main")
 			.build(pipemng)
 			.expect("Failed to create particle vert shader");
-		let frag = ShaderBuilder::new(ShaderStage::Pixel, PARTICLE_FRAG_SPV, "main")
+		let frag = ShaderBuilder::new(ShaderStage::Pixel, PARTICLE_FRAG.for_format(fmt), "main")
 			.build(pipemng)
 			.expect("Failed to create particle frag shader");
 

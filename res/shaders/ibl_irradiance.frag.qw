@@ -1,0 +1,52 @@
+mod lib;
+
+use core::gpu::*;
+use lib::math::{face_uv_to_dir, pi};
+
+![layout: scalar]
+pub struct IblIrradiancePushConstants {
+	pub env_cubemap_id: u32;
+	pub face_index: u32;
+	pub _pad0: u32;
+	pub _pad1: u32;
+}
+
+![fragment]
+pub fun main(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: IblIrradiancePushConstants,
+	![group = 0, binding = 1] u_cubemaps: &[TextureCube],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let n = face_uv_to_dir(pc.face_index, uv);
+	let up_ref = if n.y.abs() < 0.999 { vec3::new(0.0, 1.0, 0.0) } else { vec3::new(0.0, 0.0, 1.0) };
+	let right = up_ref.cross(n).normalize();
+	let up = n.cross(right).normalize();
+
+	var irradiance = vec3::splat(0.0);
+	let sample_delta = 0.05;
+	var nr_samples = 0.0;
+	let two_pi = 2.0 * pi();
+	let half_pi = 0.5 * pi();
+
+	var phi: f32 = 0.0;
+	while phi < two_pi {
+		var theta: f32 = 0.0;
+		while theta < half_pi {
+			let sin_t = theta.sin();
+			let cos_t = theta.cos();
+			let tangent_sample = vec3::new(sin_t * phi.cos(), sin_t * phi.sin(), cos_t);
+			let sample_vec = right * tangent_sample.x + up * tangent_sample.y + n * tangent_sample.z;
+
+			let s = u_cubemaps[pc.env_cubemap_id.nonuniform() as usize].sample(u_samplers[0], sample_vec);
+			let c = vec3::new(s.x, s.y, s.z).max(vec3::splat(0.0)).min(vec3::splat(100.0));
+			irradiance = irradiance + c * cos_t * sin_t;
+			nr_samples = nr_samples + 1.0;
+			theta = theta + sample_delta;
+		}
+		phi = phi + sample_delta;
+	}
+
+	let res = irradiance * (pi() / nr_samples.max(1.0));
+	vec4::new(res.x, res.y, res.z, 1.0)
+}

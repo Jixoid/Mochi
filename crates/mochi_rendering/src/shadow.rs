@@ -52,7 +52,7 @@ pub fn compute_point_shadow_face_vps(pos: Vec3<f32>, radius: f32) -> [[f32; 16];
 	out
 }
 
-pub const SHADOW_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/shadow.vert.spv");
+use crate::shaders::SHADOW_VERT;
 
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug)]
@@ -144,7 +144,7 @@ impl ShadowManager {
 
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Result<Self, String> {
 		let _ = alloc;
-		let shadow_vert = ShaderBuilder::new(ShaderStage::Vertex, SHADOW_VERT_SPV, "main")
+		let shadow_vert = ShaderBuilder::new(ShaderStage::Vertex, SHADOW_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.map_err(|e| format!("Failed to create shadow shader: {e}"))?;
 

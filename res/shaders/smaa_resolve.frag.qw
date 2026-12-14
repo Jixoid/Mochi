@@ -1,0 +1,46 @@
+mod lib;
+
+use core::gpu::*;
+use lib::math::{clamp_f32, mix_vec4};
+use lib::smaa::smaa_reprojection_weight_scale;
+
+![layout: scalar]
+pub struct SmaaResolvePushConstants {
+	pub rt_metrics: vec4;
+	pub current_color_tex_id: u32;
+	pub previous_color_tex_id: u32;
+	pub velocity_tex_id: u32;
+	pub has_history: u32;
+}
+
+![fragment]
+pub fun main(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: SmaaResolvePushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let smp_lin = u_samplers[0];
+	let smp_pt = u_samplers[1];
+	let current = u_textures[pc.current_color_tex_id.nonuniform() as usize].sample(smp_lin, uv);
+
+	if pc.has_history == 0 {
+		ret vec4::new(current.x, current.y, current.z, 1.0);
+	}
+
+	let vs = u_textures[pc.velocity_tex_id.nonuniform() as usize].sample(smp_pt, uv);
+	let velocity = vec2::new(-vs.x, -vs.y);
+	let prev_coord = uv + velocity;
+
+	if prev_coord.x < 0.0 || prev_coord.x > 1.0 || prev_coord.y < 0.0 || prev_coord.y > 1.0 {
+		ret vec4::new(current.x, current.y, current.z, 1.0);
+	}
+
+	let previous = u_textures[pc.previous_color_tex_id.nonuniform() as usize].sample(smp_lin, prev_coord);
+
+	let delta = (current.w * current.w - previous.w * previous.w).abs() / 5.0;
+	let weight = 0.5 * clamp_f32(1.0 - delta.sqrt() * smaa_reprojection_weight_scale(), 0.0, 1.0);
+
+	let resolved = mix_vec4(current, previous, weight);
+	vec4::new(resolved.x, resolved.y, resolved.z, 1.0)
+}

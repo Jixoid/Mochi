@@ -411,8 +411,8 @@ fn cook_shader(
 		.map(|e| e.to_ascii_lowercase())
 		.unwrap_or_default();
 
-	let spirv = if ext == "spv" {
-		fs::read(shader_path).map_err(RawAssetError::Io)?
+	let (spirv, dxil): (Vec<u8>, Vec<u8>) = if ext == "spv" {
+		(fs::read(shader_path).map_err(RawAssetError::Io)?, Vec::new())
 	} else {
 		let unique = format!(
 			"mochi_shader_{}_{}",
@@ -445,7 +445,7 @@ fn cook_shader(
 				Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::process::Command::new("qw.debug").args(args).output(),
 				Err(e) => Err(e),
 			};
-			match cmd_out {
+			let spv_res = match cmd_out {
 				Ok(o) if o.status.success() => fs::read(&out_spv).map_err(RawAssetError::Io),
 				Ok(o) => {
 					let stderr = String::from_utf8_lossy(&o.stderr);
@@ -456,7 +456,50 @@ fn cook_shader(
 					)))
 				}
 				Err(e) => Err(RawAssetError::Shader(format!("Failed to invoke QW compiler: {e}"))),
-			}
+			};
+			spv_res.and_then(|spv| {
+				let has_dxc = std::process::Command::new("dxc")
+					.arg("--version")
+					.output()
+					.is_ok_and(|o| o.status.success());
+				if !has_dxc {
+					return Ok((spv, Vec::new()));
+				}
+				let out_dxil = tmp_dir.join("out.dxil");
+				let out_dir_dxil = tmp_dir.join("qw_out_dxil");
+				fs::create_dir_all(&out_dir_dxil).map_err(RawAssetError::Io)?;
+				let dxil_args = [
+					"compile",
+					"--path",
+					shader_path.to_str().unwrap_or(""),
+					"--outdir",
+					out_dir_dxil.to_str().unwrap_or(""),
+					"--target",
+					"dxil-unknown-directx",
+					"-o",
+					out_dxil.to_str().unwrap_or(""),
+				];
+				let dxil_out = match std::process::Command::new("qw").args(dxil_args).output() {
+					Ok(o) => Ok(o),
+					Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::process::Command::new("qw.debug").args(dxil_args).output(),
+					Err(e) => Err(e),
+				};
+				match dxil_out {
+					Ok(o) if o.status.success() => {
+						let dxil = fs::read(&out_dxil).map_err(RawAssetError::Io)?;
+						Ok((spv, dxil))
+					}
+					Ok(o) => {
+						let stderr = String::from_utf8_lossy(&o.stderr);
+						Err(RawAssetError::Shader(format!(
+							"QW DXIL shader compile failed for '{}': {}",
+							shader_path.display(),
+							stderr.trim()
+						)))
+					}
+					Err(e) => Err(RawAssetError::Shader(format!("Failed to invoke QW compiler for DXIL: {e}"))),
+				}
+			})
 		} else {
 			let cmd_out = std::process::Command::new("glslc")
 				.args([
@@ -467,7 +510,7 @@ fn cook_shader(
 				])
 				.output();
 			match cmd_out {
-				Ok(o) if o.status.success() => fs::read(&out_spv).map_err(RawAssetError::Io),
+				Ok(o) if o.status.success() => fs::read(&out_spv).map_err(RawAssetError::Io).map(|spv| (spv, Vec::new())),
 				Ok(o) => {
 					let stderr = String::from_utf8_lossy(&o.stderr);
 					Err(RawAssetError::Shader(format!(
@@ -492,7 +535,11 @@ fn cook_shader(
 		)));
 	}
 
-	writer.add_shader(name, stage, entry, &spirv);
+	if dxil.is_empty() {
+		writer.add_shader(name, stage, entry, &spirv);
+	} else {
+		writer.add_shader_with_dxil(name, stage, entry, &spirv, &dxil);
+	}
 	Ok(())
 }
 

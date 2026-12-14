@@ -1,0 +1,621 @@
+mod lib;
+
+use core::gpu::*;
+use lib::fog::{fog_enabled, fog_inscatter_with_sky, fog_sky_dir, fog_transmittance};
+use lib::math::{clamp_f32, clamp_ivec2, mix_f32, mix_vec3, pi, pow_f32, rm_mul_vec4, step_f32};
+use lib::scene_frame::SceneFrameData;
+
+![layout: scalar]
+pub struct PointLight {
+	pub position: vec4;
+	pub color: vec4;
+}
+
+![layout: scalar]
+pub struct SpotLight {
+	pub position_radius: vec4;
+	pub color_intensity: vec4;
+	pub direction_cos_inner: vec4;
+	pub params: vec4;
+	pub shadow_view_proj: mat4;
+}
+
+![layout: scalar]
+pub struct ClusterRecord {
+	pub point_offset: u32;
+	pub point_count: u32;
+	pub spot_offset: u32;
+	pub spot_count: u32;
+}
+
+![layout: scalar]
+pub struct PbrMaterialData {
+	pub base_color: vec4;
+	pub emissive: vec4;
+	pub roughness: f32;
+	pub metallic: f32;
+	pub normal_scale: f32;
+	pub occlusion: f32;
+	pub alpha_cutoff: f32;
+	pub albedo_texture_id: u32;
+	pub normal_texture_id: u32;
+	pub orm_texture_id: u32;
+	pub emissive_texture_id: u32;
+	pub _pad0: u32;
+	pub _pad1: u32;
+	pub _pad2: u32;
+}
+
+![layout: scalar]
+pub struct PushConstants {
+	pub scene_address: BufPtr<SceneFrameData>;
+	pub vertex_address: u64;
+	pub material_address: BufPtr<[PbrMaterialData]>;
+	pub instance_address: u64;
+	pub material_id: u32;
+	pub p_flags: u32;
+}
+
+fun distribution_ggx(n: vec3, h: vec3, roughness: f32) -> f32 {
+	let a = roughness * roughness;
+	let a2 = a * a;
+	let n_dot_h = n.dot(h).max(0.0);
+	let denom = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
+	a2 / (pi() * denom * denom)
+}
+
+fun geometry_schlick_ggx(n_dot_v: f32, roughness: f32) -> f32 {
+	let r = roughness + 1.0;
+	let k = (r * r) / 8.0;
+	n_dot_v / (n_dot_v * (1.0 - k) + k)
+}
+
+fun geometry_smith(n: vec3, v: vec3, l: vec3, roughness: f32) -> f32 {
+	let n_dot_v = n.dot(v).max(0.0);
+	let n_dot_l = n.dot(l).max(0.0);
+	geometry_schlick_ggx(n_dot_v, roughness) * geometry_schlick_ggx(n_dot_l, roughness)
+}
+
+fun fresnel_schlick(cos_theta: f32, f0: vec3) -> vec3 {
+	let factor = pow_f32(clamp_f32(1.0 - cos_theta, 0.0, 1.0), 5.0);
+	f0 + (vec3::splat(1.0) - f0) * factor
+}
+
+fun fresnel_schlick_roughness(cos_theta: f32, f0: vec3, roughness: f32) -> vec3 {
+	let factor = pow_f32(clamp_f32(1.0 - cos_theta, 0.0, 1.0), 5.0);
+	f0 + (vec3::splat(1.0 - roughness).max(f0) - f0) * factor
+}
+
+fun rotate_y(v: vec3, angle: f32) -> vec3 {
+	let c = angle.cos();
+	let s = angle.sin();
+	vec3::new(c * v.x + s * v.z, v.y, -s * v.x + c * v.z)
+}
+
+fun sample_shadow_bilinear(
+	tex: Texture2D,
+	smp: Sampler,
+	uv: vec2,
+	current_depth: f32,
+	bias: f32,
+	tex_size: vec2,
+) -> f32 {
+	let texel_pos = uv * tex_size - vec2::splat(0.5);
+	let base_coord = texel_pos.floor();
+	let f = texel_pos - base_coord;
+
+	let d = tex.gather(smp, (base_coord + vec2::splat(1.0)) / tex_size, 0);
+	let s00 = if current_depth - bias > d.w { 0.0 } else { 1.0 };
+	let s10 = if current_depth - bias > d.z { 0.0 } else { 1.0 };
+	let s01 = if current_depth - bias > d.x { 0.0 } else { 1.0 };
+	let s11 = if current_depth - bias > d.y { 0.0 } else { 1.0 };
+
+	mix_f32(mix_f32(s00, s10, f.x), mix_f32(s01, s11, f.x), f.y)
+}
+
+fun sample_single_cascade_shadow(
+	scene_ptr: BufPtr<SceneFrameData>,
+	light_idx: usize,
+	cascade_idx: usize,
+	world_pos: vec3,
+	n: vec3,
+	tex: Texture2D,
+	smp: Sampler,
+) -> f32 {
+	let scene = scene_ptr.^;
+	let d_vec = scene.dir_lights[light_idx].direction;
+	let l = -(vec3::new(d_vec.x, d_vec.y, d_vec.z).normalize());
+	let n_dot_l = n.dot(l).max(0.0);
+
+	let normal_bias = 0.005 * ((cascade_idx + 1) as f32);
+	let biased_pos = world_pos + n * normal_bias;
+
+	let shadow_clip = rm_mul_vec4(scene.cascade_view_proj[light_idx * 4 + cascade_idx], vec4::new(biased_pos.x, biased_pos.y, biased_pos.z, 1.0));
+	let proj_coords = vec3::new(shadow_clip.x, shadow_clip.y, shadow_clip.z) / shadow_clip.w;
+
+	let shadow_uv = vec2::new(proj_coords.x * 0.5 + 0.5, 0.5 - proj_coords.y * 0.5);
+	let current_depth = proj_coords.z;
+
+	if current_depth > 1.0 || current_depth < 0.0 || shadow_uv.x < 0.0 || shadow_uv.x > 1.0 || shadow_uv.y < 0.0 || shadow_uv.y > 1.0 {
+		ret 1.0;
+	}
+
+	let bias = (0.0008 * (1.0 - n_dot_l)).max(0.0002) * ((cascade_idx + 1) as f32);
+	let inv_size = vec2::splat(1.0 / 2048.0);
+	let ts = vec2::splat(2048.0);
+
+	var shadow: f32 = 0.0;
+	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new(-0.75, -0.75) * inv_size, current_depth, bias, ts);
+	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new( 0.75, -0.75) * inv_size, current_depth, bias, ts);
+	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new(-0.75,  0.75) * inv_size, current_depth, bias, ts);
+	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new( 0.75,  0.75) * inv_size, current_depth, bias, ts);
+	shadow * 0.25
+}
+
+fun cascade_shadow_tex_id(c_ids: uvec4, cascade_idx: usize) -> u32 {
+	if cascade_idx == 0 { ret c_ids.x; }
+	if cascade_idx == 1 { ret c_ids.y; }
+	if cascade_idx == 2 { ret c_ids.z; }
+	c_ids.w
+}
+
+fun split_depth_at(d: vec4, idx: usize) -> f32 {
+	if idx == 0 { ret d.x; }
+	if idx == 1 { ret d.y; }
+	if idx == 2 { ret d.z; }
+	d.w
+}
+
+fun find_csm_cascade(scene_ptr: BufPtr<SceneFrameData>, view_z: f32) -> i32 {
+	let scene = scene_ptr.^;
+	var c: usize = 0;
+	while c < 4 {
+		if view_z < split_depth_at(scene.cascade_split_depths, c) {
+			ret c as i32;
+		}
+		c += 1;
+	}
+	ret -1;
+}
+
+fun evaluate_spot_shadow(
+	spot: SpotLight,
+	world_pos: vec3,
+	n: vec3,
+	tex: Texture2D,
+	smp: Sampler,
+) -> f32 {
+	let light_vec = vec3::new(spot.position_radius.x, spot.position_radius.y, spot.position_radius.z) - world_pos;
+	let l = light_vec.normalize();
+	let n_dot_l = n.dot(l).max(0.0);
+
+	let normal_bias = (0.02 * (1.0 - n_dot_l)).max(0.005);
+	let biased_pos = world_pos + n * normal_bias;
+
+	let shadow_clip = rm_mul_vec4(spot.shadow_view_proj, vec4::new(biased_pos.x, biased_pos.y, biased_pos.z, 1.0));
+	if shadow_clip.w <= 0.001 {
+		ret 0.0;
+	}
+
+	let proj_coords = vec3::new(shadow_clip.x, shadow_clip.y, shadow_clip.z) / shadow_clip.w;
+	let shadow_uv = vec2::new(proj_coords.x * 0.5 + 0.5, 0.5 - proj_coords.y * 0.5);
+	let current_depth = proj_coords.z;
+
+	if current_depth > 1.0 || current_depth < 0.0 || shadow_uv.x < 0.0 || shadow_uv.x > 1.0 || shadow_uv.y < 0.0 || shadow_uv.y > 1.0 {
+		ret 1.0;
+	}
+
+	let bias = (0.0012 * (1.0 - n_dot_l)).max(0.0002);
+	let inv_size = vec2::splat(1.0 / 1024.0);
+	let ts = vec2::splat(1024.0);
+
+	var shadow: f32 = 0.0;
+	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new(-0.75, -0.75) * inv_size, current_depth, bias, ts);
+	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new( 0.75, -0.75) * inv_size, current_depth, bias, ts);
+	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new(-0.75,  0.75) * inv_size, current_depth, bias, ts);
+	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new( 0.75,  0.75) * inv_size, current_depth, bias, ts);
+	shadow * 0.25
+}
+
+fun select_cube_face(d: vec3) -> usize {
+	let a = d.abs();
+	if a.x >= a.y && a.x >= a.z {
+		if d.x >= 0.0 { 0 } else { 1 }
+	} else {
+		if a.y >= a.x && a.y >= a.z {
+			if d.y >= 0.0 { 2 } else { 3 }
+		} else {
+			if d.z >= 0.0 { 4 } else { 5 }
+		}
+	}
+}
+
+fun evaluate_point_shadow(
+	scene_ptr: BufPtr<SceneFrameData>,
+	slot: usize,
+	face: usize,
+	biased_pos: vec3,
+	n_dot_l: f32,
+	tex: Texture2D,
+	smp: Sampler,
+) -> f32 {
+	let scene = scene_ptr.^;
+	let shadow_clip = rm_mul_vec4(scene.point_shadow_view_proj[slot * 6 + face], vec4::new(biased_pos.x, biased_pos.y, biased_pos.z, 1.0));
+	if shadow_clip.w <= 0.001 {
+		ret 1.0;
+	}
+
+	let proj_coords = vec3::new(shadow_clip.x, shadow_clip.y, shadow_clip.z) / shadow_clip.w;
+	let shadow_uv = vec2::new(proj_coords.x * 0.5 + 0.5, 0.5 - proj_coords.y * 0.5);
+	let current_depth = proj_coords.z;
+	if current_depth > 1.0 || current_depth < 0.0 {
+		ret 1.0;
+	}
+
+	let bias = (0.002 * (1.0 - n_dot_l)).max(0.0004);
+	let inv_size = vec2::splat(1.0 / 512.0);
+	let ts = vec2::splat(512.0);
+
+	var shadow: f32 = 0.0;
+	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new(-0.75, -0.75) * inv_size, current_depth, bias, ts);
+	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new( 0.75, -0.75) * inv_size, current_depth, bias, ts);
+	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new(-0.75,  0.75) * inv_size, current_depth, bias, ts);
+	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new( 0.75,  0.75) * inv_size, current_depth, bias, ts);
+	shadow * 0.25
+}
+
+fun sample_ssao_upsampled(
+	screen_size: vec2,
+	frag: vec3,
+	depth_fw: f32,
+	ao_tex: Texture2D,
+	depth_tex: Texture2D,
+) -> f32 {
+	let size_u = ao_tex.size(0);
+	let size_f = vec2::new(size_u.x as f32, size_u.y as f32);
+	let screen = screen_size.max(vec2::splat(1.0));
+	let p = vec2::new(frag.x, frag.y) * size_f / screen - vec2::splat(0.5);
+	let p_fl = p.floor();
+	let base = ivec2::new(p_fl.x as i32, p_fl.y as i32);
+	let f = p - p_fl;
+	let sigma = (4.0 * depth_fw).max(0.000001);
+	let max_c = ivec2::new((size_u.x as i32) - 1, (size_u.y as i32) - 1);
+
+	var sum: f32 = 0.0;
+	var w_sum: f32 = 0.0;
+	var j: i32 = 0;
+	while j < 2 {
+		var i: i32 = 0;
+		while i < 2 {
+			let c = clamp_ivec2(base + ivec2::new(i, j), ivec2::splat(0), max_c);
+			let bx = if i == 0 { 1.0 - f.x } else { f.x };
+			let by = if j == 0 { 1.0 - f.y } else { f.y };
+			let bw = bx * by;
+			let d = depth_tex.fetch(c, 0).x;
+			let w = bw * ((-(d - frag.z).abs() / sigma).exp() + 0.001);
+			sum = sum + ao_tex.fetch(c, 0).x * w;
+			w_sum = w_sum + w;
+			i += 1;
+		}
+		j += 1;
+	}
+	sum / w_sum.max(0.000001)
+}
+
+![fragment]
+pub fun main(
+	![builtin: frag_coord] fc: vec4,
+	![loc = 0] world_pos: vec3,
+	![loc = 1] in_normal: vec3,
+	![loc = 2] in_color: vec4,
+	![loc = 3] uv: vec2,
+	![loc = 4] in_tangent: vec4,
+	![push_constant] pc: PushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 1] u_cubemaps: &[TextureCube],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let scene_ptr = pc.scene_address;
+	let scene = scene_ptr.^;
+	let mat_buf = pc.material_address;
+	let mat = mat_buf[pc.material_id as usize];
+
+	let bias_scale = scene.mip_bias.exp2();
+	let uv_ddx = vec2::new(uv.x.dpdx(), uv.y.dpdx()) * bias_scale;
+	let uv_ddy = vec2::new(uv.x.dpdy(), uv.y.dpdy()) * bias_scale;
+	let depth_fw = fc.z.fwidth();
+
+	var albedo = mat.base_color * in_color;
+	if mat.albedo_texture_id != 0xFFFFFFFF {
+		let tex_albedo = u_textures[mat.albedo_texture_id.nonuniform() as usize].sample_grad(u_samplers[2], uv, uv_ddx, uv_ddy);
+		albedo = albedo * tex_albedo;
+	}
+
+	if mat.alpha_cutoff > 0.001 && albedo.w < mat.alpha_cutoff {
+		discard();
+	}
+
+	var metallic = clamp_f32(mat.metallic, 0.0, 1.0);
+	var roughness = clamp_f32(mat.roughness, 0.04, 1.0);
+	var occlusion = mat.occlusion;
+
+	if mat.orm_texture_id != 0xFFFFFFFF {
+		let orm = u_textures[mat.orm_texture_id.nonuniform() as usize].sample_grad(u_samplers[2], uv, uv_ddx, uv_ddy);
+		occlusion = occlusion * orm.x;
+		roughness = clamp_f32(roughness * orm.y, 0.04, 1.0);
+		metallic = clamp_f32(metallic * orm.z, 0.0, 1.0);
+	}
+
+	var n = in_normal.normalize();
+	let tan_xyz = vec3::new(in_tangent.x, in_tangent.y, in_tangent.z);
+	if mat.normal_texture_id != 0xFFFFFFFF && tan_xyz.length() > 0.001 {
+		var t = tan_xyz.normalize();
+		t = (t - n * t.dot(n)).normalize();
+		let b = n.cross(t) * in_tangent.w;
+
+		let rn = u_textures[mat.normal_texture_id.nonuniform() as usize].sample_grad(u_samplers[2], uv, uv_ddx, uv_ddy);
+		let raw_x = (rn.x * 2.0 - 1.0) * mat.normal_scale;
+		let raw_y = (rn.y * 2.0 - 1.0) * mat.normal_scale;
+		let raw_z = rn.z * 2.0 - 1.0;
+		n = (t * raw_x + b * raw_y + n * raw_z).normalize();
+	}
+
+	let view_pos = rm_mul_vec4(scene.view, vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0));
+	let view_z = -view_pos.z;
+
+	let cam_pos = vec3::new(scene.camera_position.x, scene.camera_position.y, scene.camera_position.z);
+	let v = (cam_pos - world_pos).normalize();
+
+	let albedo_rgb = vec3::new(albedo.x, albedo.y, albedo.z);
+	let f0 = mix_vec3(vec3::splat(0.04), albedo_rgb, metallic);
+	let is_trans = step_f32(albedo.w, 0.999);
+
+	var lo = vec3::splat(0.0);
+
+	// Directional Lights
+	let dir_count = if scene.dir_light_count < 4 { scene.dir_light_count } else { 4 };
+	var di: u32 = 0;
+	while di < dir_count {
+		let dl = scene.dir_lights[di as usize];
+		let l = -(vec3::new(dl.direction.x, dl.direction.y, dl.direction.z).normalize());
+		let h = (v + l).normalize();
+		let radiance = vec3::new(dl.color.x, dl.color.y, dl.color.z) * dl.color.w;
+
+		let ndf = distribution_ggx(n, h, roughness);
+		let g = geometry_smith(n, v, l, roughness);
+		let f = fresnel_schlick(h.dot(v).max(0.0), f0);
+
+		let denom = 4.0 * n.dot(v).max(0.0) * n.dot(l).max(0.0) + 0.0001;
+		let specular = (f * (ndf * g)) / denom;
+
+		let k_d = (vec3::splat(1.0) - f) * (1.0 - metallic);
+		let k_d_eff = mix_vec3(k_d, k_d * albedo.w, is_trans);
+		let n_dot_l = n.dot(l).max(0.0);
+
+		var shadow_factor = 1.0;
+		if dl.direction.w > 0.5 {
+			let cascade_idx = find_csm_cascade(scene_ptr, view_z);
+			if cascade_idx >= 0 {
+				let c_u = cascade_idx as usize;
+				let c_ids = scene.cascade_shadow_ids[di as usize];
+				let stex_id = cascade_shadow_tex_id(c_ids, c_u);
+				if stex_id != 0 {
+					shadow_factor = sample_single_cascade_shadow(scene_ptr, di as usize, c_u, world_pos, n, u_textures[stex_id.nonuniform() as usize], u_samplers[3]);
+					let split_val = split_depth_at(scene.cascade_split_depths, c_u);
+					let blend_start = split_val * 0.85;
+					if cascade_idx < 3 && view_z > blend_start {
+						let blend_factor = clamp_f32((view_z - blend_start) / (split_val - blend_start), 0.0, 1.0);
+						let ntex_id = cascade_shadow_tex_id(c_ids, c_u + 1);
+						let next_shadow = if ntex_id != 0 {
+							sample_single_cascade_shadow(scene_ptr, di as usize, c_u + 1, world_pos, n, u_textures[ntex_id.nonuniform() as usize], u_samplers[3])
+						} else {
+							1.0
+						};
+						shadow_factor = mix_f32(shadow_factor, next_shadow, blend_factor);
+					}
+				}
+			}
+		}
+
+		lo = lo + (k_d_eff * albedo_rgb / pi() + specular) * radiance * (n_dot_l * shadow_factor);
+		di += 1;
+	}
+
+	// Clustered Point & Spot Lights
+	if scene.cluster_grid_address != 0 {
+		let cluster_grid = BufPtr::<[ClusterRecord]>::from_addr(scene.cluster_grid_address);
+
+		var tile_x = (fc.x * (scene.cluster_dims.x as f32) / scene.cluster_screen_size.x) as u32;
+		var tile_y = (fc.y * (scene.cluster_dims.y as f32) / scene.cluster_screen_size.y) as u32;
+		if tile_x >= scene.cluster_dims.x { tile_x = scene.cluster_dims.x - 1; }
+		if tile_y >= scene.cluster_dims.y { tile_y = scene.cluster_dims.y - 1; }
+
+		var slice_z: u32 = 0;
+		if view_z > scene.z_near && scene.z_far > scene.z_near {
+			let log_ratio = (scene.cluster_dims.z as f32) / (scene.z_far / scene.z_near).log();
+			let sz_f = ((view_z / scene.z_near).log() * log_ratio).floor().max(0.0);
+			slice_z = sz_f as u32;
+			if slice_z >= scene.cluster_dims.z { slice_z = scene.cluster_dims.z - 1; }
+		}
+
+		let cluster_idx = tile_x + tile_y * scene.cluster_dims.x + slice_z * (scene.cluster_dims.x * scene.cluster_dims.y);
+		let record = cluster_grid[cluster_idx as usize];
+
+		// Point Lights
+		if scene.point_lights_address != 0 && scene.point_light_index_list_address != 0 && record.point_count > 0 {
+			let pt_buf = BufPtr::<[PointLight]>::from_addr(scene.point_lights_address);
+			let pt_idx_list = BufPtr::<[u32]>::from_addr(scene.point_light_index_list_address);
+			let pt_count = if record.point_count < scene.cluster_dims.w { record.point_count } else { scene.cluster_dims.w };
+
+			var pi_idx: u32 = 0;
+			while pi_idx < pt_count {
+				let light_idx = pt_idx_list[(record.point_offset + pi_idx) as usize];
+				if light_idx < scene.point_light_count {
+					let pl = pt_buf[light_idx as usize];
+					let pl_pos = vec3::new(pl.position.x, pl.position.y, pl.position.z);
+					let light_vec = pl_pos - world_pos;
+					let distance = light_vec.length();
+					let radius = pl.position.w;
+
+					if distance <= radius {
+						let l = light_vec.normalize();
+						let h = (v + l).normalize();
+						let d_r = distance / radius;
+						let d_r2 = d_r * d_r;
+						let atten_b = clamp_f32(1.0 - d_r2 * d_r2, 0.0, 1.0);
+						let atten = (atten_b * atten_b) / (distance * distance + 1.0);
+
+						var radiance = vec3::new(pl.color.x, pl.color.y, pl.color.z) * (pl.color.w * atten);
+
+						var s: usize = 0;
+						while s < 4 {
+							if scene.point_shadow_light_indices[s] == light_idx {
+								let ps_n_dot_l = n.dot(l).max(0.0);
+								let ps_nb = (0.03 * (1.0 - ps_n_dot_l)).max(0.008);
+								let ps_bp = world_pos + n * ps_nb;
+								let ps_face = select_cube_face(ps_bp - pl_pos);
+								let ps_tex_id = scene.point_shadow_ids[s * 6 + ps_face];
+								if ps_tex_id != 0 {
+									radiance = radiance * evaluate_point_shadow(scene_ptr, s, ps_face, ps_bp, ps_n_dot_l, u_textures[ps_tex_id.nonuniform() as usize], u_samplers[3]);
+								}
+								break;
+							}
+							s += 1;
+						}
+
+						let ndf = distribution_ggx(n, h, roughness);
+						let g = geometry_smith(n, v, l, roughness);
+						let f = fresnel_schlick(h.dot(v).max(0.0), f0);
+
+						let denom = 4.0 * n.dot(v).max(0.0) * n.dot(l).max(0.0) + 0.0001;
+						let specular = (f * (ndf * g)) / denom;
+
+						let k_d = (vec3::splat(1.0) - f) * (1.0 - metallic);
+						let k_d_eff = mix_vec3(k_d, k_d * albedo.w, is_trans);
+						let n_dot_l = n.dot(l).max(0.0);
+						lo = lo + (k_d_eff * albedo_rgb / pi() + specular) * radiance * n_dot_l;
+					}
+				}
+				pi_idx += 1;
+			}
+		}
+
+		// Spot Lights
+		if scene.spot_lights_address != 0 && scene.spot_light_index_list_address != 0 && record.spot_count > 0 {
+			let spot_buf = BufPtr::<[SpotLight]>::from_addr(scene.spot_lights_address);
+			let spot_idx_list = BufPtr::<[u32]>::from_addr(scene.spot_light_index_list_address);
+			let spot_count = if record.spot_count < 64 { record.spot_count } else { 64 };
+
+			var si_idx: u32 = 0;
+			while si_idx < spot_count {
+				let light_idx = spot_idx_list[(record.spot_offset + si_idx) as usize];
+				if light_idx < scene.spot_light_count {
+					let spot = spot_buf[light_idx as usize];
+					let sp_pos = vec3::new(spot.position_radius.x, spot.position_radius.y, spot.position_radius.z);
+					let light_vec = sp_pos - world_pos;
+					let distance = light_vec.length();
+					let radius = spot.position_radius.w;
+
+					if distance <= radius {
+						let l = light_vec.normalize();
+						let sp_dir = vec3::new(spot.direction_cos_inner.x, spot.direction_cos_inner.y, spot.direction_cos_inner.z);
+						let cos_theta = (-l).dot(sp_dir);
+						let cos_inner = spot.direction_cos_inner.w;
+						let cos_outer = spot.params.x;
+
+						if cos_theta >= cos_outer {
+							let epsilon = (cos_inner - cos_outer).max(0.0001);
+							let spot_t = clamp_f32((cos_theta - cos_outer) / epsilon, 0.0, 1.0);
+							let spot_atten = spot_t * spot_t;
+
+							let d_r = distance / radius;
+							let d_r2 = d_r * d_r;
+							let dist_b = clamp_f32(1.0 - d_r2 * d_r2, 0.0, 1.0);
+							let dist_atten = (dist_b * dist_b) / (distance * distance + 1.0);
+
+							var radiance = vec3::new(spot.color_intensity.x, spot.color_intensity.y, spot.color_intensity.z) * (spot.color_intensity.w * dist_atten * spot_atten);
+							if spot.params.y > 0.5 {
+								let sp_tex_id = vec2::new(spot.params.z, 0.0).to_bits().x;
+								if sp_tex_id != 0 {
+									radiance = radiance * evaluate_spot_shadow(spot, world_pos, n, u_textures[sp_tex_id.nonuniform() as usize], u_samplers[3]);
+								}
+							}
+
+							let h = (v + l).normalize();
+							let ndf = distribution_ggx(n, h, roughness);
+							let g = geometry_smith(n, v, l, roughness);
+							let f = fresnel_schlick(h.dot(v).max(0.0), f0);
+
+							let denom = 4.0 * n.dot(v).max(0.0) * n.dot(l).max(0.0) + 0.0001;
+							let specular = (f * (ndf * g)) / denom;
+
+							let k_d = (vec3::splat(1.0) - f) * (1.0 - metallic);
+							let k_d_eff = mix_vec3(k_d, k_d * albedo.w, is_trans);
+							let n_dot_l = n.dot(l).max(0.0);
+							lo = lo + (k_d_eff * albedo_rgb / pi() + specular) * radiance * n_dot_l;
+						}
+					}
+				}
+				si_idx += 1;
+			}
+		}
+	}
+
+	var emissive = vec3::new(mat.emissive.x, mat.emissive.y, mat.emissive.z) * mat.emissive.w;
+	if mat.emissive_texture_id != 0xFFFFFFFF {
+		let te = u_textures[mat.emissive_texture_id.nonuniform() as usize].sample_grad(u_samplers[2], uv, uv_ddx, uv_ddy);
+		emissive = emissive * vec3::new(te.x, te.y, te.z);
+	}
+
+	let n_dot_v = n.dot(v).max(0.0);
+	var effective_occlusion = occlusion;
+	if scene.ssao_data.y != 0 && is_trans < 0.5 {
+		let ao_tex = u_textures[scene.ssao_data.x.nonuniform() as usize];
+		let depth_tex = u_textures[scene.ssao_data.z.nonuniform() as usize];
+		effective_occlusion = effective_occlusion * sample_ssao_upsampled(scene.cluster_screen_size, vec3::new(fc.x, fc.y, fc.z), depth_fw, ao_tex, depth_tex);
+	}
+
+	let ambient = if (scene.ibl_ids.w & 1) != 0 {
+		let f_ibl = fresnel_schlick_roughness(n_dot_v, f0, roughness);
+		let k_d_ibl = (vec3::splat(1.0) - f_ibl) * (1.0 - metallic);
+		let k_d_ibl_eff = mix_vec3(k_d_ibl, k_d_ibl * albedo.w, is_trans);
+
+		let rot = scene.ibl_params.z;
+		let n_env = rotate_y(n, rot);
+		let r_env = rotate_y((-v).reflect(n), rot);
+
+		let irr_s = u_cubemaps[scene.ibl_ids.x.nonuniform() as usize].sample(u_samplers[0], n_env);
+		let irradiance = vec3::new(irr_s.x, irr_s.y, irr_s.z).max(vec3::splat(0.0));
+		let diffuse_ibl = irradiance * albedo_rgb;
+
+		let lod = roughness * scene.ibl_params.y;
+		let pref_s = u_cubemaps[scene.ibl_ids.y.nonuniform() as usize].sample_lod(u_samplers[0], r_env, lod);
+		let prefiltered = vec3::new(pref_s.x, pref_s.y, pref_s.z).max(vec3::splat(0.0));
+		let brdf = u_textures[scene.ibl_ids.z.nonuniform() as usize].sample(u_samplers[0], vec2::new(n_dot_v, roughness));
+		let specular_ibl = prefiltered * (f_ibl * brdf.x + vec3::splat(brdf.y));
+
+		(k_d_ibl_eff * diffuse_ibl + specular_ibl) * (effective_occlusion * scene.ibl_params.x)
+	} else {
+		vec3::new(scene.ambient_color.x, scene.ambient_color.y, scene.ambient_color.z)
+			* albedo_rgb
+			* (effective_occlusion * mix_f32(1.0, albedo.w, is_trans))
+	};
+
+	var color = (ambient + lo + emissive).max(vec3::splat(0.0));
+	let fresnel_factor = pow_f32(1.0 - n_dot_v, 5.0);
+	let final_alpha = mix_f32(albedo.w, clamp_f32(albedo.w + (1.0 - albedo.w) * fresnel_factor * (1.0 - roughness), 0.0, 1.0), is_trans);
+
+	if fog_enabled(scene_ptr) {
+		let t = fog_transmittance(scene_ptr, world_pos);
+		let view_dir = (world_pos - cam_pos).normalize();
+		var sky_rgb = vec3::splat(0.0);
+		if scene.fog_params2.y > 0.5 && (scene.ibl_ids.w & 1) != 0 {
+			let s = u_cubemaps[scene.ibl_ids.y.nonuniform() as usize]
+				.sample_lod(u_samplers[0], fog_sky_dir(scene.ibl_params.z, view_dir), scene.ibl_params.y);
+			sky_rgb = vec3::new(s.x, s.y, s.z);
+		}
+		color = mix_vec3(fog_inscatter_with_sky(scene_ptr, view_dir, sky_rgb), color, t);
+	}
+
+	vec4::new(color.x, color.y, color.z, final_alpha)
+}

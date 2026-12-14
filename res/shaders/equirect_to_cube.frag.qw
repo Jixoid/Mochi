@@ -1,0 +1,33 @@
+mod lib;
+
+use core::gpu::*;
+use lib::math::{acos_f32, atan2_f32, clamp_f32, face_uv_to_dir, pi, tau};
+
+![layout: scalar]
+pub struct EquirectToCubePushConstants {
+	pub equirect_tex_id: u32;
+	pub face_index: u32;
+	pub sky_intensity: f32;
+	pub _pad: f32;
+}
+
+fun dir_to_equirect_uv(dir: vec3) -> vec2 {
+	let u = atan2_f32(dir.z, dir.x) / tau() + 0.5;
+	let v = acos_f32(clamp_f32(dir.y, -1.0, 1.0)) / pi();
+	vec2::new(u, v)
+}
+
+![fragment]
+pub fun main(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: EquirectToCubePushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let dir = face_uv_to_dir(pc.face_index, uv);
+	let eq_uv = dir_to_equirect_uv(dir);
+	let s = u_textures[pc.equirect_tex_id.nonuniform() as usize].sample(u_samplers[0], eq_uv);
+	let color = vec3::new(s.x, s.y, s.z).max(vec3::splat(0.0));
+	let clamped = (color * pc.sky_intensity).min(vec3::splat(65504.0));
+	vec4::new(clamped.x, clamped.y, clamped.z, 1.0)
+}

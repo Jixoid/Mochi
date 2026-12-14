@@ -1,0 +1,80 @@
+mod lib;
+
+use core::gpu::*;
+use lib::fog::{fog_enabled, fog_inscatter_with_sky, fog_sky_dir, fog_transmittance};
+use lib::math::{clamp_f32, mix_vec3, smoothstep};
+use lib::scene_frame::SceneFrameData;
+
+![layout: scalar]
+pub struct ParticlePushConstants {
+	pub scene_address: BufPtr<SceneFrameData>;
+	pub data_address: u64;
+	pub depth_tex_id: u32;
+	pub p_flags: u32;
+	pub inv_screen_size: vec2;
+}
+
+![fragment]
+pub fun main(
+	![builtin: frag_coord] fc: vec4,
+	![loc = 0] uv: vec2,
+	![loc = 1] color: vec4,
+	![loc = 2, flat] texture_id: u32,
+	![loc = 3] view_depth: f32,
+	![loc = 4] soft_fade: f32,
+	![loc = 5] world_pos: vec3,
+	![push_constant] pc: ParticlePushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 1] u_cubemaps: &[TextureCube],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let scene_ptr = pc.scene_address;
+	let scene = scene_ptr.^;
+
+	let fc_uv = vec2::new(fc.x, fc.y) * pc.inv_screen_size;
+	let d = u_textures[pc.depth_tex_id.nonuniform() as usize].sample(u_samplers[1], fc_uv).x;
+	let n = scene.z_near;
+	let f = scene.z_far;
+	let scene_depth = (n * f) / (f - d * (f - n)).max(0.000001);
+	let depth_diff = scene_depth - view_depth;
+	if depth_diff <= 0.0 {
+		discard();
+	}
+	let soft = if soft_fade > 0.0 { clamp_f32(depth_diff / soft_fade, 0.0, 1.0) } else { 1.0 };
+
+	let tex = if texture_id == 0xFFFFFFFF {
+		let r = uv.length();
+		let a = 1.0 - smoothstep(0.0, 1.0, r);
+		vec4::new(1.0, 1.0, 1.0, a * a)
+	} else {
+		let tuv = vec2::new(uv.x * 0.5 + 0.5, 0.5 - uv.y * 0.5);
+		u_textures[texture_id.nonuniform() as usize].sample(u_samplers[2], tuv)
+	};
+
+	let c_rgb = vec3::new(color.x * tex.x, color.y * tex.y, color.z * tex.z);
+	let c_a = color.w * tex.w * soft;
+	if c_a <= 0.0001 {
+		discard();
+	}
+
+	if (pc.p_flags & 1) != 0 {
+		let t = if fog_enabled(scene_ptr) { fog_transmittance(scene_ptr, world_pos) } else { 1.0 };
+		let out_rgb = c_rgb * (c_a * t);
+		vec4::new(out_rgb.x, out_rgb.y, out_rgb.z, 0.0)
+	} else {
+		var out_rgb = c_rgb;
+		if fog_enabled(scene_ptr) {
+			let cam = vec3::new(scene.camera_position.x, scene.camera_position.y, scene.camera_position.z);
+			let view_dir = (world_pos - cam).normalize();
+			let t = fog_transmittance(scene_ptr, world_pos);
+			var sky_rgb = vec3::splat(0.0);
+			if scene.fog_params2.y > 0.5 && (scene.ibl_ids.w & 1) != 0 {
+				let s = u_cubemaps[scene.ibl_ids.y.nonuniform() as usize]
+					.sample_lod(u_samplers[0], fog_sky_dir(scene.ibl_params.z, view_dir), scene.ibl_params.y);
+				sky_rgb = vec3::new(s.x, s.y, s.z);
+			}
+			out_rgb = mix_vec3(fog_inscatter_with_sky(scene_ptr, view_dir, sky_rgb), out_rgb, t);
+		}
+		vec4::new(out_rgb.x, out_rgb.y, out_rgb.z, c_a)
+	}
+}

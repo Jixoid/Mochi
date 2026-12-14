@@ -15,9 +15,7 @@ use mochi_rhi::{
 };
 
 
-static FULLSCREEN_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen.vert.spv");
-static FSR3_FRAME_GEN_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/fsr3_frame_gen.frag.spv");
-static FULLSCREEN_BLIT_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen_blit.frag.spv");
+use crate::shaders::{FSR3_FRAME_GEN_FRAG, FULLSCREEN_BLIT_FRAG, FULLSCREEN_VERT};
 
 pub const DEFAULT_INTERPOLATION_FACTOR: f32 = 0.5;
 pub const DEFAULT_DISOCCLUSION_THRESHOLD: f32 = 0.08;
@@ -77,10 +75,10 @@ impl FsrFrameGenManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator, swapchain_color_format: Format) -> Self {
 		let _ = alloc;
 		// Frame Generation Pipeline
-		let fg_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let fg_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create frame_gen vertex shader");
-		let fg_frag = ShaderBuilder::new(ShaderStage::Pixel, FSR3_FRAME_GEN_FRAG_SPV, "main")
+		let fg_frag = ShaderBuilder::new(ShaderStage::Pixel, FSR3_FRAME_GEN_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create frame_gen fragment shader");
 		let frame_gen_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
@@ -100,10 +98,10 @@ impl FsrFrameGenManager {
 			.expect("Failed to create frame_gen pipeline");
 
 		// Real Frame Blit Pipeline
-		let blit_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let blit_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create blit vertex shader");
-		let blit_frag = ShaderBuilder::new(ShaderStage::Pixel, FULLSCREEN_BLIT_FRAG_SPV, "main")
+		let blit_frag = ShaderBuilder::new(ShaderStage::Pixel, FULLSCREEN_BLIT_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create blit fragment shader");
 		let blit_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
@@ -192,10 +190,10 @@ impl FsrFrameGenManager {
 		self.targets = None;
 		self.has_history = false;
 
-		let fg_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let fg_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create frame_gen vertex shader");
-		let fg_frag = ShaderBuilder::new(ShaderStage::Pixel, FSR3_FRAME_GEN_FRAG_SPV, "main")
+		let fg_frag = ShaderBuilder::new(ShaderStage::Pixel, FSR3_FRAME_GEN_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create frame_gen fragment shader");
 		self.frame_gen_pipeline = PipelineGraphicsBuilder::new(self.frame_gen_layout.as_ref(), vec![fg_vert.as_ref(), fg_frag.as_ref()])
@@ -203,10 +201,10 @@ impl FsrFrameGenManager {
 			.build(pipemng)
 			.expect("Failed to recreate frame_gen pipeline");
 
-		let blit_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let blit_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create blit vertex shader");
-		let blit_frag = ShaderBuilder::new(ShaderStage::Pixel, FULLSCREEN_BLIT_FRAG_SPV, "main")
+		let blit_frag = ShaderBuilder::new(ShaderStage::Pixel, FULLSCREEN_BLIT_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create blit fragment shader");
 		self.blit_pipeline = PipelineGraphicsBuilder::new(self.blit_layout.as_ref(), vec![blit_vert.as_ref(), blit_frag.as_ref()])

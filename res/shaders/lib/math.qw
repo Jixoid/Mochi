@@ -1,0 +1,275 @@
+use core::gpu::*;
+
+pub fun pi() -> f32 { 3.14159265359 }
+pub fun tau() -> f32 { 6.28318530718 }
+
+pub fun clamp_f32(x: f32, lo: f32, hi: f32) -> f32 {
+	x.max(lo).min(hi)
+}
+
+pub fun min_i32(a: i32, b: i32) -> i32 {
+	if a < b { a } else { b }
+}
+
+pub fun max_i32(a: i32, b: i32) -> i32 {
+	if a > b { a } else { b }
+}
+
+pub fun clamp_i32(x: i32, lo: i32, hi: i32) -> i32 {
+	max_i32(lo, min_i32(hi, x))
+}
+
+pub fun min_ivec2(a: ivec2, b: ivec2) -> ivec2 {
+	ivec2::new(min_i32(a.x, b.x), min_i32(a.y, b.y))
+}
+
+pub fun max_ivec2(a: ivec2, b: ivec2) -> ivec2 {
+	ivec2::new(max_i32(a.x, b.x), max_i32(a.y, b.y))
+}
+
+pub fun clamp_ivec2(x: ivec2, lo: ivec2, hi: ivec2) -> ivec2 {
+	ivec2::new(clamp_i32(x.x, lo.x, hi.x), clamp_i32(x.y, lo.y, hi.y))
+}
+
+pub fun saturate(x: f32) -> f32 {
+	x.max(0.0).min(1.0)
+}
+
+pub fun saturate2(v: vec2) -> vec2 {
+	v.clamp(vec2::splat(0.0), vec2::splat(1.0))
+}
+
+pub fun saturate3(v: vec3) -> vec3 {
+	v.clamp(vec3::splat(0.0), vec3::splat(1.0))
+}
+
+pub fun saturate4(v: vec4) -> vec4 {
+	v.clamp(vec4::splat(0.0), vec4::splat(1.0))
+}
+
+pub fun mix_f32(a: f32, b: f32, t: f32) -> f32 {
+	a + (b - a) * t
+}
+
+pub fun mix_vec2(a: vec2, b: vec2, t: f32) -> vec2 {
+	a + (b - a) * t
+}
+
+pub fun mix_vec3(a: vec3, b: vec3, t: f32) -> vec3 {
+	a + (b - a) * t
+}
+
+pub fun mix_vec4(a: vec4, b: vec4, t: f32) -> vec4 {
+	a + (b - a) * t
+}
+
+pub fun smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+	let t = saturate((x - edge0) / (edge1 - edge0));
+	t * t * (3.0 - 2.0 * t)
+}
+
+pub fun fract(x: f32) -> f32 {
+	x - x.floor()
+}
+
+pub fun fract2(v: vec2) -> vec2 {
+	v - v.floor()
+}
+
+pub fun fract3(v: vec3) -> vec3 {
+	v - v.floor()
+}
+
+pub fun luminance(c: vec3) -> f32 {
+	c.dot(vec3::new(0.2126, 0.7152, 0.0722))
+}
+
+pub fun step_f32(edge: f32, x: f32) -> f32 {
+	if x < edge { 0.0 } else { 1.0 }
+}
+
+pub fun pow_f32(x: f32, e: f32) -> f32 {
+	if x <= 0.0 {
+		if e == 0.0 { 1.0 } else { 0.0 }
+	} else {
+		(e * x.log2()).exp2()
+	}
+}
+
+pub fun pow_vec3(v: vec3, e: f32) -> vec3 {
+	vec3::new(pow_f32(v.x, e), pow_f32(v.y, e), pow_f32(v.z, e))
+}
+
+pub fun exp_vec3(v: vec3) -> vec3 {
+	vec3::new(v.x.exp(), v.y.exp(), v.z.exp())
+}
+
+pub fun tanh_f32(x: f32) -> f32 {
+	let e2 = (2.0 * x.clamp(-20.0, 20.0)).exp();
+	(e2 - 1.0) / (e2 + 1.0)
+}
+
+pub fun tanh_vec3(v: vec3) -> vec3 {
+	vec3::new(tanh_f32(v.x), tanh_f32(v.y), tanh_f32(v.z))
+}
+
+pub fun mat4_mul_vec4(m: mat4, v: vec4) -> vec4 {
+	m * v
+}
+
+// Multiply a row-major `mat4` (4 consecutive row vec4s in memory, matching GLSL `row_major`) by a `vec4`.
+pub fun rm_mul_vec4(m: mat4, v: vec4) -> vec4 {
+	vec4::new(m.c0.dot(v), m.c1.dot(v), m.c2.dot(v), m.c3.dot(v))
+}
+
+pub fun rm_mul_mat3_vec3(m: mat4, v: vec3) -> vec3 {
+	vec3::new(
+		m.c0.x * v.x + m.c0.y * v.y + m.c0.z * v.z,
+		m.c1.x * v.x + m.c1.y * v.y + m.c1.z * v.z,
+		m.c2.x * v.x + m.c2.y * v.y + m.c2.z * v.z,
+	)
+}
+
+pub fun atan_f32(x: f32) -> f32 {
+	let ax = x.abs();
+	let t = if ax > 1.0 { 1.0 / ax } else { ax };
+	let t2 = t * t;
+	let poly = t * (0.9998660 + t2 * (-0.3302995 + t2 * (0.1801410 + t2 * (-0.0851330 + t2 * 0.0208351))));
+	let r = if ax > 1.0 { 1.57079632679 - poly } else { poly };
+	if x < 0.0 { -r } else { r }
+}
+
+pub fun atan2_f32(y: f32, x: f32) -> f32 {
+	if x > 0.0 {
+		ret atan_f32(y / x);
+	}
+	if x < 0.0 {
+		if y >= 0.0 {
+			ret atan_f32(y / x) + 3.14159265359;
+		}
+		ret atan_f32(y / x) - 3.14159265359;
+	}
+	if y > 0.0 { 1.57079632679 } else { if y < 0.0 { -1.57079632679 } else { 0.0 } }
+}
+
+pub fun acos_f32(x_in: f32) -> f32 {
+	let x = clamp_f32(x_in, -1.0, 1.0);
+	let negate = if x < 0.0 { 1.0 } else { 0.0 };
+	let ax = x.abs();
+	var r = -0.0187293;
+	r = r * ax + 0.0742610;
+	r = r * ax - 0.2121144;
+	r = r * ax + 1.5707288;
+	r = r * (1.0 - ax).max(0.0).sqrt();
+	r = r - 2.0 * negate * r;
+	negate * 3.14159265359 + r
+}
+
+pub fun face_uv_to_dir(face: u32, uv: vec2) -> vec3 {
+	let st = uv * 2.0 - vec2::splat(1.0);
+	if face == 0 { ret vec3::new( 1.0, -st.y, -st.x).normalize(); }
+	if face == 1 { ret vec3::new(-1.0, -st.y,  st.x).normalize(); }
+	if face == 2 { ret vec3::new( st.x,  1.0,  st.y).normalize(); }
+	if face == 3 { ret vec3::new( st.x, -1.0, -st.y).normalize(); }
+	if face == 4 { ret vec3::new( st.x, -st.y,  1.0).normalize(); }
+	vec3::new(-st.x, -st.y, -1.0).normalize()
+}
+
+pub fun radical_inverse_vdc(bits_in: u32) -> f32 {
+	var bits = (bits_in << 16) | (bits_in >> 16);
+	bits = ((bits & 0x55555555) << 1) | ((bits & 0xAAAAAAAA) >> 1);
+	bits = ((bits & 0x33333333) << 2) | ((bits & 0xCCCCCCCC) >> 2);
+	bits = ((bits & 0x0F0F0F0F) << 4) | ((bits & 0xF0F0F0F0) >> 4);
+	bits = ((bits & 0x00FF00FF) << 8) | ((bits & 0xFF00FF00) >> 8);
+	(bits as f32) * 0.00000000023283064365386963
+}
+
+pub fun hammersley(i: u32, n: u32) -> vec2 {
+	vec2::new((i as f32) / (n as f32), radical_inverse_vdc(i))
+}
+
+pub fun importance_sample_ggx(xi: vec2, n: vec3, roughness: f32) -> vec3 {
+	let a = roughness * roughness;
+	let phi = 2.0 * pi() * xi.x;
+	let cos_theta = ((1.0 - xi.y) / (1.0 + (a * a - 1.0) * xi.y)).sqrt();
+	let sin_theta = (1.0 - cos_theta * cos_theta).max(0.0).sqrt();
+
+	let h = vec3::new(phi.cos() * sin_theta, phi.sin() * sin_theta, cos_theta);
+
+	let up = if n.z.abs() < 0.999 { vec3::new(0.0, 0.0, 1.0) } else { vec3::new(1.0, 0.0, 0.0) };
+	let tangent = up.cross(n).normalize();
+	let bitangent = n.cross(tangent);
+
+	(tangent * h.x + bitangent * h.y + n * h.z).normalize()
+}
+
+pub fun hdr_tonemap(rgb: vec3) -> vec3 {
+	let peak = rgb.x.max(rgb.y.max(rgb.z));
+	rgb / (1.0 + peak)
+}
+
+pub fun hdr_inv_tonemap(rgb: vec3) -> vec3 {
+	let peak = rgb.x.max(rgb.y.max(rgb.z)).min(0.999);
+	rgb / (1.0 - peak).max(0.0001)
+}
+
+pub fun rgb_to_ycocg(rgb: vec3) -> vec3 {
+	let y  =  0.25 * rgb.x + 0.50 * rgb.y + 0.25 * rgb.z;
+	let co =  0.50 * rgb.x                - 0.50 * rgb.z;
+	let cg = -0.25 * rgb.x + 0.50 * rgb.y - 0.25 * rgb.z;
+	vec3::new(y, co, cg)
+}
+
+pub fun ycocg_to_rgb(ycocg: vec3) -> vec3 {
+	let y  = ycocg.x;
+	let co = ycocg.y;
+	let cg = ycocg.z;
+	vec3::new(y + co - cg, y + cg, y - co - cg).max(vec3::splat(0.0))
+}
+
+pub fun clip_aabb(aabb_min: vec3, aabb_max: vec3, sample_val: vec3) -> vec3 {
+	let center = (aabb_max + aabb_min) * 0.5;
+	let extents = (aabb_max - aabb_min) * 0.5;
+	let offset = sample_val - center;
+	let safe_extents = extents.max(vec3::splat(0.00001));
+	let units = offset.abs() / safe_extents;
+	let max_unit = units.x.max(units.y.max(units.z));
+	if max_unit > 1.0 {
+		center + offset / max_unit
+	} else {
+		sample_val
+	}
+}
+
+pub fun sample_catmull_rom(tex: Texture2D, smp: Sampler, uv: vec2, texel: vec2) -> vec4 {
+	let sample_pos = uv / texel;
+	let tex_pos1 = (sample_pos - vec2::splat(0.5)).floor() + vec2::splat(0.5);
+	let f = sample_pos - tex_pos1;
+
+	let w0 = f * (vec2::splat(-0.5) + f * (vec2::splat(1.0) - f * 0.5));
+	let w1 = vec2::splat(1.0) + f * f * (vec2::splat(-2.5) + f * 1.5);
+	let w2 = f * (vec2::splat(0.5) + f * (vec2::splat(2.0) - f * 1.5));
+	let w3 = f * f * (vec2::splat(-0.5) + f * 0.5);
+
+	let w12 = w1 + w2;
+	let offset12 = w2 / (w12 + vec2::splat(0.00001));
+
+	let tex_pos0 = (tex_pos1 - vec2::splat(1.0)) * texel;
+	let tex_pos3 = (tex_pos1 + vec2::splat(2.0)) * texel;
+	let tex_pos12 = (tex_pos1 + offset12) * texel;
+
+	var result = vec4::splat(0.0);
+	result = result + tex.sample(smp, vec2::new(tex_pos0.x,  tex_pos0.y )) * (w0.x  * w0.y );
+	result = result + tex.sample(smp, vec2::new(tex_pos12.x, tex_pos0.y )) * (w12.x * w0.y );
+	result = result + tex.sample(smp, vec2::new(tex_pos3.x,  tex_pos0.y )) * (w3.x  * w0.y );
+
+	result = result + tex.sample(smp, vec2::new(tex_pos0.x,  tex_pos12.y)) * (w0.x  * w12.y);
+	result = result + tex.sample(smp, vec2::new(tex_pos12.x, tex_pos12.y)) * (w12.x * w12.y);
+	result = result + tex.sample(smp, vec2::new(tex_pos3.x,  tex_pos12.y)) * (w3.x  * w12.y);
+
+	result = result + tex.sample(smp, vec2::new(tex_pos0.x,  tex_pos3.y )) * (w0.x  * w3.y );
+	result = result + tex.sample(smp, vec2::new(tex_pos12.x, tex_pos3.y )) * (w12.x * w3.y );
+	result = result + tex.sample(smp, vec2::new(tex_pos3.x,  tex_pos3.y )) * (w3.x  * w3.y );
+
+	result.max(vec4::splat(0.0))
+}

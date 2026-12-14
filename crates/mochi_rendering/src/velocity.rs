@@ -16,8 +16,7 @@ use mochi_rhi::{
 };
 
 
-static FULLSCREEN_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen.vert.spv");
-static VELOCITY_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/velocity.frag.spv");
+use crate::shaders::{FULLSCREEN_VERT, VELOCITY_FRAG};
 
 
 #[repr(C)]
@@ -47,10 +46,11 @@ pub struct VelocityManager {
 
 impl VelocityManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Self {
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let fmt = pipemng.shader_format();
+		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(fmt), "main")
 			.build(pipemng)
 			.expect("Failed to create velocity vertex shader");
-		let frag = ShaderBuilder::new(ShaderStage::Pixel, VELOCITY_FRAG_SPV, "main")
+		let frag = ShaderBuilder::new(ShaderStage::Pixel, VELOCITY_FRAG.for_format(fmt), "main")
 			.build(pipemng)
 			.expect("Failed to create velocity fragment shader");
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {

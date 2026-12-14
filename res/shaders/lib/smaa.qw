@@ -1,0 +1,533 @@
+use core::gpu::*;
+use super::math::{saturate, step_f32};
+
+pub fun smaa_threshold() -> f32 { 0.1 }
+pub fun smaa_max_search_steps() -> f32 { 16.0 }
+pub fun smaa_max_search_steps_diag() -> f32 { 8.0 }
+pub fun smaa_corner_rounding_norm() -> f32 { 0.25 }
+pub fun smaa_local_contrast_adaptation_factor() -> f32 { 2.0 }
+pub fun smaa_reprojection_weight_scale() -> f32 { 30.0 }
+
+fun round_f32(x: f32) -> f32 {
+	if x >= 0.0 { (x + 0.5).floor() } else { (x - 0.5).ceil() }
+}
+
+fun round_vec2(v: vec2) -> vec2 {
+	vec2::new(round_f32(v.x), round_f32(v.y))
+}
+
+pub struct SmaaEdgeOffsets {
+	pub o0: vec4;
+	pub o1: vec4;
+	pub o2: vec4;
+}
+
+pub fun smaa_edge_detection_vs(rt_metrics: vec4, texcoord: vec2) -> SmaaEdgeOffsets {
+	let m = vec4::new(rt_metrics.x, rt_metrics.y, rt_metrics.x, rt_metrics.y);
+	let tc = vec4::new(texcoord.x, texcoord.y, texcoord.x, texcoord.y);
+	SmaaEdgeOffsets {
+		o0: m * vec4::new(-1.0, 0.0, 0.0, -1.0) + tc,
+		o1: m * vec4::new( 1.0, 0.0, 0.0,  1.0) + tc,
+		o2: m * vec4::new(-2.0, 0.0, 0.0, -2.0) + tc,
+	}
+}
+
+pub struct SmaaBlendVsOut {
+	pub pixcoord: vec2;
+	pub o0: vec4;
+	pub o1: vec4;
+	pub o2: vec4;
+}
+
+pub fun smaa_blending_weight_calculation_vs(rt_metrics: vec4, texcoord: vec2) -> SmaaBlendVsOut {
+	let pixcoord = texcoord * vec2::new(rt_metrics.z, rt_metrics.w);
+	let m = vec4::new(rt_metrics.x, rt_metrics.y, rt_metrics.x, rt_metrics.y);
+	let tc = vec4::new(texcoord.x, texcoord.y, texcoord.x, texcoord.y);
+	let o0 = m * vec4::new(-0.25, -0.125,  1.25, -0.125) + tc;
+	let o1 = m * vec4::new(-0.125, -0.25, -0.125,  1.25) + tc;
+	let mx = vec4::new(rt_metrics.x, rt_metrics.x, rt_metrics.y, rt_metrics.y);
+	let o2 = mx * (vec4::new(-2.0, 2.0, -2.0, 2.0) * smaa_max_search_steps()) + vec4::new(o0.x, o0.z, o1.y, o1.w);
+	SmaaBlendVsOut {
+		pixcoord: pixcoord,
+		o0: o0,
+		o1: o1,
+		o2: o2,
+	}
+}
+
+pub fun smaa_neighborhood_blending_vs(rt_metrics: vec4, texcoord: vec2) -> vec4 {
+	let m = vec4::new(rt_metrics.x, rt_metrics.y, rt_metrics.x, rt_metrics.y);
+	let tc = vec4::new(texcoord.x, texcoord.y, texcoord.x, texcoord.y);
+	m * vec4::new(1.0, 0.0, 0.0, 1.0) + tc
+}
+
+fun max3_abs_diff(a: vec4, b: vec4) -> f32 {
+	let dx = (a.x - b.x).abs();
+	let dy = (a.y - b.y).abs();
+	let dz = (a.z - b.z).abs();
+	dx.max(dy.max(dz))
+}
+
+pub fun smaa_color_edge_detection_ps(
+	texcoord: vec2,
+	o0: vec4,
+	o1: vec4,
+	o2: vec4,
+	color_tex: Texture2D,
+	smp_pt: Sampler,
+) -> vec2 {
+	let th = smaa_threshold();
+	let c = color_tex.sample(smp_pt, texcoord);
+
+	let c_left = color_tex.sample(smp_pt, vec2::new(o0.x, o0.y));
+	let dx = max3_abs_diff(c, c_left);
+
+	let c_top = color_tex.sample(smp_pt, vec2::new(o0.z, o0.w));
+	let dy = max3_abs_diff(c, c_top);
+
+	var edges = vec2::new(step_f32(th, dx), step_f32(th, dy));
+	if edges.x + edges.y == 0.0 {
+		discard();
+	}
+
+	let c_right = color_tex.sample(smp_pt, vec2::new(o1.x, o1.y));
+	let dz1 = max3_abs_diff(c, c_right);
+
+	let c_bottom = color_tex.sample(smp_pt, vec2::new(o1.z, o1.w));
+	let dw1 = max3_abs_diff(c, c_bottom);
+
+	var max_delta = vec2::new(dx.max(dz1), dy.max(dw1));
+
+	let c_ll = color_tex.sample(smp_pt, vec2::new(o2.x, o2.y));
+	let dz2 = max3_abs_diff(c, c_ll);
+
+	let c_tt = color_tex.sample(smp_pt, vec2::new(o2.z, o2.w));
+	let dw2 = max3_abs_diff(c, c_tt);
+
+	max_delta = vec2::new(max_delta.x.max(dz2), max_delta.y.max(dw2));
+	let final_delta = max_delta.x.max(max_delta.y);
+
+	let lcaf = smaa_local_contrast_adaptation_factor();
+	edges = vec2::new(
+		edges.x * step_f32(final_delta, lcaf * dx),
+		edges.y * step_f32(final_delta, lcaf * dy),
+	);
+	edges
+}
+
+fun decode_diag_bilinear_2(e_in: vec2) -> vec2 {
+	let r = e_in.x * (5.0 * e_in.x - 3.75).abs();
+	round_vec2(vec2::new(r, e_in.y))
+}
+
+fun decode_diag_bilinear_4(e_in: vec4) -> vec4 {
+	let r = e_in.x * (5.0 * e_in.x - 3.75).abs();
+	let b = e_in.z * (5.0 * e_in.z - 3.75).abs();
+	vec4::new(round_f32(r), round_f32(e_in.y), round_f32(b), round_f32(e_in.w))
+}
+
+struct DiagSearchResult {
+	pub dist_end: vec2;
+	pub e: vec2;
+}
+
+fun search_diag1(
+	rt_metrics: vec4,
+	edges_tex: Texture2D,
+	smp_lin: Sampler,
+	texcoord: vec2,
+	dir: vec2,
+) -> DiagSearchResult {
+	var coord = vec4::new(texcoord.x, texcoord.y, -1.0, 1.0);
+	let t = vec3::new(rt_metrics.x, rt_metrics.y, 1.0);
+	var e = vec2::splat(0.0);
+	let max_steps = smaa_max_search_steps_diag() - 1.0;
+
+	while coord.z < max_steps && coord.w > 0.9 {
+		let nx = t.x * dir.x + coord.x;
+		let ny = t.y * dir.y + coord.y;
+		let nz = t.z + coord.z;
+		let s = edges_tex.sample_lod(smp_lin, vec2::new(nx, ny), 0.0);
+		e = vec2::new(s.x, s.y);
+		coord = vec4::new(nx, ny, nz, e.dot(vec2::splat(0.5)));
+	}
+	DiagSearchResult {
+		dist_end: vec2::new(coord.z, coord.w),
+		e: e,
+	}
+}
+
+fun search_diag2(
+	rt_metrics: vec4,
+	edges_tex: Texture2D,
+	smp_lin: Sampler,
+	texcoord: vec2,
+	dir: vec2,
+) -> DiagSearchResult {
+	var coord = vec4::new(texcoord.x + 0.25 * rt_metrics.x, texcoord.y, -1.0, 1.0);
+	let t = vec3::new(rt_metrics.x, rt_metrics.y, 1.0);
+	var e = vec2::splat(0.0);
+	let max_steps = smaa_max_search_steps_diag() - 1.0;
+
+	while coord.z < max_steps && coord.w > 0.9 {
+		let nx = t.x * dir.x + coord.x;
+		let ny = t.y * dir.y + coord.y;
+		let nz = t.z + coord.z;
+		let s = edges_tex.sample_lod(smp_lin, vec2::new(nx, ny), 0.0);
+		e = decode_diag_bilinear_2(vec2::new(s.x, s.y));
+		coord = vec4::new(nx, ny, nz, e.dot(vec2::splat(0.5)));
+	}
+	DiagSearchResult {
+		dist_end: vec2::new(coord.z, coord.w),
+		e: e,
+	}
+}
+
+fun area_diag(area_tex: Texture2D, smp_lin: Sampler, dist: vec2, e: vec2, offset: f32) -> vec2 {
+	let px_size = vec2::new(1.0 / 160.0, 1.0 / 560.0);
+	var tc = e * 20.0 + dist;
+	tc = px_size * tc + px_size * 0.5;
+	tc = vec2::new(tc.x + 0.5, tc.y + (1.0 / 7.0) * offset);
+	let s = area_tex.sample_lod(smp_lin, tc, 0.0);
+	vec2::new(s.x, s.y)
+}
+
+fun calculate_diag_weights(
+	rt_metrics: vec4,
+	edges_tex: Texture2D,
+	area_tex: Texture2D,
+	smp_lin: Sampler,
+	texcoord: vec2,
+	e: vec2,
+	subsample_indices: vec4,
+) -> vec2 {
+	var weights = vec2::splat(0.0);
+	let m = vec4::new(rt_metrics.x, rt_metrics.y, rt_metrics.x, rt_metrics.y);
+	let tc4 = vec4::new(texcoord.x, texcoord.y, texcoord.x, texcoord.y);
+
+	var dx: f32 = 0.0;
+	var dz: f32 = 0.0;
+	if e.x > 0.0 {
+		let r1 = search_diag1(rt_metrics, edges_tex, smp_lin, texcoord, vec2::new(-1.0, 1.0));
+		dx = r1.dist_end.x + (if r1.e.y > 0.9 { 1.0 } else { 0.0 });
+		dz = r1.dist_end.y;
+	}
+	let r2 = search_diag1(rt_metrics, edges_tex, smp_lin, texcoord, vec2::new(1.0, -1.0));
+	let dy = r2.dist_end.x;
+	let dw = r2.dist_end.y;
+
+	if dx + dy > 2.0 {
+		let coords = vec4::new(-dx + 0.25, dx, dy, -dy - 0.25) * m + tc4;
+		let s1 = edges_tex.sample_lod_offset(smp_lin, vec2::new(coords.x, coords.y), 0.0, ivec2 { x: -1, y: 0 });
+		let s2 = edges_tex.sample_lod_offset(smp_lin, vec2::new(coords.z, coords.w), 0.0, ivec2 { x:  1, y: 0 });
+		let c_raw = decode_diag_bilinear_4(vec4::new(s1.x, s1.y, s2.x, s2.y));
+		let c = vec4::new(c_raw.y, c_raw.x, c_raw.w, c_raw.z);
+		var cc = vec2::new(c.x, c.z) * 2.0 + vec2::new(c.y, c.w);
+		if step_f32(0.9, dz) > 0.5 { cc = vec2::new(0.0, cc.y); }
+		if step_f32(0.9, dw) > 0.5 { cc = vec2::new(cc.x, 0.0); }
+		weights = weights + area_diag(area_tex, smp_lin, vec2::new(dx, dy), cc, subsample_indices.z);
+	}
+
+	let r3 = search_diag2(rt_metrics, edges_tex, smp_lin, texcoord, vec2::new(-1.0, -1.0));
+	let d2x = r3.dist_end.x;
+	let d2z = r3.dist_end.y;
+	var d2y: f32 = 0.0;
+	var d2w: f32 = 0.0;
+	if edges_tex.sample_lod_offset(smp_lin, texcoord, 0.0, ivec2 { x: 1, y: 0 }).x > 0.0 {
+		let r4 = search_diag2(rt_metrics, edges_tex, smp_lin, texcoord, vec2::new(1.0, 1.0));
+		d2y = r4.dist_end.x + (if r4.e.y > 0.9 { 1.0 } else { 0.0 });
+		d2w = r4.dist_end.y;
+	}
+
+	if d2x + d2y > 2.0 {
+		let coords = vec4::new(-d2x, -d2x, d2y, d2y) * m + tc4;
+		let s1 = edges_tex.sample_lod_offset(smp_lin, vec2::new(coords.x, coords.y), 0.0, ivec2 { x: -1, y: 0 });
+		let s2 = edges_tex.sample_lod_offset(smp_lin, vec2::new(coords.x, coords.y), 0.0, ivec2 { x:  0, y: -1 });
+		let s3 = edges_tex.sample_lod_offset(smp_lin, vec2::new(coords.z, coords.w), 0.0, ivec2 { x:  1, y: 0 });
+		let c = vec4::new(s1.y, s2.x, s3.y, s3.x);
+		var cc = vec2::new(c.x, c.z) * 2.0 + vec2::new(c.y, c.w);
+		if step_f32(0.9, d2z) > 0.5 { cc = vec2::new(0.0, cc.y); }
+		if step_f32(0.9, d2w) > 0.5 { cc = vec2::new(cc.x, 0.0); }
+		let aw = area_diag(area_tex, smp_lin, vec2::new(d2x, d2y), cc, subsample_indices.w);
+		weights = weights + vec2::new(aw.y, aw.x);
+	}
+
+	weights
+}
+
+fun search_length(search_tex: Texture2D, smp_lin: Sampler, e: vec2, offset: f32) -> f32 {
+	let search_size = vec2::new(66.0, 33.0);
+	let packed_size = vec2::new(64.0, 16.0);
+	var scale = search_size * vec2::new(0.5, -1.0) + vec2::new(-1.0, 1.0);
+	var bias = search_size * vec2::new(offset, 1.0) + vec2::new(0.5, -0.5);
+	scale = scale / packed_size;
+	bias = bias / packed_size;
+	search_tex.sample_lod(smp_lin, scale * e + bias, 0.0).x
+}
+
+fun search_x_left(
+	rt_metrics: vec4,
+	edges_tex: Texture2D,
+	search_tex: Texture2D,
+	smp_lin: Sampler,
+	tc_in: vec2,
+	end: f32,
+) -> f32 {
+	var tc = tc_in;
+	var e = vec2::new(0.0, 1.0);
+	while tc.x > end && e.y > 0.8281 && e.x == 0.0 {
+		let s = edges_tex.sample_lod(smp_lin, tc, 0.0);
+		e = vec2::new(s.x, s.y);
+		tc = tc - vec2::new(2.0 * rt_metrics.x, 0.0);
+	}
+	let offset = -(255.0 / 127.0) * search_length(search_tex, smp_lin, e, 0.0) + 3.25;
+	rt_metrics.x * offset + tc.x
+}
+
+fun search_x_right(
+	rt_metrics: vec4,
+	edges_tex: Texture2D,
+	search_tex: Texture2D,
+	smp_lin: Sampler,
+	tc_in: vec2,
+	end: f32,
+) -> f32 {
+	var tc = tc_in;
+	var e = vec2::new(0.0, 1.0);
+	while tc.x < end && e.y > 0.8281 && e.x == 0.0 {
+		let s = edges_tex.sample_lod(smp_lin, tc, 0.0);
+		e = vec2::new(s.x, s.y);
+		tc = tc + vec2::new(2.0 * rt_metrics.x, 0.0);
+	}
+	let offset = -(255.0 / 127.0) * search_length(search_tex, smp_lin, e, 0.5) + 3.25;
+	-rt_metrics.x * offset + tc.x
+}
+
+fun search_y_up(
+	rt_metrics: vec4,
+	edges_tex: Texture2D,
+	search_tex: Texture2D,
+	smp_lin: Sampler,
+	tc_in: vec2,
+	end: f32,
+) -> f32 {
+	var tc = tc_in;
+	var e = vec2::new(1.0, 0.0);
+	while tc.y > end && e.x > 0.8281 && e.y == 0.0 {
+		let s = edges_tex.sample_lod(smp_lin, tc, 0.0);
+		e = vec2::new(s.x, s.y);
+		tc = tc - vec2::new(0.0, 2.0 * rt_metrics.y);
+	}
+	let offset = -(255.0 / 127.0) * search_length(search_tex, smp_lin, vec2::new(e.y, e.x), 0.0) + 3.25;
+	rt_metrics.y * offset + tc.y
+}
+
+fun search_y_down(
+	rt_metrics: vec4,
+	edges_tex: Texture2D,
+	search_tex: Texture2D,
+	smp_lin: Sampler,
+	tc_in: vec2,
+	end: f32,
+) -> f32 {
+	var tc = tc_in;
+	var e = vec2::new(1.0, 0.0);
+	while tc.y < end && e.x > 0.8281 && e.y == 0.0 {
+		let s = edges_tex.sample_lod(smp_lin, tc, 0.0);
+		e = vec2::new(s.x, s.y);
+		tc = tc + vec2::new(0.0, 2.0 * rt_metrics.y);
+	}
+	let offset = -(255.0 / 127.0) * search_length(search_tex, smp_lin, vec2::new(e.y, e.x), 0.5) + 3.25;
+	-rt_metrics.y * offset + tc.y
+}
+
+fun smaa_area(area_tex: Texture2D, smp_lin: Sampler, dist: vec2, e1: f32, e2: f32, offset: f32) -> vec2 {
+	let px_size = vec2::new(1.0 / 160.0, 1.0 / 560.0);
+	var tc = round_vec2(vec2::new(e1, e2) * 4.0) * 16.0 + dist;
+	tc = px_size * tc + px_size * 0.5;
+	tc = vec2::new(tc.x, tc.y + (1.0 / 7.0) * offset);
+	let s = area_tex.sample_lod(smp_lin, tc, 0.0);
+	vec2::new(s.x, s.y)
+}
+
+fun detect_horizontal_corner_pattern(
+	edges_tex: Texture2D,
+	smp_lin: Sampler,
+	weights: vec2,
+	texcoord: vec4,
+	d: vec2,
+) -> vec2 {
+	let lr = vec2::new(step_f32(d.x, d.y), step_f32(d.y, d.x));
+	let rounding = (lr * (1.0 - smaa_corner_rounding_norm())) / (lr.x + lr.y);
+	var fx: f32 = 1.0;
+	var fy: f32 = 1.0;
+	let c0 = vec2::new(texcoord.x, texcoord.y);
+	let c1 = vec2::new(texcoord.z, texcoord.w);
+	fx = fx - rounding.x * edges_tex.sample_lod_offset(smp_lin, c0, 0.0, ivec2 { x: 0, y:  1 }).x;
+	fx = fx - rounding.y * edges_tex.sample_lod_offset(smp_lin, c1, 0.0, ivec2 { x: 1, y:  1 }).x;
+	fy = fy - rounding.x * edges_tex.sample_lod_offset(smp_lin, c0, 0.0, ivec2 { x: 0, y: -2 }).x;
+	fy = fy - rounding.y * edges_tex.sample_lod_offset(smp_lin, c1, 0.0, ivec2 { x: 1, y: -2 }).x;
+	weights * vec2::new(saturate(fx), saturate(fy))
+}
+
+fun detect_vertical_corner_pattern(
+	edges_tex: Texture2D,
+	smp_lin: Sampler,
+	weights: vec2,
+	texcoord: vec4,
+	d: vec2,
+) -> vec2 {
+	let lr = vec2::new(step_f32(d.x, d.y), step_f32(d.y, d.x));
+	let rounding = (lr * (1.0 - smaa_corner_rounding_norm())) / (lr.x + lr.y);
+	var fx: f32 = 1.0;
+	var fy: f32 = 1.0;
+	let c0 = vec2::new(texcoord.x, texcoord.y);
+	let c1 = vec2::new(texcoord.z, texcoord.w);
+	fx = fx - rounding.x * edges_tex.sample_lod_offset(smp_lin, c0, 0.0, ivec2 { x:  1, y: 0 }).y;
+	fx = fx - rounding.y * edges_tex.sample_lod_offset(smp_lin, c1, 0.0, ivec2 { x:  1, y: 1 }).y;
+	fy = fy - rounding.x * edges_tex.sample_lod_offset(smp_lin, c0, 0.0, ivec2 { x: -2, y: 0 }).y;
+	fy = fy - rounding.y * edges_tex.sample_lod_offset(smp_lin, c1, 0.0, ivec2 { x: -2, y: 1 }).y;
+	weights * vec2::new(saturate(fx), saturate(fy))
+}
+
+pub fun smaa_blending_weight_calculation_ps(
+	rt_metrics: vec4,
+	texcoord: vec2,
+	pixcoord: vec2,
+	o0: vec4,
+	o1: vec4,
+	o2: vec4,
+	edges_tex: Texture2D,
+	area_tex: Texture2D,
+	search_tex: Texture2D,
+	smp_lin: Sampler,
+	subsample_indices: vec4,
+) -> vec4 {
+	var wr: f32 = 0.0;
+	var wg: f32 = 0.0;
+	var wb: f32 = 0.0;
+	var wa: f32 = 0.0;
+
+	let es = edges_tex.sample(smp_lin, texcoord);
+	var ex = es.x;
+	let ey = es.y;
+
+	if ey > 0.0 {
+		let diag_w = calculate_diag_weights(rt_metrics, edges_tex, area_tex, smp_lin, texcoord, vec2::new(ex, ey), subsample_indices);
+		wr = diag_w.x;
+		wg = diag_w.y;
+
+		if wr == -wg {
+			let cx = search_x_left(rt_metrics, edges_tex, search_tex, smp_lin, vec2::new(o0.x, o0.y), o2.x);
+			let cy = o1.y;
+			let e1 = edges_tex.sample_lod(smp_lin, vec2::new(cx, cy), 0.0).x;
+			let cz = search_x_right(rt_metrics, edges_tex, search_tex, smp_lin, vec2::new(o0.z, o0.w), o2.y);
+
+			let d = round_vec2(vec2::new(cx, cz) * rt_metrics.z - vec2::splat(pixcoord.x)).abs();
+			let sqrt_d = d.sqrt();
+			let e2 = edges_tex.sample_lod_offset(smp_lin, vec2::new(cz, cy), 0.0, ivec2 { x: 1, y: 0 }).x;
+
+			let hw = smaa_area(area_tex, smp_lin, sqrt_d, e1, e2, subsample_indices.y);
+			let chw = detect_horizontal_corner_pattern(edges_tex, smp_lin, hw, vec4::new(cx, texcoord.y, cz, texcoord.y), d);
+			wr = chw.x;
+			wg = chw.y;
+		} else {
+			ex = 0.0;
+		}
+	}
+
+	if ex > 0.0 {
+		let cy = search_y_up(rt_metrics, edges_tex, search_tex, smp_lin, vec2::new(o1.x, o1.y), o2.z);
+		let cx = o0.x;
+		let e1 = edges_tex.sample_lod(smp_lin, vec2::new(cx, cy), 0.0).y;
+		let cz = search_y_down(rt_metrics, edges_tex, search_tex, smp_lin, vec2::new(o1.z, o1.w), o2.w);
+
+		let d = round_vec2(vec2::new(cy, cz) * rt_metrics.w - vec2::splat(pixcoord.y)).abs();
+		let sqrt_d = d.sqrt();
+		let e2 = edges_tex.sample_lod_offset(smp_lin, vec2::new(cx, cz), 0.0, ivec2 { x: 0, y: 1 }).y;
+
+		let vw = smaa_area(area_tex, smp_lin, sqrt_d, e1, e2, subsample_indices.x);
+		let cvw = detect_vertical_corner_pattern(edges_tex, smp_lin, vw, vec4::new(texcoord.x, cy, texcoord.x, cz), d);
+		wb = cvw.x;
+		wa = cvw.y;
+	}
+
+	vec4::new(wr, wg, wb, wa)
+}
+
+pub fun smaa_neighborhood_blending_ps(
+	rt_metrics: vec4,
+	texcoord: vec2,
+	offset: vec4,
+	color_tex: Texture2D,
+	blend_tex: Texture2D,
+	smp_lin: Sampler,
+) -> vec4 {
+	let ax = blend_tex.sample(smp_lin, vec2::new(offset.x, offset.y)).w;
+	let ay = blend_tex.sample(smp_lin, vec2::new(offset.z, offset.w)).y;
+	let azw = blend_tex.sample(smp_lin, texcoord);
+	let aw = azw.x;
+	let az = azw.z;
+
+	if ax + ay + az + aw < 0.00001 {
+		ret color_tex.sample_lod(smp_lin, texcoord, 0.0);
+	}
+
+	let h = ax.max(az) > ay.max(aw);
+	let blending_offset = if h { vec4::new(ax, 0.0, az, 0.0) } else { vec4::new(0.0, ay, 0.0, aw) };
+	var blending_weight = if h { vec2::new(ax, az) } else { vec2::new(ay, aw) };
+	blending_weight = blending_weight / (blending_weight.x + blending_weight.y);
+
+	let m = vec4::new(rt_metrics.x, rt_metrics.y, -rt_metrics.x, -rt_metrics.y);
+	let tc4 = vec4::new(texcoord.x, texcoord.y, texcoord.x, texcoord.y);
+	let blending_coord = blending_offset * m + tc4;
+
+	color_tex.sample_lod(smp_lin, vec2::new(blending_coord.x, blending_coord.y), 0.0) * blending_weight.x
+		+ color_tex.sample_lod(smp_lin, vec2::new(blending_coord.z, blending_coord.w), 0.0) * blending_weight.y
+}
+
+pub fun smaa_neighborhood_blending_reproject_ps(
+	rt_metrics: vec4,
+	texcoord: vec2,
+	offset: vec4,
+	color_tex: Texture2D,
+	blend_tex: Texture2D,
+	velocity_tex: Texture2D,
+	smp_lin: Sampler,
+) -> vec4 {
+	let ax = blend_tex.sample(smp_lin, vec2::new(offset.x, offset.y)).w;
+	let ay = blend_tex.sample(smp_lin, vec2::new(offset.z, offset.w)).y;
+	let azw = blend_tex.sample(smp_lin, texcoord);
+	let aw = azw.x;
+	let az = azw.z;
+
+	if ax + ay + az + aw < 0.00001 {
+		let color = color_tex.sample_lod(smp_lin, texcoord, 0.0);
+		let vs = velocity_tex.sample_lod(smp_lin, texcoord, 0.0);
+		let vel = vec2::new(vs.x, vs.y);
+		let packed_a = (5.0 * vel.length()).sqrt();
+		ret vec4::new(color.x, color.y, color.z, packed_a);
+	}
+
+	let h = ax.max(az) > ay.max(aw);
+	let blending_offset = if h { vec4::new(ax, 0.0, az, 0.0) } else { vec4::new(0.0, ay, 0.0, aw) };
+	var blending_weight = if h { vec2::new(ax, az) } else { vec2::new(ay, aw) };
+	blending_weight = blending_weight / (blending_weight.x + blending_weight.y);
+
+	let m = vec4::new(rt_metrics.x, rt_metrics.y, -rt_metrics.x, -rt_metrics.y);
+	let tc4 = vec4::new(texcoord.x, texcoord.y, texcoord.x, texcoord.y);
+	let blending_coord = blending_offset * m + tc4;
+
+	let uv0 = vec2::new(blending_coord.x, blending_coord.y);
+	let uv1 = vec2::new(blending_coord.z, blending_coord.w);
+
+	let color = color_tex.sample_lod(smp_lin, uv0, 0.0) * blending_weight.x
+		+ color_tex.sample_lod(smp_lin, uv1, 0.0) * blending_weight.y;
+
+	let v0 = velocity_tex.sample_lod(smp_lin, uv0, 0.0);
+	let v1 = velocity_tex.sample_lod(smp_lin, uv1, 0.0);
+	let vel = vec2::new(v0.x, v0.y) * blending_weight.x + vec2::new(v1.x, v1.y) * blending_weight.y;
+	let packed_a = (5.0 * vel.length()).sqrt();
+
+	vec4::new(color.x, color.y, color.z, packed_a)
+}

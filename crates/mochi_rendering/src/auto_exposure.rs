@@ -16,8 +16,7 @@ use mochi_rhi::{
 use mochi_scene::PostProcessSettings;
 
 
-static LUMINANCE_HISTOGRAM_COMP_SPV: &[u8] = include_bytes!("../../../res/shaders/luminance_histogram.comp.spv");
-static LUMINANCE_AVG_COMP_SPV: &[u8] = include_bytes!("../../../res/shaders/luminance_avg.comp.spv");
+use crate::shaders::{LUMINANCE_AVG_COMP, LUMINANCE_HISTOGRAM_COMP};
 
 pub const HISTOGRAM_BINS: u32 = 256;
 const HISTOGRAM_DOWNSCALE: u32 = 2;
@@ -75,9 +74,14 @@ impl AutoExposure {
 			.location(AllocationLocation::PreferDevice)
 			.build(alloc);
 
-		let (histogram_pipeline, histogram_layout) =
-			Self::build_pipeline::<HistogramPushConstants>(pipemng, LUMINANCE_HISTOGRAM_COMP_SPV, "luminance histogram")?;
-		let (avg_pipeline, avg_layout) = Self::build_pipeline::<AveragePushConstants>(pipemng, LUMINANCE_AVG_COMP_SPV, "luminance average")?;
+		let fmt = pipemng.shader_format();
+		let (histogram_pipeline, histogram_layout) = Self::build_pipeline::<HistogramPushConstants>(
+			pipemng,
+			LUMINANCE_HISTOGRAM_COMP.for_format(fmt),
+			"luminance histogram",
+		)?;
+		let (avg_pipeline, avg_layout) =
+			Self::build_pipeline::<AveragePushConstants>(pipemng, LUMINANCE_AVG_COMP.for_format(fmt), "luminance average")?;
 
 		Ok(Self {
 			state_buffer,

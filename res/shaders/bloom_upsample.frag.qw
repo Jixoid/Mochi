@@ -1,0 +1,36 @@
+use core::gpu::*;
+
+![layout: scalar]
+pub struct BloomUpsamplePushConstants {
+	pub src_texel_size: vec2;
+	pub filter_radius: f32;
+	pub src_tex_id: u32;
+}
+
+![fragment]
+pub fun main(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: BloomUpsamplePushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let tex = u_textures[pc.src_tex_id.nonuniform() as usize];
+	let smp = u_samplers[0];
+	let d = pc.src_texel_size * pc.filter_radius.max(0.25);
+
+	let a = tex.sample(smp, uv + vec2::new(-d.x,  d.y));
+	let b = tex.sample(smp, uv + vec2::new( 0.0,  d.y));
+	let c = tex.sample(smp, uv + vec2::new( d.x,  d.y));
+
+	let e = tex.sample(smp, uv + vec2::new(-d.x,  0.0));
+	let f = tex.sample(smp, uv);
+	let g = tex.sample(smp, uv + vec2::new( d.x,  0.0));
+
+	let h = tex.sample(smp, uv + vec2::new(-d.x, -d.y));
+	let i = tex.sample(smp, uv + vec2::new( 0.0, -d.y));
+	let j = tex.sample(smp, uv + vec2::new( d.x, -d.y));
+
+	let sum = f * 4.0 + (b + e + g + i) * 2.0 + (a + c + h + j);
+	let res = (vec3::new(sum.x, sum.y, sum.z) * (1.0 / 16.0)).max(vec3::splat(0.0));
+	vec4::new(res.x, res.y, res.z, 1.0)
+}

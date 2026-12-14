@@ -1,0 +1,101 @@
+mod lib;
+
+use core::gpu::*;
+use lib::math::{clamp_f32, luminance};
+
+![layout: scalar]
+pub struct BloomDownsamplePushConstants {
+	pub src_texel_size: vec2;
+	pub threshold: f32;
+	pub soft_knee: f32;
+	pub src_tex_id: u32;
+	pub mip_level: u32;
+	pub _pad0: u32;
+	pub _pad1: u32;
+}
+
+fun karis_weight(c: vec3) -> f32 {
+	1.0 / (1.0 + luminance(c))
+}
+
+fun prefilter(color: vec3, threshold: f32, soft_knee: f32) -> vec3 {
+	let brightness = color.x.max(color.y.max(color.z));
+	let knee = (threshold * soft_knee).max(0.00001);
+	var soft = brightness - threshold + knee;
+	soft = clamp_f32(soft, 0.0, 2.0 * knee);
+	soft = soft * soft / (4.0 * knee + 0.00001);
+	let contribution = soft.max(brightness - threshold) / brightness.max(0.00001);
+	(color * contribution).max(vec3::splat(0.0))
+}
+
+fun sample_src(
+	tex: Texture2D,
+	smp: Sampler,
+	uv: vec2,
+	texel_size: vec2,
+	offset: vec2,
+	mip_level: u32,
+	threshold: f32,
+	soft_knee: f32,
+) -> vec3 {
+	let s = tex.sample(smp, uv + offset * texel_size);
+	var c = vec3::new(s.x, s.y, s.z).max(vec3::splat(0.0)).min(vec3::splat(65504.0));
+	if mip_level == 0 {
+		c = prefilter(c, threshold, soft_knee);
+	}
+	c
+}
+
+![fragment]
+pub fun main(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: BloomDownsamplePushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let tex = u_textures[pc.src_tex_id.nonuniform() as usize];
+	let smp = u_samplers[0];
+	let ts = pc.src_texel_size;
+	let ml = pc.mip_level;
+	let th = pc.threshold;
+	let sk = pc.soft_knee;
+
+	let a = sample_src(tex, smp, uv, ts, vec2::new(-2.0,  2.0), ml, th, sk);
+	let b = sample_src(tex, smp, uv, ts, vec2::new( 0.0,  2.0), ml, th, sk);
+	let c = sample_src(tex, smp, uv, ts, vec2::new( 2.0,  2.0), ml, th, sk);
+
+	let d = sample_src(tex, smp, uv, ts, vec2::new(-2.0,  0.0), ml, th, sk);
+	let e = sample_src(tex, smp, uv, ts, vec2::new( 0.0,  0.0), ml, th, sk);
+	let f = sample_src(tex, smp, uv, ts, vec2::new( 2.0,  0.0), ml, th, sk);
+
+	let g = sample_src(tex, smp, uv, ts, vec2::new(-2.0, -2.0), ml, th, sk);
+	let h = sample_src(tex, smp, uv, ts, vec2::new( 0.0, -2.0), ml, th, sk);
+	let i = sample_src(tex, smp, uv, ts, vec2::new( 2.0, -2.0), ml, th, sk);
+
+	let j = sample_src(tex, smp, uv, ts, vec2::new(-1.0,  1.0), ml, th, sk);
+	let k = sample_src(tex, smp, uv, ts, vec2::new( 1.0,  1.0), ml, th, sk);
+	let l = sample_src(tex, smp, uv, ts, vec2::new(-1.0, -1.0), ml, th, sk);
+	let m = sample_src(tex, smp, uv, ts, vec2::new( 1.0, -1.0), ml, th, sk);
+
+	let result = if ml == 0 {
+		let g0 = (a + b + d + e) * 0.25;
+		let g1 = (b + c + e + f) * 0.25;
+		let g2 = (d + e + g + h) * 0.25;
+		let g3 = (e + f + h + i) * 0.25;
+		let g4 = (j + k + l + m) * 0.25;
+
+		let w0 = karis_weight(g0) * 0.125;
+		let w1 = karis_weight(g1) * 0.125;
+		let w2 = karis_weight(g2) * 0.125;
+		let w3 = karis_weight(g3) * 0.125;
+		let w4 = karis_weight(g4) * 0.5;
+
+		let w_sum = (w0 + w1 + w2 + w3 + w4).max(0.00001);
+		(g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / w_sum
+	} else {
+		e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125
+	};
+
+	let out_rgb = result.max(vec3::splat(0.0));
+	vec4::new(out_rgb.x, out_rgb.y, out_rgb.z, 1.0)
+}

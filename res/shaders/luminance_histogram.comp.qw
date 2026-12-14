@@ -1,0 +1,49 @@
+mod lib;
+
+use core::gpu::*;
+use lib::auto_exposure::{ExposureState, ae_log_lum_range, ae_min_log_lum};
+use lib::math::clamp_f32;
+
+![layout: scalar]
+pub struct HistogramPushConstants {
+	pub state_address: BufPtr<ExposureState>;
+	pub hdr_tex_id: u32;
+	pub _pad0: u32;
+	pub sample_size: uvec2;
+	pub inv_sample_size: vec2;
+}
+
+![workgroup] var s_histogram: [u32; 256];
+
+![compute(16, 16)]
+pub fun main(
+	![builtin: local_invocation_index] local_index: u32,
+	![builtin: global_invocation_id] gid: uvec3,
+	![push_constant] pc: HistogramPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) {
+	s_histogram[local_index as usize] = 0;
+	barrier();
+
+	if gid.x < pc.sample_size.x && gid.y < pc.sample_size.y {
+		let uv = vec2::new((gid.x as f32) + 0.5, (gid.y as f32) + 0.5) * pc.inv_sample_size;
+		let s = u_textures[pc.hdr_tex_id.nonuniform() as usize].sample_lod(u_samplers[0], uv, 0.0);
+		let color = vec3::new(s.x, s.y, s.z).max(vec3::splat(0.0));
+		let lum = color.dot(vec3::new(0.2126, 0.7152, 0.0722));
+
+		var bin: u32 = 0;
+		if lum > 0.00001 {
+			let t = clamp_f32((lum.log2() - ae_min_log_lum()) / ae_log_lum_range(), 0.0, 1.0);
+			bin = (t * 254.0 + 1.0) as u32;
+		}
+		s_histogram[bin as usize].atomic_add(1);
+	}
+	barrier();
+
+	let count = s_histogram[local_index as usize];
+	if count > 0 {
+		var state_ptr = pc.state_address;
+		state_ptr.^.histogram[local_index as usize].atomic_add(count);
+	}
+}

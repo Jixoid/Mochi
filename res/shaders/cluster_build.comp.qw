@@ -1,0 +1,79 @@
+mod lib;
+
+use core::gpu::*;
+use lib::math::{pow_f32, rm_mul_vec4};
+
+![layout: scalar]
+pub struct ClusterAABB {
+	pub min_point: vec4;
+	pub max_point: vec4;
+}
+
+![layout: scalar]
+pub struct BuildPushConstants {
+	pub inv_proj: mat4;
+	pub aabb_buffer_address: BufPtr<[ClusterAABB]>;
+	pub z_near: f32;
+	pub z_far: f32;
+	pub dim_x: u32;
+	pub dim_y: u32;
+	pub dim_z: u32;
+	pub _pad: u32;
+}
+
+fun screen_to_view(screen_ndc: vec2, inv_proj: mat4) -> vec3 {
+	let clip = vec4::new(screen_ndc.x, screen_ndc.y, 1.0, 1.0);
+	let view = rm_mul_vec4(inv_proj, clip);
+	vec3::new(view.x, view.y, view.z) / view.w
+}
+
+fun line_intersect_z(dir: vec3, target_z: f32) -> vec3 {
+	dir * (target_z / dir.z)
+}
+
+![compute(16, 9, 1)]
+pub fun main(
+	![builtin: global_invocation_id] gid: uvec3,
+	![push_constant] pc: BuildPushConstants,
+) {
+	let tile_x = gid.x;
+	let tile_y = gid.y;
+	let slice_z = gid.z;
+
+	if tile_x >= pc.dim_x || tile_y >= pc.dim_y || slice_z >= pc.dim_z {
+		ret;
+	}
+
+	let cluster_idx = (tile_x + tile_y * pc.dim_x + slice_z * (pc.dim_x * pc.dim_y)) as usize;
+
+	let x_min = -1.0 + 2.0 * (tile_x as f32) / (pc.dim_x as f32);
+	let x_max = -1.0 + 2.0 * ((tile_x + 1) as f32) / (pc.dim_x as f32);
+	let y_max = 1.0 - 2.0 * (tile_y as f32) / (pc.dim_y as f32);
+	let y_min = 1.0 - 2.0 * ((tile_y + 1) as f32) / (pc.dim_y as f32);
+
+	let ray_tl = screen_to_view(vec2::new(x_min, y_min), pc.inv_proj);
+	let ray_tr = screen_to_view(vec2::new(x_max, y_min), pc.inv_proj);
+	let ray_bl = screen_to_view(vec2::new(x_min, y_max), pc.inv_proj);
+	let ray_br = screen_to_view(vec2::new(x_max, y_max), pc.inv_proj);
+
+	let ratio = pc.z_far / pc.z_near;
+	let z_near_slice = -pc.z_near * pow_f32(ratio, (slice_z as f32) / (pc.dim_z as f32));
+	let z_far_slice  = -pc.z_near * pow_f32(ratio, ((slice_z + 1) as f32) / (pc.dim_z as f32));
+
+	let p0 = line_intersect_z(ray_tl, z_near_slice);
+	let p1 = line_intersect_z(ray_tr, z_near_slice);
+	let p2 = line_intersect_z(ray_bl, z_near_slice);
+	let p3 = line_intersect_z(ray_br, z_near_slice);
+
+	let p4 = line_intersect_z(ray_tl, z_far_slice);
+	let p5 = line_intersect_z(ray_tr, z_far_slice);
+	let p6 = line_intersect_z(ray_bl, z_far_slice);
+	let p7 = line_intersect_z(ray_br, z_far_slice);
+
+	let aabb_min = p0.min(p1).min(p2.min(p3)).min(p4.min(p5).min(p6.min(p7)));
+	let aabb_max = p0.max(p1).max(p2.max(p3)).max(p4.max(p5).max(p6.max(p7)));
+
+	var out_buf = pc.aabb_buffer_address;
+	out_buf[cluster_idx].min_point = vec4::new(aabb_min.x, aabb_min.y, aabb_min.z, 0.0);
+	out_buf[cluster_idx].max_point = vec4::new(aabb_max.x, aabb_max.y, aabb_max.z, 0.0);
+}

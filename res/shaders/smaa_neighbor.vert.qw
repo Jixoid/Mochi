@@ -1,0 +1,44 @@
+mod lib;
+
+use core::gpu::*;
+use lib::smaa::smaa_neighborhood_blending_vs;
+
+![layout: scalar]
+pub struct SmaaNeighborPushConstants {
+	pub rt_metrics: vec4;
+	pub color_tex_id: u32;
+	pub blend_tex_id: u32;
+	pub velocity_tex_id: u32;
+	pub _pad: u32;
+}
+
+pub struct VsOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub uv: vec2;
+	![loc = 1] pub offset: vec4;
+}
+
+![vertex]
+pub fun main(
+	![builtin: vertex_index] vid: u32,
+	![push_constant] pc: SmaaNeighborPushConstants,
+) -> VsOut {
+	let uvs = [
+		vec2::new(0.0, 0.0),
+		vec2::new(0.0, 2.0),
+		vec2::new(2.0, 0.0),
+	];
+	let positions = [
+		vec2::new(-1.0,  1.0),
+		vec2::new(-1.0, -3.0),
+		vec2::new( 3.0,  1.0),
+	];
+	let i = vid as usize;
+	let p = positions[i];
+	let uv = uvs[i];
+	VsOut {
+		pos: vec4::new(p.x, p.y, 0.0, 1.0),
+		uv: uv,
+		offset: smaa_neighborhood_blending_vs(pc.rt_metrics, uv),
+	}
+}

@@ -1,0 +1,6 @@
+use core::gpu::*;
+
+![fragment]
+pub fun main(![loc = 0] color: vec4) -> ![loc = 0] vec4 {
+	color
+}

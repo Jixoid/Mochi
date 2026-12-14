@@ -1,0 +1,21 @@
+use core::gpu::*;
+
+![fragment]
+pub fun main(
+	![loc = 0] color: vec4,
+	![loc = 1] uv: vec2,
+	![loc = 2, flat] glyph: uvec3,
+) -> ![loc = 0] vec4 {
+	if glyph.z == 1 {
+		let col = (uv.x * 8.0) as u32;
+		let col_clamped = if col < 7 { col } else { 7 };
+		let row = (uv.y * 8.0) as u32;
+		let row_clamped = if row < 7 { row } else { 7 };
+		let word = if row_clamped < 4 { glyph.x } else { glyph.y };
+		let shift = (row_clamped & 3) * 8 + col_clamped;
+		if ((word >> shift) & 1) == 0 {
+			discard();
+		}
+	}
+	color
+}

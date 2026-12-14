@@ -16,8 +16,7 @@ use mochi_rhi::{
 };
 
 
-static HUD_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/hud.vert.spv");
-static HUD_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/hud.frag.spv");
+use crate::shaders::{HUD_FRAG, HUD_VERT};
 
 
 #[repr(C, align(16))]
@@ -180,10 +179,11 @@ impl HudRenderer {
 		if color_format == Format::Undefined {
 			return None;
 		}
-		let vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, HUD_VERT_SPV, "main")
+		let fmt = pipemng.shader_format();
+		let vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, HUD_VERT.for_format(fmt), "main")
 			.build(pipemng)
 			.expect("Failed to create HUD vert shader");
-		let frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, HUD_FRAG_SPV, "main")
+		let frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, HUD_FRAG.for_format(fmt), "main")
 			.build(pipemng)
 			.expect("Failed to create HUD frag shader");
 

@@ -1,0 +1,78 @@
+mod lib;
+
+use core::gpu::*;
+use lib::math::rm_mul_vec4;
+
+![layout: scalar]
+pub struct Vertex {
+	pub position: vec4;
+	pub normal: vec4;
+	pub tangent: vec4;
+	pub color: vec4;
+	pub uv0: vec2;
+	pub uv1: vec2;
+	pub joints: uvec4;
+	pub weights: vec4;
+}
+
+![layout: scalar]
+pub struct JointTransform {
+	pub row0: vec4;
+	pub row1: vec4;
+	pub row2: vec4;
+}
+
+![layout: scalar]
+pub struct Instance {
+	pub model: mat4;
+	pub joint_address: BufPtr<[JointTransform]>;
+	pub _pad: u64;
+}
+
+![layout: scalar]
+pub struct ShadowPushConstants {
+	pub view_proj: mat4;
+	pub vertex_addr: BufPtr<[Vertex]>;
+	pub instance_addr: BufPtr<[Instance]>;
+	pub position_addr: BufPtr<[vec3]>;
+}
+
+pub struct VsOut {
+	![builtin: position, invariant] pub pos: vec4;
+}
+
+![vertex]
+pub fun main(
+	![builtin: vertex_index] vid: u32,
+	![builtin: instance_index] iid: u32,
+	![push_constant] pc: ShadowPushConstants,
+) -> VsOut {
+	let ibuf = pc.instance_addr;
+	let inst = ibuf[iid as usize];
+	let pbuf = pc.position_addr;
+	var local_pos = pbuf[vid as usize];
+
+	if inst.joint_address.addr() != 0 {
+		let vbuf = pc.vertex_addr;
+		let v = vbuf[vid as usize];
+		if (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001 {
+			let jbuf = inst.joint_address;
+			let j0 = jbuf[v.joints.x as usize];
+			let j1 = jbuf[v.joints.y as usize];
+			let j2 = jbuf[v.joints.z as usize];
+			let j3 = jbuf[v.joints.w as usize];
+
+			let r0 = j0.row0 * v.weights.x + j1.row0 * v.weights.y + j2.row0 * v.weights.z + j3.row0 * v.weights.w;
+			let r1 = j0.row1 * v.weights.x + j1.row1 * v.weights.y + j2.row1 * v.weights.z + j3.row1 * v.weights.w;
+			let r2 = j0.row2 * v.weights.x + j1.row2 * v.weights.y + j2.row2 * v.weights.z + j3.row2 * v.weights.w;
+
+			let pos_h = vec4::new(local_pos.x, local_pos.y, local_pos.z, 1.0);
+			local_pos = vec3::new(r0.dot(pos_h), r1.dot(pos_h), r2.dot(pos_h));
+		}
+	}
+
+	let world_pos = rm_mul_vec4(inst.model, vec4::new(local_pos.x, local_pos.y, local_pos.z, 1.0));
+	VsOut {
+		pos: rm_mul_vec4(pc.view_proj, world_pos),
+	}
+}

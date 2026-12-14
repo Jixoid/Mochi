@@ -1,0 +1,20 @@
+use core::gpu::*;
+
+pub struct VsOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub ndc: vec2;
+}
+
+![vertex]
+pub fun main(![builtin: vertex_index] vid: u32) -> VsOut {
+	let positions = [
+		vec2::new(-1.0,  1.0),
+		vec2::new(-1.0, -3.0),
+		vec2::new( 3.0,  1.0),
+	];
+	let pos = positions[vid as usize];
+	VsOut {
+		pos: vec4::new(pos.x, pos.y, 0.0, 1.0),
+		ndc: pos,
+	}
+}

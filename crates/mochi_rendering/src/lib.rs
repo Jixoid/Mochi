@@ -22,6 +22,7 @@ pub mod hud;
 pub mod particles;
 pub mod post_process;
 pub mod queue;
+pub mod shaders;
 pub mod shadow;
 pub mod smaa;
 pub mod ssao;

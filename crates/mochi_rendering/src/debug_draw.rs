@@ -17,12 +17,9 @@ use mochi_rhi::{
 };
 
 
-static DEBUG_LINE_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/debug_line.vert.spv");
-static DEBUG_LINE_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/debug_line.frag.spv");
-static DEBUG_BILLBOARD_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/debug_billboard.vert.spv");
-static DEBUG_BILLBOARD_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/debug_billboard.frag.spv");
-static DEBUG_GRID_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/debug_grid.vert.spv");
-static DEBUG_GRID_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/debug_grid.frag.spv");
+use crate::shaders::{
+	DEBUG_BILLBOARD_FRAG, DEBUG_BILLBOARD_VERT, DEBUG_GRID_FRAG, DEBUG_GRID_VERT, DEBUG_LINE_FRAG, DEBUG_LINE_VERT,
+};
 
 
 #[repr(C, align(16))]
@@ -365,10 +362,11 @@ impl DebugDrawRenderer {
 			return (None, None, None);
 		}
 
-		let line_vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, DEBUG_LINE_VERT_SPV, "main")
+		let fmt = pipemng.shader_format();
+		let line_vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, DEBUG_LINE_VERT.for_format(fmt), "main")
 			.build(pipemng)
 			.expect("Failed to create debug line vert shader");
-		let line_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_LINE_FRAG_SPV, "main")
+		let line_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_LINE_FRAG.for_format(fmt), "main")
 			.build(pipemng)
 			.expect("Failed to create debug line frag shader");
 		let mut line_builder = PipelineGraphicsBuilder::new(vert_layout, vec![line_vert.as_ref(), line_frag.as_ref()])
@@ -386,10 +384,10 @@ impl DebugDrawRenderer {
 			}
 		};
 
-		let bb_vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, DEBUG_BILLBOARD_VERT_SPV, "main")
+		let bb_vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, DEBUG_BILLBOARD_VERT.for_format(fmt), "main")
 			.build(pipemng)
 			.expect("Failed to create debug billboard vert shader");
-		let bb_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_BILLBOARD_FRAG_SPV, "main")
+		let bb_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_BILLBOARD_FRAG.for_format(fmt), "main")
 			.build(pipemng)
 			.expect("Failed to create debug billboard frag shader");
 		let mut bb_builder = PipelineGraphicsBuilder::new(vert_layout, vec![bb_vert.as_ref(), bb_frag.as_ref()])
@@ -407,10 +405,10 @@ impl DebugDrawRenderer {
 			}
 		};
 
-		let grid_vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, DEBUG_GRID_VERT_SPV, "main")
+		let grid_vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, DEBUG_GRID_VERT.for_format(fmt), "main")
 			.build(pipemng)
 			.expect("Failed to create debug grid vert shader");
-		let grid_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_GRID_FRAG_SPV, "main")
+		let grid_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_GRID_FRAG.for_format(fmt), "main")
 			.build(pipemng)
 			.expect("Failed to create debug grid frag shader");
 		let mut grid_builder = PipelineGraphicsBuilder::new(frag_layout, vec![grid_vert.as_ref(), grid_frag.as_ref()])

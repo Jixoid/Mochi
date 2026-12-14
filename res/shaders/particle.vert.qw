@@ -1,0 +1,76 @@
+mod lib;
+
+use core::gpu::*;
+use lib::math::rm_mul_vec4;
+use lib::scene_frame::SceneFrameData;
+
+![layout: scalar]
+pub struct Particle {
+	pub position_size: vec4;
+	pub color: vec4;
+	pub texture_id: u32;
+	pub soft_fade: f32;
+	pub _pad0: u32;
+	pub _pad1: u32;
+}
+
+![layout: scalar]
+pub struct ParticlePushConstants {
+	pub scene_address: BufPtr<SceneFrameData>;
+	pub data_address: BufPtr<[Particle]>;
+	pub depth_tex_id: u32;
+	pub p_flags: u32;
+	pub inv_screen_size: vec2;
+}
+
+pub struct VsOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub uv: vec2;
+	![loc = 1] pub color: vec4;
+	![loc = 2, flat] pub texture_id: u32;
+	![loc = 3] pub view_depth: f32;
+	![loc = 4] pub soft_fade: f32;
+	![loc = 5] pub world_pos: vec3;
+}
+
+![vertex]
+pub fun main(
+	![builtin: vertex_index] vid: u32,
+	![push_constant] pc: ParticlePushConstants,
+) -> VsOut {
+	let scene_ptr = pc.scene_address;
+	let scene = scene_ptr.^;
+	let pbuf = pc.data_address;
+
+	let idx = (vid / 6) as usize;
+	let corner = (vid % 6) as usize;
+	let p = pbuf[idx];
+
+	let offsets = [
+		vec2::new(-1.0, -1.0),
+		vec2::new( 1.0, -1.0),
+		vec2::new( 1.0,  1.0),
+		vec2::new(-1.0, -1.0),
+		vec2::new( 1.0,  1.0),
+		vec2::new(-1.0,  1.0),
+	];
+	let off = offsets[corner];
+
+	let cam_right = vec3::new(scene.view.c0.x, scene.view.c1.x, scene.view.c2.x);
+	let cam_up = vec3::new(scene.view.c0.y, scene.view.c1.y, scene.view.c2.y);
+
+	let half_size = p.position_size.w * 0.5;
+	let center = vec3::new(p.position_size.x, p.position_size.y, p.position_size.z);
+	let world_pos = center + (cam_right * off.x + cam_up * off.y) * half_size;
+	let wp4 = vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0);
+
+	VsOut {
+		pos: rm_mul_vec4(scene.view_proj, wp4),
+		uv: off,
+		color: p.color,
+		texture_id: p.texture_id,
+		view_depth: -rm_mul_vec4(scene.view, wp4).z,
+		soft_fade: p.soft_fade,
+		world_pos: world_pos,
+	}
+}

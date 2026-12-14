@@ -1,0 +1,31 @@
+mod lib;
+
+use core::gpu::*;
+use lib::smaa::smaa_neighborhood_blending_ps;
+
+![layout: scalar]
+pub struct SmaaNeighborPushConstants {
+	pub rt_metrics: vec4;
+	pub color_tex_id: u32;
+	pub blend_tex_id: u32;
+	pub velocity_tex_id: u32;
+	pub _pad: u32;
+}
+
+![fragment]
+pub fun main(
+	![loc = 0] uv: vec2,
+	![loc = 1] offset: vec4,
+	![push_constant] pc: SmaaNeighborPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	smaa_neighborhood_blending_ps(
+		pc.rt_metrics,
+		uv,
+		offset,
+		u_textures[pc.color_tex_id.nonuniform() as usize],
+		u_textures[pc.blend_tex_id.nonuniform() as usize],
+		u_samplers[0],
+	)
+}

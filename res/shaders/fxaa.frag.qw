@@ -1,0 +1,149 @@
+mod lib;
+
+use core::gpu::*;
+use lib::math::clamp_f32;
+
+![layout: scalar]
+pub struct FxaaPushConstants {
+	pub texture_id: u32;
+	pub texel_w: f32;
+	pub texel_h: f32;
+	pub _pad: f32;
+}
+
+fun rgb_to_luma(rgb: vec4) -> f32 {
+	rgb.x * 0.299 + rgb.y * 0.587 + rgb.z * 0.114
+}
+
+fun fxaa_step(i: i32) -> f32 {
+	if i < 5 { ret 1.0; }
+	if i == 5 { ret 1.5; }
+	if i < 10 { ret 2.0; }
+	if i == 10 { ret 4.0; }
+	8.0
+}
+
+![fragment]
+pub fun main(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: FxaaPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let tex = u_textures[pc.texture_id.nonuniform() as usize];
+	let smp = u_samplers[0];
+	let texel = vec2::new(pc.texel_w, pc.texel_h);
+
+	let rgb_m = tex.sample(smp, uv);
+	let luma_m = rgb_to_luma(rgb_m);
+
+	let luma_n = rgb_to_luma(tex.sample(smp, uv + vec2::new(0.0, -texel.y)));
+	let luma_s = rgb_to_luma(tex.sample(smp, uv + vec2::new(0.0,  texel.y)));
+	let luma_w = rgb_to_luma(tex.sample(smp, uv + vec2::new(-texel.x, 0.0)));
+	let luma_e = rgb_to_luma(tex.sample(smp, uv + vec2::new( texel.x, 0.0)));
+
+	let luma_min = luma_m.min(luma_n.min(luma_w).min(luma_s.min(luma_e)));
+	let luma_max = luma_m.max(luma_n.max(luma_w).max(luma_s.max(luma_e)));
+	let range = luma_max - luma_min;
+
+	if range < (luma_max * 0.125).max(0.0312) {
+		ret vec4::new(rgb_m.x, rgb_m.y, rgb_m.z, 1.0);
+	}
+
+	let luma_nw = rgb_to_luma(tex.sample(smp, uv + vec2::new(-texel.x, -texel.y)));
+	let luma_ne = rgb_to_luma(tex.sample(smp, uv + vec2::new( texel.x, -texel.y)));
+	let luma_sw = rgb_to_luma(tex.sample(smp, uv + vec2::new(-texel.x,  texel.y)));
+	let luma_se = rgb_to_luma(tex.sample(smp, uv + vec2::new( texel.x,  texel.y)));
+
+	let luma_l = (luma_n + luma_s + luma_e + luma_w) * 2.0 + (luma_nw + luma_ne + luma_sw + luma_se);
+	let subpix_a = (luma_l * (1.0 / 12.0) - luma_m).abs();
+	let subpix_b = clamp_f32(subpix_a / range, 0.0, 1.0);
+	let subpix_c = (-2.0 * subpix_b + 3.0) * subpix_b * subpix_b;
+	let subpix_blend = subpix_c * subpix_c * 0.0;
+
+	let edge_horz = ((luma_nw - 2.0 * luma_w + luma_sw) * 0.25).abs()
+		+ ((luma_n - 2.0 * luma_m + luma_s) * 0.50).abs()
+		+ ((luma_ne - 2.0 * luma_e + luma_se) * 0.25).abs();
+
+	let edge_vert = ((luma_nw - 2.0 * luma_n + luma_ne) * 0.25).abs()
+		+ ((luma_w - 2.0 * luma_m + luma_e) * 0.50).abs()
+		+ ((luma_sw - 2.0 * luma_s + luma_se) * 0.25).abs();
+
+	let is_horizontal = edge_horz >= edge_vert;
+
+	let luma_pos = if is_horizontal { luma_n } else { luma_w };
+	let luma_neg = if is_horizontal { luma_s } else { luma_e };
+	let grad_pos = (luma_pos - luma_m).abs();
+	let grad_neg = (luma_neg - luma_m).abs();
+
+	let is_pos_steeper = grad_pos >= grad_neg;
+	var step_length = if is_horizontal { texel.y } else { texel.x };
+	if is_pos_steeper {
+		step_length = -step_length;
+	}
+
+	let luma_opposite = if is_pos_steeper { luma_pos } else { luma_neg };
+	let gradient_scaled = grad_pos.max(grad_neg) * 0.25;
+
+	var current_uv = uv;
+	if is_horizontal {
+		current_uv = vec2::new(current_uv.x, current_uv.y + step_length * 0.5);
+	} else {
+		current_uv = vec2::new(current_uv.x + step_length * 0.5, current_uv.y);
+	}
+
+	let offset = if is_horizontal { vec2::new(texel.x, 0.0) } else { vec2::new(0.0, texel.y) };
+	var uv1 = current_uv - offset;
+	var uv2 = current_uv + offset;
+
+	let luma_edge_center = (luma_m + luma_opposite) * 0.5;
+	var luma_end1 = rgb_to_luma(tex.sample(smp, uv1)) - luma_edge_center;
+	var luma_end2 = rgb_to_luma(tex.sample(smp, uv2)) - luma_edge_center;
+
+	var reached1 = luma_end1.abs() >= gradient_scaled;
+	var reached2 = luma_end2.abs() >= gradient_scaled;
+
+	var i: i32 = 0;
+	while i < 12 {
+		let s = fxaa_step(i);
+		if !reached1 {
+			uv1 = uv1 - offset * s;
+			luma_end1 = rgb_to_luma(tex.sample(smp, uv1)) - luma_edge_center;
+			reached1 = luma_end1.abs() >= gradient_scaled;
+		}
+		if !reached2 {
+			uv2 = uv2 + offset * s;
+			luma_end2 = rgb_to_luma(tex.sample(smp, uv2)) - luma_edge_center;
+			reached2 = luma_end2.abs() >= gradient_scaled;
+		}
+		if reached1 && reached2 {
+			break;
+		}
+		i += 1;
+	}
+
+	let dist1 = if is_horizontal { uv.x - uv1.x } else { uv.y - uv1.y };
+	let dist2 = if is_horizontal { uv2.x - uv.x } else { uv2.y - uv.y };
+
+	let is_direction1 = reached1 && (!reached2 || dist1 < dist2);
+	let reached_closest = if is_direction1 { reached1 } else { reached2 };
+
+	let dist_min = dist1.min(dist2);
+	let edge_thickness = dist1 + dist2;
+	let pixel_offset = -dist_min / edge_thickness + 0.5;
+
+	let is_luma_center_smaller = luma_m < luma_edge_center;
+	let chosen_end = if is_direction1 { luma_end1 } else { luma_end2 };
+	let correct_variation = (chosen_end < 0.0) != is_luma_center_smaller;
+	let final_offset = if correct_variation && reached_closest { pixel_offset } else { 0.0 };
+
+	let final_blend = final_offset.max(subpix_blend);
+	let final_uv = if is_horizontal {
+		vec2::new(uv.x, uv.y + final_blend * step_length)
+	} else {
+		vec2::new(uv.x + final_blend * step_length, uv.y)
+	};
+
+	let res = tex.sample(smp, final_uv);
+	vec4::new(res.x, res.y, res.z, 1.0)
+}

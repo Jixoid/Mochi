@@ -15,8 +15,7 @@ use mochi_rhi::{
 };
 
 
-static CLUSTER_BUILD_COMP_SPV: &[u8] = include_bytes!("../../../res/shaders/cluster_build.comp.spv");
-static CLUSTER_CULL_COMP_SPV: &[u8] = include_bytes!("../../../res/shaders/cluster_cull.comp.spv");
+use crate::shaders::{CLUSTER_BUILD_COMP, CLUSTER_CULL_COMP};
 
 pub const CLUSTER_DIM_X: u32 = 16;
 pub const CLUSTER_DIM_Y: u32 = 9;
@@ -108,7 +107,8 @@ impl ClusterManager {
 		let spot_index_list_buffer_0 = alloc_buf(spot_index_size);
 		let spot_index_list_buffer_1 = alloc_buf(spot_index_size);
 
-		let build_shader = ShaderBuilder::new(ShaderStage::Compute, CLUSTER_BUILD_COMP_SPV, "main")
+		let fmt = pipemng.shader_format();
+		let build_shader = ShaderBuilder::new(ShaderStage::Compute, CLUSTER_BUILD_COMP.for_format(fmt), "main")
 			.build(pipemng)
 			.map_err(|e| format!("Failed to create cluster build shader: {e}"))?;
 
@@ -128,7 +128,7 @@ impl ClusterManager {
 			.build(pipemng)
 			.map_err(|e| format!("Failed to create cluster build pipeline: {e}"))?;
 
-		let cull_shader = ShaderBuilder::new(ShaderStage::Compute, CLUSTER_CULL_COMP_SPV, "main")
+		let cull_shader = ShaderBuilder::new(ShaderStage::Compute, CLUSTER_CULL_COMP.for_format(fmt), "main")
 			.build(pipemng)
 			.map_err(|e| format!("Failed to create cluster cull shader: {e}"))?;
 

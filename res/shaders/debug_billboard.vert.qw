@@ -1,0 +1,70 @@
+mod lib;
+
+use core::gpu::*;
+use lib::math::{clamp_f32, rm_mul_vec4};
+use lib::scene_frame::SceneFrameData;
+
+![layout: scalar]
+pub struct DebugBillboard {
+	pub position_size: vec4;
+	pub color: vec4;
+	pub icon_kind: u32;
+	pub _pad0: u32;
+	pub _pad1: u32;
+	pub _pad2: u32;
+}
+
+![layout: scalar]
+pub struct PushConstants {
+	pub scene_address: BufPtr<SceneFrameData>;
+	pub data_address: BufPtr<[DebugBillboard]>;
+}
+
+pub struct VsOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub uv: vec2;
+	![loc = 1] pub color: vec4;
+	![loc = 2, flat] pub icon_kind: u32;
+}
+
+![vertex]
+pub fun main(
+	![builtin: vertex_index] vid: u32,
+	![push_constant] pc: PushConstants,
+) -> VsOut {
+	let scene_ptr = pc.scene_address;
+	let scene = scene_ptr.^;
+	let bbuf = pc.data_address;
+
+	let idx = (vid / 6) as usize;
+	let corner = (vid % 6) as usize;
+	let b = bbuf[idx];
+
+	let offsets = [
+		vec2::new(-1.0, -1.0),
+		vec2::new( 1.0, -1.0),
+		vec2::new( 1.0,  1.0),
+		vec2::new(-1.0, -1.0),
+		vec2::new( 1.0,  1.0),
+		vec2::new(-1.0,  1.0),
+	];
+	let off = offsets[corner];
+
+	// Camera world-space basis from row_major view matrix
+	let cam_right = vec3::new(scene.view.c0.x, scene.view.c1.x, scene.view.c2.x);
+	let cam_up = vec3::new(scene.view.c0.y, scene.view.c1.y, scene.view.c2.y);
+
+	let center = vec3::new(b.position_size.x, b.position_size.y, b.position_size.z);
+	let cam_pos = vec3::new(scene.camera_position.x, scene.camera_position.y, scene.camera_position.z);
+	let dist = (cam_pos - center).length();
+	let half_size = clamp_f32(dist * 0.042, 0.22, 1.35) * b.position_size.w.max(0.1);
+
+	let world_pos = center + (cam_right * off.x + cam_up * off.y) * half_size;
+
+	VsOut {
+		pos: rm_mul_vec4(scene.view_proj, vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0)),
+		uv: off,
+		color: b.color,
+		icon_kind: b.icon_kind,
+	}
+}

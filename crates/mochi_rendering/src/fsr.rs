@@ -15,9 +15,7 @@ use mochi_rhi::{
 };
 
 
-static FULLSCREEN_VERT_SPV: &[u8] = include_bytes!("../../../res/shaders/fullscreen.vert.spv");
-static FSR3_UPSCALE_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/fsr3_upscale.frag.spv");
-static FSR3_RCAS_FRAG_SPV: &[u8] = include_bytes!("../../../res/shaders/taa_sharpen.frag.spv");
+use crate::shaders::{FSR3_UPSCALE_FRAG, FULLSCREEN_VERT, TAA_SHARPEN_FRAG};
 
 pub const DEFAULT_FSR_BLEND_FACTOR: f32 = 0.08;
 pub const DEFAULT_FSR_SHARPNESS: f32 = 0.25;
@@ -80,10 +78,10 @@ impl FsrManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator, swapchain_color_format: Format) -> Self {
 		let _ = alloc;
 		// Pipeline: FSR 3.1 Upscale
-		let upscale_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let upscale_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create FSR upscale vert shader");
-		let upscale_frag = ShaderBuilder::new(ShaderStage::Pixel, FSR3_UPSCALE_FRAG_SPV, "main")
+		let upscale_frag = ShaderBuilder::new(ShaderStage::Pixel, FSR3_UPSCALE_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create FSR upscale frag shader");
 		let upscale_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
@@ -103,10 +101,10 @@ impl FsrManager {
 			.expect("Failed to create FSR upscale pipeline");
 
 		// Pipeline: RCAS
-		let rcas_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let rcas_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create FSR RCAS vert shader");
-		let rcas_frag = ShaderBuilder::new(ShaderStage::Pixel, FSR3_RCAS_FRAG_SPV, "main")
+		let rcas_frag = ShaderBuilder::new(ShaderStage::Pixel, TAA_SHARPEN_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create FSR RCAS frag shader");
 		let rcas_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
@@ -188,10 +186,10 @@ impl FsrManager {
 
 		self.swapchain_color_format = swapchain_color_format;
 
-		let rcas_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT_SPV, "main")
+		let rcas_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create FSR RCAS vert shader");
-		let rcas_frag = ShaderBuilder::new(ShaderStage::Pixel, FSR3_RCAS_FRAG_SPV, "main")
+		let rcas_frag = ShaderBuilder::new(ShaderStage::Pixel, TAA_SHARPEN_FRAG.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)
 			.expect("Failed to create FSR RCAS frag shader");
 		self.rcas_pipeline = PipelineGraphicsBuilder::new(self.rcas_layout.as_ref(), vec![rcas_vert.as_ref(), rcas_frag.as_ref()])
