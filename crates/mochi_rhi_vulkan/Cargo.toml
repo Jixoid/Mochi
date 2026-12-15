@@ -1,5 +1,5 @@
 [package]
-name = "mochi_rhi_vk"
+name = "mochi_rhi_vulkan"
 edition = "2024"
 version.workspace = true
 license.workspace = true

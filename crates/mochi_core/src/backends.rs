@@ -25,7 +25,7 @@ pub fn available_rhi_backends() -> Vec<BackendInfo<dyn RhiDeviceBuilder>> {
 		#[cfg(feature = "rhi_vulkan")]
 		BackendInfo {
 			id: "vulkan",
-			builder: Box::new(mochi_rhi_vk::VkDeviceBuilder {}),
+			builder: Box::new(mochi_rhi_vulkan::VkDeviceBuilder {}),
 		},
 		#[cfg(all(target_os = "windows", feature = "rhi_directx"))]
 		BackendInfo {

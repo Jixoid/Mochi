@@ -1788,7 +1788,7 @@ dependencies = [
  "mochi_rendering",
  "mochi_rhi",
  "mochi_rhi_directx",
- "mochi_rhi_vk",
+ "mochi_rhi_vulkan",
  "mochi_scene",
  "mochi_script",
  "ron 0.8.1",
@@ -1944,7 +1944,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mochi_rhi_vk"
+name = "mochi_rhi_vulkan"
 version = "0.4.0"
 dependencies = [
  "ash",

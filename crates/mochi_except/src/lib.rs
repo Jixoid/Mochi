@@ -60,13 +60,16 @@ pub fn resolve_module_tag(module_path: &str) -> &'static str {
 	let mut parts = module_path.split("::");
 	match parts.next().unwrap_or(module_path) {
 		"mochi_rhi" => "RHI",
-		"mochi_rhi_vk" => "RHI.VK",
+		"mochi_rhi_vulkan" => "RHI.VULKAN",
+		"mochi_rhi_directx" => "RHI.DIRECTX",
 
 		"mochi_ahi" => "AHI",
 		"mochi_ahi_cpal" => "AHI.CPAL",
 
 		"mochi_phi" => "PHI",
 		"mochi_phi_baryon" => "PHI.BARYON",
+		"mochi_phi_jolt" => "PHI.JOLT",
+		"mochi_phi_physx" => "PHI.PHYSX",
 
 		"mochi_math" => "MATH",
 		"mochi_plugin" => "PLUGIN",
