@@ -16,7 +16,7 @@ Diğer diller: [en](README.md)
   - **PBR ve Işıklandırma:** Vulkan tabanlı lineer HDR PBR, otomatik GPU instancing, ortak derinlik ön geçişi, yönsel/nokta/spot ışıklar, cascaded ve önbellekli spot gölgeler, Procedural/HDRI Gökyüzü ve Split-Sum IBL.
   - **Post-Processing:** Forward+ SSAO, üstel yükseklik sisi, Bloom, histogram otomatik pozlama, ACES/AgX/Reinhard/Neutral tonemapping, color grading, hız tabanlı Motion Blur ve yapılandırılabilir kenar yumuşatma (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen).
   - **Özel Shader'lar:** **[QW](https://github.com/Jixoid/QW)** ile Vulkan SPIR-V'ye derlenen özel post-process aşamaları (`BeforeTonemap` HDR ve `AfterTonemap` LDR, aşama başı parametrelerle) ve özel nesne yüzey shader'ları.
-  - **Efektler ve Animasyon:** HDR yumuşak/additive/alpha-blend parçacıklar, cross-fade geçişli ve zaman çizelgesi olaylı iskelet animasyonu ve 2D HUD katmanı.
+  - **Efektler ve Animasyon:** HDR yumuşak/additive/alpha-blend parçacıklar, cross-fade geçişli ve zaman çizelgesi olaylı iskelet animasyonu, özellik tween'leri (transform, ışık, kamera, materyal, script değişkenleri; 31 easing eğrisi, gecikme, döngü, ping-pong, zincirleme) ve 2D HUD katmanı.
 - **Sahne ve Varlıklar:**
   - Varlık-bileşen (ECS) tabanlı sahneler ve glTF/GLB model içe aktarma.
   - Okunabilir `.ron` proje, sahne, prefab ve shader-graph dosyaları (`.mscene.ron`, `.mprefab.ron`, `.mshader.ron`) ile `.qw` GPU shader'ları.

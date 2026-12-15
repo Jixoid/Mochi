@@ -13,6 +13,7 @@ use std::cell::RefCell;
 use std::ffi::CStr;
 use std::ptr::NonNull;
 use std::sync::Mutex;
+use mochi_except::mochi_warn;
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
 use mochi_scene::{
@@ -45,6 +46,8 @@ pub struct CRaycastHit {
 
 pub struct ScriptContext {
 	pub world: NonNull<hecs::World>,
+	/// `None` when the context was built from a bare world (tween calls are then no-ops).
+	pub tweens: Option<NonNull<mochi_scene::TweenSystem>>,
 	pub physics: NonNull<PhysicsWorld>,
 	pub input: NonNull<Input>,
 	pub time: f32,
@@ -61,6 +64,21 @@ impl ContextGuard {
 		CURRENT_CONTEXT.with(|ctx| {
 			*ctx.borrow_mut() = Some(ScriptContext {
 				world: NonNull::from(world),
+				tweens: None,
+				physics: NonNull::from(physics),
+				input: NonNull::from(input),
+				time,
+			});
+		});
+		Self
+	}
+
+	pub fn with_scene(scene: &mut mochi_scene::Scene, physics: &mut PhysicsWorld, input: &Input, time: f32) -> Self {
+		let (world, tweens) = scene.world_and_tweens_mut();
+		CURRENT_CONTEXT.with(|ctx| {
+			*ctx.borrow_mut() = Some(ScriptContext {
+				world: NonNull::from(world),
+				tweens: Some(NonNull::from(tweens)),
 				physics: NonNull::from(physics),
 				input: NonNull::from(input),
 				time,
@@ -2192,7 +2210,6 @@ pub extern "C" fn mochi_stop_music() {
 }
 
 
-// ============================================================================
 // Audio Source / Bus API
 
 fn with_audio_source<R>(entity_id: u64, default: R, f: impl FnOnce(&mut AudioSourceComponent) -> R) -> R {
@@ -2369,9 +2386,125 @@ pub extern "C" fn mochi_bus_set_effect_enabled(bus_ptr: *const u8, bus_len: usiz
 }
 
 
-// ============================================================================
+// Tween API
+
+fn with_tweens<R>(default: R, f: impl FnOnce(&mut mochi_scene::TweenSystem) -> R) -> R {
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		match borrow.as_ref().and_then(|c| c.tweens) {
+			Some(t) => f(unsafe { &mut *t.as_ptr() }),
+			None => default,
+		}
+	})
+}
+
+/// Property names for `mochi_tween`: position, rotation (euler degrees), scale, light_color, light_intensity,
+/// light_radius, fov, base_color, emissive (rgb + intensity), roughness, metallic, or `var:<name>`.
+fn tween_property(name: &str) -> Option<mochi_scene::TweenProperty> {
+	use mochi_scene::TweenProperty as P;
+	Some(match name {
+		"position" => P::Position,
+		"rotation" => P::Rotation,
+		"scale" => P::Scale,
+		"light_color" => P::LightColor,
+		"light_intensity" => P::LightIntensity,
+		"light_radius" => P::LightRadius,
+		"fov" => P::CameraFov,
+		"base_color" => P::MaterialBaseColor,
+		"emissive" => P::MaterialEmissive,
+		"roughness" => P::MaterialRoughness,
+		"metallic" => P::MaterialMetallic,
+		_ => P::ScriptVar(name.strip_prefix("var:")?.to_string()),
+	})
+}
+
+/// Flags for `mochi_tween`.
+pub const TWEEN_RELATIVE: u32 = 1;
+pub const TWEEN_PING_PONG: u32 = 2;
+
+/// Builds and schedules a tween; `after` != 0 chains it behind that tween. Returns its id, or 0 on bad input.
+/// `loops`: 1 = play once, 0 = forever, n = n cycles. Rotation values are euler degrees (pitch, yaw, roll).
+#[allow(clippy::too_many_arguments)]
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_tween(
+	entity_id: u64,
+	prop_ptr: *const u8,
+	prop_len: usize,
+	x: f32,
+	y: f32,
+	z: f32,
+	w: f32,
+	duration: f32,
+	ease_ptr: *const u8,
+	ease_len: usize,
+	delay: f32,
+	loops: u32,
+	flags: u32,
+	after: u64,
+) -> u64 {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return 0;
+	};
+	let Some(prop) = decode_c_str(prop_ptr, prop_len) else {
+		return 0;
+	};
+	let ease = decode_c_str(ease_ptr, ease_len).unwrap_or_default();
+	let Some(property) = tween_property(&prop) else {
+		mochi_warn!("mochi_tween: unknown property '{prop}'");
+		return 0;
+	};
+	let mut value = [x, y, z, w];
+	if property == mochi_scene::TweenProperty::Rotation {
+		let q = mochi_math::Euler::from_deg(mochi_math::Deg::new(x), mochi_math::Deg::new(y), mochi_math::Deg::new(z)).to_quat();
+		value = mochi_scene::quat_value(q);
+	}
+	let ease = if ease.is_empty() {
+		mochi_math::Ease::Linear
+	} else {
+		mochi_math::Ease::from_name(&ease).unwrap_or_else(|| {
+			mochi_warn!("mochi_tween: unknown ease '{ease}', using Linear");
+			mochi_math::Ease::Linear
+		})
+	};
+	let looping = match (loops, flags & TWEEN_PING_PONG != 0) {
+		(1, false) => mochi_scene::TweenLoop::Once,
+		(n, false) => mochi_scene::TweenLoop::Restart(n),
+		(n, true) => mochi_scene::TweenLoop::PingPong(n.saturating_mul(2)),
+	};
+	let mut tween = mochi_scene::Tween::new(entity, property, value, duration)
+		.ease(ease)
+		.delay(delay)
+		.looping(looping);
+	if flags & TWEEN_RELATIVE != 0 {
+		tween = tween.relative();
+	}
+	with_tweens(0, |t| if after != 0 { t.then(after, tween) } else { t.add(tween) })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_tween_kill(id: u64) {
+	with_tweens((), |t| t.kill(id));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_tween_kill_entity(entity_id: u64) {
+	if let Some(entity) = hecs::Entity::from_bits(entity_id) {
+		with_tweens((), |t| t.kill_entity(entity));
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_tween_is_running(id: u64) -> bool {
+	with_tweens(false, |t| t.is_running(id))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_tween_set_paused(id: u64, paused: bool) {
+	with_tweens((), |t| t.set_paused(id, paused));
+}
+
+
 // 2D HUD Overlay API
-// ============================================================================
 
 static HUD_SCREEN_SIZE: Mutex<(f32, f32)> = Mutex::new((1280.0, 720.0));
 static PENDING_HUD: Mutex<mochi_rendering::HudDraw> = Mutex::new(mochi_rendering::HudDraw { quads: Vec::new() });

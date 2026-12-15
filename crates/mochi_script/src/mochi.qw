@@ -288,6 +288,21 @@ pub fun mochi_play_music(path: &u8, path_len: u64, bus: &u8, bus_len: u64, volum
 pub fun mochi_stop_music();
 
 ![C, import]
+pub fun mochi_tween(entity: u64, name: &u8, name_len: u64, x: f32, y: f32, z: f32, w: f32, duration: f32, ease: &u8, ease_len: u64, delay: f32, loops: u32, options: u32, after_id: u64) -> u64;
+
+![C, import]
+pub fun mochi_tween_kill(id: u64);
+
+![C, import]
+pub fun mochi_tween_kill_entity(entity: u64);
+
+![C, import]
+pub fun mochi_tween_is_running(id: u64) -> bool;
+
+![C, import]
+pub fun mochi_tween_set_paused(id: u64, paused: bool);
+
+![C, import]
 pub fun mochi_has_audio_source(entity: u64) -> bool;
 
 ![C, import]
@@ -717,6 +732,56 @@ pub impl Entity {
 		let r = unsafe { path.ptr().^.& };
 		mochi_audio_set_clip(self.^.id, r, 0_u64);
 	}
+
+	pub fun tween_position(&self, to: Vec3, duration: f32, ease: &str) -> u64 {
+		ret tween(self.^.id, "position", to.x, to.y, to.z, 0.0, duration, ease, 0.0, 1_u32, 0_u32, 0_u64);
+	}
+
+	// Euler degrees (pitch, yaw, roll)
+	pub fun tween_rotation(&self, euler_deg: Vec3, duration: f32, ease: &str) -> u64 {
+		ret tween(self.^.id, "rotation", euler_deg.x, euler_deg.y, euler_deg.z, 0.0, duration, ease, 0.0, 1_u32, 0_u32, 0_u64);
+	}
+
+	pub fun tween_scale(&self, to: Vec3, duration: f32, ease: &str) -> u64 {
+		ret tween(self.^.id, "scale", to.x, to.y, to.z, 0.0, duration, ease, 0.0, 1_u32, 0_u32, 0_u64);
+	}
+
+	// Scalar properties: light_intensity, light_radius, fov, roughness, metallic, var:<name>
+	pub fun tween_value(&self, name: &str, to: f32, duration: f32, ease: &str) -> u64 {
+		ret tween(self.^.id, name, to, 0.0, 0.0, 0.0, duration, ease, 0.0, 1_u32, 0_u32, 0_u64);
+	}
+
+	// Color properties: light_color (rgb), base_color (rgba), emissive (rgb + intensity in a)
+	pub fun tween_color(&self, name: &str, r: f32, g: f32, b: f32, a: f32, duration: f32, ease: &str) -> u64 {
+		ret tween(self.^.id, name, r, g, b, a, duration, ease, 0.0, 1_u32, 0_u32, 0_u64);
+	}
+
+	pub fun kill_tweens(&self) {
+		mochi_tween_kill_entity(self.^.id);
+	}
+}
+
+// Tween flags
+pub fun TWEEN_RELATIVE() -> u32 { ret 1_u32; }
+pub fun TWEEN_PING_PONG() -> u32 { ret 2_u32; }
+
+// Full-control tween: loops 1 = once, 0 = forever; after != 0 chains behind that tween id.
+pub fun tween(entity: u64, name: &str, x: f32, y: f32, z: f32, w: f32, duration: f32, ease: &str, delay: f32, loops: u32, options: u32, after_id: u64) -> u64 {
+	let n = unsafe { name.ptr().^.& };
+	let e = unsafe { ease.ptr().^.& };
+	ret mochi_tween(entity, n, 0_u64, x, y, z, w, duration, e, 0_u64, delay, loops, options, after_id);
+}
+
+pub fun tween_kill(id: u64) {
+	mochi_tween_kill(id);
+}
+
+pub fun tween_is_running(id: u64) -> bool {
+	ret mochi_tween_is_running(id);
+}
+
+pub fun tween_pause(id: u64, paused: bool) {
+	mochi_tween_set_paused(id, paused);
 }
 
 // Audio bus helpers

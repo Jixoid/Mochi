@@ -14,6 +14,7 @@ pub mod components;
 pub mod ik;
 pub mod mesh;
 pub mod particles;
+pub mod tween;
 
 pub use animation::*;
 pub use audio::*;
@@ -22,6 +23,7 @@ pub use components::*;
 pub use ik::*;
 pub use mesh::*;
 pub use particles::*;
+pub use tween::*;
 pub use hecs::Entity;
 
 
@@ -277,6 +279,7 @@ pub struct Scene {
 	post_process: PostProcessSettings,
 	sky: SkySettings,
 	fog: FogSettings,
+	tweens: TweenSystem,
 }
 
 impl Scene {
@@ -287,7 +290,25 @@ impl Scene {
 			post_process: PostProcessSettings::default(),
 			sky: SkySettings::default(),
 			fog: FogSettings::default(),
+			tweens: TweenSystem::default(),
 		}
+	}
+
+	pub fn tweens(&self) -> &TweenSystem {
+		&self.tweens
+	}
+
+	pub fn tweens_mut(&mut self) -> &mut TweenSystem {
+		&mut self.tweens
+	}
+
+	/// Both halves at once, for code that edits entities while scheduling tweens (scripts).
+	pub fn world_and_tweens_mut(&mut self) -> (&mut hecs::World, &mut TweenSystem) {
+		(&mut self.world, &mut self.tweens)
+	}
+
+	pub fn update_tweens(&mut self, dt: f32) {
+		self.tweens.update(&mut self.world, dt);
 	}
 
 	pub fn ambient_color(&self) -> [f32; 4] {

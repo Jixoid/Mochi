@@ -16,7 +16,7 @@ Other languages: [tr](README.tr.md)
   - **PBR & Lighting:** Linear HDR Vulkan PBR, automatic GPU instancing, shared depth prepass, directional/point/spot lights, cascaded & cached spot shadows, Procedural/HDRI Skybox, and Split-Sum IBL.
   - **Post-Processing:** Forward+ SSAO, exponential height fog, Bloom, histogram auto-exposure, ACES/AgX/Reinhard/Neutral tonemapping, color grading, velocity-based Motion Blur, and configurable anti-aliasing (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen).
   - **Custom Shaders:** Custom post-process stages (`BeforeTonemap` HDR & `AfterTonemap` LDR with per-stage parameters) and custom object surface shaders compiled from **[QW](https://github.com/Jixoid/QW)** to Vulkan SPIR-V.
-  - **Effects & Animation:** HDR soft/additive/alpha-blended particles, skeletal animation with cross-fade blending and timeline events, and a 2D HUD overlay pass.
+  - **Effects & Animation:** HDR soft/additive/alpha-blended particles, skeletal animation with cross-fade blending and timeline events, property tweens (transform, light, camera, material, script variables; 31 easing curves, delays, loops, ping-pong, chaining), and a 2D HUD overlay pass.
 - **Scenes & Assets:**
   - Entity-component (ECS) scenes and glTF/GLB model importing.
   - Readable `.ron` project, scene, prefab, and shader-graph files (`.mscene.ron`, `.mprefab.ron`, `.mshader.ron`) plus `.qw` GPU shaders.

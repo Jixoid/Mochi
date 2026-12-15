@@ -517,3 +517,67 @@ fn script_audio_source_controls_and_bus_requests() {
 	assert_eq!(sounds.len(), 1);
 	assert_eq!(sounds[0].bus.as_deref(), Some("UI"));
 }
+
+#[test]
+fn script_tweens_schedule_chain_and_kill() {
+	use mochi_script::api::{
+		TWEEN_PING_PONG, TWEEN_RELATIVE, mochi_tween, mochi_tween_is_running, mochi_tween_kill, mochi_tween_kill_entity,
+		mochi_tween_set_paused,
+	};
+	let mut scene = Scene::new();
+	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let input = Input::new();
+	let e = scene.world_mut().spawn((TransformComponent::default(),));
+	let id = e.to_bits().get();
+	let s = |v: &'static str| (v.as_ptr(), v.len());
+
+	let (first, chained, looping, bad_prop, bad_ease);
+	{
+		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
+		let (p, pl) = s("position");
+		let (e1, el) = s("OutQuad");
+		first = mochi_tween(id, p, pl, 2.0, 0.0, 0.0, 0.0, 1.0, e1, el, 0.0, 1, 0, 0);
+		let (r, rl) = s("rotation");
+		chained = mochi_tween(id, r, rl, 0.0, 90.0, 0.0, 0.0, 1.0, std::ptr::null(), 0, 0.0, 1, 0, first);
+		let (v, vl) = s("var:charge");
+		looping = mochi_tween(id, v, vl, 1.0, 0.0, 0.0, 0.0, 0.5, e1, el, 0.0, 0, TWEEN_RELATIVE | TWEEN_PING_PONG, 0);
+		let (x, xl) = s("wobble");
+		bad_prop = mochi_tween(id, x, xl, 1.0, 0.0, 0.0, 0.0, 1.0, e1, el, 0.0, 1, 0, 0);
+		let (w, wl) = s("Wobble");
+		bad_ease = mochi_tween(id, p, pl, 0.0, 0.0, 0.0, 0.0, 1.0, w, wl, 0.0, 1, 0, 0);
+		mochi_tween_kill(bad_ease);
+		assert!(first != 0 && chained != 0 && looping != 0);
+		assert_eq!(bad_prop, 0, "unknown property is rejected");
+		assert!(bad_ease != 0, "unknown ease falls back to Linear");
+		assert!(mochi_tween_is_running(chained));
+	}
+	for _ in 0..105 {
+		scene.update_tweens(0.01);
+	}
+	{
+		let tf = scene.world().get::<&TransformComponent>(e).unwrap();
+		assert_eq!(tf.translation.x, 2.0);
+	}
+	{
+		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
+		assert!(!mochi_tween_is_running(first));
+		assert!(mochi_tween_is_running(chained), "rotation starts after the move");
+		mochi_tween_set_paused(chained, true);
+	}
+	let before = scene.world().get::<&TransformComponent>(e).unwrap().rotation;
+	scene.update_tweens(0.25);
+	assert_eq!(scene.world().get::<&TransformComponent>(e).unwrap().rotation, before, "paused tween holds");
+
+	{
+		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
+		mochi_tween_kill_entity(id);
+		assert!(!mochi_tween_is_running(chained) && !mochi_tween_is_running(looping));
+	}
+	{
+		// A world-only context has no tween system: calls are safe no-ops.
+		let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 0.0);
+		let (p, pl) = s("position");
+		assert_eq!(mochi_tween(id, p, pl, 1.0, 0.0, 0.0, 0.0, 1.0, std::ptr::null(), 0, 0.0, 1, 0, 0), 0);
+	}
+	assert!(scene.tweens().is_empty());
+}
