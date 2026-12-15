@@ -18,7 +18,10 @@ use mochi_rhi::{
 use windows::Win32::Graphics::{
 	Direct3D12::{
 		D3D12_CPU_PAGE_PROPERTY_UNKNOWN, D3D12_DEPTH_STENCIL_VIEW_DESC, D3D12_DEPTH_STENCIL_VIEW_DESC_0,
-		D3D12_DSV_DIMENSION_TEXTURE2D, D3D12_DSV_DIMENSION_TEXTURE2DMS, D3D12_DSV_FLAG_NONE, D3D12_HEAP_FLAG_NONE,
+		D3D12_DSV_DIMENSION_TEXTURE2D, D3D12_DSV_DIMENSION_TEXTURE2DARRAY, D3D12_DSV_DIMENSION_TEXTURE2DMS,
+		D3D12_DSV_DIMENSION_TEXTURE2DMSARRAY, D3D12_DSV_FLAG_NONE, D3D12_RTV_DIMENSION_TEXTURE2DARRAY,
+		D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY, D3D12_TEX2D_ARRAY_DSV, D3D12_TEX2D_ARRAY_RTV, D3D12_TEX2DMS_ARRAY_DSV,
+		D3D12_TEX2DMS_ARRAY_RTV, D3D12_HEAP_FLAG_NONE,
 		D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE, D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_TYPE_READBACK, D3D12_HEAP_TYPE_UPLOAD,
 		D3D12_MEMORY_POOL_UNKNOWN, D3D12_RENDER_TARGET_VIEW_DESC, D3D12_RENDER_TARGET_VIEW_DESC_0,
 		D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
@@ -32,7 +35,7 @@ use windows::Win32::Graphics::{
 };
 
 use crate::{
-	BindlessHeaps, CpuDescriptorPool, DxBuffer, DxImage2, DxSampler2, DxView2, is_depth_format, msaa_count,
+	BindlessHeaps, CpuDescriptorPool, DxBuffer, DxImage2, ImageStates, DxSampler2, DxView2, is_depth_format, msaa_count,
 	to_d3d12_address_mode, to_d3d12_border_color, to_d3d12_compare_func, to_d3d12_filter, to_dxgi_format,
 	to_dxgi_typeless_depth,
 };
@@ -137,6 +140,7 @@ impl Allocator for DxAllocator {
 			resource,
 			size: desc.size,
 			bda_address,
+			host_visible: heap_type != D3D12_HEAP_TYPE_DEFAULT,
 			mapped_ptr: Mutex::new(None),
 		}))
 	}
@@ -181,6 +185,14 @@ impl Allocator for DxAllocator {
 			Flags: flags,
 		};
 
+		// Attachments start readable: an implicit COMMON promotion on an early read would desync the tracker.
+		let is_attachment = (flags.0 & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET.0 | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0)) != 0;
+		let initial = if is_attachment {
+			ImageStates::new(mip_levels, array_layers, is_depth, D3D12_RESOURCE_STATE_COMMON).rest()
+		} else {
+			D3D12_RESOURCE_STATE_COMMON
+		};
+
 		let heap_props = default_heap_props(D3D12_HEAP_TYPE_DEFAULT);
 		let mut resource: Option<ID3D12Resource> = None;
 		unsafe {
@@ -189,7 +201,7 @@ impl Allocator for DxAllocator {
 					&heap_props,
 					D3D12_HEAP_FLAG_NONE,
 					&res_desc,
-					D3D12_RESOURCE_STATE_COMMON,
+					initial,
 					None,
 					&mut resource,
 				)
@@ -205,6 +217,7 @@ impl Allocator for DxAllocator {
 			mip_levels,
 			array_layers,
 			samples,
+			states: Arc::new(ImageStates::new(mip_levels, array_layers, is_depth, initial)),
 		}))
 	}
 
@@ -243,6 +256,12 @@ impl Allocator for DxAllocator {
 
 		let res_desc = unsafe { img.resource.GetDesc() };
 		let is_msaa = res_desc.SampleDesc.Count > 1;
+		let is_array = res_desc.DepthOrArraySize > 1;
+		let first_layer = range.base_array_layer;
+		let layer_count = range
+			.layer_count
+			.unwrap_or_else(|| (res_desc.DepthOrArraySize as u32).saturating_sub(first_layer))
+			.max(1);
 		let mut rtv_slot = None;
 		let mut dsv_slot = None;
 
@@ -251,15 +270,31 @@ impl Allocator for DxAllocator {
 				let slot = self.dsv_pool.alloc()?;
 				let mut dsv_desc = D3D12_DEPTH_STENCIL_VIEW_DESC {
 					Format: to_dxgi_format(desc.format),
-					ViewDimension: if is_msaa {
-						D3D12_DSV_DIMENSION_TEXTURE2DMS
-					} else {
-						D3D12_DSV_DIMENSION_TEXTURE2D
+					ViewDimension: match (is_msaa, is_array) {
+						(true, true) => D3D12_DSV_DIMENSION_TEXTURE2DMSARRAY,
+						(true, false) => D3D12_DSV_DIMENSION_TEXTURE2DMS,
+						(false, true) => D3D12_DSV_DIMENSION_TEXTURE2DARRAY,
+						(false, false) => D3D12_DSV_DIMENSION_TEXTURE2D,
 					},
 					Flags: D3D12_DSV_FLAG_NONE,
 					Anonymous: Default::default(),
 				};
-				if is_msaa {
+				if is_msaa && is_array {
+					dsv_desc.Anonymous = D3D12_DEPTH_STENCIL_VIEW_DESC_0 {
+						Texture2DMSArray: D3D12_TEX2DMS_ARRAY_DSV {
+							FirstArraySlice: first_layer,
+							ArraySize: layer_count,
+						},
+					};
+				} else if is_array {
+					dsv_desc.Anonymous = D3D12_DEPTH_STENCIL_VIEW_DESC_0 {
+						Texture2DArray: D3D12_TEX2D_ARRAY_DSV {
+							MipSlice: range.base_mip_level,
+							FirstArraySlice: first_layer,
+							ArraySize: layer_count,
+						},
+					};
+				} else if is_msaa {
 					dsv_desc.Anonymous = D3D12_DEPTH_STENCIL_VIEW_DESC_0 {
 						Texture2DMS: D3D12_TEX2DMS_DSV { UnusedField_NothingToDefine: 0 },
 					};
@@ -280,14 +315,31 @@ impl Allocator for DxAllocator {
 			let slot = self.rtv_pool.alloc()?;
 			let mut rtv_desc = D3D12_RENDER_TARGET_VIEW_DESC {
 				Format: to_dxgi_format(desc.format),
-				ViewDimension: if is_msaa {
-					D3D12_RTV_DIMENSION_TEXTURE2DMS
-				} else {
-					D3D12_RTV_DIMENSION_TEXTURE2D
+				ViewDimension: match (is_msaa, is_array) {
+					(true, true) => D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY,
+					(true, false) => D3D12_RTV_DIMENSION_TEXTURE2DMS,
+					(false, true) => D3D12_RTV_DIMENSION_TEXTURE2DARRAY,
+					(false, false) => D3D12_RTV_DIMENSION_TEXTURE2D,
 				},
 				Anonymous: Default::default(),
 			};
-			if is_msaa {
+			if is_msaa && is_array {
+				rtv_desc.Anonymous = D3D12_RENDER_TARGET_VIEW_DESC_0 {
+					Texture2DMSArray: D3D12_TEX2DMS_ARRAY_RTV {
+						FirstArraySlice: first_layer,
+						ArraySize: layer_count,
+					},
+				};
+			} else if is_array {
+				rtv_desc.Anonymous = D3D12_RENDER_TARGET_VIEW_DESC_0 {
+					Texture2DArray: D3D12_TEX2D_ARRAY_RTV {
+						MipSlice: range.base_mip_level,
+						FirstArraySlice: first_layer,
+						ArraySize: layer_count,
+						PlaneSlice: 0,
+					},
+				};
+			} else if is_msaa {
 				rtv_desc.Anonymous = D3D12_RENDER_TARGET_VIEW_DESC_0 {
 					Texture2DMS: D3D12_TEX2DMS_RTV { UnusedField_NothingToDefine: 0 },
 				};

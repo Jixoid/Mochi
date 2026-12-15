@@ -44,15 +44,17 @@ impl RenderPacket {
 		matches!(self.material.blend_mode(), BlendMode::Transparent | BlendMode::Additive)
 	}
 
-	pub fn record_draw(&self, pass: &mut dyn rhi::RecordGraphics, instance_count: u32, first_instance: u32) {
+	/// Draws with `first_instance = 0`: D3D12's `SV_InstanceID` ignores the base instance, so the batch offset
+	/// is baked into the instance address instead (see [`RenderQueue::batch_instance_address`]).
+	pub fn record_draw(&self, pass: &mut dyn rhi::RecordGraphics, instance_count: u32) {
 		if self.is_indexed
 			&& self.index_count > 0
 			&& let Some(index_buf) = self.mesh.index_buffer()
 		{
 			pass.bind_index_buffer(index_buf, 0, rhi::IndexType::Uint32);
-			pass.draw_indexed(self.index_count, instance_count, 0, 0, first_instance);
+			pass.draw_indexed(self.index_count, instance_count, 0, 0, 0);
 		} else {
-			pass.draw(self.vertex_count, instance_count, 0, first_instance);
+			pass.draw(self.vertex_count, instance_count, 0, 0);
 		}
 	}
 }
@@ -120,6 +122,10 @@ impl RenderQueue {
 
 	pub fn instance_address(&self) -> u64 {
 		self.instance_address
+	}
+
+	pub fn batch_instance_address(&self, batch: &DrawBatch) -> u64 {
+		self.instance_address + batch.first_instance as u64 * std::mem::size_of::<GpuInstance>() as u64
 	}
 
 	pub fn stats(&self) -> DrawStats {

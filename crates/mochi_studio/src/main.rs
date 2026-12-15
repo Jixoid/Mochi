@@ -10,22 +10,49 @@
 
 use std::path::PathBuf;
 
+use clap::Parser;
+use mochi_studio::StudioOptions;
+
+
+#[derive(Parser, Debug)]
+#[command(name = "mochi-studio", version, about = "Mochi Engine Studio Editor")]
+struct Cli {
+	/// Scene file to open directly
+	path: Option<PathBuf>,
+
+	/// Scene file to open directly
+	#[arg(short, long)]
+	scene: Option<PathBuf>,
+
+	/// Enable GPU validation layers
+	#[arg(long)]
+	validation: bool,
+
+	/// RHI backend override (e.g. `vulkan`, `directx`)
+	#[arg(long)]
+	backend_rhi: Option<String>,
+
+	/// PHI physics backend override (e.g. `baryon`, `jolt`, `physx`, `dummy`)
+	#[arg(long)]
+	backend_phi: Option<String>,
+
+	/// AHI audio backend override (e.g. `cpal`)
+	#[arg(long)]
+	backend_ahi: Option<String>,
+}
+
 
 fn main() {
-	let mut args = std::env::args().skip(1);
-	let mut initial_scene: Option<PathBuf> = None;
+	let cli = Cli::parse();
+	let options = StudioOptions {
+		initial_scene: cli.scene.or(cli.path),
+		validation: cli.validation,
+		backend_rhi: cli.backend_rhi,
+		backend_phi: cli.backend_phi,
+		backend_ahi: cli.backend_ahi,
+	};
 
-	while let Some(arg) = args.next() {
-		if arg == "--scene" || arg == "-s" {
-			if let Some(p) = args.next() {
-				initial_scene = Some(PathBuf::from(p));
-			}
-		} else if !arg.starts_with('-') && initial_scene.is_none() {
-			initial_scene = Some(PathBuf::from(arg));
-		}
-	}
-
-	if let Err(err) = mochi_studio::run(initial_scene) {
+	if let Err(err) = mochi_studio::run(options) {
 		eprintln!("[Mochi Studio] Fatal error: {err}");
 		std::process::exit(1);
 	}

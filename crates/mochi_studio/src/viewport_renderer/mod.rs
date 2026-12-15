@@ -16,24 +16,18 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
 use mochi::asset::AssetManager;
+use mochi::core::{Engine, EngineOptions, ExportableSurface, ProjectConfig, StepOptions};
 use mochi::except::mochi_error;
 use mochi::math::{Quat, Rad, Transform, Vec3, Vec4};
-use mochi::phi::{BodyHandle, ColliderHandle, JointHandle, PhysicsConfig, PhysicsWorld, SpringJointDef};
 use mochi::rendering::{DrawStats, GpuPassTimings, RenderingSystem};
-use mochi::rhi::{
-	Allocator as MochiAllocator, CommandManager as MochiCommandManager, Device as MochiDevice, DeviceBuilder as MochiDeviceBuilder,
-	DeviceOptions as MochiDeviceOptions, ExportableTarget, ExternalMemoryHandle as MochiExternalMemoryHandle, Format as MochiFormat,
-	Image2Builder, ImageUsage, MsaaSamples, PipelineManager as MochiPipelineManager, Uploader as MochiUploader, View2Builder,
-};
+use mochi::rhi::{Device as MochiDevice, ExternalMemoryHandle as MochiExternalMemoryHandle, Format as MochiFormat, MsaaSamples};
 use mochi::scene::{
-	CameraComponent, ColliderComponent, DirectionalLightComponent, Entity, MeshRendererComponent, NameComponent, ParticleEmitterComponent,
-	PointLightComponent, RigidBodyComponent, Scene, SpotLightComponent, SpringJointsComponent, TransformComponent,
+	CameraComponent, DirectionalLightComponent, Entity, MeshRendererComponent, ParticleEmitterComponent, PointLightComponent, Scene,
+	SpotLightComponent, TransformComponent,
 };
 use mochi_files::masset_raw::{RawAsset, TextureCompression};
 use mochi_files::mscene::MSceneReader;
 use mochi_files::mscene_raw::{RawScene, RawTransform};
-use mochi_phi_baryon::BaryonBackend;
-use mochi_rhi_vk::VkDeviceBuilder;
 use nimbus::core::{ObjectID, TaskQueue, Window};
 use nimbus::rhi::{
 	CommandManager as NimbusCommandManager, Device as NimbusDevice, ExternalMemoryHandle as NimbusExternalMemoryHandle,
@@ -137,9 +131,13 @@ enum RenderEvent {
 		allocation_size: u64,
 		width: u32,
 		height: u32,
+		adapter_luid: Option<[u8; 8]>,
 	},
 	FrameReady,
 }
+
+#[cfg(any(unix, windows))]
+type PendingTarget = (MochiExternalMemoryHandle, u64, u32, u32, Option<[u8; 8]>);
 
 
 type TickCallback = Box<dyn FnMut(&mut nimbus::core::UiTree, f32) + Send>;
@@ -363,7 +361,16 @@ impl StudioViewportBridge {
 		let worker = thread::Builder::new()
 			.name("mochi-viewport-render".to_string())
 			.spawn(move || {
-				mochi_render_thread_main(cmd_rx, event_tx, ui_tasks, worker_stats);
+				// The default panic hook only reaches stderr, which is invisible under Wine/Proton.
+				let run = std::panic::AssertUnwindSafe(|| mochi_render_thread_main(cmd_rx, event_tx, ui_tasks, worker_stats));
+				if let Err(payload) = std::panic::catch_unwind(run) {
+					let msg = payload
+						.downcast_ref::<&str>()
+						.map(|s| s.to_string())
+						.or_else(|| payload.downcast_ref::<String>().cloned())
+						.unwrap_or_else(|| "non-string panic payload".to_string());
+					mochi_error!("Viewport render thread panicked: {msg}");
+				}
 			})
 			.expect("Failed to spawn Mochi viewport render thread");
 
@@ -398,7 +405,7 @@ impl StudioViewportBridge {
 			cb(window.tree_mut(), dt);
 		}
 		#[cfg(any(unix, windows))]
-		let mut latest_target: Option<(MochiExternalMemoryHandle, u64, u32, u32)> = None;
+		let mut latest_target: Option<PendingTarget> = None;
 		let mut frame_ready = false;
 
 		while let Ok(ev) = self.event_rx.try_recv() {
@@ -409,9 +416,10 @@ impl StudioViewportBridge {
 					allocation_size,
 					width,
 					height,
+					adapter_luid,
 				} => {
 					// If multiple resizes arrived before UI polled, close superseded handle to prevent leaks
-					if let Some((old_handle, _, _, _)) = latest_target.replace((handle, allocation_size, width, height)) {
+					if let Some((old_handle, ..)) = latest_target.replace((handle, allocation_size, width, height, adapter_luid)) {
 						close_external_handle(old_handle);
 					}
 				}
@@ -424,30 +432,45 @@ impl StudioViewportBridge {
 		let viewport_id = *self.viewport_node_id.lock().unwrap();
 
 		#[cfg(any(unix, windows))]
-		if let Some((handle, alloc_size, width, height)) = latest_target {
-			nimbus_device.wait_idle();
-			let existing_tex_id = self.imported.as_ref().map(|t| t.texture_id());
-			self.imported = None;
-
-			let nimbus_handle = to_nimbus_external_handle(handle);
-
-			match nimbus_device.import_external_texture(nimbus_handle, alloc_size, width, height, NimbusFormat::V4Norm8U, existing_tex_id) {
-				Ok(imported) => {
-					if let Err(e) = imported.transition_to_shader_read(nimbus_cmdmng) {
-						mochi_error!("Imported image transition failed: {e}");
-					}
-					let tex_id = imported.texture_id();
-					self.imported = Some(imported);
-
-					if let Some(vp_id) = viewport_id
-						&& let Some(vp) = window.tree_mut().get_widget_mut::<Viewport>(vp_id)
-					{
-						vp.set_texture_id(Some(tex_id));
-					}
-					window.tree_mut().needs_redraw = true;
+		if let Some((handle, alloc_size, width, height, engine_luid)) = latest_target {
+			'import: {
+				if let (Some(engine_luid), Some(ui_luid)) = (engine_luid, nimbus_device.adapter_luid())
+					&& engine_luid != ui_luid
+				{
+					mochi_error!(
+						"Viewport GPU ({engine_luid:02x?}) differs from the editor UI GPU ({ui_luid:02x?}); the rendered image cannot be shared"
+					);
+					close_external_handle(handle);
+					break 'import;
 				}
-				Err(e) => {
-					mochi_error!("External memory import failed: {e}");
+
+				nimbus_device.wait_idle();
+				let existing_tex_id = self.imported.as_ref().map(|t| t.texture_id());
+				self.imported = None;
+
+				let nimbus_handle = to_nimbus_external_handle(handle);
+
+				let result =
+					nimbus_device.import_external_texture(nimbus_handle, alloc_size, width, height, NimbusFormat::V4Norm8U, existing_tex_id);
+				release_after_import(handle, result.is_ok());
+				match result {
+					Ok(imported) => {
+						if let Err(e) = imported.transition_to_shader_read(nimbus_cmdmng) {
+							mochi_error!("Imported image transition failed: {e}");
+						}
+						let tex_id = imported.texture_id();
+						self.imported = Some(imported);
+
+						if let Some(vp_id) = viewport_id
+							&& let Some(vp) = window.tree_mut().get_widget_mut::<Viewport>(vp_id)
+						{
+							vp.set_texture_id(Some(tex_id));
+						}
+						window.tree_mut().needs_redraw = true;
+					}
+					Err(e) => {
+						mochi_error!("External memory import failed: {e}");
+					}
 				}
 			}
 		}
@@ -485,7 +508,20 @@ fn to_nimbus_external_handle(handle: MochiExternalMemoryHandle) -> NimbusExterna
 		MochiExternalMemoryHandle::OpaqueFd(fd) => NimbusExternalMemoryHandle::OpaqueFd(fd),
 		#[cfg(windows)]
 		MochiExternalMemoryHandle::OpaqueWin32(h) => NimbusExternalMemoryHandle::OpaqueWin32(h),
+		#[cfg(windows)]
+		MochiExternalMemoryHandle::D3D12Resource(h) => NimbusExternalMemoryHandle::D3D12Resource(h),
 	}
+}
+
+#[cfg(any(unix, windows))]
+fn release_after_import(handle: MochiExternalMemoryHandle, imported: bool) {
+	#[cfg(unix)]
+	if imported {
+		return;
+	}
+	#[cfg(windows)]
+	let _ = imported;
+	close_external_handle(handle);
 }
 
 #[cfg(any(unix, windows))]
@@ -497,7 +533,7 @@ fn close_external_handle(handle: MochiExternalMemoryHandle) {
 			let _ = unsafe { std::fs::File::from_raw_fd(fd) };
 		}
 		#[cfg(windows)]
-		MochiExternalMemoryHandle::OpaqueWin32(h) => {
+		MochiExternalMemoryHandle::OpaqueWin32(h) | MochiExternalMemoryHandle::D3D12Resource(h) => {
 			use std::os::windows::io::{FromRawHandle, OwnedHandle};
 			let _ = unsafe { OwnedHandle::from_raw_handle(h as *mut std::ffi::c_void) };
 		}

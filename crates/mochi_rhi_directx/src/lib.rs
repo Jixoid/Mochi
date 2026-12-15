@@ -12,12 +12,14 @@
 
 mod command;
 mod convert;
+mod external;
 mod manager;
 mod object;
 mod pipeline;
 
 pub(crate) use command::*;
 pub(crate) use convert::*;
+pub(crate) use external::*;
 pub(crate) use manager::*;
 pub(crate) use object::*;
 pub(crate) use pipeline::*;

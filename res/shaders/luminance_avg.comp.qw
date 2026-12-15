@@ -27,8 +27,7 @@ pub fun main(
 	![push_constant] pc: AveragePushConstants,
 ) {
 	var state_ptr = pc.state_address;
-	let count = state_ptr.^.histogram[i as usize];
-	state_ptr.^.histogram[i as usize] = 0;
+	let count = state_ptr.^.histogram[i as usize].atomic_exchange(0);
 
 	if pc.mode == 1 {
 		if i == 0 {

@@ -575,12 +575,12 @@ impl RenderingSystem {
 			scene_addr,
 			vertex_addr: packet.vertex_buffer_addr,
 			material_addr,
-			instance_addr: render_queue.instance_address(),
+			instance_addr: render_queue.batch_instance_address(batch),
 			material_id: packet.material_id,
 			flags: 0,
 		};
 
 		pass.push_constant(rhi::ShaderStage::Vertex | rhi::ShaderStage::Pixel, 0, &pc);
-		packet.record_draw(pass, batch.count, batch.first_instance);
+		packet.record_draw(pass, batch.count);
 	}
 }

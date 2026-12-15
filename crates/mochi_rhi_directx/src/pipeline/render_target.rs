@@ -8,10 +8,30 @@
 // Copyright Kadir Aydın
 
 
+use std::sync::Arc;
+
 use mochi_rhi::{Format, LoadOp, MsaaSamples, RenderTarget, RenderTargetBuilder};
 use windows::Win32::Graphics::Direct3D12::{D3D12_CPU_DESCRIPTOR_HANDLE, ID3D12Resource};
 
-use crate::{DxImage2, DxView2};
+use crate::{DxImage2, DxView2, ImageStates, SubRange};
+
+
+#[derive(Clone)]
+pub struct Tracked {
+	pub states: Arc<ImageStates>,
+	pub sub: SubRange,
+}
+
+impl Tracked {
+	pub fn attachment(img: &DxImage2, view: &DxView2) -> Self {
+		let mut sub = img.states.range(&view.range);
+		sub.mip_count = 1;
+		Self {
+			states: img.states.clone(),
+			sub,
+		}
+	}
+}
 
 
 #[derive(Clone)]
@@ -23,6 +43,8 @@ pub struct DxColorTarget {
 	pub load_op: LoadOp,
 	pub clear_color: [f32; 4],
 	pub resolve_image: Option<ID3D12Resource>,
+	pub tracked: Option<Tracked>,
+	pub resolve_tracked: Option<Tracked>,
 }
 
 #[derive(Clone)]
@@ -36,6 +58,7 @@ pub struct DxDepthTarget {
 	pub clear_stencil: u32,
 	#[allow(dead_code)]
 	pub read_only: bool,
+	pub tracked: Option<Tracked>,
 }
 
 #[derive(Clone)]
@@ -64,13 +87,21 @@ impl DxRenderTarget {
 					.expect("DxRenderTarget: invalid color View2");
 				let rtv_slot = view.rtv_slot.expect("DxRenderTarget: color View2 has no RTV");
 				let rtv_handle = view_rtv_handle(view, rtv_slot);
-				let resolve_image = c.resolve.map(|(ri, _)| {
-					ri.as_any()
+				let resolve = c.resolve.map(|(ri, rv)| {
+					let ri = ri
+						.as_any()
 						.downcast_ref::<DxImage2>()
-						.expect("DxRenderTarget: invalid resolve Image2")
-						.resource
-						.clone()
+						.expect("DxRenderTarget: invalid resolve Image2");
+					let rv = rv
+						.as_any()
+						.downcast_ref::<DxView2>()
+						.expect("DxRenderTarget: invalid resolve View2");
+					(ri.resource.clone(), Tracked::attachment(ri, rv))
 				});
+				let (resolve_image, resolve_tracked) = match resolve {
+					Some((res, tracked)) => (Some(res), Some(tracked)),
+					None => (None, None),
+				};
 				colors.push(DxColorTarget {
 					image: img.resource.clone(),
 					rtv_handle,
@@ -78,6 +109,8 @@ impl DxRenderTarget {
 					load_op: c.load_op,
 					clear_color: c.clear_color,
 					resolve_image,
+					tracked: Some(Tracked::attachment(img, view)),
+					resolve_tracked,
 				});
 			}
 		}
@@ -103,6 +136,7 @@ impl DxRenderTarget {
 				clear_depth: d.clear_depth,
 				clear_stencil: d.clear_stencil,
 				read_only: d.read_only,
+				tracked: Some(Tracked::attachment(img, view)),
 			}
 		});
 

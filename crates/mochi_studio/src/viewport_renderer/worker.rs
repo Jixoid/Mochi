@@ -108,7 +108,6 @@ pub(super) fn mochi_render_thread_main(
 	let mut is_playing = false;
 	let mut is_paused = false;
 	let mut step_once = false;
-	let mut pie_physics: Option<PhysicsWorld> = None;
 	let mut pie_snapshot: Vec<(Entity, Transform<f32>)> = Vec::new();
 	let start_time = Instant::now();
 	let mut last_frame_time = start_time;
@@ -177,7 +176,6 @@ pub(super) fn mochi_render_thread_main(
 					pending_scene = Some((*asset, scene_dir, project_root));
 					if is_playing {
 						is_playing = false;
-						pie_physics = None;
 						pie_snapshot.clear();
 					}
 					delta_cmds.clear();
@@ -219,15 +217,18 @@ pub(super) fn mochi_render_thread_main(
 		if !active {
 			if let Some(false) = pending_playing {
 				is_playing = false;
-				pie_physics = None;
 				pie_snapshot.clear();
+				if let Some(ctx) = mochi.as_mut() {
+					ctx.engine.clear_physics_bodies();
+				}
 			}
 			continue;
 		}
 
 		// Lazily initialize Mochi's separate Vulkan device on the background thread
 		if mochi.is_none() {
-			match MochiGpuContext::new() {
+			let init_root = pending_scene.as_ref().and_then(|(_, _, root)| root.as_deref());
+			match MochiGpuContext::new(init_root) {
 				Ok(ctx) => {
 					mochi = Some(ctx);
 				}
@@ -242,7 +243,7 @@ pub(super) fn mochi_render_thread_main(
 			continue;
 		};
 
-		// Handle resize & external memory export (OpaqueFd on Unix, OpaqueWin32 on Windows)
+		// Handle resize & external memory export (OpaqueFd on Unix, OpaqueWin32 / D3D12Resource on Windows)
 		if let Some((w, h)) = pending_resize
 			&& (w, h) != current_size
 		{
@@ -255,6 +256,7 @@ pub(super) fn mochi_render_thread_main(
 						allocation_size,
 						width: w,
 						height: h,
+						adapter_luid: ctx.engine.device.adapter_luid(),
 					});
 					ui_tasks.push_tree(|tree| {
 						tree.needs_redraw = true;
@@ -270,8 +272,9 @@ pub(super) fn mochi_render_thread_main(
 
 		// Full scene load (only when opening a new .mscene.ron file)
 		if let Some((asset, scene_dir, project_root)) = pending_scene {
-			ctx.device.wait_idle();
-			ctx.scene = Scene::new();
+			ctx.engine.device.wait_idle();
+			ctx.engine.clear_physics_bodies();
+			ctx.engine.scene = Scene::new();
 			ctx.entity_map.clear();
 
 			let root = project_root.or_else(|| scene_dir.clone()).unwrap_or_else(|| PathBuf::from("."));
@@ -281,7 +284,7 @@ pub(super) fn mochi_render_thread_main(
 			if project_assets.as_ref().is_some_and(|pa| pa.root != root)
 				&& let Some(mut old) = project_assets.take()
 			{
-				old.manager.release_all(ctx.device.as_ref(), &mut ctx.rendering);
+				old.manager.release_all(ctx.engine.device.as_ref(), &mut ctx.engine.rendering);
 			}
 			let pa = project_assets.get_or_insert_with(|| ProjectAssets::new(&root));
 
@@ -308,18 +311,23 @@ pub(super) fn mochi_render_thread_main(
 						}
 					}
 
-					pa.release_changed(ctx.device.as_ref(), &mut ctx.rendering);
+					pa.release_changed(ctx.engine.device.as_ref(), &mut ctx.engine.rendering);
 					let result = pa.manager.load_scene_bytes_tracked(
 						&mscene_bytes,
-						ctx.device.as_ref(),
-						ctx.alloc.as_ref(),
-						ctx.uploader.as_ref(),
-						&mut ctx.rendering,
-						&mut ctx.scene,
+						ctx.engine.device.as_ref(),
+						ctx.engine.alloca.as_ref(),
+						ctx.engine.uploader.as_ref(),
+						&mut ctx.engine.rendering,
+						&mut ctx.engine.scene,
 					);
 					pa.record_loaded();
 					match result {
-						Ok((_data, map)) => {
+						Ok((data, map)) => {
+							ctx.engine.physics.set_gravity(Vec3::new(
+								data.settings.gravity[0],
+								data.settings.gravity[1],
+								data.settings.gravity[2],
+							));
 							ctx.entity_map = map;
 							needs_render = true;
 						}
@@ -341,7 +349,7 @@ pub(super) fn mochi_render_thread_main(
 					if let Some(entities) = ctx.entity_map.get(index) {
 						let t = raw_to_transform(&transform);
 						for &entity in entities {
-							if let Ok(mut tc) = ctx.scene.world_mut().get::<&mut TransformComponent>(entity) {
+							if let Ok(mut tc) = ctx.engine.scene.world_mut().get::<&mut TransformComponent>(entity) {
 								tc.0 = t;
 							}
 						}
@@ -364,7 +372,7 @@ pub(super) fn mochi_render_thread_main(
 							Vec3::new(0.0, -1.0, 0.0)
 						};
 						for &entity in entities {
-							if let Ok(mut dl) = ctx.scene.world_mut().get::<&mut DirectionalLightComponent>(entity) {
+							if let Ok(mut dl) = ctx.engine.scene.world_mut().get::<&mut DirectionalLightComponent>(entity) {
 								dl.color = Vec3::new(color[0], color[1], color[2]);
 								dl.intensity = intensity;
 								dl.direction = dir_norm;
@@ -383,7 +391,7 @@ pub(super) fn mochi_render_thread_main(
 				} => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
-							if let Ok(mut pl) = ctx.scene.world_mut().get::<&mut PointLightComponent>(entity) {
+							if let Ok(mut pl) = ctx.engine.scene.world_mut().get::<&mut PointLightComponent>(entity) {
 								pl.color = Vec3::new(color[0], color[1], color[2]);
 								pl.intensity = intensity;
 								pl.radius = radius;
@@ -404,7 +412,7 @@ pub(super) fn mochi_render_thread_main(
 				} => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
-							if let Ok(mut sl) = ctx.scene.world_mut().get::<&mut SpotLightComponent>(entity) {
+							if let Ok(mut sl) = ctx.engine.scene.world_mut().get::<&mut SpotLightComponent>(entity) {
 								sl.color = Vec3::new(color[0], color[1], color[2]);
 								sl.intensity = intensity;
 								sl.radius = radius;
@@ -420,7 +428,7 @@ pub(super) fn mochi_render_thread_main(
 					if let Some(entities) = ctx.entity_map.get(index) {
 						let mut settings = mochi::asset::particle_settings_from_desc(&desc);
 						for &entity in entities {
-							if let Ok(mut emitter) = ctx.scene.world_mut().get::<&mut ParticleEmitterComponent>(entity) {
+							if let Ok(mut emitter) = ctx.engine.scene.world_mut().get::<&mut ParticleEmitterComponent>(entity) {
 								// Texture changes go through a scene reload (cooking + GPU upload)
 								settings.texture = emitter.settings.texture.clone();
 								emitter.settings = settings.clone();
@@ -435,7 +443,12 @@ pub(super) fn mochi_render_thread_main(
 				RenderCommand::UpdateCharacterController { index, desc } => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
-							if let Ok(mut cc) = ctx.scene.world_mut().get::<&mut mochi::scene::CharacterControllerComponent>(entity) {
+							if let Ok(mut cc) = ctx
+								.engine
+								.scene
+								.world_mut()
+								.get::<&mut mochi::scene::CharacterControllerComponent>(entity)
+							{
 								*cc = mochi::asset::character_controller_from_desc(&desc);
 							}
 						}
@@ -445,7 +458,7 @@ pub(super) fn mochi_render_thread_main(
 				RenderCommand::RestartParticleEmitter { index } => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
-							if let Ok(mut emitter) = ctx.scene.world_mut().get::<&mut ParticleEmitterComponent>(entity) {
+							if let Ok(mut emitter) = ctx.engine.scene.world_mut().get::<&mut ParticleEmitterComponent>(entity) {
 								emitter.restart();
 							}
 						}
@@ -459,7 +472,7 @@ pub(super) fn mochi_render_thread_main(
 				} => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
-							if let Ok(mut mr) = ctx.scene.world_mut().get::<&mut MeshRendererComponent>(entity) {
+							if let Ok(mut mr) = ctx.engine.scene.world_mut().get::<&mut MeshRendererComponent>(entity) {
 								mr.is_visible = is_visible;
 								mr.cast_shadows = cast_shadows;
 							}
@@ -468,14 +481,14 @@ pub(super) fn mochi_render_thread_main(
 					}
 				}
 				RenderCommand::AddEntity { transform } => {
-					let entity = ctx.scene.spawn((TransformComponent(raw_to_transform(&transform)),));
+					let entity = ctx.engine.scene.spawn((TransformComponent(raw_to_transform(&transform)),));
 					ctx.entity_map.push(vec![entity]);
 					needs_render = true;
 				}
 				RenderCommand::RemoveEntity { index } if index < ctx.entity_map.len() => {
 					let removed = ctx.entity_map.remove(index);
 					for entity in removed {
-						let _ = ctx.scene.world_mut().despawn(entity);
+						let _ = ctx.engine.scene.world_mut().despawn(entity);
 					}
 					needs_render = true;
 				}
@@ -489,11 +502,11 @@ pub(super) fn mochi_render_thread_main(
 						}
 						pa.manager.resolve_post_process_shaders(&mut resolved);
 					}
-					ctx.scene.set_post_process(resolved);
+					ctx.engine.scene.set_post_process(resolved);
 					needs_render = true;
 				}
 				RenderCommand::UpdateFog(fog) => {
-					ctx.scene.set_fog(mochi::asset::fog_from_desc(&fog));
+					ctx.engine.scene.set_fog(mochi::asset::fog_from_desc(&fog));
 					needs_render = true;
 				}
 				RenderCommand::UpdateSky(sky) => {
@@ -501,31 +514,31 @@ pub(super) fn mochi_render_thread_main(
 						if let Some((cached_path, tex_id)) = &last_hdri_loaded
 							&& cached_path == &sky.hdri_path
 						{
-							ctx.rendering.set_hdri_equirect_tex(Some(*tex_id));
+							ctx.engine.rendering.set_hdri_equirect_tex(Some(*tex_id));
 						} else if let Some(pa) = project_assets.as_mut() {
 							pa.cook_if_stale(&sky.hdri_path);
 							let result = pa.manager.load_hdri_texture(
 								&sky.hdri_path,
-								ctx.device.as_ref(),
-								ctx.alloc.as_ref(),
-								ctx.uploader.as_ref(),
-								&mut ctx.rendering,
+								ctx.engine.device.as_ref(),
+								ctx.engine.alloca.as_ref(),
+								ctx.engine.uploader.as_ref(),
+								&mut ctx.engine.rendering,
 							);
 							pa.record_loaded();
 							match result {
 								Ok(tex_id) => {
 									last_hdri_loaded = Some((sky.hdri_path.clone(), tex_id));
-									ctx.rendering.set_hdri_equirect_tex(Some(tex_id));
+									ctx.engine.rendering.set_hdri_equirect_tex(Some(tex_id));
 								}
 								Err(_) => {
-									ctx.rendering.set_hdri_equirect_tex(None);
+									ctx.engine.rendering.set_hdri_equirect_tex(None);
 								}
 							}
 						}
 					} else {
-						ctx.rendering.set_hdri_equirect_tex(None);
+						ctx.engine.rendering.set_hdri_equirect_tex(None);
 					}
-					ctx.scene.set_sky(mochi::scene::SkySettings {
+					ctx.engine.scene.set_sky(mochi::scene::SkySettings {
 						mode: match sky.mode {
 							mochi_files::mscene::SkyMode::SolidColor => mochi::scene::SkyMode::SolidColor,
 							mochi_files::mscene::SkyMode::Procedural => mochi::scene::SkyMode::Procedural,
@@ -563,28 +576,18 @@ pub(super) fn mochi_render_thread_main(
 			&& play != is_playing
 		{
 			if play {
-				pie_snapshot = snapshot_scene_transforms(&ctx.scene);
-				reset_scene_physics_handles(&mut ctx.scene);
-				match PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()) {
-					Ok(mut world) => {
-						register_pie_physics(&mut world, &mut ctx.scene);
-						reset_scene_particles(&mut ctx.scene);
-						pie_physics = Some(world);
-						is_playing = true;
-						last_frame_time = Instant::now();
-						needs_render = true;
-					}
-					Err(e) => {
-						mochi_error!("PIE fizik dünyası başlatılamadı: {e}");
-						pie_snapshot.clear();
-					}
-				}
+				pie_snapshot = snapshot_scene_transforms(&ctx.engine.scene);
+				ctx.engine.clear_physics_bodies();
+				ctx.engine.register_scene_physics();
+				reset_scene_particles(&mut ctx.engine.scene);
+				is_playing = true;
+				last_frame_time = Instant::now();
+				needs_render = true;
 			} else {
-				pie_physics = None;
-				restore_scene_transforms(&mut ctx.scene, &pie_snapshot);
+				ctx.engine.clear_physics_bodies();
+				restore_scene_transforms(&mut ctx.engine.scene, &pie_snapshot);
 				pie_snapshot.clear();
-				reset_scene_physics_handles(&mut ctx.scene);
-				reset_scene_particles(&mut ctx.scene);
+				reset_scene_particles(&mut ctx.engine.scene);
 				is_playing = false;
 				is_paused = false;
 				step_once = false;
@@ -596,7 +599,7 @@ pub(super) fn mochi_render_thread_main(
 			continue;
 		}
 
-		let (Some(export_img), Some(depth_img), Some(depth_view)) = (&ctx.export_image, &ctx.depth_image, &ctx.depth_view) else {
+		let Some(surface) = &ctx.surface else {
 			continue;
 		};
 
@@ -608,21 +611,22 @@ pub(super) fn mochi_render_thread_main(
 		let should_step_physics = is_playing && (!is_paused || step_once);
 		let step_dt = if step_once {
 			step_once = false;
-			1.0 / 60.0
+			ctx.engine.physics.config().fixed_timestep.max(1.0 / 60.0)
 		} else {
 			dt
 		};
 
-		if should_step_physics && let Some(phys) = pie_physics.as_mut() {
-			phys.step(step_dt);
-			for (_entity, (transform, rb)) in ctx.scene.world_mut().query_mut::<(&mut TransformComponent, &RigidBodyComponent)>() {
-				if rb.handle.is_valid()
-					&& let Ok((pos, rot)) = phys.body_transform(rb.handle)
-				{
-					transform.0.translation = pos;
-					transform.0.rotation = rot;
-				}
-			}
+		if should_step_physics {
+			ctx.engine.step_simulation(
+				step_dt,
+				StepOptions {
+					physics: true,
+					scripts: false,
+					animations: true,
+					particles: true,
+					audio: false,
+				},
+			);
 		}
 
 		let yaw = Rad { rad: yaw_deg.to_radians() };
@@ -644,7 +648,7 @@ pub(super) fn mochi_render_thread_main(
 			clear_color: Vec4::new(0.07, 0.08, 0.11, 1.0),
 		};
 
-		let render_target = match export_img.as_render_target(depth_img.as_ref(), depth_view.as_ref(), MochiFormat::Depth32f) {
+		let render_target = match surface.as_render_target() {
 			Ok(rt) => rt,
 			Err(e) => {
 				mochi_error!("Render target oluşturulamadı: {e}");
@@ -652,21 +656,19 @@ pub(super) fn mochi_render_thread_main(
 			}
 		};
 
-		ctx.scene.propagate_transforms();
-		// Edit mode: always preview (finished autoplay emitters loop); PIE: follow pause/step like physics.
+		// Edit mode: always preview (finished autoplay emitters loop); PIE steps particles via step_simulation.
 		if !is_playing {
-			loop_finished_particle_previews(&mut ctx.scene);
-			ctx.scene.update_particles(dt);
-		} else if should_step_physics {
-			ctx.scene.update_particles(step_dt);
+			loop_finished_particle_previews(&mut ctx.engine.scene);
+			ctx.engine.scene.update_particles(dt);
 		}
 		particles_animating = ctx
+			.engine
 			.scene
 			.world()
 			.query::<&ParticleEmitterComponent>()
 			.iter()
 			.any(|(_, e)| e.is_alive());
-		exposure_settle_until = if !ctx.scene.post_process().auto_exposure_enabled {
+		exposure_settle_until = if !ctx.engine.scene.post_process().auto_exposure_enabled {
 			None
 		} else if had_commands {
 			Some(now + EXPOSURE_SETTLE_TIME)
@@ -677,16 +679,19 @@ pub(super) fn mochi_render_thread_main(
 			.and_then(|i| ctx.entity_map.get(i))
 			.map(|v| v.as_slice())
 			.unwrap_or(&[]);
-		populate_scene_overlays(&ctx.scene, selected_entities, overlays, ctx.rendering.debug_draw_mut());
+		populate_scene_overlays(
+			&ctx.engine.scene,
+			selected_entities,
+			overlays,
+			ctx.engine.rendering.debug_draw_mut(),
+		);
 
 		let t_render = Instant::now();
-		ctx.rendering.render_to_target(
+		ctx.engine.render_to_target(
 			render_target.as_ref(),
 			current_size.0,
 			current_size.1,
-			&ctx.scene,
-			&cam_transform,
-			&camera,
+			Some((&cam_transform, &camera)),
 			time,
 			dt,
 		);
@@ -694,7 +699,7 @@ pub(super) fn mochi_render_thread_main(
 
 		// The allocator report walks every live allocation, so it is sampled at a lower rate.
 		if vram_sampled_at.is_none_or(|t| t.elapsed() >= Duration::from_millis(500))
-			&& let Some(st) = ctx.alloc.get_statistics()
+			&& let Some(st) = ctx.engine.alloca.get_statistics()
 		{
 			let mb = |b: u64| b as f32 / (1024.0 * 1024.0);
 			vram_mb = [
@@ -705,10 +710,10 @@ pub(super) fn mochi_render_thread_main(
 			];
 			vram_sampled_at = Some(Instant::now());
 		}
-		let (forward, shadow) = ctx.rendering.draw_stats();
+		let (forward, shadow) = ctx.engine.rendering.draw_stats();
 		*frame_stats.lock().unwrap() = Some(ViewportFrameStats {
 			cpu_ms,
-			gpu: ctx.rendering.gpu_timings(),
+			gpu: ctx.engine.rendering.gpu_timings(),
 			forward,
 			shadow,
 			vram_used_mb: vram_mb[0],
@@ -772,69 +777,6 @@ fn restore_scene_transforms(scene: &mut Scene, snapshot: &[(Entity, Transform<f3
 	for &(entity, tf) in snapshot {
 		if let Ok(mut tc) = scene.world_mut().get::<&mut TransformComponent>(entity) {
 			tc.0 = tf;
-		}
-	}
-}
-
-
-fn reset_scene_physics_handles(scene: &mut Scene) {
-	for (_entity, rb) in scene.world_mut().query_mut::<&mut RigidBodyComponent>() {
-		rb.handle = BodyHandle::INVALID;
-	}
-	for (_entity, col) in scene.world_mut().query_mut::<&mut ColliderComponent>() {
-		col.handle = ColliderHandle::INVALID;
-	}
-	for (_entity, springs) in scene.world_mut().query_mut::<&mut SpringJointsComponent>() {
-		for joint in &mut springs.joints {
-			joint.handle = JointHandle::INVALID;
-		}
-	}
-}
-
-
-fn register_pie_physics(physics: &mut PhysicsWorld, scene: &mut Scene) {
-	for (_entity, (transform, rb)) in scene.world_mut().query_mut::<(&TransformComponent, &mut RigidBodyComponent)>() {
-		rb.def.position = transform.0.translation;
-		rb.def.rotation = transform.0.rotation;
-		if let Ok(handle) = physics.create_body(&rb.def) {
-			rb.handle = handle;
-		}
-	}
-
-	for (_entity, (rb, col)) in scene.world_mut().query_mut::<(&RigidBodyComponent, &mut ColliderComponent)>() {
-		if rb.handle.is_valid()
-			&& let Ok(col_handle) = physics.add_collider(rb.handle, &col.def)
-		{
-			col.handle = col_handle;
-		}
-	}
-
-	let mut name_to_body = std::collections::HashMap::new();
-	for (_entity, (name, rb)) in scene.world().query::<(&NameComponent, &RigidBodyComponent)>().iter() {
-		if rb.handle.is_valid() {
-			name_to_body.insert(name.0.clone(), rb.handle);
-		}
-	}
-
-	for (_entity, (rb, springs)) in scene.world_mut().query_mut::<(&RigidBodyComponent, &mut SpringJointsComponent)>() {
-		if !rb.handle.is_valid() {
-			continue;
-		}
-		for joint in &mut springs.joints {
-			if let Some(&target_body) = name_to_body.get(&joint.target_entity_name) {
-				let def = SpringJointDef {
-					body_a: rb.handle,
-					body_b: target_body,
-					local_anchor_a: joint.local_anchor_a,
-					local_anchor_b: joint.local_anchor_b,
-					rest_length: joint.rest_length,
-					stiffness: joint.stiffness,
-					damping: joint.damping,
-				};
-				if let Ok(handle) = physics.add_spring_joint(&def) {
-					joint.handle = handle;
-				}
-			}
 		}
 	}
 }

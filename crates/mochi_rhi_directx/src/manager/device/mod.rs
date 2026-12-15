@@ -39,7 +39,7 @@ use windows::{
 };
 
 use crate::{
-	DxAllocator, DxCommandManager, DxPipelineManager, DxQueryPool, DxRenderTarget, DxSampler2, DxSurface, DxSwapchain,
+	DxAllocator, DxCommandManager, DxExportableTarget, DxPipelineManager, DxQueryPool, DxRenderTarget, DxSampler2, DxSurface, DxSwapchain,
 	DxUploader, DxView2,
 };
 
@@ -334,8 +334,14 @@ impl Device for DxDevice {
 		}
 	}
 
-	fn create_exportable_target(&self, _width: u32, _height: u32, _format: Format) -> RhiResult<Box<dyn ExportableTarget>> {
-		Err(RhiError::Unsupported("create_exportable_target is not implemented for DirectX 12".to_string()))
+	fn create_exportable_target(&self, width: u32, height: u32, format: Format) -> RhiResult<Box<dyn ExportableTarget>> {
+		Ok(Box::new(DxExportableTarget::new(
+			&self.device,
+			self.rtv_pool.clone(),
+			width,
+			height,
+			format,
+		)?))
 	}
 
 	fn import_external_texture(
@@ -348,5 +354,13 @@ impl Device for DxDevice {
 		_existing_texture_id: Option<u32>,
 	) -> RhiResult<Box<dyn ImportedTexture>> {
 		Err(RhiError::Unsupported("import_external_texture is not implemented for DirectX 12".to_string()))
+	}
+
+	fn adapter_luid(&self) -> Option<[u8; 8]> {
+		let luid = unsafe { self.device.GetAdapterLuid() };
+		let mut bytes = [0u8; 8];
+		bytes[..4].copy_from_slice(&luid.LowPart.to_le_bytes());
+		bytes[4..].copy_from_slice(&luid.HighPart.to_le_bytes());
+		Some(bytes)
 	}
 }

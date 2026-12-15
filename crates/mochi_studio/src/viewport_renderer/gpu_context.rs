@@ -11,80 +11,64 @@
 use super::*;
 
 
-// Fields are ordered so child GPU resources drop BEFORE `cmdmng`, `alloc`, and `device`.
+// Fields are ordered so `surface` drops BEFORE `engine` (`Engine::drop` also waits idle).
 pub(super) struct MochiGpuContext {
-	pub(super) depth_view: Option<Box<dyn mochi::rhi::View2>>,
-	pub(super) depth_image: Option<Box<dyn mochi::rhi::Image2>>,
-	pub(super) export_image: Option<Box<dyn ExportableTarget>>,
+	pub(super) surface: Option<ExportableSurface>,
 	pub(super) entity_map: Vec<Vec<Entity>>,
-	pub(super) scene: Scene,
-	pub(super) rendering: RenderingSystem,
-	pub(super) uploader: Arc<dyn MochiUploader>,
-	pub(super) alloc: Arc<dyn MochiAllocator>,
-	pub(super) device: Arc<dyn MochiDevice>,
+	pub(super) engine: Engine,
 }
 
 impl Drop for MochiGpuContext {
 	fn drop(&mut self) {
-		self.device.wait_idle();
+		self.engine.device.wait_idle();
 	}
 }
 
 impl MochiGpuContext {
-	pub(super) fn new() -> Result<Self, String> {
-		let device: Arc<dyn MochiDevice> = VkDeviceBuilder {}
-			.build("Mochi Studio Viewport", 0, 1, 0, MochiDeviceOptions { validation: false })
-			.map_err(|e| format!("{e}"))?
-			.into();
-		let alloc: Arc<dyn MochiAllocator> = device.create_allocator().map_err(|e| format!("{e}"))?.into();
-		let pipemng: Arc<dyn MochiPipelineManager> = device.create_pipeline_manager().map_err(|e| format!("{e}"))?.into();
-		let cmdmng: Arc<dyn MochiCommandManager> = device.create_command_manager().map_err(|e| format!("{e}"))?.into();
-		let uploader: Arc<dyn MochiUploader> = device
-			.create_uploader(alloc.clone(), cmdmng.clone())
-			.map_err(|e| format!("{e}"))?
-			.into();
-		device.init_descriptor_heap(alloc.as_ref());
+	pub(super) fn new(project_root: Option<&Path>) -> Result<Self, String> {
+		let opts = crate::studio_options();
+		let mut config = project_root.and_then(|r| ProjectConfig::load(r).ok()).unwrap_or_default();
+		config.rendering.validation = opts.validation;
+		if let Some(rhi) = opts.backend_rhi {
+			config.rhi = Some(rhi);
+		}
+		if let Some(phi) = opts.backend_phi {
+			config.phi = Some(phi);
+		}
+		if let Some(ahi) = opts.backend_ahi {
+			config.ahi = Some(ahi);
+		}
 
-		let gpu = mochi::rhi::GpuContext::from_parts(device.clone(), alloc.clone(), pipemng.clone(), cmdmng.clone(), uploader.clone());
-		let mut rendering = RenderingSystem::new(gpu)?;
-		rendering.init_pipeline(MochiFormat::V4Norm8U, MochiFormat::Depth32f, MsaaSamples::Off);
+		let mut engine = Engine::try_new(
+			config,
+			EngineOptions {
+				app_name: "Mochi Studio Viewport".to_string(),
+				enable_audio: false,
+			},
+		)?;
+		engine.init_pipeline(MochiFormat::V4Norm8U, MochiFormat::Depth32f, MsaaSamples::Off);
 
 		Ok(Self {
-			depth_view: None,
-			depth_image: None,
-			export_image: None,
+			surface: None,
 			entity_map: Vec::new(),
-			scene: Scene::new(),
-			rendering,
-			uploader,
-			alloc,
-			device,
+			engine,
 		})
 	}
 
 	#[cfg(any(unix, windows))]
 	pub(super) fn recreate_export_target(&mut self, width: u32, height: u32) -> Result<(MochiExternalMemoryHandle, u64), String> {
-		self.device.wait_idle();
-		self.export_image = None;
-		self.depth_view = None;
-		self.depth_image = None;
+		self.engine.device.wait_idle();
+		self.surface = None;
 
-		let export_img = self
-			.device
-			.create_exportable_target(width, height, MochiFormat::V4Norm8U)
-			.map_err(|e| format!("{e}"))?;
-
-		let depth_img = Image2Builder::new(width, height, MochiFormat::Depth32f)
-			.usage(ImageUsage::DepthStencilAttachment | ImageUsage::Sampled)
-			.build(self.alloc.as_ref());
-		let depth_view = View2Builder::new(depth_img.as_ref(), MochiFormat::Depth32f).build(self.alloc.as_ref());
-
-		let handle = export_img.export_handle().map_err(|e| format!("{e}"))?;
-		let alloc_size = export_img.allocation_size();
-
-		self.export_image = Some(export_img);
-		self.depth_image = Some(depth_img);
-		self.depth_view = Some(depth_view);
+		let (surface, handle, alloc_size) = ExportableSurface::new(
+			self.engine.device.as_ref(),
+			self.engine.alloca.as_ref(),
+			width,
+			height,
+			MochiFormat::V4Norm8U,
+			MochiFormat::Depth32f,
+		)?;
+		self.surface = Some(surface);
 
 		Ok((handle, alloc_size))
 	}

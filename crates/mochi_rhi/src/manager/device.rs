@@ -70,6 +70,10 @@ pub trait Device: AsAny + Send + Sync {
 		format: Format,
 		existing_texture_id: Option<u32>,
 	) -> RhiResult<Box<dyn ImportedTexture>>;
+
+	fn adapter_luid(&self) -> Option<[u8; 8]> {
+		None
+	}
 }
 
 

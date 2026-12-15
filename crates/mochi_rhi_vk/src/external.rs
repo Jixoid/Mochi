@@ -65,6 +65,13 @@ impl ImportedExternalTexture {
 		format: Format,
 		existing_texture_id: Option<u32>,
 	) -> RhiResult<Self> {
+		#[cfg(windows)]
+		if let ExternalMemoryHandle::D3D12Resource(_) = handle {
+			return Err(RhiError::Unsupported(
+				"Importing D3D12 resources into the Vulkan backend is not supported".into(),
+			));
+		}
+
 		let vk_dev = vk_device.device();
 		let vk_format = to_vk_format(format);
 		let handle_type = platform_handle_type();
@@ -121,6 +128,7 @@ impl ImportedExternalTexture {
 			ExternalMemoryHandle::OpaqueWin32(h) => vk::ImportMemoryWin32HandleInfoKHR::default()
 				.handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_WIN32)
 				.handle(h as vk::HANDLE),
+			ExternalMemoryHandle::D3D12Resource(_) => unreachable!("rejected before image creation"),
 		};
 
 		let alloc_info = vk::MemoryAllocateInfo::default()

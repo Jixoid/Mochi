@@ -17,16 +17,17 @@ use mochi_rhi::{
 };
 use windows::Win32::Graphics::{
 	Direct3D12::{
-		D3D12_BLEND_DESC, D3D12_COMPUTE_PIPELINE_STATE_DESC, D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF,
-		D3D12_DEFAULT_DEPTH_BIAS, D3D12_DEFAULT_DEPTH_BIAS_CLAMP, D3D12_DEFAULT_SLOPE_SCALED_DEPTH_BIAS,
-		D3D12_DEPTH_STENCIL_DESC, D3D12_DEPTH_STENCILOP_DESC, D3D12_DEPTH_WRITE_MASK_ALL, D3D12_DEPTH_WRITE_MASK_ZERO,
-		D3D12_FILL_MODE_SOLID, D3D12_FILL_MODE_WIREFRAME, D3D12_GRAPHICS_PIPELINE_STATE_DESC, D3D12_INPUT_LAYOUT_DESC,
-		D3D12_RASTERIZER_DESC, D3D12_RENDER_TARGET_BLEND_DESC, D3D12_ROOT_CONSTANTS, D3D12_ROOT_PARAMETER,
-		D3D12_ROOT_PARAMETER_0, D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS, D3D12_ROOT_SIGNATURE_DESC,
+		D3D12_BLEND_DESC, D3D12_COMPARISON_FUNC_ALWAYS, D3D12_COMPUTE_PIPELINE_STATE_DESC,
+		D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF, D3D12_DEFAULT_DEPTH_BIAS, D3D12_DEFAULT_DEPTH_BIAS_CLAMP,
+		D3D12_DEFAULT_SLOPE_SCALED_DEPTH_BIAS, D3D12_DEPTH_STENCIL_DESC, D3D12_DEPTH_STENCILOP_DESC,
+		D3D12_DEPTH_WRITE_MASK_ALL, D3D12_DEPTH_WRITE_MASK_ZERO, D3D12_FILL_MODE_SOLID, D3D12_FILL_MODE_WIREFRAME,
+		D3D12_GRAPHICS_PIPELINE_STATE_DESC, D3D12_INPUT_LAYOUT_DESC, D3D12_RASTERIZER_DESC,
+		D3D12_RENDER_TARGET_BLEND_DESC, D3D12_ROOT_CONSTANTS, D3D12_ROOT_PARAMETER, D3D12_ROOT_PARAMETER_0,
+		D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS, D3D12_ROOT_SIGNATURE_DESC,
 		D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED, D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED,
-		D3D12_SHADER_BYTECODE, D3D12_SHADER_VISIBILITY_ALL, D3D12_STREAM_OUTPUT_DESC, D3D12_VERSIONED_ROOT_SIGNATURE_DESC,
-		D3D12_VERSIONED_ROOT_SIGNATURE_DESC_0, D3D_ROOT_SIGNATURE_VERSION_1_0, D3D12SerializeVersionedRootSignature, ID3D12Device,
-		ID3D12PipelineState, ID3D12RootSignature,
+		D3D12_SHADER_BYTECODE, D3D12_SHADER_VISIBILITY_ALL, D3D12_STENCIL_OP_KEEP, D3D12_STREAM_OUTPUT_DESC,
+		D3D12_VERSIONED_ROOT_SIGNATURE_DESC, D3D12_VERSIONED_ROOT_SIGNATURE_DESC_0, D3D_ROOT_SIGNATURE_VERSION_1_0,
+		D3D12SerializeVersionedRootSignature, ID3D12Device, ID3D12PipelineState, ID3D12RootSignature,
 	},
 	Dxgi::Common::{DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC},
 };
@@ -67,8 +68,8 @@ impl PipelineManager for DxPipelineManager {
 			let slot_bytes: u64 = slot.types.iter().map(|t| t.size() * (t.count() as u64)).sum();
 			max_bytes = max_bytes.max(slot_bytes);
 		}
-		// Ensure at least 4 u32s if push constants are declared, or 0 if none (D3D12 allows up to 64 DWORDS)
-		let num_32bit_values = max_bytes.div_ceil(4).min(64) as u32;
+		// Ensure at least 4 u32s if push constants are declared (cbuffer _qw_pc uses uint4 chunks), or 0 if none (D3D12 allows up to 64 DWORDS)
+		let num_32bit_values = (max_bytes.div_ceil(16) * 4).min(64) as u32;
 
 		let params = [D3D12_ROOT_PARAMETER {
 			ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
@@ -167,7 +168,7 @@ impl PipelineManager for DxPipelineManager {
 		let mut blend_desc = D3D12_BLEND_DESC {
 			AlphaToCoverageEnable: desc.alpha_to_coverage.into(),
 			IndependentBlendEnable: true.into(),
-			RenderTarget: [D3D12_RENDER_TARGET_BLEND_DESC::default(); 8],
+			RenderTarget: [to_d3d12_rt_blend(BlendState::DISABLED); 8],
 		};
 		for (i, ct) in desc.color_targets.iter().take(8).enumerate() {
 			blend_desc.RenderTarget[i] = to_d3d12_rt_blend(ct.blend);
@@ -210,7 +211,22 @@ impl PipelineManager for DxPipelineManager {
 			ConservativeRaster: D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF,
 		};
 
-		let mut ds_desc = D3D12_DEPTH_STENCIL_DESC::default();
+		let default_stencil_op = D3D12_DEPTH_STENCILOP_DESC {
+			StencilFailOp: D3D12_STENCIL_OP_KEEP,
+			StencilDepthFailOp: D3D12_STENCIL_OP_KEEP,
+			StencilPassOp: D3D12_STENCIL_OP_KEEP,
+			StencilFunc: D3D12_COMPARISON_FUNC_ALWAYS,
+		};
+		let mut ds_desc = D3D12_DEPTH_STENCIL_DESC {
+			DepthEnable: false.into(),
+			DepthWriteMask: D3D12_DEPTH_WRITE_MASK_ZERO,
+			DepthFunc: D3D12_COMPARISON_FUNC_ALWAYS,
+			StencilEnable: false.into(),
+			StencilReadMask: 0xff,
+			StencilWriteMask: 0xff,
+			FrontFace: default_stencil_op,
+			BackFace: default_stencil_op,
+		};
 		let dsv_format = if let Some(d) = &desc.depth {
 			ds_desc.DepthEnable = d.test_enable.into();
 			ds_desc.DepthWriteMask = if d.write_enable {

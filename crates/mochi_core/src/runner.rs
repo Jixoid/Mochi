@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// This file is licensed under the GNU General Public License version 3 only (GPLv3).
+//
+// You should have received a copy of the GNU General Public License
+// along with Mochi. If not, see <https://www.gnu.org/licenses/>.
+//
+// Copyright Kadir Aydın
+
+
+use std::time::Instant;
+
+use mochi_display::Display;
+use mochi_except::*;
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::window::WindowId;
+
+use crate::engine::{Engine, FrameBudget, StepOptions};
+
+
+struct WindowedRunner {
+	engine: Engine,
+	display: Option<Display>,
+	title: String,
+	width: u32,
+	height: u32,
+	last_frame_time: Option<Instant>,
+	fps_timer: Instant,
+	real_fps_counter: u32,
+	display_fps_counter: u32,
+	last_real_fps: u32,
+	last_display_fps: u32,
+}
+
+impl WindowedRunner {
+	fn new(engine: Engine) -> Self {
+		let title = engine.config.window.title.clone();
+		let width = engine.config.window.width;
+		let height = engine.config.window.height;
+		Self {
+			engine,
+			display: None,
+			title,
+			width,
+			height,
+			last_frame_time: None,
+			fps_timer: Instant::now(),
+			real_fps_counter: 0,
+			display_fps_counter: 0,
+			last_real_fps: 0,
+			last_display_fps: 0,
+		}
+	}
+
+	fn format_title(&self) -> String {
+		if self.engine.rendering.frame_gen_enabled() {
+			format!(
+				"{} - [{}/{} FPS] Frame: {} (FG: ON) | AA: {}",
+				self.title,
+				self.last_real_fps,
+				self.last_display_fps,
+				self.engine.frame_count(),
+				self.engine.rendering.aa_mode().name()
+			)
+		} else {
+			format!(
+				"{} - [{} FPS] Frame: {} | AA: {}",
+				self.title,
+				self.last_real_fps,
+				self.engine.frame_count(),
+				self.engine.rendering.aa_mode().name()
+			)
+		}
+	}
+}
+
+impl ApplicationHandler for WindowedRunner {
+	fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+		if self.display.is_none() {
+			match Display::new(
+				event_loop,
+				self.engine.device.as_ref(),
+				&self.title,
+				self.width,
+				self.height,
+				self.engine.config.window.vsync,
+			) {
+				Ok(display) => {
+					if let Some(target) = display.render_target(0) {
+						self.engine.init_pipeline(
+							target.color_formats().first().copied().unwrap_or(mochi_rhi::Format::Undefined),
+							target.depth_format().unwrap_or(mochi_rhi::Format::Undefined),
+							display.msaa_samples(),
+						);
+						self.engine.load_start_scene();
+					}
+					display.request_redraw();
+					let win_size = display.window().inner_size();
+					self.engine.input.set_viewport_size(win_size.width as f32, win_size.height as f32);
+					self.engine.input.set_cursor_captured(false);
+					mochi_script::api::set_current_cursor_captured(false);
+					self.display = Some(display);
+					mochi_log!("Display and Swapchain attached successfully");
+				}
+				Err(err) => {
+					mochi_error!("Failed to initialize display: {err}");
+					event_loop.exit();
+				}
+			}
+		}
+	}
+
+	fn device_event(&mut self, _event_loop: &ActiveEventLoop, _device_id: DeviceId, event: DeviceEvent) {
+		self.engine.input.handle_device_event(&event);
+	}
+
+	fn window_event(&mut self, event_loop: &ActiveEventLoop, _window_id: WindowId, event: WindowEvent) {
+		self.engine.input.handle_window_event(&event);
+
+		match event {
+			WindowEvent::Focused(focused) => {
+				if !focused && let Some(display) = &self.display {
+					display.set_cursor_captured(false);
+					self.engine.input.set_cursor_captured(false);
+					mochi_script::api::set_current_cursor_captured(false);
+				}
+			}
+			WindowEvent::CloseRequested => {
+				mochi_log!("Window close requested, shutting down");
+				event_loop.exit();
+			}
+			WindowEvent::Resized(physical_size) => {
+				if let Some(display) = &mut self.display {
+					display.resize(physical_size.width, physical_size.height);
+					display.request_redraw();
+				}
+			}
+			WindowEvent::RedrawRequested => {
+				let frame_start = Instant::now();
+				let now = frame_start;
+				let dt = self.last_frame_time.map_or(0.016, |t| (now - t).as_secs_f32());
+				self.last_frame_time = Some(now);
+				let time = self.engine.elapsed_time();
+
+				let is_fg_present = self.engine.rendering.is_frame_gen_present_phase();
+				let mut title_dirty = false;
+
+				if !is_fg_present {
+					if let Some(display) = &self.display {
+						let sz = display.window().inner_size();
+						mochi_script::api::set_hud_screen_size(sz.width as f32, sz.height as f32);
+					}
+
+					let outcome = self.engine.step_simulation(dt, StepOptions::all());
+
+					if let Some(req_captured) = outcome.cursor_captured
+						&& let Some(display) = &self.display
+					{
+						display.set_cursor_captured(req_captured);
+						self.engine.input.set_cursor_captured(req_captured);
+						mochi_script::api::set_current_cursor_captured(req_captured);
+					}
+
+					if outcome.exit_requested {
+						event_loop.exit();
+						return;
+					}
+
+					if let Some(req_aa) = outcome.aa_mode {
+						if let Some(display) = &mut self.display {
+							self.engine.rendering.set_aa_mode(display, req_aa);
+							mochi_script::api::set_current_aa_mode(req_aa);
+							mochi_script::api::set_current_msaa(req_aa.msaa_samples());
+							title_dirty = true;
+						}
+					} else if let Some(req_msaa) = outcome.msaa
+						&& let Some(display) = &mut self.display
+					{
+						self.engine.rendering.set_msaa(display, req_msaa);
+						mochi_script::api::set_current_msaa(req_msaa);
+						title_dirty = true;
+					}
+
+					if let Some(req_fg) = outcome.frame_gen
+						&& let Some(display) = &mut self.display
+					{
+						self.engine.rendering.set_frame_generation(display, req_fg);
+						mochi_script::api::set_current_frame_gen(req_fg);
+						title_dirty = true;
+					}
+				}
+
+				if !is_fg_present {
+					self.real_fps_counter += 1;
+				}
+				self.display_fps_counter += 1;
+
+				if title_dirty && let Some(display) = &self.display {
+					display.window().set_title(&self.format_title());
+				}
+
+				if let Some(display) = &mut self.display {
+					self.engine.render_to_display(display, time, dt, is_fg_present);
+
+					if let Ok(limit_str) = std::env::var("MOCHI_TEST_EXIT_FRAMES")
+						&& let Ok(limit) = limit_str.parse::<u64>()
+						&& self.engine.frame_count() >= limit
+					{
+						mochi_log!("Reached test frame limit ({limit}), exiting");
+						event_loop.exit();
+						return;
+					}
+
+					display.request_redraw();
+				}
+
+				self.engine.budget.total_ns += frame_start.elapsed().as_nanos() as u64;
+				self.engine.budget.samples += 1;
+
+				if self.fps_timer.elapsed().as_secs() >= 1 {
+					self.last_real_fps = self.real_fps_counter;
+					self.last_display_fps = self.display_fps_counter;
+					self.real_fps_counter = 0;
+					self.display_fps_counter = 0;
+					self.fps_timer = Instant::now();
+					if self.engine.profile_enabled {
+						self.engine.budget.vram = self.engine.alloca.get_statistics();
+						self.engine.budget.flush_and_log(self.last_real_fps);
+					} else {
+						self.engine.budget = FrameBudget::default();
+					}
+					if let Some(display) = &self.display {
+						display.window().set_title(&self.format_title());
+					}
+				}
+
+				if !is_fg_present {
+					self.engine.input.reset_frame();
+				}
+			}
+			_ => {}
+		}
+	}
+
+	fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+		self.engine.shutdown();
+	}
+}
+
+pub(crate) fn run_windowed(engine: Engine) -> Result<(), Box<dyn std::error::Error>> {
+	let event_loop = EventLoop::new()?;
+	event_loop.set_control_flow(ControlFlow::Poll);
+	let mut runner = WindowedRunner::new(engine);
+	event_loop.run_app(&mut runner)?;
+	Ok(())
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn run_android(
+	engine: Engine,
+	android_app: winit::platform::android::activity::AndroidApp,
+) -> Result<(), Box<dyn std::error::Error>> {
+	use winit::platform::android::EventLoopBuilderExtAndroid;
+	let event_loop = EventLoop::builder().with_android_app(android_app).build()?;
+	event_loop.set_control_flow(ControlFlow::Poll);
+	let mut runner = WindowedRunner::new(engine);
+	event_loop.run_app(&mut runner)?;
+	Ok(())
+}

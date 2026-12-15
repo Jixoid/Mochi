@@ -56,7 +56,12 @@ impl DepthPrepass {
 		}
 		let pipeline = PipelineGraphicsBuilder::new(self.layout.as_ref(), vec![self.vert.as_ref()])
 			.samples(samples)
-			.depth(DepthStateBuilder::new(format, true).build())
+			// Pushed slightly back: without position invariance (DXIL has none) the main pass may land a few ulps behind and fail.
+			.depth(
+				DepthStateBuilder::new(format, true)
+					.bias(rhi::DepthBias::new(2.0, 1.0, 0.0))
+					.build(),
+			)
 			.build(pipemng)
 			.expect("Failed to create depth prepass pipeline");
 		self.pipeline = Some((format, samples.count(), Arc::clone(&pipeline)));
@@ -98,11 +103,11 @@ impl DepthPrepass {
 				let pc = ShadowPushConstants {
 					view_proj,
 					vertex_addr: packet.vertex_buffer_addr,
-					instance_addr: queue.instance_address(),
+					instance_addr: queue.batch_instance_address(batch),
 					position_addr: packet.mesh.position_address(),
 				};
 				pass.push_constant(ShaderStage::Vertex, 0, &pc);
-				packet.record_draw(pass, batch.count, batch.first_instance);
+				packet.record_draw(pass, batch.count);
 			}
 		});
 	}

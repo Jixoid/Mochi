@@ -324,6 +324,8 @@ impl DxSwapchain {
 					load_op: LoadOp::Clear,
 					clear_color: [0.0, 0.0, 0.0, 1.0],
 					resolve_image: Some(bb.clone()),
+					tracked: None,
+					resolve_tracked: None,
 				}
 			} else {
 				DxColorTarget {
@@ -333,6 +335,8 @@ impl DxSwapchain {
 					load_op: LoadOp::Clear,
 					clear_color: [0.0, 0.0, 0.0, 1.0],
 					resolve_image: None,
+					tracked: None,
+					resolve_tracked: None,
 				}
 			};
 
@@ -344,6 +348,7 @@ impl DxSwapchain {
 				clear_depth: 1.0,
 				clear_stencil: 0,
 				read_only: false,
+				tracked: None,
 			};
 
 			self.backbuffers.push(bb);

@@ -11,27 +11,25 @@
 use std::sync::Arc;
 
 use mochi_rhi::{
-	Buffer, Command, CommandState, Image2, ImageBarrier, ImageBlitRegion, ImageCopyRegion, IndexType, LoadOp,
-	MemoryBarrier, PipelineCompute, PipelineGraphics, PipelineStage, QueryPool, RecordCompute, RecordGraphics,
-	RenderTarget, SamplerFilter, ShaderStage,
+	Buffer, Command, CommandState, Image2, ImageBarrier, ImageBlitRegion, ImageCopyRegion, ImageLayout, IndexType, LoadOp, MemoryBarrier,
+	PipelineCompute, PipelineGraphics, PipelineStage, QueryPool, RecordCompute, RecordGraphics, RenderTarget, SamplerFilter, ShaderStage,
 };
 use windows::Win32::{
 	Foundation::RECT,
 	Graphics::Direct3D12::{
-		D3D12_BOX, D3D12_CLEAR_FLAG_DEPTH, D3D12_CLEAR_FLAG_STENCIL, D3D12_INDEX_BUFFER_VIEW,
-		D3D12_RESOURCE_BARRIER, D3D12_RESOURCE_BARRIER_0, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-		D3D12_RESOURCE_BARRIER_FLAG_NONE, D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, D3D12_RESOURCE_BARRIER_TYPE_UAV,
-		D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_DEST,
-		D3D12_RESOURCE_STATE_RESOLVE_SOURCE, D3D12_RESOURCE_TRANSITION_BARRIER, D3D12_RESOURCE_UAV_BARRIER,
-		D3D12_TEXTURE_COPY_LOCATION, D3D12_TEXTURE_COPY_LOCATION_0, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-		D3D12_VIEWPORT, D3D12_QUERY_TYPE_TIMESTAMP, ID3D12CommandAllocator, ID3D12CommandSignature,
-		ID3D12GraphicsCommandList, ID3D12Resource,
+		D3D12_BOX, D3D12_CLEAR_FLAG_DEPTH, D3D12_CLEAR_FLAG_STENCIL, D3D12_INDEX_BUFFER_VIEW, D3D12_RESOURCE_BARRIER, D3D12_RESOURCE_BARRIER_0,
+		D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_BARRIER_FLAG_NONE, D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+		D3D12_RESOURCE_BARRIER_TYPE_UAV, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE,
+		D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_DEST,
+		D3D12_RESOURCE_STATE_RESOLVE_SOURCE, D3D12_RESOURCE_TRANSITION_BARRIER, D3D12_RESOURCE_UAV_BARRIER, D3D12_TEXTURE_COPY_LOCATION,
+		D3D12_TEXTURE_COPY_LOCATION_0, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, D3D12_VIEWPORT, D3D12_QUERY_TYPE_TIMESTAMP,
+		ID3D12CommandAllocator, ID3D12CommandSignature, ID3D12GraphicsCommandList, ID3D12Resource,
 	},
 };
 
 use crate::{
-	BindlessHeaps, DxBuffer, DxImage2, DxPipelineCompute, DxPipelineGraphics, DxQueryPool, DxRenderTarget,
-	to_d3d12_state, to_dxgi_format, to_dxgi_index_format,
+	BindlessHeaps, DxBuffer, DxImage2, DxPipelineCompute, DxPipelineGraphics, DxQueryPool, DxRenderTarget, SubRange, to_d3d12_state,
+	to_dxgi_format, to_dxgi_index_format,
 };
 
 
@@ -48,11 +46,16 @@ pub struct DxCommand {
 unsafe impl Send for DxCommand {}
 
 impl DxCommand {
+	fn flush_barriers(&self, barriers: &[D3D12_RESOURCE_BARRIER]) {
+		if !barriers.is_empty() {
+			unsafe {
+				self.list.ResourceBarrier(barriers);
+			}
+		}
+	}
+
 	fn bind_global_heaps(&self) {
-		let heaps = [
-			Some(self.bindless.resource_heap.clone()),
-			Some(self.bindless.sampler_heap.clone()),
-		];
+		let heaps = [Some(self.bindless.resource_heap.clone()), Some(self.bindless.sampler_heap.clone())];
 		unsafe {
 			self.list.SetDescriptorHeaps(&heaps);
 		}
@@ -85,6 +88,21 @@ impl Command for DxCommand {
 			.as_any()
 			.downcast_ref::<DxRenderTarget>()
 			.expect("DxCommand: invalid RenderTarget");
+
+		let mut barriers = Vec::new();
+		for c in &rt.colors {
+			if let Some(t) = &c.tracked {
+				t.states
+					.transition(&c.image, t.sub, D3D12_RESOURCE_STATE_RENDER_TARGET, &mut barriers);
+			}
+		}
+		if let Some(d) = &rt.depth
+			&& let Some(t) = &d.tracked
+		{
+			t.states
+				.transition(&d.image, t.sub, D3D12_RESOURCE_STATE_DEPTH_WRITE, &mut barriers);
+		}
+		self.flush_barriers(&barriers);
 
 		let rtvs: Vec<_> = rt.colors.iter().map(|c| c.rtv_handle).collect();
 		let dsv = rt.depth.as_ref().map(|d| d.dsv_handle);
@@ -124,8 +142,28 @@ impl Command for DxCommand {
 			.downcast_ref::<DxRenderTarget>()
 			.expect("DxCommand: invalid RenderTarget");
 
+		let mut barriers = Vec::new();
 		for c in &rt.colors {
-			if let Some(resolve_dst) = &c.resolve_image {
+			if let Some(resolve_dst) = &c.resolve_image
+				&& let (Some(src_t), Some(dst_t)) = (&c.tracked, &c.resolve_tracked)
+			{
+				src_t
+					.states
+					.transition(&c.image, src_t.sub, D3D12_RESOURCE_STATE_RESOLVE_SOURCE, &mut barriers);
+				dst_t
+					.states
+					.transition(resolve_dst, dst_t.sub, D3D12_RESOURCE_STATE_RESOLVE_DEST, &mut barriers);
+				self.flush_barriers(&barriers);
+				barriers.clear();
+				let src_sub = src_t.sub.base_layer * src_t.states.mip_levels() + src_t.sub.base_mip;
+				let dst_sub = dst_t.sub.base_layer * dst_t.states.mip_levels() + dst_t.sub.base_mip;
+				unsafe {
+					self
+						.list
+						.ResolveSubresource(resolve_dst, dst_sub, &c.image, src_sub, to_dxgi_format(c.format));
+				}
+				dst_t.states.transition(resolve_dst, dst_t.sub, dst_t.states.rest(), &mut barriers);
+			} else if let Some(resolve_dst) = &c.resolve_image {
 				let barriers = [
 					transition_barrier(&c.image, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_SOURCE),
 					transition_barrier(resolve_dst, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_DEST),
@@ -140,7 +178,16 @@ impl Command for DxCommand {
 					self.list.ResourceBarrier(&restore);
 				}
 			}
+			if let Some(t) = &c.tracked {
+				t.states.transition(&c.image, t.sub, t.states.rest(), &mut barriers);
+			}
 		}
+		if let Some(d) = &rt.depth
+			&& let Some(t) = &d.tracked
+		{
+			t.states.transition(&d.image, t.sub, t.states.rest(), &mut barriers);
+		}
+		self.flush_barriers(&barriers);
 		self.state = CommandState::Recording;
 	}
 
@@ -166,27 +213,22 @@ impl Command for DxCommand {
 				},
 			});
 		}
+		// `old_layout` is ignored: the tracked state is authoritative.
 		for ib in image_barriers {
 			if let Some(img) = ib.image.as_any().downcast_ref::<DxImage2>() {
-				let before = to_d3d12_state(ib.old_layout);
-				let after = to_d3d12_state(ib.new_layout);
-				if before != after {
-					barriers.push(transition_barrier(&img.resource, before, after));
-				}
+				let after = match ib.new_layout {
+					ImageLayout::ShaderReadOnly | ImageLayout::Undefined => img.states.rest(),
+					layout => to_d3d12_state(layout),
+				};
+				let sub = img.states.range(&ib.range);
+				img.states.transition(&img.resource, sub, after, &mut barriers);
 			}
 		}
-		if !barriers.is_empty() {
-			unsafe {
-				self.list.ResourceBarrier(&barriers);
-			}
-		}
+		self.flush_barriers(&barriers);
 	}
 
 	fn copy_buffer(&mut self, src: &dyn Buffer, dst: &dyn Buffer, src_offset: u64, dst_offset: u64, size: u64) {
-		if let (Some(s), Some(d)) = (
-			src.as_any().downcast_ref::<DxBuffer>(),
-			dst.as_any().downcast_ref::<DxBuffer>(),
-		) {
+		if let (Some(s), Some(d)) = (src.as_any().downcast_ref::<DxBuffer>(), dst.as_any().downcast_ref::<DxBuffer>()) {
 			unsafe {
 				self.list.CopyBufferRegion(&d.resource, dst_offset, &s.resource, src_offset, size);
 			}
@@ -194,10 +236,7 @@ impl Command for DxCommand {
 	}
 
 	fn copy_image(&mut self, src: &dyn Image2, dst: &dyn Image2, region: ImageCopyRegion) {
-		if let (Some(s), Some(d)) = (
-			src.as_any().downcast_ref::<DxImage2>(),
-			dst.as_any().downcast_ref::<DxImage2>(),
-		) {
+		if let (Some(s), Some(d)) = (src.as_any().downcast_ref::<DxImage2>(), dst.as_any().downcast_ref::<DxImage2>()) {
 			let src_sub = region.src_mip_level + region.src_array_layer * s.mip_levels;
 			let dst_sub = region.dst_mip_level + region.dst_array_layer * d.mip_levels;
 			let src_loc = D3D12_TEXTURE_COPY_LOCATION {
@@ -218,6 +257,14 @@ impl Command for DxCommand {
 				bottom: (region.src_offset.1.max(0) as u32) + region.height,
 				back: 1,
 			};
+			let src_range = SubRange::single(region.src_mip_level, region.src_array_layer);
+			let dst_range = SubRange::single(region.dst_mip_level, region.dst_array_layer);
+			let mut barriers = Vec::new();
+			s.states
+				.transition(&s.resource, src_range, D3D12_RESOURCE_STATE_COPY_SOURCE, &mut barriers);
+			d.states
+				.transition(&d.resource, dst_range, D3D12_RESOURCE_STATE_COPY_DEST, &mut barriers);
+			self.flush_barriers(&barriers);
 			unsafe {
 				self.list.CopyTextureRegion(
 					&dst_loc,
@@ -228,6 +275,10 @@ impl Command for DxCommand {
 					Some(&src_box),
 				);
 			}
+			barriers.clear();
+			s.states.transition(&s.resource, src_range, s.states.rest(), &mut barriers);
+			d.states.transition(&d.resource, dst_range, d.states.rest(), &mut barriers);
+			self.flush_barriers(&barriers);
 		}
 	}
 
@@ -320,7 +371,8 @@ impl RecordGraphics for DxCommand {
 		let count = (bytes.len() / 4) as u32;
 		if count > 0 {
 			unsafe {
-				self.list
+				self
+					.list
 					.SetGraphicsRoot32BitConstants(0, count, bytes.as_ptr() as *const _, offset / 4);
 			}
 		}
@@ -347,7 +399,8 @@ impl RecordGraphics for DxCommand {
 
 	fn draw_indexed(&mut self, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) {
 		unsafe {
-			self.list
+			self
+				.list
 				.DrawIndexedInstanced(index_count, instance_count, first_index, vertex_offset, first_instance);
 		}
 	}
@@ -355,8 +408,7 @@ impl RecordGraphics for DxCommand {
 	fn draw_indirect(&mut self, buffer: &dyn Buffer, offset: u64, draw_count: u32, _stride: u32) {
 		if let Some(b) = buffer.as_any().downcast_ref::<DxBuffer>() {
 			unsafe {
-				self.list
-					.ExecuteIndirect(&self.draw_sig, draw_count, &b.resource, offset, None, 0);
+				self.list.ExecuteIndirect(&self.draw_sig, draw_count, &b.resource, offset, None, 0);
 			}
 		}
 	}
@@ -364,7 +416,8 @@ impl RecordGraphics for DxCommand {
 	fn draw_indexed_indirect(&mut self, buffer: &dyn Buffer, offset: u64, draw_count: u32, _stride: u32) {
 		if let Some(b) = buffer.as_any().downcast_ref::<DxBuffer>() {
 			unsafe {
-				self.list
+				self
+					.list
 					.ExecuteIndirect(&self.draw_indexed_sig, draw_count, &b.resource, offset, None, 0);
 			}
 		}
@@ -421,7 +474,8 @@ impl RecordCompute for DxCommand {
 		let count = (bytes.len() / 4) as u32;
 		if count > 0 {
 			unsafe {
-				self.list
+				self
+					.list
 					.SetComputeRoot32BitConstants(0, count, bytes.as_ptr() as *const _, offset / 4);
 			}
 		}
@@ -436,8 +490,7 @@ impl RecordCompute for DxCommand {
 	fn dispatch_indirect(&mut self, buffer: &dyn Buffer, offset: u64) {
 		if let Some(b) = buffer.as_any().downcast_ref::<DxBuffer>() {
 			unsafe {
-				self.list
-					.ExecuteIndirect(&self.dispatch_sig, 1, &b.resource, offset, None, 0);
+				self.list.ExecuteIndirect(&self.dispatch_sig, 1, &b.resource, offset, None, 0);
 			}
 		}
 	}
@@ -463,13 +516,22 @@ pub fn transition_barrier(
 	before: D3D12_RESOURCE_STATES,
 	after: D3D12_RESOURCE_STATES,
 ) -> D3D12_RESOURCE_BARRIER {
+	transition_barrier_sub(resource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, before, after)
+}
+
+pub fn transition_barrier_sub(
+	resource: &ID3D12Resource,
+	subresource: u32,
+	before: D3D12_RESOURCE_STATES,
+	after: D3D12_RESOURCE_STATES,
+) -> D3D12_RESOURCE_BARRIER {
 	D3D12_RESOURCE_BARRIER {
 		Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
 		Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
 		Anonymous: D3D12_RESOURCE_BARRIER_0 {
 			Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
 				pResource: std::mem::ManuallyDrop::new(Some(resource.clone())),
-				Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+				Subresource: subresource,
 				StateBefore: before,
 				StateAfter: after,
 			}),

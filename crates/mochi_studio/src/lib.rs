@@ -89,12 +89,46 @@ fn default_studio_theme() -> Theme {
 }
 
 
-pub fn run(initial_scene: Option<PathBuf>) -> Result<(), Box<dyn std::error::Error>> {
+#[derive(Clone, Debug, Default)]
+pub struct StudioOptions {
+	pub initial_scene: Option<PathBuf>,
+	pub validation: bool,
+	pub backend_rhi: Option<String>,
+	pub backend_phi: Option<String>,
+	pub backend_ahi: Option<String>,
+}
+
+impl StudioOptions {
+	pub fn append_cli_args(&self, cmd: &mut std::process::Command) {
+		if self.validation {
+			cmd.arg("--validation");
+		}
+		if let Some(rhi) = &self.backend_rhi {
+			cmd.arg("--backend-rhi").arg(rhi);
+		}
+		if let Some(phi) = &self.backend_phi {
+			cmd.arg("--backend-phi").arg(phi);
+		}
+		if let Some(ahi) = &self.backend_ahi {
+			cmd.arg("--backend-ahi").arg(ahi);
+		}
+	}
+}
+
+static ACTIVE_OPTIONS: OnceLock<StudioOptions> = OnceLock::new();
+
+pub fn studio_options() -> StudioOptions {
+	ACTIVE_OPTIONS.get().cloned().unwrap_or_default()
+}
+
+
+pub fn run(options: StudioOptions) -> Result<(), Box<dyn std::error::Error>> {
+	let _ = ACTIVE_OPTIONS.set(options.clone());
 	nimbus::except::start();
 	register_studio_widgets();
 	let theme = default_studio_theme();
 
-	match initial_scene {
+	match options.initial_scene {
 		Some(scene_path) => run_editor_window(scene_path, theme),
 		None => run_welcome_window(theme),
 	}

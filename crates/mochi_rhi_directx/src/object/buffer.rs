@@ -11,13 +11,14 @@
 use std::{ops::Range, sync::Mutex};
 
 use mochi_rhi::{Buffer, RhiError, RhiResult};
-use windows::Win32::Graphics::Direct3D12::{D3D12_RANGE, ID3D12Resource};
+use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
 
 
 pub struct DxBuffer {
 	pub resource: ID3D12Resource,
 	pub size: u64,
 	pub bda_address: u64,
+	pub host_visible: bool,
 	pub(crate) mapped_ptr: Mutex<Option<*mut u8>>,
 }
 
@@ -36,15 +37,18 @@ impl Buffer for DxBuffer {
 	fn flush(&mut self, _rng: Range<u64>) {}
 
 	fn map(&mut self) -> RhiResult<*mut u8> {
+		if !self.host_visible {
+			return Err(RhiError::BackendError("D3D12 buffer is not host-visible".to_string()));
+		}
 		let mut guard = self.mapped_ptr.lock().unwrap();
 		if let Some(p) = *guard {
 			return Ok(p);
 		}
 		let mut ptr: *mut std::ffi::c_void = std::ptr::null_mut();
-		let range = D3D12_RANGE { Begin: 0, End: 0 };
+		// No read range: READBACK buffers stay mapped and are read by the CPU.
 		unsafe {
 			self.resource
-				.Map(0, Some(&range), Some(&mut ptr))
+				.Map(0, None, Some(&mut ptr))
 				.map_err(|e| RhiError::BackendError(format!("D3D12 buffer Map failed: {e}")))?;
 		}
 		let p = ptr as *mut u8;
@@ -52,12 +56,6 @@ impl Buffer for DxBuffer {
 		Ok(p)
 	}
 
-	fn unmap(&mut self) {
-		let mut guard = self.mapped_ptr.lock().unwrap();
-		if guard.take().is_some() {
-			unsafe {
-				self.resource.Unmap(0, None);
-			}
-		}
-	}
+	// Mappings are persistent; D3D12 unmaps on release.
+	fn unmap(&mut self) {}
 }

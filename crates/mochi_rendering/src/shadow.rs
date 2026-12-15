@@ -71,11 +71,11 @@ pub fn record_shadow_casters(pass: &mut dyn rhi::RecordGraphics, queue: &RenderQ
 		let pc = ShadowPushConstants {
 			view_proj,
 			vertex_addr: packet.vertex_buffer_addr,
-			instance_addr: queue.instance_address(),
+			instance_addr: queue.batch_instance_address(batch),
 			position_addr: packet.mesh.position_address(),
 		};
 		pass.push_constant(rhi::ShaderStage::Vertex, 0, &pc);
-		packet.record_draw(pass, batch.count, batch.first_instance);
+		packet.record_draw(pass, batch.count);
 	}
 }
 

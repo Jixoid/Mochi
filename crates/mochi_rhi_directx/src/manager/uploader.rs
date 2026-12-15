@@ -39,6 +39,9 @@ impl Uploader for DxUploader {
 		if desc.src.is_empty() {
 			return;
 		}
+		if desc.dest.write_bytes(0, desc.src).is_ok() {
+			return;
+		}
 		let mut staging = BufferBuilder::new(desc.src.len() as u64)
 			.usage(BufferUsage::TransferSrc)
 			.create(AllocationCreate::Mapped)

@@ -10,6 +10,7 @@ pub struct DepthDownsamplePushConstants {
 
 ![fragment]
 pub fun main(
+	![loc = 0] _uv: vec2,
 	![builtin: frag_coord] fc: vec4,
 	![push_constant] pc: DepthDownsamplePushConstants,
 	![group = 0, binding = 0] u_textures: &[Texture2D],

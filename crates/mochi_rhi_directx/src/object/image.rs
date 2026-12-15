@@ -8,8 +8,12 @@
 // Copyright Kadir Aydın
 
 
+use std::sync::Arc;
+
 use mochi_rhi::{Format, Image2, MsaaSamples};
 use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
+
+use crate::ImageStates;
 
 
 pub struct DxImage2 {
@@ -20,6 +24,7 @@ pub struct DxImage2 {
 	pub mip_levels: u32,
 	pub array_layers: u32,
 	pub samples: MsaaSamples,
+	pub states: Arc<ImageStates>,
 }
 
 impl Image2 for DxImage2 {

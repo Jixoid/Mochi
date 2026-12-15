@@ -430,6 +430,7 @@ pub fn launch_editor(scene_path: &Path) {
 
 	let mut cmd = Command::new(exe);
 	cmd.arg("--scene").arg(scene_path);
+	crate::studio_options().append_cli_args(&mut cmd);
 
 	if let Err(e) = cmd.spawn() {
 		mochi_error!("Editör penceresi başlatılamadı: {e}");
@@ -447,6 +448,7 @@ pub fn launch_hub() {
 	};
 
 	let mut cmd = Command::new(exe);
+	crate::studio_options().append_cli_args(&mut cmd);
 
 	if let Err(e) = cmd.spawn() {
 		mochi_error!("Hub penceresi başlatılamadı: {e}");
