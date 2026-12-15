@@ -447,14 +447,12 @@ fn cook_shader(
 			};
 			let spv_res = match cmd_out {
 				Ok(o) if o.status.success() => fs::read(&out_spv).map_err(RawAssetError::Io),
-				Ok(o) => {
-					let stderr = String::from_utf8_lossy(&o.stderr);
-					Err(RawAssetError::Shader(format!(
-						"QW shader compile failed for '{}': {}",
-						shader_path.display(),
-						stderr.trim()
-					)))
-				}
+				Ok(o) => Err(RawAssetError::Shader(format!(
+					"QW shader compile failed for '{}' ({}): {}",
+					shader_path.display(),
+					o.status,
+					process_output_text(&o)
+				))),
 				Err(e) => Err(RawAssetError::Shader(format!("Failed to invoke QW compiler: {e}"))),
 			};
 			spv_res.and_then(|spv| {
@@ -489,14 +487,12 @@ fn cook_shader(
 						let dxil = fs::read(&out_dxil).map_err(RawAssetError::Io)?;
 						Ok((spv, dxil))
 					}
-					Ok(o) => {
-						let stderr = String::from_utf8_lossy(&o.stderr);
-						Err(RawAssetError::Shader(format!(
-							"QW DXIL shader compile failed for '{}': {}",
-							shader_path.display(),
-							stderr.trim()
-						)))
-					}
+					Ok(o) => Err(RawAssetError::Shader(format!(
+						"QW DXIL shader compile failed for '{}' ({}): {}",
+						shader_path.display(),
+						o.status,
+						process_output_text(&o)
+					))),
 					Err(e) => Err(RawAssetError::Shader(format!("Failed to invoke QW compiler for DXIL: {e}"))),
 				}
 			})
@@ -570,6 +566,17 @@ fn cook_shader_graph(graph_path: &Path, name: &str, writer: &mut MAssetWriter) -
 
 
 // Internal
+
+fn process_output_text(out: &std::process::Output) -> String {
+	let stderr = String::from_utf8_lossy(&out.stderr);
+	let stdout = String::from_utf8_lossy(&out.stdout);
+	match (stderr.trim(), stdout.trim()) {
+		("", "") => "<no output>".to_string(),
+		(err, "") => err.to_string(),
+		("", std) => std.to_string(),
+		(err, std) => format!("{err}\n{std}"),
+	}
+}
 
 fn canonicalize_project_dir(project_dir: &Path) -> Result<PathBuf, RawAssetError> {
 	fs::canonicalize(project_dir).map_err(|_| RawAssetError::NotFound(project_dir.display().to_string()))

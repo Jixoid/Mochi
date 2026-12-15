@@ -40,10 +40,24 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny,cargo-audit
+      # The QW Windows release is built in MSYS2 UCRT64 but does not bundle its runtime DLLs.
+      - name: Install QW runtime DLLs (MSYS2 UCRT64)
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          cache: true
+          pacboy: >-
+            gcc-libs:p
+            libffi:p
+            zlib:p
+            zstd:p
       - name: Install QW compiler
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
         run: |
           $qwRoot = Join-Path $env:RUNNER_TEMP "qw"
           New-Item -ItemType Directory -Force -Path $qwRoot | Out-Null
@@ -51,6 +65,9 @@ jobs:
           $zip = Get-ChildItem -Path $qwRoot -Filter "*.zip" | Select-Object -First 1
           Expand-Archive -Path $zip.FullName -DestinationPath $qwRoot -Force
           $qwDir = Get-ChildItem -Path $qwRoot -Directory | Select-Object -First 1
+          Copy-Item -Path (Join-Path $env:MSYS2_LOCATION "ucrt64\bin\*.dll") -Destination (Join-Path $qwDir.FullName "bin")
+          & (Join-Path $qwDir.FullName "bin\qw-compiler.exe") --version
+          if ($LASTEXITCODE -ne 0) { throw "qw-compiler.exe failed to start (exit $LASTEXITCODE)" }
           (Join-Path $qwDir.FullName "bin") | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           "QW_CORE=$(Join-Path $qwDir.FullName 'core')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "QW_STD=$(Join-Path $qwDir.FullName 'std')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
