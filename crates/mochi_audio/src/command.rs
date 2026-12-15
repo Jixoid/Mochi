@@ -7,7 +7,7 @@
 // Copyright Kadir Aydın
 
 
-use crate::{BusGraph, BusState, Listener, Voice, VoiceParams};
+use crate::{BusEffect, BusGraph, BusState, Listener, Voice, VoiceParams};
 
 
 /// Identifies a voice; the generation makes handles of finished voices stale instead of aliasing new ones.
@@ -28,11 +28,14 @@ pub enum Command {
 	StopAll,
 	SetListener(Listener),
 	SetBusState(usize, BusState),
+	ConfigureEffect { bus: usize, index: usize, effect: BusEffect },
 	ReplaceGraph(Box<BusGraph>),
+	SetOutputFormat { sample_rate: u32, channels: u16 },
 }
 
 /// Audio thread -> game thread. Carries owned allocations back so they are freed off the audio thread.
 pub enum Event {
 	VoiceEnded(VoiceHandle, Box<Voice>),
 	GraphRetired(Box<BusGraph>),
+	EffectRetired(BusEffect),
 }

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use serde::{Deserialize, Serialize};
 use mochi_except::*;
+use crate::{AudioEffect, BusEffect};
 
 
 pub const MASTER_BUS: &str = "Master";
@@ -37,6 +38,8 @@ pub struct BusDesc {
 	pub volume_db: f32,
 	pub mute: bool,
 	pub solo: bool,
+	/// Insert effects, applied in order before the bus fader.
+	pub effects: Vec<BusEffect>,
 }
 
 impl Default for BusDesc {
@@ -47,6 +50,7 @@ impl Default for BusDesc {
 			volume_db: 0.0,
 			mute: false,
 			solo: false,
+			effects: Vec::new(),
 		}
 	}
 }
@@ -211,8 +215,14 @@ impl From<&BusDesc> for BusState {
 }
 
 
+struct EffectSlot {
+	effect: Box<dyn AudioEffect>,
+	enabled: bool,
+}
+
 struct BusRuntime {
 	parent: Option<usize>,
+	effects: Vec<EffectSlot>,
 	state: BusState,
 	gain_current: f32,
 	direct_audible: bool,
@@ -236,15 +246,24 @@ pub struct BusGraph {
 
 impl BusGraph {
 	/// Allocates on the calling (game) thread so the audio thread never has to.
-	pub fn new(layout: &ResolvedLayout, max_samples: usize) -> Self {
+	pub fn new(layout: &ResolvedLayout, sample_rate: u32, channels: usize, max_samples: usize) -> Self {
 		let buses: Vec<BusRuntime> = layout
 			.buses
 			.iter()
 			.zip(&layout.parents)
 			.map(|(desc, &parent)| {
 				let state = BusState::from(desc);
+				let effects = desc
+					.effects
+					.iter()
+					.map(|e| EffectSlot {
+						effect: e.effect.build(sample_rate, channels),
+						enabled: e.enabled,
+					})
+					.collect();
 				let mut bus = BusRuntime {
 					parent,
+					effects,
 					state,
 					gain_current: 0.0,
 					direct_audible: true,
@@ -288,6 +307,19 @@ impl BusGraph {
 			b.state = state;
 			self.update_audibility();
 		}
+	}
+
+	/// Reconfigures an existing effect in place. Returns false if the slot is missing or holds another kind.
+	pub fn configure_effect(&mut self, bus: usize, index: usize, effect: &BusEffect) -> bool {
+		let Some(slot) = self.buses.get_mut(bus).and_then(|b| b.effects.get_mut(index)) else {
+			return false;
+		};
+		slot.effect.configure(&effect.effect);
+		if slot.enabled != effect.enabled {
+			slot.enabled = effect.enabled;
+			slot.effect.reset();
+		}
+		true
 	}
 
 	/// With any bus soloed, only sources routed into a soloed bus (or a descendant of one) are heard.
@@ -337,6 +369,12 @@ impl BusGraph {
 			let bus = &mut self.buses[i];
 			let (start, target, parent) = (bus.gain_current, bus.target_gain(), bus.parent);
 			bus.gain_current = target;
+
+			for slot in &mut bus.effects {
+				if slot.enabled {
+					slot.effect.process(&mut buffer[..samples], channels);
+				}
+			}
 
 			let (mut peak_l, mut peak_r) = (0.0f32, 0.0f32);
 			for f in 0..frames {

@@ -59,7 +59,12 @@ pub struct Mixer {
 impl Mixer {
 	pub fn with_output_format(sample_rate: u32, channels: u16) -> Self {
 		let channels = channels.max(1);
-		let graph = BusGraph::new(&BusLayout::default().resolve(), MAX_BLOCK_FRAMES * channels as usize);
+		let graph = BusGraph::new(
+			&BusLayout::default().resolve(),
+			sample_rate,
+			channels as usize,
+			MAX_BLOCK_FRAMES * channels as usize,
+		);
 		Self::with_graph(sample_rate, channels, Box::new(graph))
 	}
 
@@ -139,6 +144,16 @@ impl Mixer {
 			}
 			Command::SetListener(listener) => self.listener = listener,
 			Command::SetBusState(bus, state) => self.graph.set_state(bus, state),
+			Command::ConfigureEffect { bus, index, effect } => {
+				self.graph.configure_effect(bus, index, &effect);
+				if let Some(events) = &mut self.events {
+					let _ = events.push(Event::EffectRetired(effect));
+				}
+			}
+			Command::SetOutputFormat { sample_rate, channels } => {
+				self.sample_rate = sample_rate.max(8000);
+				self.channels = channels.max(1);
+			}
 			Command::ReplaceGraph(graph) => {
 				let old = std::mem::replace(&mut self.graph, graph);
 				if let Some(events) = &mut self.events {

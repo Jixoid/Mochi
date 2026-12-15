@@ -14,7 +14,7 @@ use mochi_except::*;
 use mochi_math::Vec3;
 use crate::mixer::MAX_BLOCK_FRAMES;
 use crate::{
-	AudioClip, BusGraph, BusLayout, BusMeters, BusState, Command, Event, Listener, MASTER_BUS_INDEX, Mixer, ResolvedLayout, Voice,
+	AudioClip, BusDesc, BusEffect, BusGraph, BusLayout, BusMeters, BusState, Command, Event, Listener, MASTER_BUS_INDEX, Mixer, ResolvedLayout, Voice,
 	VoiceHandle, VoiceParams, VoiceState,
 };
 
@@ -58,8 +58,16 @@ impl AudioSystem {
 		device.set_callback(Box::new(move |output, frame_count| mixer.process(output, frame_count)));
 
 		// The stream may settle on a different format than first reported.
-		system.sample_rate = device.sample_rate();
-		system.channels = device.channels();
+		if (device.sample_rate(), device.channels()) != (system.sample_rate, system.channels) {
+			system.sample_rate = device.sample_rate();
+			system.channels = device.channels().max(1);
+			system.send(Command::SetOutputFormat {
+				sample_rate: system.sample_rate,
+				channels: system.channels,
+			});
+			let layout = system.layout.clone();
+			system.set_bus_layout(layout);
+		}
 
 		if device.start() {
 			mochi_log!("Audio device started ({} Hz, {} ch)", system.sample_rate, system.channels);
@@ -74,7 +82,7 @@ impl AudioSystem {
 	pub fn headless(sample_rate: u32, channels: u16, layout: BusLayout) -> (Self, Mixer) {
 		let channels = channels.max(1);
 		let resolved = layout.resolve();
-		let graph = BusGraph::new(&resolved, MAX_BLOCK_FRAMES * channels as usize);
+		let graph = BusGraph::new(&resolved, sample_rate, channels as usize, MAX_BLOCK_FRAMES * channels as usize);
 		let meters = Arc::clone(graph.meters());
 
 		let (cmd_tx, cmd_rx) = rtrb::RingBuffer::new(COMMAND_CAPACITY);
@@ -145,7 +153,7 @@ impl AudioSystem {
 						self.free_slots.push(handle.slot);
 					}
 				}
-				Event::GraphRetired(_graph) => {}
+				Event::GraphRetired(_) | Event::EffectRetired(_) => {}
 			}
 		}
 	}
@@ -303,7 +311,8 @@ impl AudioSystem {
 	/// Replaces the whole bus layout. Live voices keep their bus by name (or fall back to `Master`).
 	pub fn set_bus_layout(&mut self, layout: BusLayout) {
 		let resolved = layout.resolve();
-		let graph = BusGraph::new(&resolved, MAX_BLOCK_FRAMES * self.channels as usize);
+		let channels = self.channels as usize;
+		let graph = BusGraph::new(&resolved, self.sample_rate, channels, MAX_BLOCK_FRAMES * channels);
 		self.meters = Arc::clone(graph.meters());
 		self.send(Command::ReplaceGraph(Box::new(graph)));
 
@@ -333,22 +342,25 @@ impl AudioSystem {
 		}
 	}
 
-	fn update_bus(&mut self, name: &str, f: impl FnOnce(&mut crate::BusDesc)) -> bool {
+	/// The bus' entry in `self.layout`, created from the resolved bus if the layout omitted it (e.g. implicit `Master`).
+	fn layout_entry_mut(&mut self, idx: usize) -> &mut BusDesc {
+		let name = &self.resolved.buses[idx].name;
+		match self.layout.buses.iter().position(|b| &b.name == name) {
+			Some(i) => &mut self.layout.buses[i],
+			None => {
+				self.layout.buses.push(self.resolved.buses[idx].clone());
+				self.layout.buses.last_mut().unwrap()
+			}
+		}
+	}
+
+	fn update_bus(&mut self, name: &str, f: impl Fn(&mut BusDesc)) -> bool {
 		let Some(idx) = self.bus_index(name) else {
 			return false;
 		};
-		let desc = &mut self.resolved.buses[idx];
-		f(desc);
-		let state = BusState::from(&*desc);
-		let desc = desc.clone();
-		match self.layout.buses.iter_mut().find(|b| b.name == name) {
-			Some(b) => {
-				b.volume_db = desc.volume_db;
-				b.mute = desc.mute;
-				b.solo = desc.solo;
-			}
-			None => self.layout.buses.push(desc),
-		}
+		f(&mut self.resolved.buses[idx]);
+		f(self.layout_entry_mut(idx));
+		let state = BusState::from(&self.resolved.buses[idx]);
 		self.send(Command::SetBusState(idx, state));
 		true
 	}
@@ -363,6 +375,61 @@ impl AudioSystem {
 
 	pub fn set_bus_solo(&mut self, name: &str, solo: bool) -> bool {
 		self.update_bus(name, |b| b.solo = solo)
+	}
+
+	pub fn bus_effects(&self, name: &str) -> Option<&[BusEffect]> {
+		self.bus_index(name).map(|i| self.resolved.buses[i].effects.as_slice())
+	}
+
+	/// Replaces the effect at `index`. Same-kind changes are applied in place (tails keep ringing);
+	/// a different kind rebuilds the bus graph.
+	pub fn set_bus_effect(&mut self, name: &str, index: usize, effect: BusEffect) -> bool {
+		let Some(idx) = self.bus_index(name) else {
+			return false;
+		};
+		let Some(current) = self.resolved.buses[idx].effects.get(index) else {
+			return false;
+		};
+		let in_place = current.effect.same_kind(&effect.effect);
+
+		self.resolved.buses[idx].effects[index] = effect.clone();
+		self.layout_entry_mut(idx).effects = self.resolved.buses[idx].effects.clone();
+		if in_place {
+			self.send(Command::ConfigureEffect { bus: idx, index, effect });
+		} else {
+			self.set_bus_layout(self.layout.clone());
+		}
+		true
+	}
+
+	pub fn add_bus_effect(&mut self, name: &str, effect: BusEffect) -> bool {
+		self.edit_bus_effects(name, |effects| {
+			effects.push(effect);
+			true
+		})
+	}
+
+	pub fn remove_bus_effect(&mut self, name: &str, index: usize) -> bool {
+		self.edit_bus_effects(name, |effects| {
+			if index < effects.len() {
+				effects.remove(index);
+				true
+			} else {
+				false
+			}
+		})
+	}
+
+	fn edit_bus_effects(&mut self, name: &str, f: impl FnOnce(&mut Vec<BusEffect>) -> bool) -> bool {
+		let Some(idx) = self.bus_index(name) else {
+			return false;
+		};
+		let entry = self.layout_entry_mut(idx);
+		if !f(&mut entry.effects) {
+			return false;
+		}
+		self.set_bus_layout(self.layout.clone());
+		true
 	}
 
 	/// Post-fader peak level `(left, right)` with a short release, linear scale.

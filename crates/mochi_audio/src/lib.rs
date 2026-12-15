@@ -10,6 +10,7 @@
 pub mod bus;
 pub mod clip;
 pub mod command;
+pub mod effects;
 pub mod mixer;
 pub mod system;
 pub mod voice;
@@ -17,6 +18,7 @@ pub mod voice;
 pub use bus::*;
 pub use clip::*;
 pub use command::*;
+pub use effects::*;
 pub use mixer::*;
 pub use system::*;
 pub use voice::*;
