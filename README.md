@@ -89,7 +89,7 @@ mochi init my_project
 
 ## License
 
-This project is licensed under the GNU General Public License version 3 (GPL-3.0-only).
+This project is licensed under the Mozilla Public License Version 2.0 (MPL-2.0).
 
 Copyright Kadir Aydın.
 

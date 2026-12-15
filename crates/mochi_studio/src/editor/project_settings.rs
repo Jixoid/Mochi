@@ -1,9 +1,8 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: MPL-2.0
 //
-// This file is licensed under the GNU General Public License version 3 only (GPLv3).
-//
-// You should have received a copy of the GNU General Public License
-// along with Mochi. If not, see <https://www.gnu.org/licenses/>.
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
 //
 // Copyright Kadir Aydın
 
@@ -409,7 +408,7 @@ pub fn open_about_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	let sub = tree.insert_child(
 		body,
 		Text::builder()
-			.text("QAOS 3D Oyun Motoru & Stüdyo Ortamı — GPLv3")
+			.text("QAOS 3D Oyun Motoru & Stüdyo Ortamı — MPL-2.0")
 			.font_size(13.0)
 			.color(DColor::from(MonetRole::OnSurface))
 			.build(),

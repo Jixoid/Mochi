@@ -89,7 +89,7 @@ mochi init yeni_proje
 
 ## Lisans
 
-Bu proje GNU Genel Kamu Lisansı sürüm 3 (GPL-3.0-only) altında lisanslanmıştır.
+Bu proje Mozilla Public License Version 2.0 (MPL-2.0) altında lisanslanmıştır.
 
 Telif Hakkı Kadir Aydın.
 
