@@ -20,7 +20,7 @@ use super::fields::{
 };
 
 
-const SHAPES: [&str; 2] = ["Kutu", "Silindir"];
+const SHAPES: [&str; 2] = ["Box", "Cylinder"];
 
 
 pub(super) fn build_nav_shape_sections(
@@ -54,12 +54,12 @@ fn edit_obstacle(e: &mut RawEntity, f: impl FnOnce(&mut NavObstacleShape)) {
 }
 
 fn build_obstacle(tree: &mut UiTree, parent: ObjectID, shape: NavObstacleShape, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let sec = insert_section(tree, parent, "NavMesh Engeli", true);
+	let sec = insert_section(tree, parent, "NavMesh Obstacle", true);
 	let is_box = matches!(shape, NavObstacleShape::Box { .. });
 	insert_combo_field(
 		tree,
 		sec,
-		"Şekil",
+		"Shape",
 		&SHAPES,
 		if is_box { 0 } else { 1 },
 		true,
@@ -79,7 +79,7 @@ fn build_obstacle(tree: &mut UiTree, parent: ObjectID, shape: NavObstacleShape, 
 		NavObstacleShape::Box { half_extents } => insert_vec3_field(
 			tree,
 			sec,
-			"Yarı Boyutlar",
+			"Half Extents",
 			half_extents,
 			[0.5, 0.5, 0.5],
 			0.05,
@@ -97,14 +97,14 @@ fn build_obstacle(tree: &mut UiTree, parent: ObjectID, shape: NavObstacleShape, 
 			},
 		),
 		NavObstacleShape::Cylinder { radius, height } => {
-			insert_float_field(tree, sec, "Yarıçap", radius, 0.05, 50.0, 0.05, " m", Arc::clone(state), tasks.clone(), |e, _, _, v| {
+			insert_float_field(tree, sec, "Radius", radius, 0.05, 50.0, 0.05, " m", Arc::clone(state), tasks.clone(), |e, _, _, v| {
 				edit_obstacle(e, |s| {
 					if let NavObstacleShape::Cylinder { radius, .. } = s {
 						*radius = v.max(0.05);
 					}
 				})
 			});
-			insert_float_field(tree, sec, "Yükseklik", height, 0.1, 50.0, 0.1, " m", Arc::clone(state), tasks.clone(), |e, _, _, v| {
+			insert_float_field(tree, sec, "Height", height, 0.1, 50.0, 0.1, " m", Arc::clone(state), tasks.clone(), |e, _, _, v| {
 				edit_obstacle(e, |s| {
 					if let NavObstacleShape::Cylinder { height, .. } = s {
 						*height = v.max(0.1);
@@ -116,9 +116,9 @@ fn build_obstacle(tree: &mut UiTree, parent: ObjectID, shape: NavObstacleShape, 
 	insert_label(
 		tree,
 		sec,
-		"Navmesh'ten çalışma zamanında oyulur ve nesneyi takip eder. Sahne, engel içerdiği için yeniden inşa edilebilir pişirilir.",
+		"Carved from the navmesh at runtime and follows the entity. The scene is baked as rebuildable because it contains obstacles.",
 	);
-	insert_remove_component_button(tree, sec, "NavMesh Engeli", true, Arc::clone(state), tasks.clone(), |e| {
+	insert_remove_component_button(tree, sec, "NavMesh Obstacle", true, Arc::clone(state), tasks.clone(), |e| {
 		e.components.retain(|c| !matches!(c, RawComponent::NavObstacle { .. }));
 	});
 }
@@ -148,11 +148,11 @@ fn build_link(
 	state: &Arc<Mutex<EditorState>>,
 	tasks: &TaskQueue,
 ) {
-	let sec = insert_section(tree, parent, "NavMesh Bağlantısı", true);
+	let sec = insert_section(tree, parent, "NavMesh Link", true);
 	insert_vec3_field(
 		tree,
 		sec,
-		"Bitiş Noktası (yerel)",
+		"End Point (local)",
 		end,
 		[0.0, 0.0, 2.0],
 		0.1,
@@ -163,14 +163,14 @@ fn build_link(
 		tasks.clone(),
 		|e, _, _, v| edit_link(e, |end, _, _| *end = v),
 	);
-	insert_float_field(tree, sec, "Yakalama Yarıçapı", radius, 0.05, 5.0, 0.05, " m", Arc::clone(state), tasks.clone(), |e, _, _, v| {
+	insert_float_field(tree, sec, "Snap Radius", radius, 0.05, 5.0, 0.05, " m", Arc::clone(state), tasks.clone(), |e, _, _, v| {
 		edit_link(e, |_, r, _| *r = v.max(0.05))
 	});
-	insert_switch_field(tree, sec, "Çift Yönlü", bidirectional, Arc::clone(state), tasks.clone(), |e, _, _, v| {
+	insert_switch_field(tree, sec, "Bidirectional", bidirectional, Arc::clone(state), tasks.clone(), |e, _, _, v| {
 		edit_link(e, |_, _, b| *b = v)
 	});
-	insert_label(tree, sec, "Nesnenin konumundan bitiş noktasına atlama/merdiven bağlantısı; navmesh pişirilirken eklenir.");
-	insert_remove_component_button(tree, sec, "NavMesh Bağlantısı", true, Arc::clone(state), tasks.clone(), |e| {
+	insert_label(tree, sec, "Jump/ladder link from the entity's position to the end point; included when baking the navmesh.");
+	insert_remove_component_button(tree, sec, "NavMesh Link", true, Arc::clone(state), tasks.clone(), |e| {
 		e.components.retain(|c| !matches!(c, RawComponent::NavLink { .. }));
 	});
 }

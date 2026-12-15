@@ -51,14 +51,14 @@ root qstd::hbox {
       color: "color(transparent)"
 
       node qstd::button "nav_projects" {
-        text: "Projeler"
+        text: "Projects"
         variant: "tonal"
         anchor: "top-fill"
         on_click: "NavProjects"
       }
 
       node qstd::button "nav_new_scene" {
-        text: "Yeni Proje"
+        text: "New Project"
         variant: "outlined"
         anchor: "top-fill"
         on_click: "NavNewScene"
@@ -85,7 +85,7 @@ root qstd::hbox {
     anchor: "fill"
     scrollable: true
 
-    // Page 1: Projeler
+    // Page 1: Projects
     node qstd::vbox "page_projects" {
       spacing: 14
       anchor: "top-fill"
@@ -99,26 +99,26 @@ root qstd::hbox {
 
         node qstd::text {
           style: "section_title"
-          text: "Son Sahneler"
+          text: "Recent Scenes"
           anchor: "fill"
           color: "monet(OnSurface)"
         }
 
         node qstd::button {
-          text: "Yenile"
+          text: "Refresh"
           variant: "outlined"
           on_click: "RefreshScenes"
         }
 
         node qstd::button {
-          text: "Yeni Proje"
+          text: "New Project"
           variant: "filled"
           on_click: "NavNewScene"
         }
       }
 
       node qstd::edit "search_input" {
-        title: "Sahne veya proje ara..."
+        title: "Search scenes or projects..."
         text: ""
         anchor: "top-fill"
         on_changed: "OnSearchChanged"
@@ -131,7 +131,7 @@ root qstd::hbox {
       }
     }
 
-    // Page 2: Yeni Proje
+    // Page 2: New Project
     node qstd::vbox "page_new_scene" {
       spacing: 14
       anchor: "top-fill"
@@ -140,7 +140,7 @@ root qstd::hbox {
 
       node qstd::text {
         style: "section_title"
-        text: "Yeni Mochi Projesi Oluştur"
+        text: "Create New Mochi Project"
         color: "monet(OnSurface)"
       }
 
@@ -155,40 +155,40 @@ root qstd::hbox {
           color: "color(transparent)"
 
           node qstd::edit "new_project_name" {
-            title: "Proje Adı"
+            title: "Project Name"
             text: "my_mochi_game"
             anchor: "top-fill"
             on_changed: "OnProjectNameChanged"
           }
 
           node qstd::edit "new_project_path" {
-            title: "Hedef Dizin"
+            title: "Target Directory"
             text: "./projects/my_mochi_game"
             anchor: "top-fill"
             on_changed: "OnProjectPathChanged"
           }
 
           node qstd::edit "new_project_desc" {
-            title: "Açıklama"
-            text: "Mochi 3D Engine projesi"
+            title: "Description"
+            text: "Mochi 3D Engine project"
             anchor: "top-fill"
             on_changed: "OnProjectDescChanged"
           }
 
           node qstd::check "new_project_no_git" {
-            text: "Git deposu oluşturma (--no-git)"
+            text: "Do not initialize Git repository (--no-git)"
             checked: false
             on_changed: "OnNoGitChanged"
           }
 
           node qstd::text "create_status" {
             style: "subtitle"
-            text: "Yeni proje 'mochi init' şablonu ile oluşturulur."
+            text: "New project will be created from the 'mochi init' template."
             color: "monet(OnSurfaceVariant)"
           }
 
           node qstd::button {
-            text: "Proje Oluştur"
+            text: "Create Project"
             variant: "filled"
             anchor: "right"
             on_click: "CreateProject"

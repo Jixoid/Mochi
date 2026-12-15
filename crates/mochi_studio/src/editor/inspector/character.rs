@@ -47,17 +47,17 @@ pub(super) fn build_character_controller_section(
 				move |e, idx, vp, v| edit_desc(e, idx, vp, |d| set(d, v)),
 			);
 		};
-	float(tree, "Yükseklik", d.height, (0.1, 10.0, 0.05), " m", |d, v| d.height = v.max(0.1));
-	float(tree, "Yarıçap", d.radius, (0.05, 5.0, 0.01), " m", |d, v| d.radius = v.max(0.05));
-	float(tree, "Maks. Eğim", d.max_slope_deg, (0.0, 89.0, 1.0), "°", |d, v| {
+	float(tree, "Height", d.height, (0.1, 10.0, 0.05), " m", |d, v| d.height = v.max(0.1));
+	float(tree, "Radius", d.radius, (0.05, 5.0, 0.01), " m", |d, v| d.radius = v.max(0.05));
+	float(tree, "Max Slope", d.max_slope_deg, (0.0, 89.0, 1.0), "°", |d, v| {
 		d.max_slope_deg = v.clamp(0.0, 89.0)
 	});
-	float(tree, "Basamak Yüksekliği", d.step_height, (0.0, 2.0, 0.05), " m", |d, v| {
+	float(tree, "Step Height", d.step_height, (0.0, 2.0, 0.05), " m", |d, v| {
 		d.step_height = v.max(0.0)
 	});
 	float(
 		tree,
-		"Deri Kalınlığı (Skin)",
+		"Skin Width",
 		d.skin_width,
 		(0.001, 0.2, 0.005),
 		" m",

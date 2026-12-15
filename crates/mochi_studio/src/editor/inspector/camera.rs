@@ -29,7 +29,7 @@ pub fn build_camera_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEnt
 	}) else {
 		return;
 	};
-	let sec = insert_section(tree, parent, "Kamera", true);
+	let sec = insert_section(tree, parent, "Camera", true);
 
 	insert_float_field(
 		tree,
@@ -114,7 +114,7 @@ pub fn build_camera_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEnt
 	insert_switch_field(
 		tree,
 		sec,
-		"Aktif Kamera",
+		"Active Camera",
 		is_active,
 		Arc::clone(state),
 		tasks.clone(),
@@ -127,7 +127,7 @@ pub fn build_camera_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEnt
 		},
 	);
 
-	insert_remove_component_button(tree, sec, "Kamera", false, Arc::clone(state), tasks.clone(), |e| {
+	insert_remove_component_button(tree, sec, "Camera", false, Arc::clone(state), tasks.clone(), |e| {
 		e.components.retain(|c| !matches!(c, RawComponent::Camera { .. }));
 	});
 }

@@ -70,7 +70,7 @@ pub fn insert_remove_component_button<F>(
 	let btn_id = tree.insert_child(
 		parent,
 		Button::builder()
-			.text(format!("{component_name} Kaldır"))
+			.text(format!("Remove {component_name}"))
 			.font_size(12.0)
 			.variant(ButtonVariant::Outlined)
 			.on_click(move || {
@@ -79,7 +79,7 @@ pub fn insert_remove_component_button<F>(
 					let Some(idx) = guard.selected_index else {
 						return;
 					};
-					guard.record_undo(format!("{component_name} Kaldır"));
+					guard.record_undo(format!("Remove {component_name}"));
 					if let Some(e) = guard.scene.entities.get_mut(idx) {
 						remove_fn(e);
 						guard.dirty = true;
@@ -91,7 +91,7 @@ pub fn insert_remove_component_button<F>(
 				let state_inner = Arc::clone(&state);
 				let tasks_inner = tasks.clone();
 				tasks.push_tree(move |tree| {
-					let msg = format!("{component_name} bileşeni kaldırıldı");
+					let msg = format!("Removed {component_name} component");
 					push_console_log(tree, &state_inner, "ECS", &msg);
 					update_header_and_status(tree, &state_inner, Some(msg));
 					rebuild_hierarchy(tree, &state_inner);
@@ -133,7 +133,7 @@ pub fn insert_float_field<F>(
 			{
 				let mut guard = state.lock().unwrap();
 				if let Some(idx) = guard.selected_index {
-					guard.record_undo_merged(format!("float:{idx}:{label_owned}"), format!("{label_owned} Değiştir"));
+					guard.record_undo_merged(format!("float:{idx}:{label_owned}"), format!("Edit {label_owned}"));
 					let vp_ctrl = guard.vp_ctrl.clone();
 					if let Some(entity) = guard.scene.entities.get_mut(idx) {
 						apply(entity, idx, &vp_ctrl, val_f32);
@@ -190,7 +190,7 @@ pub fn insert_vec3_field<F>(
 			{
 				let mut guard = state.lock().unwrap();
 				if let Some(idx) = guard.selected_index {
-					guard.record_undo_merged(format!("vec3:{idx}:{label_owned}"), format!("{label_owned} Değiştir"));
+					guard.record_undo_merged(format!("vec3:{idx}:{label_owned}"), format!("Edit {label_owned}"));
 					let vp_ctrl = guard.vp_ctrl.clone();
 					if let Some(entity) = guard.scene.entities.get_mut(idx) {
 						apply(entity, idx, &vp_ctrl, [x, y, z]);
@@ -458,7 +458,7 @@ pub fn insert_file_drop_field<F>(
 			{
 				let mut guard = state_cb.lock().unwrap();
 				if let Some(idx) = guard.selected_index {
-					guard.record_undo(format!("{label_owned} Değiştir"));
+					guard.record_undo(format!("Change {label_owned}"));
 					let vp_ctrl = guard.vp_ctrl.clone();
 					if let Some(entity) = guard.scene.entities.get_mut(idx) {
 						apply(entity, idx, &vp_ctrl, new_path);

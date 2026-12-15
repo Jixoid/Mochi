@@ -43,12 +43,12 @@ fn build_audio_source_section(
 	state: &Arc<Mutex<EditorState>>,
 	tasks: &TaskQueue,
 ) {
-	let sec = insert_section(tree, parent, "Ses Kaynağı", true);
+	let sec = insert_section(tree, parent, "Audio Source", true);
 
 	insert_file_drop_field(
 		tree,
 		sec,
-		"Klip (.wav / .ogg / .flac / .mp3)",
+		"Clip (.wav / .ogg / .flac / .mp3)",
 		mochi_nimbus::AssetKind::Audio,
 		d.clip.clone(),
 		false,
@@ -57,7 +57,7 @@ fn build_audio_source_section(
 		|e, _, _, path| edit_source(e, |d| d.clip = path),
 	);
 	if d.clip.is_empty() {
-		insert_label(tree, sec, "Klip seçilmedi: kaynak sessiz.");
+		insert_label(tree, sec, "No clip selected: source is silent.");
 	}
 
 	let mut buses: Vec<String> = {
@@ -109,18 +109,18 @@ fn build_audio_source_section(
 		});
 	};
 
-	float(tree, "Ses Seviyesi", d.volume, (0.0, 4.0, 0.05), "", |d, v| d.volume = v.clamp(0.0, 4.0));
-	float(tree, "Perde (Pitch)", d.pitch, (0.05, 8.0, 0.05), "", |d, v| d.pitch = v.clamp(0.05, 8.0));
-	switch(tree, "Otomatik Başlat", d.autoplay, |d, v| d.autoplay = v);
-	switch(tree, "Döngü", d.looping, |d, v| d.looping = v);
-	switch(tree, "Akış (Streaming)", d.stream, |d, v| d.stream = v);
-	switch(tree, "3D Konumsal", d.spatial, |d, v| d.spatial = v);
+	float(tree, "Volume", d.volume, (0.0, 4.0, 0.05), "", |d, v| d.volume = v.clamp(0.0, 4.0));
+	float(tree, "Pitch", d.pitch, (0.05, 8.0, 0.05), "", |d, v| d.pitch = v.clamp(0.05, 8.0));
+	switch(tree, "Autoplay", d.autoplay, |d, v| d.autoplay = v);
+	switch(tree, "Loop", d.looping, |d, v| d.looping = v);
+	switch(tree, "Streaming", d.stream, |d, v| d.stream = v);
+	switch(tree, "3D Spatial", d.spatial, |d, v| d.spatial = v);
 
 	let names: Vec<&str> = AudioAttenuation::ALL.iter().map(|a| a.name()).collect();
 	insert_combo_field(
 		tree,
 		sec,
-		"Mesafe Zayıflaması",
+		"Distance Attenuation",
 		&names,
 		AudioAttenuation::ALL.iter().position(|a| *a == d.attenuation).unwrap_or(0),
 		false,
@@ -132,16 +132,16 @@ fn build_audio_source_section(
 			}
 		},
 	);
-	float(tree, "Min. Mesafe", d.min_distance, (0.0, 1000.0, 0.1), " m", |d, v| {
+	float(tree, "Min. Distance", d.min_distance, (0.0, 1000.0, 0.1), " m", |d, v| {
 		d.min_distance = v.max(0.0);
 		d.max_distance = d.max_distance.max(d.min_distance);
 	});
-	float(tree, "Maks. Mesafe", d.max_distance, (0.1, 10000.0, 1.0), " m", |d, v| {
+	float(tree, "Max. Distance", d.max_distance, (0.1, 10000.0, 1.0), " m", |d, v| {
 		d.max_distance = v.max(d.min_distance);
 	});
 	float(tree, "Doppler", d.doppler, (0.0, 4.0, 0.1), "", |d, v| d.doppler = v.clamp(0.0, 4.0));
 
-	insert_remove_component_button(tree, sec, "Ses Kaynağı", false, Arc::clone(state), tasks.clone(), |e| {
+	insert_remove_component_button(tree, sec, "Audio Source", false, Arc::clone(state), tasks.clone(), |e| {
 		e.components.retain(|c| !matches!(c, RawComponent::AudioSource { .. }));
 	});
 }
@@ -154,8 +154,8 @@ fn build_audio_listener_section(
 	state: &Arc<Mutex<EditorState>>,
 	tasks: &TaskQueue,
 ) {
-	let sec = insert_section(tree, parent, "Ses Dinleyici", true);
-	insert_switch_field(tree, sec, "Aktif", d.active, Arc::clone(state), tasks.clone(), |e, _, _, v| {
+	let sec = insert_section(tree, parent, "Audio Listener", true);
+	insert_switch_field(tree, sec, "Active", d.active, Arc::clone(state), tasks.clone(), |e, _, _, v| {
 		for c in &mut e.components {
 			if let Some(mut d) = c.to_audio_listener_desc() {
 				d.active = v;
@@ -163,8 +163,8 @@ fn build_audio_listener_section(
 			}
 		}
 	});
-	insert_label(tree, sec, "Aktif dinleyici yoksa aktif kamera dinler.");
-	insert_remove_component_button(tree, sec, "Ses Dinleyici", false, Arc::clone(state), tasks.clone(), |e| {
+	insert_label(tree, sec, "If no active listener exists, the active camera listens.");
+	insert_remove_component_button(tree, sec, "Audio Listener", false, Arc::clone(state), tasks.clone(), |e| {
 		e.components.retain(|c| !matches!(c, RawComponent::AudioListener { .. }));
 	});
 }

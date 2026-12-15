@@ -29,16 +29,16 @@ pub fn save_scene(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 		match res_write {
 			Ok(()) => {
 				guard.dirty = false;
-				Ok(format!("Kaydedildi: {}", guard.entry.display_path))
+				Ok(format!("Saved: {}", guard.entry.display_path))
 			}
-			Err(e) => Err(format!("Kaydetme hatası: {e}")),
+			Err(e) => Err(format!("Save error: {e}")),
 		}
 	};
 	let state = Arc::clone(state);
 	tasks.push_tree(move |tree| {
 		let (title, msg, kind, level) = match res {
-			Ok(m) => ("Sahne Kaydedildi", m, ToastKind::Success, "OK"),
-			Err(m) => ("Kaydetme Hatası", m, ToastKind::Error, "ERR"),
+			Ok(m) => ("Scene Saved", m, ToastKind::Success, "OK"),
+			Err(m) => ("Save Error", m, ToastKind::Error, "ERR"),
 		};
 		Toast::builder().title(title).message(msg.clone()).kind(kind).show(tree);
 		push_console_log(tree, &state, level, &msg);
@@ -50,7 +50,7 @@ pub fn save_scene(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 pub fn add_entity_preset(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, preset: EntityPreset) {
 	let new_name = {
 		let mut guard = state.lock().unwrap();
-		guard.record_undo("Nesne Ekle");
+		guard.record_undo("Add Entity");
 		let idx = guard.scene.entities.len() + 1;
 		let entity = preset.build_entity(idx);
 		let name = entity_display_name(&entity, idx - 1);
@@ -71,7 +71,7 @@ pub fn add_entity_preset(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, pre
 	let state = Arc::clone(state);
 	let tasks_inner = tasks.clone();
 	tasks.push_tree(move |tree| {
-		let msg = format!("Yeni nesne eklendi: {new_name}");
+		let msg = format!("Added new entity: {new_name}");
 		push_console_log(tree, &state, "ECS", &msg);
 		update_header_and_status(tree, &state, Some(msg));
 		rebuild_hierarchy(tree, &state);
@@ -91,7 +91,7 @@ pub fn duplicate_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQu
 		let Some(mut cloned) = guard.scene.entities.get(idx).cloned() else {
 			return;
 		};
-		guard.record_undo("Nesne Kopyala");
+		guard.record_undo("Duplicate Entity");
 		let base = entity_display_name(&cloned, idx);
 		let new_name = format!("{base}_Copy");
 		cloned.name = new_name.clone();
@@ -107,7 +107,7 @@ pub fn duplicate_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQu
 	let state = Arc::clone(state);
 	let tasks_inner = tasks.clone();
 	tasks.push_tree(move |tree| {
-		let msg = format!("Nesne kopyalandı: {dup_name}");
+		let msg = format!("Duplicated entity: {dup_name}");
 		push_console_log(tree, &state, "ECS", &msg);
 		update_header_and_status(tree, &state, Some(msg));
 		rebuild_hierarchy(tree, &state);
@@ -124,7 +124,7 @@ pub fn delete_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue
 		if let Some(idx) = guard.selected_index
 			&& idx < guard.scene.entities.len()
 		{
-			guard.record_undo("Nesne Sil");
+			guard.record_undo("Delete Entity");
 			let removed = guard.scene.entities.remove(idx);
 			guard.dirty = true;
 			guard.vp_ctrl.remove_entity(idx);
@@ -144,7 +144,7 @@ pub fn delete_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue
 		let state = Arc::clone(state);
 		let tasks_inner = tasks.clone();
 		tasks.push_tree(move |tree| {
-			let msg = format!("Nesne silindi: {name}");
+			let msg = format!("Deleted entity: {name}");
 			push_console_log(tree, &state, "ECS", &msg);
 			update_header_and_status(tree, &state, Some(msg));
 			rebuild_hierarchy(tree, &state);
@@ -179,7 +179,7 @@ pub fn undo(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let state = Arc::clone(state);
 	let tasks_inner = tasks.clone();
 	tasks.push_tree(move |tree| {
-		let msg = format!("Geri alındı: {label}");
+		let msg = format!("Undid: {label}");
 		push_console_log(tree, &state, "UNDO", &msg);
 		update_header_and_status(tree, &state, Some(msg));
 		rebuild_hierarchy(tree, &state);
@@ -213,7 +213,7 @@ pub fn redo(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let state = Arc::clone(state);
 	let tasks_inner = tasks.clone();
 	tasks.push_tree(move |tree| {
-		let msg = format!("Yinelendi: {label}");
+		let msg = format!("Redid: {label}");
 		push_console_log(tree, &state, "UNDO", &msg);
 		update_header_and_status(tree, &state, Some(msg));
 		rebuild_hierarchy(tree, &state);
@@ -310,7 +310,7 @@ pub fn open_scene_in_viewport_tab(state: &Arc<Mutex<EditorState>>, tasks: &TaskQ
 		}
 		Err(err) => {
 			Toast::builder()
-				.title("Sahne Açılamadı")
+				.title("Failed to Open Scene")
 				.message(err.clone())
 				.kind(ToastKind::Error)
 				.show(tree);

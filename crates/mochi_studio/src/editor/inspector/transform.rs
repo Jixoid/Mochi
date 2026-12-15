@@ -33,7 +33,7 @@ pub fn build_transform_section(
 	insert_vec3_field(
 		tree,
 		sec,
-		"Konum",
+		"Position",
 		transform.translation,
 		[0.0, 0.0, 0.0],
 		0.1,
@@ -51,7 +51,7 @@ pub fn build_transform_section(
 	insert_vec3_field(
 		tree,
 		sec,
-		"Dönüş (°)",
+		"Rotation (°)",
 		euler_deg,
 		[0.0, 0.0, 0.0],
 		1.0,
@@ -69,7 +69,7 @@ pub fn build_transform_section(
 	insert_vec3_field(
 		tree,
 		sec,
-		"Ölçek",
+		"Scale",
 		transform.scale,
 		[1.0, 1.0, 1.0],
 		0.05,
@@ -89,7 +89,7 @@ pub fn build_transform_section(
 	let reset_id = tree.insert_child(
 		sec,
 		Button::builder()
-			.text("Transformu Sıfırla")
+			.text("Reset Transform")
 			.font_size(12.0)
 			.variant(ButtonVariant::Outlined)
 			.on_click(move || {
@@ -98,7 +98,7 @@ pub fn build_transform_section(
 					let Some(idx) = guard.selected_index else {
 						return;
 					};
-					guard.record_undo("Transform Sıfırla");
+					guard.record_undo("Reset Transform");
 					let default_tf = RawTransform::default();
 					if let Some(e) = guard.scene.entities.get_mut(idx) {
 						e.transform = default_tf.clone();
@@ -109,7 +109,7 @@ pub fn build_transform_section(
 				let state_inner = Arc::clone(&state_reset);
 				let tasks_inner = tasks_reset.clone();
 				tasks_reset.push_tree(move |tree| {
-					update_header_and_status(tree, &state_inner, Some("Transform sıfırlandı".to_string()));
+					update_header_and_status(tree, &state_inner, Some("Transform reset".to_string()));
 					rebuild_inspector(tree, &state_inner, &tasks_inner);
 					sync_gizmo_from_selection(tree, &state_inner);
 				});

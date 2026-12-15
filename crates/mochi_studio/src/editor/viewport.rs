@@ -138,8 +138,8 @@ pub fn update_viewport_hud(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 	};
 
 	if let Some(hud) = tree.get_widget_mut::<Text>(ids.viewport_hud) {
-		let mode = if is_playing { "▶ OYNATILIYOR • " } else { "" };
-		hud.text = format!("{mode}Viewport • {w}x{h} • {count} nesne");
+		let mode = if is_playing { "▶ PLAYING • " } else { "" };
+		hud.text = format!("{mode}Viewport • {w}x{h} • {count} entities");
 	}
 	if let Some(cam_hud) = tree.get_widget_mut::<Text>(ids.viewport_camera_hud) {
 		let mode_label = match drag_mode {
@@ -182,6 +182,6 @@ pub fn focus_selected_entity(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>)
 	update_header_and_status(
 		tree,
 		state,
-		Some(format!("Odaklanıldı: ({:.1}, {:.1}, {:.1})", focused[0], focused[1], focused[2])),
+		Some(format!("Focused: ({:.1}, {:.1}, {:.1})", focused[0], focused[1], focused[2])),
 	);
 }

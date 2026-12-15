@@ -147,7 +147,7 @@ fn scene_entry_from_path(scene_path: PathBuf, fallback_root: &std::path::Path) -
 		.unwrap_or(fallback_root)
 		.to_path_buf();
 
-	let title = scene_path.file_name().and_then(|s| s.to_str()).unwrap_or("Sahne").to_string();
+	let title = scene_path.file_name().and_then(|s| s.to_str()).unwrap_or("Scene").to_string();
 
 	let display_path = scene_path.to_string_lossy().replace('\\', "/");
 	SceneEntry {

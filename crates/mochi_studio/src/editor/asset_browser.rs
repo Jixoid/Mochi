@@ -200,8 +200,8 @@ pub fn handle_vfs_selection(project_dir: &Path, item_id: &str) -> Option<String>
 	match kind {
 		AssetKind::Scene => {
 			projects::launch_editor(&os_path);
-			Some(format!("Sahne açılıyor: {vfs_uri}"))
+			Some(format!("Opening scene: {vfs_uri}"))
 		}
-		_ => Some(format!("Seçili VFS varlığı: {vfs_uri} [{}]", kind.badge())),
+		_ => Some(format!("Selected VFS asset: {vfs_uri} [{}]", kind.badge())),
 	}
 }

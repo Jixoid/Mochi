@@ -33,7 +33,7 @@ pub fn build_mesh_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntit
 	insert_file_drop_field(
 		tree,
 		sec,
-		"Mesh Varlığı",
+		"Mesh Asset",
 		mochi_nimbus::AssetKind::Material,
 		asset,
 		true,
@@ -51,7 +51,7 @@ pub fn build_mesh_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntit
 	insert_file_drop_field(
 		tree,
 		sec,
-		"Materyal Override (.masset.ron)",
+		"Material Override (.masset.ron)",
 		mochi_nimbus::AssetKind::Material,
 		material_override,
 		true,
@@ -70,7 +70,7 @@ pub fn build_mesh_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntit
 	insert_switch_field(
 		tree,
 		sec,
-		"Görünür",
+		"Visible",
 		is_visible,
 		Arc::clone(state),
 		tasks.clone(),
@@ -90,7 +90,7 @@ pub fn build_mesh_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntit
 	insert_switch_field(
 		tree,
 		sec,
-		"Gölge Düşür",
+		"Cast Shadows",
 		cast_shadows,
 		Arc::clone(state),
 		tasks.clone(),

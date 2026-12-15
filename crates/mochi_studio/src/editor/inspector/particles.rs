@@ -48,7 +48,7 @@ pub(super) fn build_particle_emitter_section(
 	insert_switch_field(
 		tree,
 		sec,
-		"Otomatik Başlat",
+		"Autoplay",
 		d.autoplay,
 		Arc::clone(state),
 		tasks.clone(),
@@ -59,7 +59,7 @@ pub(super) fn build_particle_emitter_section(
 	insert_switch_field(
 		tree,
 		sec,
-		"Döngü",
+		"Loop",
 		d.looping,
 		Arc::clone(state),
 		tasks.clone(),
@@ -82,20 +82,20 @@ pub(super) fn build_particle_emitter_section(
 			move |e, idx, vp, v| edit_desc(e, idx, vp, |d| set(d, v)),
 		);
 	};
-	float(tree, "Döngü Süresi", d.duration, (0.05, 600.0, 0.1), " s", |d, v| {
+	float(tree, "Duration", d.duration, (0.05, 600.0, 0.1), " s", |d, v| {
 		d.duration = v.max(0.05)
 	});
 
 	// Emission
-	float(tree, "Maks. Parçacık", d.max_particles as f32, (1.0, 4096.0, 16.0), "", |d, v| {
+	float(tree, "Max Particles", d.max_particles as f32, (1.0, 4096.0, 16.0), "", |d, v| {
 		d.max_particles = v.round().clamp(1.0, 4096.0) as u32;
 	});
-	float(tree, "Üretim Hızı", d.spawn_rate, (0.0, 5000.0, 1.0), " /s", |d, v| {
+	float(tree, "Spawn Rate", d.spawn_rate, (0.0, 5000.0, 1.0), " /s", |d, v| {
 		d.spawn_rate = v.max(0.0)
 	});
 	float(
 		tree,
-		"Patlama (Döngü Başı)",
+		"Burst Count (per Cycle)",
 		d.burst_count as f32,
 		(0.0, 4096.0, 1.0),
 		"",
@@ -103,30 +103,30 @@ pub(super) fn build_particle_emitter_section(
 			d.burst_count = v.round().max(0.0) as u32;
 		},
 	);
-	float(tree, "Ömür Min", d.lifetime[0], (0.01, 60.0, 0.05), " s", |d, v| {
+	float(tree, "Lifetime Min", d.lifetime[0], (0.01, 60.0, 0.05), " s", |d, v| {
 		d.lifetime[0] = v.max(0.01)
 	});
-	float(tree, "Ömür Max", d.lifetime[1], (0.01, 60.0, 0.05), " s", |d, v| {
+	float(tree, "Lifetime Max", d.lifetime[1], (0.01, 60.0, 0.05), " s", |d, v| {
 		d.lifetime[1] = v.max(0.01)
 	});
 
 	// Motion
-	float(tree, "Hız Min", d.speed[0], (0.0, 200.0, 0.1), " m/s", |d, v| d.speed[0] = v);
-	float(tree, "Hız Max", d.speed[1], (0.0, 200.0, 0.1), " m/s", |d, v| d.speed[1] = v);
-	float(tree, "Yayılma Açısı", d.spread_angle_deg, (0.0, 180.0, 1.0), "°", |d, v| {
+	float(tree, "Speed Min", d.speed[0], (0.0, 200.0, 0.1), " m/s", |d, v| d.speed[0] = v);
+	float(tree, "Speed Max", d.speed[1], (0.0, 200.0, 0.1), " m/s", |d, v| d.speed[1] = v);
+	float(tree, "Spread Angle", d.spread_angle_deg, (0.0, 180.0, 1.0), "°", |d, v| {
 		d.spread_angle_deg = v.clamp(0.0, 180.0)
 	});
-	float(tree, "Doğma Yarıçapı", d.emit_radius, (0.0, 100.0, 0.05), " m", |d, v| {
+	float(tree, "Emit Radius", d.emit_radius, (0.0, 100.0, 0.05), " m", |d, v| {
 		d.emit_radius = v.max(0.0)
 	});
-	float(tree, "Yerçekimi Ölçeği", d.gravity_scale, (-10.0, 10.0, 0.05), "", |d, v| {
+	float(tree, "Gravity Scale", d.gravity_scale, (-10.0, 10.0, 0.05), "", |d, v| {
 		d.gravity_scale = v
 	});
-	float(tree, "Sürtünme", d.drag, (0.0, 50.0, 0.05), "", |d, v| d.drag = v.max(0.0));
+	float(tree, "Drag", d.drag, (0.0, 50.0, 0.05), "", |d, v| d.drag = v.max(0.0));
 	insert_combo_field(
 		tree,
 		sec,
-		"Simülasyon Uzayı",
+		"Simulation Space",
 		&["World", "Local"],
 		match d.simulation_space {
 			ParticleSimulationSpace::World => 0,
@@ -146,16 +146,16 @@ pub(super) fn build_particle_emitter_section(
 	);
 
 	// Appearance
-	float(tree, "Başlangıç Boyutu", d.start_size, (0.0, 100.0, 0.01), " m", |d, v| {
+	float(tree, "Start Size", d.start_size, (0.0, 100.0, 0.01), " m", |d, v| {
 		d.start_size = v.max(0.0)
 	});
-	float(tree, "Bitiş Boyutu", d.end_size, (0.0, 100.0, 0.01), " m", |d, v| {
+	float(tree, "End Size", d.end_size, (0.0, 100.0, 0.01), " m", |d, v| {
 		d.end_size = v.max(0.0)
 	});
 	insert_vec4_field(
 		tree,
 		sec,
-		"Başlangıç Rengi (RGBA)",
+		"Start Color (RGBA)",
 		d.start_color,
 		[1.0, 1.0, 1.0, 1.0],
 		0.02,
@@ -168,7 +168,7 @@ pub(super) fn build_particle_emitter_section(
 	insert_vec4_field(
 		tree,
 		sec,
-		"Bitiş Rengi (RGBA)",
+		"End Color (RGBA)",
 		d.end_color,
 		[1.0, 1.0, 1.0, 0.0],
 		0.02,
@@ -178,13 +178,13 @@ pub(super) fn build_particle_emitter_section(
 		tasks.clone(),
 		|e, idx, vp, v| edit_desc(e, idx, vp, |d| d.end_color = v),
 	);
-	float(tree, "HDR Yoğunluk", d.intensity, (0.0, 1000.0, 0.1), "", |d, v| {
+	float(tree, "HDR Intensity", d.intensity, (0.0, 1000.0, 0.1), "", |d, v| {
 		d.intensity = v.max(0.0)
 	});
 	insert_combo_field(
 		tree,
 		sec,
-		"Karışım Modu",
+		"Blend Mode",
 		&["Additive", "AlphaBlend"],
 		match d.blend_mode {
 			ParticleBlendMode::Additive => 0,
@@ -204,7 +204,7 @@ pub(super) fn build_particle_emitter_section(
 	);
 	float(
 		tree,
-		"Yumuşak Geçiş Mesafesi",
+		"Soft Fade Distance",
 		d.soft_fade_distance,
 		(0.0, 10.0, 0.05),
 		" m",
@@ -218,7 +218,7 @@ pub(super) fn build_particle_emitter_section(
 	insert_file_drop_field(
 		tree,
 		sec,
-		"Doku (.masset.ron / görsel)",
+		"Texture (.masset.ron / image)",
 		mochi_nimbus::AssetKind::Material,
 		d.texture.clone(),
 		true,
@@ -232,7 +232,7 @@ pub(super) fn build_particle_emitter_section(
 	if !d.texture.is_empty() {
 		insert_clear_texture_button(tree, sec, state, tasks);
 	} else {
-		insert_label(tree, sec, "Doku yok: yumuşak prosedürel daire kullanılıyor.");
+		insert_label(tree, sec, "No texture: using soft procedural circle.");
 	}
 
 	insert_remove_component_button(tree, sec, "Particle Emitter", true, Arc::clone(state), tasks.clone(), |e| {
@@ -279,7 +279,7 @@ fn insert_restart_button(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<
 	let id = tree.insert_child(
 		parent,
 		Button::builder()
-			.text("Önizlemeyi Yeniden Başlat")
+			.text("Restart Preview")
 			.font_size(12.0)
 			.variant(ButtonVariant::Tonal)
 			.on_click(move || {
@@ -300,7 +300,7 @@ fn insert_clear_texture_button(tree: &mut UiTree, parent: ObjectID, state: &Arc<
 	let id = tree.insert_child(
 		parent,
 		Button::builder()
-			.text("Dokuyu Temizle")
+			.text("Clear Texture")
 			.font_size(12.0)
 			.variant(ButtonVariant::Outlined)
 			.on_click(move || {
@@ -309,7 +309,7 @@ fn insert_clear_texture_button(tree: &mut UiTree, parent: ObjectID, state: &Arc<
 					let Some(idx) = guard.selected_index else {
 						return;
 					};
-					guard.record_undo("Parçacık Dokusunu Temizle");
+					guard.record_undo("Clear Particle Texture");
 					let vp_ctrl = guard.vp_ctrl.clone();
 					if let Some(e) = guard.scene.entities.get_mut(idx) {
 						edit_desc(e, idx, &vp_ctrl, |d| d.texture.clear());
@@ -320,7 +320,7 @@ fn insert_clear_texture_button(tree: &mut UiTree, parent: ObjectID, state: &Arc<
 				let state_inner = Arc::clone(&state);
 				let tasks_inner = tasks.clone();
 				tasks.push_tree(move |tree| {
-					push_console_log(tree, &state_inner, "ECS", "Parçacık dokusu temizlendi");
+					push_console_log(tree, &state_inner, "ECS", "Particle texture cleared");
 					update_header_and_status(tree, &state_inner, None);
 					rebuild_inspector(tree, &state_inner, &tasks_inner);
 				});

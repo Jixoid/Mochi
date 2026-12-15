@@ -71,8 +71,8 @@ pub struct MaterialEditorState {
 impl MaterialEditorState {
 	pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {
 		let path = path.as_ref().to_path_buf();
-		let src = fs::read_to_string(&path).map_err(|e| format!("Okuma hatası: {e}"))?;
-		let asset: RawAsset = ron::from_str(&src).map_err(|e| format!("Geçersiz .masset.ron: {e}"))?;
+		let src = fs::read_to_string(&path).map_err(|e| format!("Read error: {e}"))?;
+		let asset: RawAsset = ron::from_str(&src).map_err(|e| format!("Invalid .masset.ron: {e}"))?;
 		Ok(Self {
 			asset_path: path,
 			asset,
@@ -93,12 +93,12 @@ impl MaterialEditorState {
 	}
 
 	pub fn to_ron_string(&self) -> Result<String, String> {
-		ron::ser::to_string_pretty(&self.asset, ron::ser::PrettyConfig::default()).map_err(|e| format!("RON serileştirme hatası: {e}"))
+		ron::ser::to_string_pretty(&self.asset, ron::ser::PrettyConfig::default()).map_err(|e| format!("RON serialization error: {e}"))
 	}
 
 	pub fn save(&mut self) -> Result<(), String> {
 		let txt = self.to_ron_string()?;
-		fs::write(&self.asset_path, txt).map_err(|e| format!("Kaydetme hatası: {e}"))?;
+		fs::write(&self.asset_path, txt).map_err(|e| format!("Save error: {e}"))?;
 		self.dirty = false;
 		Ok(())
 	}
@@ -135,7 +135,7 @@ where
 
 	tree.insert_child(
 		root,
-		Text::builder().text(format!("Materyal Editörü — {title}")).font_size(15.0).build(),
+		Text::builder().text(format!("Material Editor — {title}")).font_size(15.0).build(),
 	);
 
 	// Base Color (RGBA)
@@ -365,7 +365,7 @@ where
 	let save_id = tree.insert_child(
 		root,
 		Button::builder()
-			.text(".masset.ron Kaydet")
+			.text("Save .masset.ron")
 			.variant(ButtonVariant::Tonal)
 			.on_click(move || {
 				let res = {
@@ -415,7 +415,7 @@ pub fn open_material_editor_tab(
 		Err(err) => {
 			push_console_log(tree, state, "MATERIAL", &err);
 			Toast::builder()
-				.title("Materyal Hatası")
+				.title("Material Error")
 				.message(err)
 				.kind(ToastKind::Error)
 				.show(tree);
@@ -475,29 +475,29 @@ pub fn open_material_editor_tab(
 						.unwrap_or(rel_str);
 					let out_path = project_dir.join("target").join(&cooked_rel);
 					if let Some(parent) = out_path.parent() {
-						fs::create_dir_all(parent).map_err(|e| format!("Klasör hatası: {e}"))?;
+						fs::create_dir_all(parent).map_err(|e| format!("Folder error: {e}"))?;
 					}
-					fs::write(&out_path, &bytes).map_err(|e| format!("Yazma hatası: {e}"))?;
+					fs::write(&out_path, &bytes).map_err(|e| format!("Write error: {e}"))?;
 					Ok((cooked_rel, bytes.len()))
 				});
 
 				match cook_res {
 					Ok((cooked_rel, len)) => {
 						st.lock().unwrap().reload_viewport_scene();
-						let msg = format!("Materyal kaydedildi ve derlendi: {cooked_rel} ({len} B)");
+						let msg = format!("Material saved and compiled: {cooked_rel} ({len} B)");
 						push_console_log(tree, &st, "MATERIAL", &msg);
 						update_header_and_status(tree, &st, Some(msg.clone()));
 						Toast::builder()
-							.title("Materyal Kaydedildi")
+							.title("Material Saved")
 							.message(msg)
 							.kind(ToastKind::Success)
 							.show(tree);
 					}
 					Err(err) => {
-						let msg = format!("Materyal kaydedildi ancak derlenemedi: {err}");
+						let msg = format!("Material saved but failed to compile: {err}");
 						push_console_log(tree, &st, "MATERIAL", &msg);
 						Toast::builder()
-							.title("Derleme Hatası")
+							.title("Compile Error")
 							.message(msg)
 							.kind(ToastKind::Error)
 							.show(tree);
@@ -507,7 +507,7 @@ pub fn open_material_editor_tab(
 			Err(err) => {
 				push_console_log(tree, &st, "MATERIAL", &err);
 				Toast::builder()
-					.title("Kaydetme Hatası")
+					.title("Save Error")
 					.message(err)
 					.kind(ToastKind::Error)
 					.show(tree);
@@ -529,7 +529,7 @@ pub fn open_material_editor_tab(
 		dock.activate_pane(pane_id);
 	}
 
-	let msg = format!("Materyal editörü açıldı: {file_name}");
+	let msg = format!("Opened material editor: {file_name}");
 	push_console_log(tree, state, "MATERIAL", &msg);
 	update_header_and_status(tree, state, Some(msg));
 }

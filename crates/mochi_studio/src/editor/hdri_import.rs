@@ -29,7 +29,7 @@ pub fn ensure_hdri_asset(project_dir: &Path, hdr_rel: &str) -> Result<String, St
 	let file_name = hdr_path
 		.file_name()
 		.and_then(|n| n.to_str())
-		.ok_or_else(|| format!("Geçersiz HDR yolu: {hdr_rel}"))?;
+		.ok_or_else(|| format!("Invalid HDR path: {hdr_rel}"))?;
 	let stem = hdr_path.file_stem().and_then(|s| s.to_str()).unwrap_or("sky");
 
 	let rel_dir = Path::new(hdr_rel)
@@ -45,7 +45,7 @@ pub fn ensure_hdri_asset(project_dir: &Path, hdr_rel: &str) -> Result<String, St
 	let ron_path = project_dir.join(format!("{asset_rel}.ron"));
 	if !ron_path.exists() {
 		let src = format!("RawAsset(\n\tname: \"{stem}\",\n\tsource: Hdri(\"{file_name}\"),\n)\n");
-		std::fs::write(&ron_path, src).map_err(|e| format!("{} yazılamadı: {e}", ron_path.display()))?;
+		std::fs::write(&ron_path, src).map_err(|e| format!("Failed to write {}: {e}", ron_path.display()))?;
 	}
 	Ok(asset_rel)
 }
@@ -53,7 +53,7 @@ pub fn ensure_hdri_asset(project_dir: &Path, hdr_rel: &str) -> Result<String, St
 fn apply_hdri(state: &Arc<Mutex<EditorState>>, hdr_rel: &str) -> Result<String, String> {
 	let mut guard = state.lock().unwrap();
 	let asset_rel = ensure_hdri_asset(&guard.entry.project_dir, hdr_rel)?;
-	guard.record_undo(format!("HDRI Uygula: {asset_rel}"));
+	guard.record_undo(format!("Apply HDRI: {asset_rel}"));
 	guard.scene.settings.sky.mode = SkyMode::Hdri;
 	guard.scene.settings.sky.hdri_path = asset_rel.clone();
 	guard.dirty = true;
@@ -85,7 +85,7 @@ pub fn open_hdri_import_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>
 	let dlg = {
 		let on_close = Arc::clone(&close_dialog);
 		Dialog::builder()
-			.title("HDRI Gökyüzü")
+			.title("HDRI Sky")
 			.open(true)
 			.closable(true)
 			.close_on_backdrop(true)
@@ -104,7 +104,7 @@ pub fn open_hdri_import_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>
 		body,
 		Text::builder()
 			.text(format!(
-				"'{hdr_rel}' için bir HDRI asset'i (.masset.ron) oluşturulup sahnenin gökyüzüne ve IBL'ine uygulansın mı?"
+				"Create an HDRI asset (.masset.ron) for '{hdr_rel}' and apply it to the scene sky and IBL?"
 			))
 			.font_size(13.0)
 			.color(DColor::from(MonetRole::OnSurface))
@@ -122,7 +122,7 @@ pub fn open_hdri_import_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>
 		tree.insert_child(
 			actions,
 			Button::builder()
-				.text("İptal")
+				.text("Cancel")
 				.variant(ButtonVariant::Outlined)
 				.on_click(move || on_cancel())
 				.build(),
@@ -135,7 +135,7 @@ pub fn open_hdri_import_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>
 		tree.insert_child(
 			actions,
 			Button::builder()
-				.text("Oluştur ve Uygula")
+				.text("Create and Apply")
 				.on_click(move || {
 					let result = apply_hdri(&state, &hdr_rel);
 					on_done();
@@ -143,7 +143,7 @@ pub fn open_hdri_import_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>
 					let tk = tasks.clone();
 					tasks.push_tree(move |tree| match result {
 						Ok(asset) => {
-							let msg = format!("HDRI gökyüzü uygulandı: {asset}");
+							let msg = format!("Applied HDRI sky: {asset}");
 							super::asset_browser::populate_asset_browser(tree, &st);
 							rebuild_inspector(tree, &st, &tk);
 							update_header_and_status(tree, &st, Some(msg.clone()));

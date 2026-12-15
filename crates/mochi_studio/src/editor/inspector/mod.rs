@@ -87,7 +87,7 @@ impl AddableComponent {
 
 	fn label(self) -> &'static str {
 		match self {
-			Self::Camera => "Kamera",
+			Self::Camera => "Camera",
 			Self::DirectionalLight => "Directional Light",
 			Self::PointLight => "Point Light",
 			Self::SpotLight => "Spot Light",
@@ -98,12 +98,12 @@ impl AddableComponent {
 			Self::SpringJoint => "Spring Joint",
 			Self::ParticleEmitter => "Particle Emitter",
 			Self::CharacterController => "Character Controller",
-			Self::AudioSource => "Ses Kaynağı",
-			Self::AudioListener => "Ses Dinleyici",
+			Self::AudioSource => "Audio Source",
+			Self::AudioListener => "Audio Listener",
 			Self::Animator => "Animator",
-			Self::NavAgent => "NavMesh Ajanı",
-			Self::NavObstacle => "NavMesh Engeli",
-			Self::NavLink => "NavMesh Bağlantısı",
+			Self::NavAgent => "NavMesh Agent",
+			Self::NavObstacle => "NavMesh Obstacle",
+			Self::NavLink => "NavMesh Link",
 		}
 	}
 
@@ -255,7 +255,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		tree.insert_child(
 			ids.inspector_content,
 			Text::builder()
-				.text("Nesne incelemek için Hiyerarşi'den seçim yapın. Aşağıdan sahne HDR ayarlarını düzenleyebilirsiniz.")
+				.text("Select an entity from the Hierarchy to inspect it. You can edit scene HDR settings below.")
 				.font_size(12.0)
 				.color(DColor::from(MonetRole::OnSurfaceVariant))
 				.build(),
@@ -270,14 +270,14 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	};
 
 	// General (Name + Duplicate)
-	let gen_sec = insert_section(tree, ids.inspector_content, "Genel", true);
+	let gen_sec = insert_section(tree, ids.inspector_content, "General", true);
 	{
 		let state_clone = Arc::clone(state);
 		let tasks_clone = tasks.clone();
 		let edit_id = tree.insert_child(
 			gen_sec,
 			Edit::builder()
-				.title("İsim")
+				.title("Name")
 				.text(entity_display_name(&entity, idx))
 				.on_changed(move |new_name: String| {
 					{
@@ -302,7 +302,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		let dup_id = tree.insert_child(
 			gen_sec,
 			Button::builder()
-				.text("Nesneyi Kopyala")
+				.text("Duplicate Entity")
 				.font_size(12.0)
 				.variant(ButtonVariant::Outlined)
 				.on_click(move || {
@@ -317,7 +317,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		let prefab_btn = tree.insert_child(
 			gen_sec,
 			Button::builder()
-				.text("Prefab Olarak Kaydet (.mprefab.ron)")
+				.text("Save as Prefab (.mprefab.ron)")
 				.font_size(12.0)
 				.variant(ButtonVariant::Outlined)
 				.on_click(move || {
@@ -342,20 +342,20 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 						let prefabs_dir = guard.entry.project_dir.join("prefabs");
 						let out_path = prefabs_dir.join(format!("{safe_stem}.mprefab.ron"));
 						std::fs::create_dir_all(&prefabs_dir)
-							.map_err(|e| format!("prefabs/ klasörü oluşturulamadı: {e}"))
+							.map_err(|e| format!("Failed to create prefabs/ folder: {e}"))
 							.and_then(|()| {
 								ron::ser::to_string_pretty(&prefab, ron::ser::PrettyConfig::default())
-									.map_err(|e| format!("Prefab serileştirilemedi: {e}"))
+									.map_err(|e| format!("Failed to serialize prefab: {e}"))
 							})
-							.and_then(|txt| std::fs::write(&out_path, txt).map_err(|e| format!("Prefab yazılamadı: {e}")))
+							.and_then(|txt| std::fs::write(&out_path, txt).map_err(|e| format!("Failed to write prefab: {e}")))
 							.map(|()| format!("prefabs/{safe_stem}.mprefab.ron"))
 					};
 					let st = Arc::clone(&state_prefab);
 					tasks_prefab.push_tree(move |tree| match res {
 						Ok(rel) => {
 							super::asset_browser::populate_asset_browser(tree, &st);
-							push_console_log(tree, &st, "INFO", &format!("Prefab kaydedildi: {rel}"));
-							update_header_and_status(tree, &st, Some(format!("Prefab kaydedildi: {rel}")));
+							push_console_log(tree, &st, "INFO", &format!("Prefab saved: {rel}"));
+							update_header_and_status(tree, &st, Some(format!("Prefab saved: {rel}")));
 						}
 						Err(err) => {
 							push_console_log(tree, &st, "ERROR", &err);
@@ -382,7 +382,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	nav_agent::build_nav_agent_section(tree, ids.inspector_content, &entity, state, tasks);
 	nav_shapes::build_nav_shape_sections(tree, ids.inspector_content, &entity, state, tasks);
 
-	// "+ Bileşen Ekle" section for missing components
+	// "+ Add Component" section for missing components
 	build_add_component_section(tree, ids.inspector_content, &entity, state, tasks);
 
 	tree.needs_layout = true;
@@ -412,13 +412,13 @@ fn build_add_component_section(
 		guard.add_component_choice
 	};
 
-	let sec = insert_section(tree, parent, "+ Bileşen Ekle", false);
+	let sec = insert_section(tree, parent, "+ Add Component", false);
 
 	let state_sel = Arc::clone(state);
 	let cb_id = tree.insert_child(
 		sec,
 		ComboBox::builder()
-			.title("Bileşen Türü")
+			.title("Component Type")
 			.items(labels)
 			.selected(selected)
 			.on_changed(move |sel: usize, _label: String| {
@@ -433,7 +433,7 @@ fn build_add_component_section(
 	let add_btn = tree.insert_child(
 		sec,
 		Button::builder()
-			.text("+ Seçili Bileşeni Ekle")
+			.text("+ Add Selected Component")
 			.variant(ButtonVariant::Tonal)
 			.on_click(move || {
 				let added_label = {
@@ -443,7 +443,7 @@ fn build_add_component_section(
 					};
 					let choice = guard.add_component_choice.min(missing.len() - 1);
 					let comp = missing[choice];
-					guard.record_undo(format!("{} Ekle", comp.label()));
+					guard.record_undo(format!("Add {}", comp.label()));
 					if let Some(e) = guard.scene.entities.get_mut(idx) {
 						comp.attach_default(e);
 						guard.dirty = true;
@@ -457,7 +457,7 @@ fn build_add_component_section(
 				let state_inner = Arc::clone(&state_add);
 				let tasks_inner = tasks_add.clone();
 				tasks_add.push_tree(move |tree| {
-					let msg = format!("{added_label} bileşeni eklendi");
+					let msg = format!("Added {added_label} component");
 					push_console_log(tree, &state_inner, "ECS", &msg);
 					update_header_and_status(tree, &state_inner, Some(msg));
 					rebuild_hierarchy(tree, &state_inner);

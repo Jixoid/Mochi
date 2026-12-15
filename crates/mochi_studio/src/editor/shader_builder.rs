@@ -235,7 +235,7 @@ fn save_and_compile_graph(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 		Ok(s) => s,
 		Err(err) => {
 			push_console_log(tree, state, "SHADER", &err);
-			Toast::builder().title("Shader Hatası").message(err).kind(ToastKind::Error).show(tree);
+			Toast::builder().title("Shader Error").message(err).kind(ToastKind::Error).show(tree);
 			return;
 		}
 	};
@@ -243,9 +243,9 @@ fn save_and_compile_graph(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 	let shaders_dir = project_dir.join("shaders");
 	let target_shaders_dir = project_dir.join("target").join("shaders");
 	if let Err(err) = fs::create_dir_all(&shaders_dir).and_then(|_| fs::create_dir_all(&target_shaders_dir)) {
-		let msg = format!("Klasör oluşturulamadı: {err}");
+		let msg = format!("Failed to create folder: {err}");
 		push_console_log(tree, state, "SHADER", &msg);
-		Toast::builder().title("Shader Hatası").message(msg).kind(ToastKind::Error).show(tree);
+		Toast::builder().title("Shader Error").message(msg).kind(ToastKind::Error).show(tree);
 		return;
 	}
 
@@ -257,7 +257,7 @@ fn save_and_compile_graph(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 	let graph_ron = match ron::ser::to_string_pretty(&graph, ron::ser::PrettyConfig::default()) {
 		Ok(s) => s,
 		Err(err) => {
-			let msg = format!("Graph RON hatası: {err}");
+			let msg = format!("Graph RON error: {err}");
 			push_console_log(tree, state, "SHADER", &msg);
 			return;
 		}
@@ -274,7 +274,7 @@ fn save_and_compile_graph(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 	let asset_ron = match ron::ser::to_string_pretty(&raw_asset, ron::ser::PrettyConfig::default()) {
 		Ok(s) => s,
 		Err(err) => {
-			let msg = format!("Asset RON hatası: {err}");
+			let msg = format!("Asset RON error: {err}");
 			push_console_log(tree, state, "SHADER", &msg);
 			return;
 		}
@@ -284,18 +284,18 @@ fn save_and_compile_graph(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 		.and_then(|_| fs::write(&qw_path, &qw_src))
 		.and_then(|_| fs::write(&asset_ron_path, &asset_ron))
 	{
-		let msg = format!("Dosya yazılamadı: {err}");
+		let msg = format!("Failed to write file: {err}");
 		push_console_log(tree, state, "SHADER", &msg);
-		Toast::builder().title("Shader Hatası").message(msg).kind(ToastKind::Error).show(tree);
+		Toast::builder().title("Shader Error").message(msg).kind(ToastKind::Error).show(tree);
 		return;
 	}
 
 	match RawAsset::compile_file(&project_dir, &asset_ron_path) {
 		Ok(compiled_bytes) => {
 			if let Err(err) = fs::write(&compiled_path, &compiled_bytes) {
-				let msg = format!("Derlenmiş .masset yazılamadı: {err}");
+				let msg = format!("Failed to write compiled .masset: {err}");
 				push_console_log(tree, state, "SHADER", &msg);
-				Toast::builder().title("Shader Hatası").message(msg).kind(ToastKind::Error).show(tree);
+				Toast::builder().title("Shader Error").message(msg).kind(ToastKind::Error).show(tree);
 				return;
 			}
 			{
@@ -306,20 +306,20 @@ fn save_and_compile_graph(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 					guard.reload_viewport_scene();
 				}
 			}
-			let msg = format!("Shader derlendi: shaders/{safe_name}.masset ({} B)", compiled_bytes.len());
+			let msg = format!("Shader compiled: shaders/{safe_name}.masset ({} B)", compiled_bytes.len());
 			push_console_log(tree, state, "SHADER", &msg);
 			update_header_and_status(tree, state, Some(msg.clone()));
 			Toast::builder()
-				.title("Shader Derlendi")
+				.title("Shader Compiled")
 				.message(msg)
 				.kind(ToastKind::Success)
 				.show(tree);
 		}
 		Err(err) => {
-			let msg = format!("Derleme hatası: {err}");
+			let msg = format!("Compile error: {err}");
 			push_console_log(tree, state, "SHADER", &msg);
 			Toast::builder()
-				.title("QW Shader Hatası")
+				.title("QW Shader Error")
 				.message(msg)
 				.kind(ToastKind::Error)
 				.show(tree);
@@ -376,18 +376,18 @@ pub fn open_shader_builder_file(
 	let src = match fs::read_to_string(&path) {
 		Ok(s) => s,
 		Err(err) => {
-			let msg = format!("Shader graph okunamadı: {err}");
+			let msg = format!("Failed to read shader graph: {err}");
 			push_console_log(tree, state, "SHADER", &msg);
-			Toast::builder().title("Shader Hatası").message(msg).kind(ToastKind::Error).show(tree);
+			Toast::builder().title("Shader Error").message(msg).kind(ToastKind::Error).show(tree);
 			return;
 		}
 	};
 	let graph: ShaderGraph = match ron::from_str(&src) {
 		Ok(g) => g,
 		Err(err) => {
-			let msg = format!("Geçersiz .mshader.ron: {err}");
+			let msg = format!("Invalid .mshader.ron: {err}");
 			push_console_log(tree, state, "SHADER", &msg);
-			Toast::builder().title("Shader Hatası").message(msg).kind(ToastKind::Error).show(tree);
+			Toast::builder().title("Shader Error").message(msg).kind(ToastKind::Error).show(tree);
 			return;
 		}
 	};
@@ -418,7 +418,7 @@ pub fn open_shader_builder_file(
 	}
 
 	let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("shader.mshader.ron");
-	let msg = format!("Shader Graph açıldı: {name}");
+	let msg = format!("Opened Shader Graph: {name}");
 	push_console_log(tree, state, "SHADER", &msg);
 	update_header_and_status(tree, state, Some(msg));
 }

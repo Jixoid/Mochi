@@ -41,7 +41,7 @@ where
 
 	let display = match cfg.current_path {
 		Some(p) if !p.trim().is_empty() => format!("{}: {p}", cfg.label),
-		_ => format!("{}: (Boş)", cfg.label),
+		_ => format!("{}: (Empty)", cfg.label),
 	};
 	tree.insert_child(row, Text::builder().text(display).font_size(12.0).build());
 	let spacer_id = tree.insert_child(row, Spacer::default());
@@ -50,7 +50,7 @@ where
 	if let Some(path) = cfg.current_path.filter(|s| !s.trim().is_empty()) {
 		let path_owned = path.to_string();
 		let ping_btn = Button::builder()
-			.text("Bul")
+			.text("Find")
 			.variant(ButtonVariant::Tonal)
 			.on_click(move || on_ping(path_owned.clone()))
 			.build();

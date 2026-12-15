@@ -48,7 +48,7 @@ pub fn build_script_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEnt
 		insert_file_drop_field(
 			tree,
 			sec,
-			"Script Yolu",
+			"Script Path",
 			mochi_nimbus::AssetKind::Script,
 			path,
 			false,
@@ -64,7 +64,7 @@ pub fn build_script_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEnt
 		insert_switch_field(
 			tree,
 			sec,
-			"Aktif",
+			"Enabled",
 			is_active,
 			Arc::clone(state),
 			tasks.clone(),

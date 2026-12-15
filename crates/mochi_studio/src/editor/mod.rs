@@ -72,7 +72,7 @@ pub fn open_editor(
 		.and_then(|s| ron::from_str::<RawScene>(&s).map_err(|e| format!("{e}")))
 	{
 		Ok(asset) => {
-			let msg = format!("Yüklendi: {} ({} nesne)", entry.display_path, asset.entities.len());
+			let msg = format!("Loaded: {} ({} entities)", entry.display_path, asset.entities.len());
 			(asset, msg)
 		}
 		Err(err) => {
@@ -80,7 +80,7 @@ pub fn open_editor(
 				name: entry.title.clone(),
 				..Default::default()
 			};
-			(fallback, format!("Sahne yükleme hatası: {err}"))
+			(fallback, format!("Scene load error: {err}"))
 		}
 	};
 
@@ -129,7 +129,7 @@ pub fn open_editor(
 	let qdl_scene = match nimbus::qdl::load_into_tree(include_str!("../../design/editor.qdl"), tree, &theme, &methods) {
 		Ok(scene) => scene,
 		Err(e) => {
-			eprintln!("[Mochi Studio] editor.qdl yüklenemedi: {e}");
+			eprintln!("[Mochi Studio] Failed to load editor.qdl: {e}");
 			return;
 		}
 	};
@@ -358,7 +358,7 @@ fn extract_editor_ids(scene: &nimbus::qdl::QdlScene) -> Result<EditorIds, String
 	let get = |name: &str| {
 		scene
 			.find(name)
-			.ok_or_else(|| format!("editor.qdl içinde '{name}' düğümü bulunamadı"))
+			.ok_or_else(|| format!("Node '{name}' not found in editor.qdl"))
 	};
 
 	Ok(EditorIds {

@@ -95,9 +95,9 @@ pub fn build_scene_fog_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<
 	let fog = state.lock().unwrap().scene.settings.fog;
 	let sec = insert_section(tree, parent, "Height Fog", false);
 
-	insert_fog_switch(tree, sec, "Aktif", fog.enabled, state, tasks, |f, v| f.enabled = v);
+	insert_fog_switch(tree, sec, "Enabled", fog.enabled, state, tasks, |f, v| f.enabled = v);
 
-	insert_label(tree, sec, "Renk (Linear RGB)");
+	insert_label(tree, sec, "Color (Linear RGB)");
 	{
 		let state_c = Arc::clone(state);
 		let tasks_c = tasks.clone();
@@ -119,13 +119,13 @@ pub fn build_scene_fog_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<
 		tree.set_anchor(id, Some(Anchor::TopFill));
 	}
 
-	insert_fog_float(tree, sec, "Yoğunluk", fog.density, 0.0, 1.0, 0.002, 4, state, tasks, |f, v| {
+	insert_fog_float(tree, sec, "Density", fog.density, 0.0, 1.0, 0.002, 4, state, tasks, |f, v| {
 		f.density = v.max(0.0)
 	});
 	insert_fog_float(
 		tree,
 		sec,
-		"Yükseklik Azalması",
+		"Height Falloff",
 		fog.height_falloff,
 		0.0,
 		5.0,
@@ -138,7 +138,7 @@ pub fn build_scene_fog_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<
 	insert_fog_float(
 		tree,
 		sec,
-		"Taban Yüksekliği",
+		"Base Height",
 		fog.base_height,
 		-1000.0,
 		1000.0,
@@ -151,7 +151,7 @@ pub fn build_scene_fog_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<
 	insert_fog_float(
 		tree,
 		sec,
-		"Başlangıç Mesafesi",
+		"Start Distance",
 		fog.start_distance,
 		0.0,
 		10000.0,
@@ -164,7 +164,7 @@ pub fn build_scene_fog_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<
 	insert_fog_float(
 		tree,
 		sec,
-		"Maks. Opaklık",
+		"Max Opacity",
 		fog.max_opacity,
 		0.0,
 		1.0,
@@ -174,13 +174,13 @@ pub fn build_scene_fog_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<
 		tasks,
 		|f, v| f.max_opacity = v.clamp(0.0, 1.0),
 	);
-	insert_fog_switch(tree, sec, "Gökyüzü Rengini Kullan", fog.use_sky_color, state, tasks, |f, v| {
+	insert_fog_switch(tree, sec, "Use Sky Color", fog.use_sky_color, state, tasks, |f, v| {
 		f.use_sky_color = v
 	});
 	insert_fog_float(
 		tree,
 		sec,
-		"Güneş Saçılımı",
+		"Sun Scattering",
 		fog.sun_scattering,
 		0.0,
 		4.0,
@@ -197,7 +197,7 @@ pub fn build_scene_fog_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<
 		let btn = tree.insert_child(
 			sec,
 			Button::builder()
-				.text("Sisi Varsayılana Sıfırla")
+				.text("Reset Fog to Defaults")
 				.font_size(12.0)
 				.variant(ButtonVariant::Outlined)
 				.on_click(move || {

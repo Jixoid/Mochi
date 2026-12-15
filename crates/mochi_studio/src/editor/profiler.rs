@@ -37,14 +37,14 @@ const PASS_COLORS: [Color; GPU_PASS_COUNT] = [
 
 fn pass_label(pass: GpuPass) -> &'static str {
 	match pass {
-		GpuPass::Shadows => "Gölgeler",
-		GpuPass::LightingSetup => "Cluster & Gök/IBL",
-		GpuPass::DepthPrepass => "Derinlik Ön Geçişi",
+		GpuPass::Shadows => "Shadows",
+		GpuPass::LightingSetup => "Cluster & Sky/IBL",
+		GpuPass::DepthPrepass => "Depth Prepass",
 		GpuPass::Ssao => "SSAO",
-		GpuPass::Forward => "İleri Çizim & Gök",
-		GpuPass::Particles => "Parçacıklar",
+		GpuPass::Forward => "Forward & Sky",
+		GpuPass::Particles => "Particles",
 		GpuPass::AaUpscale => "AA / Upscale",
-		GpuPass::Bloom => "Pozlama & Bloom",
+		GpuPass::Bloom => "Exposure & Bloom",
 		GpuPass::PostUi => "Tonemap, Post & HUD",
 	}
 }
@@ -111,7 +111,7 @@ impl FrameProfiler {
 			tree,
 			w.summary,
 			format!(
-				"GPU: {:.2} ms  ·  CPU kayıt: {:.2} ms  ·  GPU sınırı ≈ {:.0} FPS",
+				"GPU: {:.2} ms  ·  CPU record: {:.2} ms  ·  GPU bound ≈ {:.0} FPS",
 				avg.gpu.total_ms,
 				avg.cpu_ms,
 				1000.0 / total
@@ -135,7 +135,7 @@ impl FrameProfiler {
 			tree,
 			w.draws,
 			format!(
-				"Draw call: ileri {} ({} nesne)  ·  gölge haritaları {} ({} nesne)",
+				"Draw calls: forward {} ({} instances)  ·  shadow maps {} ({} instances)",
 				avg.forward.draw_calls, avg.forward.instances, avg.shadow.draw_calls, avg.shadow.instances
 			),
 		);
@@ -143,7 +143,7 @@ impl FrameProfiler {
 			tree,
 			w.vram,
 			format!(
-				"VRAM: {:.1} MB kullanımda / {:.1} MB ayrılmış  (Buffer {:.1} MB · Image {:.1} MB)",
+				"VRAM: {:.1} MB used / {:.1} MB reserved  (Buffer {:.1} MB · Image {:.1} MB)",
 				avg.vram_used_mb, avg.vram_reserved_mb, avg.vram_buffers_mb, avg.vram_images_mb
 			),
 		);

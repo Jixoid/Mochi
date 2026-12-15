@@ -680,13 +680,13 @@ impl EditorState {
 		{
 			let title = self.open_scenes[existing_idx].entry.title.clone();
 			self.switch_to_scene_tab(existing_idx);
-			return Ok(format!("Sahne sekmesine geçildi: {title}"));
+			return Ok(format!("Switched to scene tab: {title}"));
 		}
 
-		let raw_txt = std::fs::read_to_string(&scene_path).map_err(|e| format!("Sahne okunamadı: {e}"))?;
-		let parsed: RawScene = ron::from_str(&raw_txt).map_err(|e| format!("Geçersiz .mscene.ron: {e}"))?;
+		let raw_txt = std::fs::read_to_string(&scene_path).map_err(|e| format!("Failed to read scene: {e}"))?;
+		let parsed: RawScene = ron::from_str(&raw_txt).map_err(|e| format!("Invalid .mscene.ron: {e}"))?;
 		let title = if parsed.name.trim().is_empty() {
-			scene_path.file_stem().and_then(|s| s.to_str()).unwrap_or("Sahne").to_string()
+			scene_path.file_stem().and_then(|s| s.to_str()).unwrap_or("Scene").to_string()
 		} else {
 			parsed.name.clone()
 		};
@@ -713,7 +713,7 @@ impl EditorState {
 		});
 		let new_idx = self.open_scenes.len() - 1;
 		self.switch_to_scene_tab(new_idx);
-		Ok(format!("Sahne yeni sekmede açıldı: {title}"))
+		Ok(format!("Opened scene in new tab: {title}"))
 	}
 
 	pub fn close_scene_tab(&mut self, idx: usize) -> bool {

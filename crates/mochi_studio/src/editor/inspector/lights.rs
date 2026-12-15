@@ -31,7 +31,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_vec3_field(
 			tree,
 			sec,
-			"Renk (RGB)",
+			"Color (RGB)",
 			color,
 			[1.0, 1.0, 1.0],
 			0.02,
@@ -59,7 +59,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_float_field(
 			tree,
 			sec,
-			"Yoğunluk",
+			"Intensity",
 			intensity,
 			0.0,
 			100.0,
@@ -86,7 +86,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_vec3_field(
 			tree,
 			sec,
-			"Yön (Direction)",
+			"Direction",
 			direction,
 			[0.5, -1.0, 0.5],
 			0.05,
@@ -114,7 +114,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_switch_field(
 			tree,
 			sec,
-			"Gölge Düşür",
+			"Cast Shadows",
 			cast_shadows,
 			Arc::clone(state),
 			tasks.clone(),
@@ -153,7 +153,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_vec3_field(
 			tree,
 			sec,
-			"Renk (RGB)",
+			"Color (RGB)",
 			color,
 			[1.0, 1.0, 1.0],
 			0.02,
@@ -181,7 +181,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_float_field(
 			tree,
 			sec,
-			"Yoğunluk",
+			"Intensity",
 			intensity,
 			0.0,
 			500.0,
@@ -208,7 +208,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_float_field(
 			tree,
 			sec,
-			"Yarıçap",
+			"Radius",
 			radius,
 			0.1,
 			500.0,
@@ -235,7 +235,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_switch_field(
 			tree,
 			sec,
-			"Gölge Düşür",
+			"Cast Shadows",
 			cast_shadows,
 			Arc::clone(state),
 			tasks.clone(),
@@ -277,7 +277,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_vec3_field(
 			tree,
 			sec,
-			"Renk (RGB)",
+			"Color (RGB)",
 			color,
 			[1.0, 1.0, 1.0],
 			0.02,
@@ -315,7 +315,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_float_field(
 			tree,
 			sec,
-			"Yoğunluk",
+			"Intensity",
 			intensity,
 			0.0,
 			500.0,
@@ -352,7 +352,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_float_field(
 			tree,
 			sec,
-			"Menzil",
+			"Range",
 			radius,
 			0.1,
 			500.0,
@@ -389,7 +389,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_float_field(
 			tree,
 			sec,
-			"İç Koni Açısı",
+			"Inner Cone Angle",
 			inner_cone_angle_deg,
 			1.0,
 			89.0,
@@ -429,7 +429,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_float_field(
 			tree,
 			sec,
-			"Dış Koni Açısı",
+			"Outer Cone Angle",
 			outer_cone_angle_deg,
 			1.0,
 			89.0,
@@ -466,7 +466,7 @@ pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEn
 		insert_switch_field(
 			tree,
 			sec,
-			"Gölge Düşür",
+			"Cast Shadows",
 			cast_shadows,
 			Arc::clone(state),
 			tasks.clone(),

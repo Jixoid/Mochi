@@ -55,7 +55,7 @@ impl ProjectAssets {
 					let _ = std::fs::create_dir_all(p);
 				}
 				if let Err(e) = std::fs::write(&cooked, bytes) {
-					mochi_error!("{} yazılamadı: {e}", cooked.display());
+					mochi_error!("Failed to write {}: {e}", cooked.display());
 				}
 			}
 			Err(e) => mochi_error!("{rel} derlenemedi: {e}"),
@@ -239,7 +239,7 @@ pub(super) fn mochi_render_thread_main(
 					mochi = Some(ctx);
 				}
 				Err(e) => {
-					mochi_error!("Mochi GPU context başlatılamadı: {e}");
+					mochi_error!("Failed to initialize Mochi GPU context: {e}");
 					continue;
 				}
 			}
@@ -270,7 +270,7 @@ pub(super) fn mochi_render_thread_main(
 					needs_render = true;
 				}
 				Err(e) => {
-					mochi_error!("ExportableImage oluşturulamadı: {e}");
+					mochi_error!("Failed to create ExportableImage: {e}");
 					continue;
 				}
 			}
@@ -296,7 +296,7 @@ pub(super) fn mochi_render_thread_main(
 
 			match asset.compile(&root, &base) {
 				Ok(mscene_bytes) => {
-					// Eksik binary .masset dosyaları varsa anlık olarak target/ içine derle
+					// Compile missing binary .masset files on the fly into target/
 					if let Ok(reader) = MSceneReader::load(&mscene_bytes) {
 						let mut assets_to_cook: Vec<String> = reader.data().assets.clone();
 						let hdri_rel = &reader.data().settings.sky.hdri_path;
@@ -338,12 +338,12 @@ pub(super) fn mochi_render_thread_main(
 							needs_render = true;
 						}
 						Err(e) => {
-							mochi_error!("3D sahne yüklenemedi: {e}");
+							mochi_error!("Failed to load 3D scene: {e}");
 						}
 					}
 				}
 				Err(e) => {
-					mochi_error!("3D sahne derlenemedi: {e}");
+					mochi_error!("Failed to compile 3D scene: {e}");
 				}
 			}
 		}
@@ -352,7 +352,7 @@ pub(super) fn mochi_render_thread_main(
 			let nav = bytes.and_then(|b| match mochi::nav::NavMesh::from_bytes(&b) {
 				Ok(n) => Some(n),
 				Err(e) => {
-					mochi_error!("Navmesh önizlemesi yüklenemedi: {e}");
+					mochi_error!("Failed to load navmesh preview: {e}");
 					None
 				}
 			});
@@ -674,7 +674,7 @@ pub(super) fn mochi_render_thread_main(
 		let render_target = match surface.as_render_target() {
 			Ok(rt) => rt,
 			Err(e) => {
-				mochi_error!("Render target oluşturulamadı: {e}");
+				mochi_error!("Failed to create render target: {e}");
 				continue;
 			}
 		};

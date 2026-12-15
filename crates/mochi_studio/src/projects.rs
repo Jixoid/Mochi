@@ -81,11 +81,11 @@ impl RecentProjectsRegistry {
 
 	pub fn save(&self, path: &Path) -> Result<(), String> {
 		if let Some(parent) = path.parent() {
-			fs::create_dir_all(parent).map_err(|e| format!("Kayıt dizini oluşturulamadı: {e}"))?;
+			fs::create_dir_all(parent).map_err(|e| format!("Failed to create save directory: {e}"))?;
 		}
 		let txt = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
-			.map_err(|e| format!("recent_projects.ron serileştirme hatası: {e}"))?;
-		fs::write(path, txt).map_err(|e| format!("recent_projects.ron yazılamadı: {e}"))
+			.map_err(|e| format!("Failed to serialize recent_projects.ron: {e}"))?;
+		fs::write(path, txt).map_err(|e| format!("Failed to write recent_projects.ron: {e}"))
 	}
 
 	pub fn add_or_touch(&mut self, project_dir: &Path) -> Result<(), String> {
@@ -96,7 +96,7 @@ impl RecentProjectsRegistry {
 				.file_name()
 				.and_then(|s| s.to_str())
 				.map(humanize_name)
-				.unwrap_or_else(|| "Mochi Projesi".to_string())
+				.unwrap_or_else(|| "Mochi Project".to_string())
 		});
 		let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
 
@@ -136,7 +136,7 @@ impl RecentProjectsRegistry {
 
 	pub fn relink(&mut self, old_path: &str, new_dir: &Path) -> Result<(), String> {
 		if !new_dir.is_dir() || !new_dir.join("mochi.ron").is_file() {
-			return Err("Seçilen dizinde geçerli bir mochi.ron bulunamadı.".to_string());
+			return Err("No valid mochi.ron found in the selected directory.".to_string());
 		}
 		let canon = fs::canonicalize(new_dir).unwrap_or_else(|_| new_dir.to_path_buf());
 		let new_str = canon.to_string_lossy().to_string();
@@ -148,7 +148,7 @@ impl RecentProjectsRegistry {
 			self.sort();
 			return Ok(());
 		}
-		Err("Yeniden bağlanacak proje kaydı bulunamadı.".to_string())
+		Err("Project record to relink was not found.".to_string())
 	}
 
 	pub fn sort(&mut self) {
@@ -172,7 +172,7 @@ impl RecentProjectsRegistry {
 
 pub fn pick_existing_project_folder() -> Option<PathBuf> {
 	nimbus::platform::dialog::FileDialog::new()
-		.title("Mochi Projesi Seç")
+		.title("Select Mochi Project")
 		.pick_folder()
 		.and_then(|picked| picked.path().map(Path::to_path_buf))
 }
@@ -273,7 +273,7 @@ fn collect_project_scenes(workspace_root: &Path, project_dir: &Path, out: &mut V
 			.and_then(|s| s.to_str())
 			.and_then(|s| s.strip_suffix(".mscene.ron"))
 			.map(humanize_name)
-			.unwrap_or_else(|| "Sahne".to_string());
+			.unwrap_or_else(|| "Scene".to_string());
 
 		let title = if multiple {
 			format!("{project_name} — {scene_stem}")
@@ -362,11 +362,11 @@ fn find_mochi_cli_binary() -> Option<PathBuf> {
 
 pub fn launch_scene(entry: &SceneEntry, options: &LaunchOptions) {
 	let Some(cli_bin) = find_mochi_cli_binary() else {
-		mochi_error!("Mochi CLI çalıştırılabilir dosyası bulunamadı.");
+		mochi_error!("Mochi CLI executable not found.");
 		return;
 	};
 
-	mochi_log!("Başlatılıyor: {} ({})", entry.title, entry.display_path);
+	mochi_log!("Launching: {} ({})", entry.title, entry.display_path);
 
 	let mut cmd = Command::new(cli_bin);
 	cmd.arg("debug").arg(&entry.project_dir).arg("--scene").arg(&entry.scene_path);
@@ -376,14 +376,14 @@ pub fn launch_scene(entry: &SceneEntry, options: &LaunchOptions) {
 	}
 
 	if let Err(e) = cmd.spawn() {
-		mochi_error!("Sahne başlatılamadı: {e}");
+		mochi_error!("Failed to launch scene: {e}");
 	}
 }
 
 
 #[cfg(not(target_os = "android"))]
 pub fn export_android_apk(project_dir: &Path, project_name: &str) -> Result<PathBuf, String> {
-	let cli_bin = find_mochi_cli_binary().ok_or_else(|| "Mochi CLI çalıştırılabilir dosyası bulunamadı.".to_string())?;
+	let cli_bin = find_mochi_cli_binary().ok_or_else(|| "Mochi CLI executable not found.".to_string())?;
 
 	let slug: String = project_name
 		.chars()
@@ -401,7 +401,7 @@ pub fn export_android_apk(project_dir: &Path, project_name: &str) -> Result<Path
 		.arg("-o")
 		.arg(&out_apk)
 		.output()
-		.map_err(|e| format!("Mochi CLI çalıştırılamadı ({}): {e}", cli_bin.display()))?;
+		.map_err(|e| format!("Failed to run Mochi CLI ({}): {e}", cli_bin.display()))?;
 
 	if output.status.success() {
 		Ok(out_apk)
@@ -413,7 +413,7 @@ pub fn export_android_apk(project_dir: &Path, project_name: &str) -> Result<Path
 		} else {
 			stdout.trim().to_string()
 		};
-		Err(format!("Android APK dışa aktarma başarısız: {detail}"))
+		Err(format!("Android APK export failed: {detail}"))
 	}
 }
 
@@ -422,7 +422,7 @@ pub fn launch_editor(scene_path: &Path) {
 	let exe = match std::env::current_exe() {
 		Ok(path) => path,
 		Err(e) => {
-			mochi_error!("Çalıştırılabilir dosya bulunamadı: {e}");
+			mochi_error!("Executable not found: {e}");
 			return;
 		}
 	};
@@ -432,7 +432,7 @@ pub fn launch_editor(scene_path: &Path) {
 	crate::studio_options().append_cli_args(&mut cmd);
 
 	if let Err(e) = cmd.spawn() {
-		mochi_error!("Editör penceresi başlatılamadı: {e}");
+		mochi_error!("Failed to launch editor window: {e}");
 	}
 }
 
@@ -441,7 +441,7 @@ pub fn launch_hub() {
 	let exe = match std::env::current_exe() {
 		Ok(path) => path,
 		Err(e) => {
-			mochi_error!("Çalıştırılabilir dosya bulunamadı: {e}");
+			mochi_error!("Executable not found: {e}");
 			return;
 		}
 	};
@@ -450,7 +450,7 @@ pub fn launch_hub() {
 	crate::studio_options().append_cli_args(&mut cmd);
 
 	if let Err(e) = cmd.spawn() {
-		mochi_error!("Hub penceresi başlatılamadı: {e}");
+		mochi_error!("Failed to launch Hub window: {e}");
 	}
 }
 
@@ -474,11 +474,11 @@ pub fn init_project(base_dir: &Path, target_path: &str, name: &str, desc: &str, 
 pub fn create_project(base_dir: &Path, target_path: &str, name: &str, desc: &str, no_git: bool) -> Result<String, String> {
 	let trimmed_path = target_path.trim();
 	if trimmed_path.is_empty() {
-		return Err("Hedef dizin boş olamaz.".to_string());
+		return Err("Target directory cannot be empty.".to_string());
 	}
 
 	let (_, created_path) = init_project(base_dir, trimmed_path, name, desc, no_git)?;
-	Ok(format!("Proje oluşturuldu: {}", created_path.display()))
+	Ok(format!("Project created: {}", created_path.display()))
 }
 
 pub fn create_and_register_project(
@@ -491,13 +491,13 @@ pub fn create_and_register_project(
 ) -> Result<String, String> {
 	let trimmed_path = target_path.trim();
 	if trimmed_path.is_empty() {
-		return Err("Hedef dizin boş olamaz.".to_string());
+		return Err("Target directory cannot be empty.".to_string());
 	}
 	let (_, created_path) = init_project(base_dir, trimmed_path, name, desc, no_git)?;
 	let mut reg = RecentProjectsRegistry::load(registry_path);
 	let _ = reg.add_or_touch(&created_path);
 	let _ = reg.save(registry_path);
-	Ok(format!("Proje oluşturuldu: {}", created_path.display()))
+	Ok(format!("Project created: {}", created_path.display()))
 }
 
 

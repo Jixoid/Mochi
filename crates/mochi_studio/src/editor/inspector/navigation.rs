@@ -23,8 +23,8 @@ use super::rebuild_inspector;
 
 const SOURCES: [(NavGeometrySource, &str); 3] = [
 	(NavGeometrySource::Both, "Mesh + Collider"),
-	(NavGeometrySource::Meshes, "Yalnızca Mesh"),
-	(NavGeometrySource::Colliders, "Yalnızca Collider"),
+	(NavGeometrySource::Meshes, "Meshes Only"),
+	(NavGeometrySource::Colliders, "Colliders Only"),
 ];
 
 
@@ -46,7 +46,7 @@ pub(super) fn build_scene_navigation_section(tree: &mut UiTree, parent: ObjectID
 		let guard = state.lock().unwrap();
 		(guard.scene.settings.navigation.clone(), guard.navmesh_path().is_file())
 	};
-	let sec = insert_section(tree, parent, "Navigasyon (NavMesh)", false);
+	let sec = insert_section(tree, parent, "Navigation (NavMesh)", false);
 
 	{
 		let state = Arc::clone(state);
@@ -54,7 +54,7 @@ pub(super) fn build_scene_navigation_section(tree: &mut UiTree, parent: ObjectID
 		let id = tree.insert_child(
 			sec,
 			Switch::builder()
-				.text("NavMesh Etkin")
+				.text("NavMesh Enabled")
 				.checked(settings.is_some())
 				.on_changed(move |on: bool| {
 					{
@@ -75,7 +75,7 @@ pub(super) fn build_scene_navigation_section(tree: &mut UiTree, parent: ObjectID
 	}
 
 	let Some(nav) = settings else {
-		insert_label(tree, sec, "Etkinleştirildiğinde `mochi compile` statik geometriden navmesh pişirir.");
+		insert_label(tree, sec, "When enabled, `mochi compile` bakes a navmesh from static geometry.");
 		return;
 	};
 
@@ -96,12 +96,12 @@ pub(super) fn build_scene_navigation_section(tree: &mut UiTree, parent: ObjectID
 		);
 		tree.set_anchor(id, Some(Anchor::TopFill));
 	};
-	float(tree, "Ajan Yarıçapı", nav.agent_radius, (0.05, 5.0, 0.05), " m", |n, v| n.agent_radius = v);
-	float(tree, "Ajan Yüksekliği", nav.agent_height, (0.2, 10.0, 0.1), " m", |n, v| n.agent_height = v);
-	float(tree, "Maks. Basamak", nav.agent_max_climb, (0.0, 5.0, 0.05), " m", |n, v| n.agent_max_climb = v);
-	float(tree, "Maks. Eğim", nav.agent_max_slope_deg, (0.0, 89.0, 1.0), "°", |n, v| n.agent_max_slope_deg = v);
-	float(tree, "Hücre Boyutu", nav.cell_size, (0.05, 2.0, 0.05), " m", |n, v| n.cell_size = v);
-	float(tree, "Hücre Yüksekliği", nav.cell_height, (0.05, 2.0, 0.05), " m", |n, v| n.cell_height = v);
+	float(tree, "Agent Radius", nav.agent_radius, (0.05, 5.0, 0.05), " m", |n, v| n.agent_radius = v);
+	float(tree, "Agent Height", nav.agent_height, (0.2, 10.0, 0.1), " m", |n, v| n.agent_height = v);
+	float(tree, "Max Climb", nav.agent_max_climb, (0.0, 5.0, 0.05), " m", |n, v| n.agent_max_climb = v);
+	float(tree, "Max Slope", nav.agent_max_slope_deg, (0.0, 89.0, 1.0), "°", |n, v| n.agent_max_slope_deg = v);
+	float(tree, "Cell Size", nav.cell_size, (0.05, 2.0, 0.05), " m", |n, v| n.cell_size = v);
+	float(tree, "Cell Height", nav.cell_height, (0.05, 2.0, 0.05), " m", |n, v| n.cell_height = v);
 
 	{
 		let state = Arc::clone(state);
@@ -109,7 +109,7 @@ pub(super) fn build_scene_navigation_section(tree: &mut UiTree, parent: ObjectID
 		let id = tree.insert_child(
 			sec,
 			ComboBox::builder()
-				.title("Geometri Kaynağı")
+				.title("Geometry Source")
 				.items(SOURCES.iter().map(|(_, l)| *l))
 				.selected(SOURCES.iter().position(|(s, _)| *s == nav.source).unwrap_or(0))
 				.on_changed(move |i: usize, _: String| {
@@ -128,14 +128,14 @@ pub(super) fn build_scene_navigation_section(tree: &mut UiTree, parent: ObjectID
 		let id = tree.insert_child(
 			sec,
 			Switch::builder()
-				.text("Çalışma Zamanında Yeniden İnşa")
+				.text("Runtime Rebuild")
 				.checked(nav.runtime_rebuild)
 				.on_changed(move |on: bool| edit_nav(&state, &tasks, |n| n.runtime_rebuild = on))
 				.build(),
 		);
 		tree.set_anchor(id, Some(Anchor::TopFill));
 	}
-	insert_label(tree, sec, "Geometriyi .mnav'da saklar (NavMesh Engeli olan sahnelerde otomatik açılır).");
+	insert_label(tree, sec, "Stores geometry in .mnav (automatically enabled in scenes with NavMesh Obstacles).");
 
 	{
 		let state = Arc::clone(state);
@@ -143,7 +143,7 @@ pub(super) fn build_scene_navigation_section(tree: &mut UiTree, parent: ObjectID
 		let id = tree.insert_child(
 			sec,
 			Button::builder()
-				.text("NavMesh'i Pişir")
+				.text("Bake NavMesh")
 				.variant(ButtonVariant::Filled)
 				.on_click(move || bake_navmesh(&state, &tasks))
 				.build(),
@@ -153,7 +153,7 @@ pub(super) fn build_scene_navigation_section(tree: &mut UiTree, parent: ObjectID
 	insert_label(
 		tree,
 		sec,
-		if baked { "Pişirilmiş navmesh mevcut (target/)." } else { "Henüz pişirilmedi." },
+		if baked { "Baked navmesh available (target/)." } else { "Not baked yet." },
 	);
 }
 
@@ -174,25 +174,25 @@ pub fn bake_navmesh(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let tasks = tasks.clone();
 	{
 		let st = Arc::clone(&state);
-		tasks.push_tree(move |tree| push_console_log(tree, &st, "INFO", "NavMesh pişiriliyor…"));
+		tasks.push_tree(move |tree| push_console_log(tree, &st, "INFO", "Baking NavMesh…"));
 	}
 	std::thread::spawn(move || {
 		let result = (|| -> Result<(Vec<u8>, usize, usize), String> {
-			let cooked = scene.compile(&project_dir, &scene_dir).map_err(|e| format!("Sahne derlenemedi: {e}"))?;
-			let reader = MSceneReader::load(&cooked).map_err(|e| format!("Sahne okunamadı: {e:?}"))?;
+			let cooked = scene.compile(&project_dir, &scene_dir).map_err(|e| format!("Failed to compile scene: {e}"))?;
+			let reader = MSceneReader::load(&cooked).map_err(|e| format!("Failed to read scene: {e:?}"))?;
 			let mut settings = reader
 				.data()
 				.settings
 				.navigation
 				.clone()
-				.ok_or_else(|| "Bu sahnede navigasyon kapalı".to_string())?;
+				.ok_or_else(|| "Navigation is disabled in this scene".to_string())?;
 			settings.runtime_rebuild |= mochi::nav::scene_has_obstacles(reader.data());
 			let target = project_dir.join("target");
 			let geometry = mochi::nav::gather_scene_geometry(reader.data(), settings.source, |p| std::fs::read(target.join(p)).ok());
 			let links = mochi::nav::gather_scene_links(reader.data());
 			let data = mochi::nav::bake_with_links(&geometry, &settings, &links).map_err(|e| match e {
-				mochi::nav::NavError::NoGeometry => "Statik yürünebilir geometri bulunamadı (statik mesh veya collider ekleyin)".to_string(),
-				e => format!("NavMesh pişirilemedi: {e}"),
+				mochi::nav::NavError::NoGeometry => "No static walkable geometry found (add a static mesh or collider)".to_string(),
+				e => format!("Failed to bake NavMesh: {e}"),
 			})?;
 			let bytes = data.to_bytes();
 			if let Some(dir) = out_path.parent() {
@@ -211,7 +211,7 @@ pub fn bake_navmesh(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 					guard.vp_ctrl.set_overlays(opts);
 					guard.vp_ctrl.set_navmesh(Some(bytes));
 				}
-				push_console_log(tree, &state, "INFO", &format!("NavMesh pişirildi: {tiles} tile, {tris} giriş üçgeni"));
+				push_console_log(tree, &state, "INFO", &format!("NavMesh baked: {tiles} tiles, {tris} input triangles"));
 			}
 			Err(e) => push_console_log(tree, &state, "ERROR", &e),
 		});

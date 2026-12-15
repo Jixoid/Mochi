@@ -19,7 +19,7 @@ use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, FloatSpinBox, HBox, Swit
 use super::state::clear_children;
 
 
-const ADD_EFFECT_PLACEHOLDER: &str = "+ Efekt Ekle…";
+const ADD_EFFECT_PLACEHOLDER: &str = "+ Add Effect…";
 
 
 /// Bus layout editor for Project Settings; edits `draft.audio` and rebuilds itself on structural changes.
@@ -69,7 +69,7 @@ fn rebuild(tree: &mut UiTree, container: ObjectID, draft: &Arc<Mutex<ProjectConf
 	let add_id = tree.insert_child(
 		container,
 		Button::builder()
-			.text("+ Bus Ekle")
+			.text("+ Add Bus")
 			.variant(ButtonVariant::Outlined)
 			.on_click(move || {
 				structural_edit(container, &draft_add, &tasks_add, |buses| {
@@ -128,7 +128,7 @@ fn build_bus_card(
 		let id = tree.insert_child(
 			row,
 			Edit::builder()
-				.title("Bus Adı")
+				.title("Bus Name")
 				.text(bus.name.clone())
 				.on_changed(move |val: String| {
 					let mut cfg = draft_name.lock().unwrap();
@@ -154,7 +154,7 @@ fn build_bus_card(
 		let id = tree.insert_child(
 			row,
 			ComboBox::builder()
-				.title("Çıkış")
+				.title("Output")
 				.items(parents.iter().map(String::as_str))
 				.selected(parents.iter().position(|p| *p == current_parent).unwrap_or(0))
 				.on_changed(move |_: usize, label: String| {
@@ -171,7 +171,7 @@ fn build_bus_card(
 		tree.insert_child(
 			row,
 			Button::builder()
-				.text("Sil")
+				.text("Delete")
 				.variant(ButtonVariant::Outlined)
 				.on_click(move || {
 					structural_edit(container, &draft_rm, &tasks_rm, |buses| {
@@ -196,7 +196,7 @@ fn build_bus_card(
 		let id = tree.insert_child(
 			row,
 			FloatSpinBox::builder()
-				.title("Ses Seviyesi")
+				.title("Volume")
 				.value(bus.volume_db as f64)
 				.range(-80.0, 24.0)
 				.step(0.5)
@@ -215,7 +215,7 @@ fn build_bus_card(
 		tree.insert_child(
 			row,
 			Switch::builder()
-				.text("Sessiz")
+				.text("Mute")
 				.checked(bus.mute)
 				.on_changed(move |v: bool| {
 					if let Some(b) = draft_mute.lock().unwrap().audio.buses.get_mut(i) {
@@ -238,7 +238,7 @@ fn build_bus_card(
 	let id = tree.insert_child(
 		card,
 		ComboBox::builder()
-			.title("Efektler")
+			.title("Effects")
 			.items(items)
 			.selected(0)
 			.on_changed(move |_: usize, label: String| {
@@ -305,7 +305,7 @@ fn build_effect(
 	tree.insert_child(
 		header,
 		Switch::builder()
-			.text("Etkin")
+			.text("Enabled")
 			.checked(effect.enabled)
 			.on_changed(move |v: bool| edit_effect(&draft_en, bus, index, |e| e.enabled = v))
 			.build(),
@@ -316,7 +316,7 @@ fn build_effect(
 	tree.insert_child(
 		header,
 		Button::builder()
-			.text("Kaldır")
+			.text("Remove")
 			.variant(ButtonVariant::Outlined)
 			.on_click(move || {
 				structural_edit(container, &draft_rm, &tasks_rm, |buses| {
@@ -335,7 +335,7 @@ fn build_effect(
 		let id = tree.insert_child(
 			fx,
 			ComboBox::builder()
-				.title("Filtre Türü")
+				.title("Filter Type")
 				.items(FilterKind::ALL.iter().map(|k| k.name()))
 				.selected(kind.index())
 				.on_changed(move |idx: usize, _: String| {

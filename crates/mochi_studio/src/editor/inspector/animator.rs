@@ -35,7 +35,7 @@ pub(super) fn build_animator_section(
 	insert_file_drop_field(
 		tree,
 		sec,
-		"Animasyon Grafiği (.manimgraph.ron)",
+		"Animation Graph (.manimgraph.ron)",
 		mochi_nimbus::AssetKind::Other,
 		graph.clone(),
 		false,
@@ -51,14 +51,14 @@ pub(super) fn build_animator_section(
 	);
 
 	if graph.is_empty() {
-		insert_label(tree, sec, "Grafik seçilmedi.");
+		insert_label(tree, sec, "No graph selected.");
 	} else {
 		let project_dir = state.lock().unwrap().entry.project_dir.clone();
 		for line in graph_summary(&project_dir.join(&graph)) {
 			insert_label(tree, sec, &line);
 		}
 	}
-	insert_label(tree, sec, "Animator, bu nesnenin skinned mesh'lerinde Animation Player'ın yerini alır.");
+	insert_label(tree, sec, "Animator replaces Animation Player on this entity's skinned meshes.");
 
 	insert_remove_component_button(tree, sec, "Animator", false, Arc::clone(state), tasks.clone(), |e| {
 		e.components.retain(|c| !matches!(c, RawComponent::Animator { .. }));
@@ -70,11 +70,11 @@ pub(super) fn build_animator_section(
 fn graph_summary(path: &std::path::Path) -> Vec<String> {
 	let src = match std::fs::read_to_string(path) {
 		Ok(s) => s,
-		Err(e) => return vec![format!("Okunamadı: {e}")],
+		Err(e) => return vec![format!("Failed to read: {e}")],
 	};
 	let desc = match AnimGraphDesc::from_ron_str(&src) {
 		Ok(d) => d,
-		Err(e) => return vec![format!("Hata: {e}")],
+		Err(e) => return vec![format!("Error: {e}")],
 	};
 
 	let mut lines = Vec::new();
@@ -92,7 +92,7 @@ fn graph_summary(path: &std::path::Path) -> Vec<String> {
 				format!("{} ({kind})", p.name)
 			})
 			.collect();
-		lines.push(format!("Parametreler: {}", params.join(", ")));
+		lines.push(format!("Parameters: {}", params.join(", ")));
 	}
 	for (i, layer) in desc.layers.iter().enumerate() {
 		let entry = if layer.entry.is_empty() { &layer.states[0].name } else { &layer.entry };
@@ -106,7 +106,7 @@ fn graph_summary(path: &std::path::Path) -> Vec<String> {
 			AnimLayerBlend::Additive => ", additive",
 		};
 		lines.push(format!(
-			"Katman {i} \"{}\" (ağırlık {:.2}{blend}): {}",
+			"Layer {i} \"{}\" (weight {:.2}{blend}): {}",
 			layer.name,
 			layer.weight,
 			states.join(", ")

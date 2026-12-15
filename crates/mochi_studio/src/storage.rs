@@ -39,20 +39,20 @@ pub struct DesktopFsStorage;
 
 impl StorageBackend for DesktopFsStorage {
 	fn read_bytes(&self, path_or_uri: &str) -> Result<Vec<u8>, String> {
-		fs::read(path_or_uri).map_err(|e| format!("Okuma hatası ({path_or_uri}): {e}"))
+		fs::read(path_or_uri).map_err(|e| format!("Read error ({path_or_uri}): {e}"))
 	}
 
 	fn write_bytes(&self, path_or_uri: &str, data: &[u8]) -> Result<(), String> {
 		let p = Path::new(path_or_uri);
 		if let Some(parent) = p.parent() {
-			fs::create_dir_all(parent).map_err(|e| format!("Dizin oluşturma hatası ({}): {e}", parent.display()))?;
+			fs::create_dir_all(parent).map_err(|e| format!("Failed to create directory ({}): {e}", parent.display()))?;
 		}
-		fs::write(p, data).map_err(|e| format!("Yazma hatası ({path_or_uri}): {e}"))
+		fs::write(p, data).map_err(|e| format!("Write error ({path_or_uri}): {e}"))
 	}
 
 	fn list_dir(&self, path_or_uri: &str) -> Result<Vec<StorageEntry>, String> {
 		let mut out = Vec::new();
-		let rd = fs::read_dir(path_or_uri).map_err(|e| format!("Dizin okuma hatası ({path_or_uri}): {e}"))?;
+		let rd = fs::read_dir(path_or_uri).map_err(|e| format!("Failed to read directory ({path_or_uri}): {e}"))?;
 		for item in rd.flatten() {
 			let p = item.path();
 			let name = item.file_name().to_string_lossy().to_string();
@@ -71,7 +71,7 @@ impl StorageBackend for DesktopFsStorage {
 	}
 
 	fn create_dir_all(&self, path_or_uri: &str) -> Result<(), String> {
-		fs::create_dir_all(path_or_uri).map_err(|e| format!("Dizin oluşturma hatası ({path_or_uri}): {e}"))
+		fs::create_dir_all(path_or_uri).map_err(|e| format!("Failed to create directory ({path_or_uri}): {e}"))
 	}
 }
 
@@ -122,7 +122,7 @@ impl StorageBackend for AndroidSafStorage {
 	fn read_bytes(&self, path_or_uri: &str) -> Result<Vec<u8>, String> {
 		if self.is_saf_uri(path_or_uri) {
 			return Err(format!(
-				"SAF DocumentFile okuma henüz JNI köprüsü üzerinden bağlanmadı: {path_or_uri}"
+				"SAF DocumentFile read is not yet wired through the JNI bridge: {path_or_uri}"
 			));
 		}
 		let p = self.resolve_internal(path_or_uri);
@@ -132,7 +132,7 @@ impl StorageBackend for AndroidSafStorage {
 	fn write_bytes(&self, path_or_uri: &str, data: &[u8]) -> Result<(), String> {
 		if self.is_saf_uri(path_or_uri) {
 			return Err(format!(
-				"SAF DocumentFile yazma henüz JNI köprüsü üzerinden bağlanmadı: {path_or_uri}"
+				"SAF DocumentFile write is not yet wired through the JNI bridge: {path_or_uri}"
 			));
 		}
 		let p = self.resolve_internal(path_or_uri);
@@ -142,7 +142,7 @@ impl StorageBackend for AndroidSafStorage {
 	fn list_dir(&self, path_or_uri: &str) -> Result<Vec<StorageEntry>, String> {
 		if self.is_saf_uri(path_or_uri) {
 			return Err(format!(
-				"SAF DocumentFile dizin listeleme henüz JNI köprüsü üzerinden bağlanmadı: {path_or_uri}"
+				"SAF DocumentFile directory listing is not yet wired through the JNI bridge: {path_or_uri}"
 			));
 		}
 		let p = self.resolve_internal(path_or_uri);
@@ -162,7 +162,7 @@ impl StorageBackend for AndroidSafStorage {
 	fn create_dir_all(&self, path_or_uri: &str) -> Result<(), String> {
 		if self.is_saf_uri(path_or_uri) {
 			return Err(format!(
-				"SAF DocumentFile dizin oluşturma henüz JNI köprüsü üzerinden bağlanmadı: {path_or_uri}"
+				"SAF DocumentFile directory creation is not yet wired through the JNI bridge: {path_or_uri}"
 			));
 		}
 		let p = self.resolve_internal(path_or_uri);

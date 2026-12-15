@@ -126,7 +126,7 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 		let sw = tree.insert_child(
 			sec,
 			Switch::builder()
-				.text("Otomatik Pozlama")
+				.text("Auto Exposure")
 				.checked(pp.auto_exposure_enabled)
 				.on_changed(move |checked: bool| {
 					{
@@ -172,7 +172,7 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 	insert_pp_float(
 		tree,
 		sec,
-		"Adaptasyon Hızı (Aydınlanma)",
+		"Adaptation Speed (Up)",
 		pp.auto_exposure_speed_up,
 		0.0,
 		20.0,
@@ -184,7 +184,7 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 	insert_pp_float(
 		tree,
 		sec,
-		"Adaptasyon Hızı (Kararma)",
+		"Adaptation Speed (Down)",
 		pp.auto_exposure_speed_down,
 		0.0,
 		20.0,
@@ -200,7 +200,7 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 		let btn = tree.insert_child(
 			sec,
 			Button::builder()
-				.text("Post-Processing Varsayılana Sıfırla")
+				.text("Reset Post-Processing to Defaults")
 				.font_size(12.0)
 				.variant(ButtonVariant::Outlined)
 				.on_click(move || {
@@ -231,7 +231,7 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 		let sw = tree.insert_child(
 			bloom_sec,
 			Switch::builder()
-				.text("Aktif")
+				.text("Enabled")
 				.checked(pp.bloom_enabled)
 				.on_changed(move |checked: bool| {
 					{
@@ -308,7 +308,7 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 		let sw = tree.insert_child(
 			ssao_sec,
 			Switch::builder()
-				.text("Aktif")
+				.text("Enabled")
 				.checked(pp.ssao_enabled)
 				.on_changed(move |checked: bool| {
 					{
@@ -548,9 +548,9 @@ pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, sta
 }
 
 const SKY_MODES: [(SkyMode, &str); 3] = [
-	(SkyMode::Procedural, "Procedural (Atmosfer)"),
+	(SkyMode::Procedural, "Procedural (Atmosphere)"),
 	(SkyMode::Hdri, "HDRI (.masset)"),
-	(SkyMode::SolidColor, "Solid Color (Kapalı)"),
+	(SkyMode::SolidColor, "Solid Color (Off)"),
 ];
 
 #[allow(clippy::too_many_arguments)]
@@ -597,7 +597,7 @@ fn insert_sky_float<F>(
 
 pub fn build_scene_sky_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let sky = state.lock().unwrap().scene.settings.sky.clone();
-	let sec = insert_section(tree, parent, "Gökyüzü & IBL", true);
+	let sec = insert_section(tree, parent, "Sky & IBL", true);
 
 	let selected_mode = SKY_MODES.iter().position(|(m, _)| *m == sky.mode).unwrap_or(0);
 	let mode_labels: Vec<&str> = SKY_MODES.iter().map(|(_, name)| *name).collect();
@@ -607,7 +607,7 @@ pub fn build_scene_sky_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<
 		let cb_id = tree.insert_child(
 			sec,
 			ComboBox::builder()
-				.title("Gökyüzü Modu")
+				.title("Sky Mode")
 				.items(mode_labels)
 				.selected(selected_mode)
 				.on_changed(move |sel: usize, _label: String| {
@@ -673,7 +673,7 @@ pub fn build_scene_sky_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<
 		let sw = tree.insert_child(
 			sec,
 			Switch::builder()
-				.text("Güneş Işığıyla Senkronize")
+				.text("Sync with Directional Light")
 				.checked(sky.sync_with_directional_light)
 				.on_changed(move |checked: bool| {
 					{
@@ -786,7 +786,7 @@ pub fn build_scene_sky_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<
 		let btn = tree.insert_child(
 			sec,
 			Button::builder()
-				.text("Gökyüzü & IBL Varsayılana Sıfırla")
+				.text("Reset Sky & IBL to Defaults")
 				.font_size(12.0)
 				.variant(ButtonVariant::Outlined)
 				.on_click(move || {

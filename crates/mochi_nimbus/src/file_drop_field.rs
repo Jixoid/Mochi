@@ -48,7 +48,7 @@ pub fn normalize_selected_file_path(raw: &str, project_dir: Option<&Path>) -> St
 
 pub fn pick_file_for_kind(kind: AssetKind, start_dir: Option<&Path>) -> Option<PathBuf> {
 	let (filter_name, exts) = kind_filter(kind);
-	let mut dlg = nimbus::platform::dialog::FileDialog::new().title("Dosya Seç");
+	let mut dlg = nimbus::platform::dialog::FileDialog::new().title("Select File");
 	if let Some(dir) = start_dir {
 		dlg = dlg.directory(dir.to_path_buf());
 	}
@@ -60,13 +60,13 @@ pub fn pick_file_for_kind(kind: AssetKind, start_dir: Option<&Path>) -> Option<P
 
 fn kind_filter(kind: AssetKind) -> (&'static str, &'static [&'static str]) {
 	match kind {
-		AssetKind::Scene => ("Mochi Sahne", &["ron", "mscene"]),
-		AssetKind::Model => ("3B Model / Asset", &["ron", "glb", "gltf", "obj"]),
-		AssetKind::Material => ("Mochi Asset / Materyal", &["ron", "glb", "gltf"]),
-		AssetKind::Texture => ("Doku", &["png", "jpg", "jpeg", "webp", "ktx2"]),
+		AssetKind::Scene => ("Mochi Scene", &["ron", "mscene"]),
+		AssetKind::Model => ("3D Model / Asset", &["ron", "glb", "gltf", "obj"]),
+		AssetKind::Material => ("Mochi Asset / Material", &["ron", "glb", "gltf"]),
+		AssetKind::Texture => ("Texture", &["png", "jpg", "jpeg", "webp", "ktx2"]),
 		AssetKind::Script => ("QW Script", &["qw"]),
-		AssetKind::Audio => ("Ses", &["wav", "ogg", "flac", "mp3"]),
-		AssetKind::Other => ("Tüm Dosyalar", &[]),
+		AssetKind::Audio => ("Audio", &["wav", "ogg", "flac", "mp3"]),
+		AssetKind::Other => ("All Files", &[]),
 	}
 }
 
@@ -88,7 +88,7 @@ where
 
 	let (filter_name, exts) = kind_filter(cfg.expected_kind);
 	let mut builder = FileEdit::builder()
-		.title(format!("{} Seç", cfg.label))
+		.title(format!("Select {}", cfg.label))
 		.path(cfg.current_path)
 		.badge(cfg.expected_kind.badge())
 		.accept(["nimbus/tree_item", "nimbus/files", DND_KIND_ASSET, DND_KIND_EXTERNAL_FILE, "file"])

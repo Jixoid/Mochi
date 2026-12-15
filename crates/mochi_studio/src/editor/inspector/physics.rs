@@ -33,7 +33,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 			} => Some((body_type, mass, linear_damping, angular_damping, gravity_scale, use_ccd)),
 			_ => None,
 		}) {
-		let sec = insert_section(tree, parent, "RigidBody (Fizik)", true);
+		let sec = insert_section(tree, parent, "RigidBody (Physics)", true);
 
 		let body_types = ["Dynamic", "Static", "Kinematic"];
 		let selected_bt = match body_type {
@@ -44,7 +44,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 		insert_combo_field(
 			tree,
 			sec,
-			"Gövde Tipi",
+			"Body Type",
 			&body_types,
 			selected_bt,
 			false,
@@ -67,7 +67,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 		insert_float_field(
 			tree,
 			sec,
-			"Kütle",
+			"Mass",
 			mass,
 			0.0,
 			10_000.0,
@@ -127,7 +127,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 		insert_float_field(
 			tree,
 			sec,
-			"Yerçekimi Çarpanı",
+			"Gravity Scale",
 			gravity_scale,
 			-10.0,
 			10.0,
@@ -147,7 +147,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 		insert_switch_field(
 			tree,
 			sec,
-			"Sürekli Çarpışma (CCD)",
+			"Continuous Collision (CCD)",
 			use_ccd,
 			Arc::clone(state),
 			tasks.clone(),
@@ -185,7 +185,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 		insert_combo_field(
 			tree,
 			sec,
-			"Şekil",
+			"Shape",
 			&shapes,
 			selected_sh,
 			true,
@@ -212,7 +212,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 				insert_float_field(
 					tree,
 					sec,
-					"Yarıçap",
+					"Radius",
 					radius,
 					0.01,
 					1000.0,
@@ -237,7 +237,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 				insert_float_field(
 					tree,
 					sec,
-					"Yarıçap",
+					"Radius",
 					radius,
 					0.01,
 					1000.0,
@@ -260,7 +260,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 				insert_float_field(
 					tree,
 					sec,
-					"Yükseklik",
+					"Height",
 					height,
 					0.01,
 					1000.0,
@@ -285,7 +285,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 				insert_vec3_field(
 					tree,
 					sec,
-					"Yarı Boyutlar (Half Extents)",
+					"Half Extents",
 					half_extents,
 					[0.5, 0.5, 0.5],
 					0.05,
@@ -312,7 +312,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 		insert_float_field(
 			tree,
 			sec,
-			"Sürtünme",
+			"Friction",
 			friction,
 			0.0,
 			2.0,
@@ -332,7 +332,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 		insert_float_field(
 			tree,
 			sec,
-			"Sekme (Restitution)",
+			"Restitution",
 			restitution,
 			0.0,
 			1.0,
@@ -380,7 +380,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 		insert_edit_field(
 			tree,
 			sec,
-			"Hedef Entity",
+			"Target Entity",
 			target_entity,
 			Arc::clone(state),
 			tasks.clone(),
@@ -453,7 +453,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 		insert_float_field(
 			tree,
 			sec,
-			"Dinlenme Uzunluğu",
+			"Rest Length",
 			rest_length,
 			0.0,
 			1000.0,
@@ -477,7 +477,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 		insert_float_field(
 			tree,
 			sec,
-			"Sertlik (Stiffness)",
+			"Stiffness",
 			stiffness,
 			0.0,
 			100_000.0,
@@ -501,7 +501,7 @@ pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawE
 		insert_float_field(
 			tree,
 			sec,
-			"Sönümleme (Damping)",
+			"Damping",
 			damping,
 			0.0,
 			10_000.0,

@@ -34,7 +34,7 @@ fn backend_combo_data<T: ?Sized>(backends: &[BackendInfo<T>], current: Option<&s
 		if let Some(pos) = ids.iter().position(|id| id.eq_ignore_ascii_case(cur)) {
 			return (labels, ids, pos);
 		}
-		labels.push(format!("{cur} (özel)"));
+		labels.push(format!("{cur} (custom)"));
 		ids.push(cur.to_string());
 		let idx = ids.len() - 1;
 		return (labels, ids, idx);
@@ -83,7 +83,7 @@ pub fn open_project_settings_window(app_tasks: &TaskQueue, editor_tasks: &TaskQu
 		};
 
 		let handle = app.create_window(
-			crate::studio_window_builder(format!("Proje Ayarları — {}", initial_cfg.name), 600, 560)
+			crate::studio_window_builder(format!("Project Settings — {}", initial_cfg.name), 600, 560)
 				.frameless()
 				.resizable(false)
 				.build(),
@@ -108,7 +108,7 @@ pub fn open_project_settings_window(app_tasks: &TaskQueue, editor_tasks: &TaskQu
 		let tb_id = tree.insert_child(
 			root_id,
 			TitleBar::builder()
-				.title(format!("Proje Ayarları — {}", initial_cfg.name))
+				.title(format!("Project Settings — {}", initial_cfg.name))
 				.title_align(TitleAlign::Left)
 				.background(MonetRole::SurfaceContainerHighest)
 				.height(36.0)
@@ -158,7 +158,7 @@ pub fn open_project_settings_window(app_tasks: &TaskQueue, editor_tasks: &TaskQu
 			tree.insert_child(
 				footer,
 				Button::builder()
-					.text("İptal")
+					.text("Cancel")
 					.variant(ButtonVariant::Outlined)
 					.on_click(move || {
 						state_cancel.lock().unwrap().settings_window = None;
@@ -176,7 +176,7 @@ pub fn open_project_settings_window(app_tasks: &TaskQueue, editor_tasks: &TaskQu
 			tree.insert_child(
 				footer,
 				Button::builder()
-					.text("Kaydet")
+					.text("Save")
 					.variant(ButtonVariant::Filled)
 					.on_click(move || {
 						let cfg = normalize_config(draft.lock().unwrap().clone());
@@ -192,10 +192,10 @@ pub fn open_project_settings_window(app_tasks: &TaskQueue, editor_tasks: &TaskQu
 								};
 								let state_ui = Arc::clone(&state_save);
 								editor_tasks.push_tree(move |tree| {
-									update_header_and_status(tree, &state_ui, Some(format!("Proje ayarları kaydedildi ({summary})")));
-									push_console_log(tree, &state_ui, "INFO", &format!("mochi.ron kaydedildi • {summary}"));
+									update_header_and_status(tree, &state_ui, Some(format!("Project settings saved ({summary})")));
+									push_console_log(tree, &state_ui, "INFO", &format!("mochi.ron saved • {summary}"));
 									Toast::builder()
-										.title("Proje Ayarları Kaydedildi")
+										.title("Project Settings Saved")
 										.message(summary)
 										.kind(ToastKind::Success)
 										.show(tree);
@@ -205,7 +205,7 @@ pub fn open_project_settings_window(app_tasks: &TaskQueue, editor_tasks: &TaskQu
 							Err(err) => {
 								settings_tasks.push_tree(move |tree| {
 									Toast::builder()
-										.title("Kaydetme Hatası")
+										.title("Save Error")
 										.message(err)
 										.kind(ToastKind::Error)
 										.show(tree);
@@ -256,7 +256,7 @@ pub fn open_project_settings_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorS
 	let dlg = {
 		let on_close = Arc::clone(&close_dialog);
 		Dialog::builder()
-			.title("Proje Ayarları (mochi.ron)")
+			.title("Project Settings (mochi.ron)")
 			.open(true)
 			.closable(true)
 			.close_on_backdrop(true)
@@ -286,7 +286,7 @@ pub fn open_project_settings_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorS
 		tree.insert_child(
 			actions,
 			Button::builder()
-				.text("İptal")
+				.text("Cancel")
 				.variant(ButtonVariant::Outlined)
 				.on_click(move || on_cancel())
 				.build(),
@@ -301,7 +301,7 @@ pub fn open_project_settings_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorS
 		tree.insert_child(
 			actions,
 			Button::builder()
-				.text("Kaydet")
+				.text("Save")
 				.variant(ButtonVariant::Filled)
 				.on_click(move || {
 					let cfg = normalize_config(draft.lock().unwrap().clone());
@@ -314,10 +314,10 @@ pub fn open_project_settings_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorS
 							let summary = state_inner.lock().unwrap().backend_summary();
 							on_close();
 							tasks.push_tree(move |tree| {
-								update_header_and_status(tree, &state_inner, Some(format!("Proje ayarları kaydedildi ({summary})")));
-								push_console_log(tree, &state_inner, "INFO", &format!("mochi.ron kaydedildi • {summary}"));
+								update_header_and_status(tree, &state_inner, Some(format!("Project settings saved ({summary})")));
+								push_console_log(tree, &state_inner, "INFO", &format!("mochi.ron saved • {summary}"));
 								Toast::builder()
-									.title("Proje Ayarları Kaydedildi")
+									.title("Project Settings Saved")
 									.message(summary)
 									.kind(ToastKind::Success)
 									.show(tree);
@@ -325,9 +325,9 @@ pub fn open_project_settings_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorS
 						}
 						Err(err) => {
 							tasks.push_tree(move |tree| {
-								push_console_log(tree, &state_inner, "ERR", &format!("mochi.ron yazılamadı: {err}"));
+								push_console_log(tree, &state_inner, "ERR", &format!("Failed to write mochi.ron: {err}"));
 								Toast::builder()
-									.title("Kaydetme Hatası")
+									.title("Save Error")
 									.message(err)
 									.kind(ToastKind::Error)
 									.show(tree);
@@ -344,7 +344,7 @@ pub fn open_project_settings_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorS
 }
 
 
-/// Opens the "Mochi Studio Hakkında" modal dialog showing engine version and active backends.
+/// Opens the "About Mochi Studio" modal dialog showing engine version and active backends.
 pub fn open_about_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let Some(&root_id) = tree.roots.first() else {
 		return;
@@ -378,7 +378,7 @@ pub fn open_about_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	let dlg = {
 		let on_close = Arc::clone(&close_dialog);
 		Dialog::builder()
-			.title("Mochi Studio Hakkında")
+			.title("About Mochi Studio")
 			.open(true)
 			.closable(true)
 			.close_on_backdrop(true)
@@ -408,20 +408,20 @@ pub fn open_about_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	let sub = tree.insert_child(
 		body,
 		Text::builder()
-			.text("QAOS 3D Oyun Motoru & Stüdyo Ortamı — MPL-2.0")
+			.text("QAOS 3D Game Engine & Studio Environment — MPL-2.0")
 			.font_size(13.0)
 			.color(DColor::from(MonetRole::OnSurface))
 			.build(),
 	);
 	tree.set_anchor(sub, Some(Anchor::TopFill));
 
-	add_section_header(tree, body, "Aktif Motor Backend'leri");
+	add_section_header(tree, body, "Active Engine Backends");
 
 	for line in [
-		format!("RHI (Grafik): {}", rhi.id),
-		format!("PHI (Fizik): {}", phi.id),
-		format!("AHI (Ses): {}", ahi.id),
-		"Arayüz: Nimbus UI (QDL • Material 3 Monet)".to_string(),
+		format!("RHI (Graphics): {}", rhi.id),
+		format!("PHI (Physics): {}", phi.id),
+		format!("AHI (Audio): {}", ahi.id),
+		"UI: Nimbus UI (QDL • Material 3 Monet)".to_string(),
 	] {
 		let id = tree.insert_child(
 			body,
@@ -445,7 +445,7 @@ pub fn open_about_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		tree.insert_child(
 			footer,
 			Button::builder()
-				.text("Kapat")
+				.text("Close")
 				.variant(ButtonVariant::Filled)
 				.on_click(move || on_close())
 				.build(),
@@ -478,15 +478,15 @@ fn build_project_settings_form(
 	draft: Arc<Mutex<ProjectConfig>>,
 	tasks: &TaskQueue,
 ) {
-	// --- Section 1: Genel ---
-	add_section_header(tree, body, "Genel");
+	// --- Section 1: General ---
+	add_section_header(tree, body, "General");
 
 	{
 		let draft = Arc::clone(&draft);
 		let id = tree.insert_child(
 			body,
 			Edit::builder()
-				.title("Proje Adı")
+				.title("Project Name")
 				.text(initial_cfg.name.clone())
 				.on_changed(move |val: String| {
 					draft.lock().unwrap().name = val;
@@ -504,7 +504,7 @@ fn build_project_settings_form(
 		let id = tree.insert_child(
 			ver_scene_row,
 			Edit::builder()
-				.title("Sürüm")
+				.title("Version")
 				.text(initial_cfg.version.clone())
 				.on_changed(move |val: String| {
 					draft.lock().unwrap().version = val;
@@ -518,7 +518,7 @@ fn build_project_settings_form(
 		let id = tree.insert_child(
 			ver_scene_row,
 			Edit::builder()
-				.title("Başlangıç Sahnesi")
+				.title("Startup Scene")
 				.text(initial_cfg.scene.start_scene.clone())
 				.on_changed(move |val: String| {
 					draft.lock().unwrap().scene.start_scene = val;
@@ -528,15 +528,15 @@ fn build_project_settings_form(
 		tree.set_anchor(id, Some(Anchor::Fill));
 	}
 
-	// --- Section 2: Pencere ---
-	add_section_header(tree, body, "Pencere");
+	// --- Section 2: Window ---
+	add_section_header(tree, body, "Window");
 
 	{
 		let draft = Arc::clone(&draft);
 		let id = tree.insert_child(
 			body,
 			Edit::builder()
-				.title("Pencere Başlığı")
+				.title("Window Title")
 				.text(initial_cfg.window.title.clone())
 				.on_changed(move |val: String| {
 					draft.lock().unwrap().window.title = val;
@@ -554,7 +554,7 @@ fn build_project_settings_form(
 		let id = tree.insert_child(
 			res_row,
 			Edit::builder()
-				.title("Genişlik")
+				.title("Width")
 				.text(initial_cfg.window.width.to_string())
 				.on_changed(move |val: String| {
 					if let Ok(w) = val.trim().parse::<u32>()
@@ -572,7 +572,7 @@ fn build_project_settings_form(
 		let id = tree.insert_child(
 			res_row,
 			Edit::builder()
-				.title("Yükseklik")
+				.title("Height")
 				.text(initial_cfg.window.height.to_string())
 				.on_changed(move |val: String| {
 					if let Ok(h) = val.trim().parse::<u32>()
@@ -591,7 +591,7 @@ fn build_project_settings_form(
 		let id = tree.insert_child(
 			body,
 			Switch::builder()
-				.text("VSync (Dikey Senkronizasyon)")
+				.text("VSync (Vertical Sync)")
 				.checked(initial_cfg.window.vsync)
 				.on_changed(move |checked: bool| {
 					draft.lock().unwrap().window.vsync = checked;
@@ -601,8 +601,8 @@ fn build_project_settings_form(
 		tree.set_anchor(id, Some(Anchor::TopFill));
 	}
 
-	// --- Section 3: Motor Backend Seçimleri (RHI / PHI / AHI) ---
-	add_section_header(tree, body, "Motor Backend Seçimleri (RHI / PHI / AHI)");
+	// --- Section 3: Engine Backends (RHI / PHI / AHI) ---
+	add_section_header(tree, body, "Engine Backends (RHI / PHI / AHI)");
 
 	{
 		let rhi_list = available_rhi_backends();
@@ -611,7 +611,7 @@ fn build_project_settings_form(
 		let id = tree.insert_child(
 			body,
 			ComboBox::builder()
-				.title("RHI (Grafik Backend)")
+				.title("RHI (Graphics Backend)")
 				.items(labels)
 				.selected(selected)
 				.on_changed(move |idx: usize, _label: String| {
@@ -631,7 +631,7 @@ fn build_project_settings_form(
 		let id = tree.insert_child(
 			body,
 			ComboBox::builder()
-				.title("PHI (Fizik Backend)")
+				.title("PHI (Physics Backend)")
 				.items(labels)
 				.selected(selected)
 				.on_changed(move |idx: usize, _label: String| {
@@ -651,7 +651,7 @@ fn build_project_settings_form(
 		let id = tree.insert_child(
 			body,
 			ComboBox::builder()
-				.title("AHI (Ses Backend)")
+				.title("AHI (Audio Backend)")
 				.items(labels)
 				.selected(selected)
 				.on_changed(move |idx: usize, _label: String| {
@@ -664,8 +664,8 @@ fn build_project_settings_form(
 		tree.set_anchor(id, Some(Anchor::TopFill));
 	}
 
-	// --- Section 4: Ses Bus'ları ---
-	add_section_header(tree, body, "Ses Bus'ları");
+	// --- Section 4: Audio Buses ---
+	add_section_header(tree, body, "Audio Buses");
 	super::audio_buses::build_audio_bus_section(tree, body, &draft, tasks);
 }
 

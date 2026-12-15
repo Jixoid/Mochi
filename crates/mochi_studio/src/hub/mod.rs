@@ -56,7 +56,7 @@ impl HubState {
 			launch_options: Arc::new(Mutex::new(LaunchOptions::default())),
 			project_name: "my_mochi_game".to_string(),
 			project_path: "./projects/my_mochi_game".to_string(),
-			project_desc: "Mochi 3D Engine projesi".to_string(),
+			project_desc: "Mochi 3D Engine project".to_string(),
 			project_no_git: false,
 			search_query: String::new(),
 			project_cards: Vec::new(),
@@ -104,7 +104,7 @@ pub(crate) fn extract_welcome_ids(scene: &nimbus::qdl::QdlScene) -> Result<Welco
 	let get = |name: &str| {
 		scene
 			.find(name)
-			.ok_or_else(|| format!("welcome.qdl içinde '{name}' düğümü bulunamadı"))
+			.ok_or_else(|| format!("Node '{name}' not found in welcome.qdl"))
 	};
 
 	Ok(WelcomeIds {
@@ -219,13 +219,13 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 				tasks.push_tree(move |tree| {
 					let (toast_title, toast_kind, msg, color, ok) = match result {
 						Ok(ok_msg) => (
-							"Proje Oluşturuldu",
+							"Project Created",
 							ToastKind::Success,
 							ok_msg,
 							DColor::from(MonetRole::Primary),
 							true,
 						),
-						Err(err_msg) => ("Proje Hatası", ToastKind::Error, err_msg, DColor::from(MonetRole::Error), false),
+						Err(err_msg) => ("Project Error", ToastKind::Error, err_msg, DColor::from(MonetRole::Error), false),
 					};
 
 					Toast::builder().title(toast_title).message(msg.clone()).kind(toast_kind).show(tree);
@@ -311,7 +311,7 @@ fn populate_project_cards(
 ) -> Vec<(ObjectID, RecentProjectEntry)> {
 	let mut cards = Vec::with_capacity(entries.len());
 
-	// Top bar: "Var Olan Projeyi Aç (Dizin Seçici)"
+	// Top bar: "Open Existing Project (Folder Picker)"
 	let bar_id = tree.insert_child(list_id, HBox::builder().spacing(8.0).color(Color::TRANSPARENT).build());
 	tree.set_anchor(bar_id, Some(Anchor::TopFill));
 	let bar_spacer = tree.insert_child(bar_id, Spacer::default());
@@ -322,7 +322,7 @@ fn populate_project_cards(
 	tree.insert_child(
 		bar_id,
 		Button::builder()
-			.text("Var Olan Projeyi Aç...")
+			.text("Open Existing Project...")
 			.variant(ButtonVariant::Tonal)
 			.on_click(move || {
 				if let Some(dir) = projects::pick_existing_project_folder() {
@@ -342,8 +342,8 @@ fn populate_project_cards(
 							reload_scene_lists(tree, &st, &tk);
 						} else {
 							Toast::builder()
-								.title("Geçersiz Proje")
-								.message("Seçilen klasörde mochi.ron bulunamadı.")
+								.title("Invalid Project")
+								.message("No mochi.ron found in the selected folder.")
 								.kind(ToastKind::Error)
 								.show(tree);
 						}
@@ -369,7 +369,7 @@ fn populate_project_cards(
 		tree.insert_child(
 			vbox_id,
 			Text::builder()
-				.text("Henüz kayıtlı proje yok")
+				.text("No saved projects yet")
 				.font_size(16.0)
 				.color(DColor::from(MonetRole::Primary))
 				.build(),
@@ -377,7 +377,7 @@ fn populate_project_cards(
 		tree.insert_child(
 			vbox_id,
 			Text::builder()
-				.text("Yukarıdan var olan bir proje klasörü açabilir veya 'Yeni Proje' sekmesinden yeni bir proje oluşturabilirsiniz.")
+				.text("You can open an existing project folder above or create a new project from the 'New Project' tab.")
 				.font_size(13.0)
 				.color(DColor::from(MonetRole::OnSurfaceVariant))
 				.build(),
@@ -401,9 +401,9 @@ fn populate_project_cards(
 		tree.set_anchor(vbox_id, Some(Anchor::TopFill));
 
 		let title_text = match (entry.pinned, missing) {
-			(true, true) => format!("[Sabitli] {} (Diskte Bulunamadı)", entry.name),
-			(true, false) => format!("[Sabitli] {}", entry.name),
-			(false, true) => format!("{} (Diskte Bulunamadı)", entry.name),
+			(true, true) => format!("[Pinned] {} (Not Found on Disk)", entry.name),
+			(true, false) => format!("[Pinned] {}", entry.name),
+			(false, true) => format!("{} (Not Found on Disk)", entry.name),
 			(false, false) => entry.name.clone(),
 		};
 		tree.insert_child(
@@ -434,7 +434,7 @@ fn populate_project_cards(
 		tree.insert_child(
 			actions_row,
 			Button::builder()
-				.text(if entry.pinned { "Sabitlemeyi Kaldır" } else { "Sabitle" })
+				.text(if entry.pinned { "Unpin" } else { "Pin" })
 				.variant(ButtonVariant::Outlined)
 				.on_click(move || {
 					let reg_path = pin_state.lock().unwrap().registry_path.clone();
@@ -455,7 +455,7 @@ fn populate_project_cards(
 		tree.insert_child(
 			actions_row,
 			Button::builder()
-				.text("Kaldır")
+				.text("Remove")
 				.variant(ButtonVariant::Outlined)
 				.on_click(move || {
 					let reg_path = rem_state.lock().unwrap().registry_path.clone();
@@ -479,7 +479,7 @@ fn populate_project_cards(
 			tree.insert_child(
 				actions_row,
 				Button::builder()
-					.text("Yeniden Bağla")
+					.text("Relink")
 					.variant(ButtonVariant::Tonal)
 					.on_click(move || {
 						if let Some(new_dir) = projects::pick_existing_project_folder() {
@@ -492,7 +492,7 @@ fn populate_project_cards(
 								Ok(()) => reload_scene_lists(tree, &st, &tk),
 								Err(e) => {
 									Toast::builder()
-										.title("Bağlantı Hatası")
+										.title("Relink Error")
 										.message(e)
 										.kind(ToastKind::Error)
 										.show(tree);
@@ -508,7 +508,7 @@ fn populate_project_cards(
 			tree.insert_child(
 				actions_row,
 				Button::builder()
-					.text("Çalıştır")
+					.text("Run")
 					.variant(ButtonVariant::Outlined)
 					.on_click(move || {
 						let opts = run_state.lock().unwrap().launch_options.lock().unwrap().clone();
@@ -524,7 +524,7 @@ fn populate_project_cards(
 			tree.insert_child(
 				actions_row,
 				Button::builder()
-					.text("Editör")
+					.text("Editor")
 					.variant(ButtonVariant::Tonal)
 					.on_click(move || {
 						let reg_path = touch_state.lock().unwrap().registry_path.clone();

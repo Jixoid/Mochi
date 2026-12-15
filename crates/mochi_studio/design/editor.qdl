@@ -33,83 +33,83 @@ root qstd::vbox {
       color: "monet(SurfaceContainerHighest)"
       items: [
         {
-          text: "Sahne",
+          text: "Scene",
           items: [
-            { text: "Sahneyi Kaydet", shortcut: "Ctrl+S", action: "FileSave" },
+            { text: "Save Scene", shortcut: "Ctrl+S", action: "FileSave" },
             "-",
-            { text: "Editörde Oynat / Durdur", shortcut: "F5", action: "ScenePlayPie" },
-            { text: "Harici Pencerede Çalıştır", shortcut: "F6", action: "ScenePlayExternal" },
+            { text: "Play / Stop in Editor", shortcut: "F5", action: "ScenePlayPie" },
+            { text: "Run in External Window", shortcut: "F6", action: "ScenePlayExternal" },
             "-",
-            { text: "Proje Hub'ına Dön", action: "FileBackToHub" }
+            { text: "Back to Project Hub", action: "FileBackToHub" }
           ]
         },
         {
-          text: "Proje",
+          text: "Project",
           items: [
-            { text: "Proje Ayarları", action: "ProjectSettings" },
+            { text: "Project Settings", action: "ProjectSettings" },
             "-",
-            { text: "Export Merkezi", action: "OpenExportCenter" },
-            { text: "Android APK Dışa Aktar", action: "ExportAndroid" }
+            { text: "Export Center", action: "OpenExportCenter" },
+            { text: "Export Android APK", action: "ExportAndroid" }
           ]
         },
         {
-          text: "Düzenle",
+          text: "Edit",
           items: [
-            { text: "Geri Al", shortcut: "Ctrl+Z", action: "EditUndo" },
-            { text: "Yinele", shortcut: "Ctrl+Y", action: "EditRedo" },
+            { text: "Undo", shortcut: "Ctrl+Z", action: "EditUndo" },
+            { text: "Redo", shortcut: "Ctrl+Y", action: "EditRedo" },
             "-",
-            { text: "Seçili Entity'yi Kopyala", shortcut: "Ctrl+D", action: "EditDuplicateEntity" },
-            { text: "Seçili Entity'yi Sil", shortcut: "Del", action: "EditDeleteEntity" }
+            { text: "Duplicate Selected Entity", shortcut: "Ctrl+D", action: "EditDuplicateEntity" },
+            { text: "Delete Selected Entity", shortcut: "Del", action: "EditDeleteEntity" }
           ]
         },
         {
-          text: "Oluştur",
+          text: "Create",
           items: [
-            { text: "Boş Entity", action: "CreateEmpty" },
+            { text: "Empty Entity", action: "CreateEmpty" },
             "-",
             { text: "Directional Light", action: "CreateDirLight" },
             { text: "Point Light", action: "CreatePointLight" },
             { text: "Spot Light", action: "CreateSpotLight" },
             "-",
-            { text: "Kamera", action: "CreateCamera" },
-            { text: "Fizik Küpü", action: "CreatePhysicsCube" },
-            { text: "Parçacık Emitter", action: "CreateParticleEmitter" }
+            { text: "Camera", action: "CreateCamera" },
+            { text: "Physics Cube", action: "CreatePhysicsCube" },
+            { text: "Particle Emitter", action: "CreateParticleEmitter" }
           ]
         },
         {
-          text: "Görünüm",
+          text: "View",
           items: [
-            { text: "Seçili Nesneye Odaklan", shortcut: "F", action: "ViewFocusSelected" },
+            { text: "Focus Selected Object", shortcut: "F", action: "ViewFocusSelected" },
             "-",
-            { text: "Izgara Göster / Gizle", action: "ViewToggleGrid" },
-            { text: "Işık & Kamera İkonları", action: "ViewToggleGizmos" },
-            { text: "Tüm Collider'ları Göster", action: "ViewToggleColliders" },
-            { text: "NavMesh'i Göster / Gizle", action: "ViewToggleNavMesh" },
-            { text: "NavMesh'i Pişir", action: "BakeNavMesh" },
+            { text: "Show / Hide Grid", action: "ViewToggleGrid" },
+            { text: "Light & Camera Icons", action: "ViewToggleGizmos" },
+            { text: "Show All Colliders", action: "ViewToggleColliders" },
+            { text: "Show / Hide NavMesh", action: "ViewToggleNavMesh" },
+            { text: "Bake NavMesh", action: "BakeNavMesh" },
             "-",
             { text: "Shader Builder (PurplePrint)", action: "OpenShaderBuilder" },
-            { text: "Panel Düzenini Sıfırla", action: "ViewResetDockLayout" },
+            { text: "Reset Panel Layout", action: "ViewResetDockLayout" },
             "-",
             {
-              text: "Tema Modu",
+              text: "Theme Mode",
               items: [
-                { text: "Koyu Tema", action: "ViewThemeDark" },
-                { text: "Açık Tema", action: "ViewThemeLight" }
+                { text: "Dark Theme", action: "ViewThemeDark" },
+                { text: "Light Theme", action: "ViewThemeLight" }
               ]
             },
             {
-              text: "Köşe Stili",
+              text: "Corner Style",
               items: [
-                { text: "Kompakt (Editör)", action: "ViewRadiusCompact" },
-                { text: "Yuvarlatılmış", action: "ViewRadiusRounded" }
+                { text: "Compact (Editor)", action: "ViewRadiusCompact" },
+                { text: "Rounded", action: "ViewRadiusRounded" }
               ]
             }
           ]
         },
         {
-          text: "Yardım",
+          text: "Help",
           items: [
-            { text: "Mochi Studio Hakkında", action: "HelpAbout" }
+            { text: "About Mochi Studio", action: "HelpAbout" }
           ]
         }
       ]
@@ -153,7 +153,7 @@ root qstd::vbox {
 
       node qstd::text "editor_scene_title" {
         style: "toolbar_title"
-        text: "Sahne"
+        text: "Scene"
         anchor: "left-center"
         color: "monet(PrimaryFixed)"
       }
@@ -163,7 +163,7 @@ root qstd::vbox {
       }
 
       node qstd::button "btn_pie_play" {
-        text: "▶ Oynat"
+        text: "▶ Play"
         variant: "filled"
         on_click: "EditorTogglePie"
       }
@@ -175,7 +175,7 @@ root qstd::vbox {
       }
 
       node qstd::button {
-        text: "Kaydet"
+        text: "Save"
         variant: "tonal"
         on_click: "EditorSaveScene"
       }
@@ -191,7 +191,7 @@ root qstd::vbox {
 
     // Center: Active Scene Dock Pane (additional scenes open as sibling DockPanes here)
     node dock::pane "initial_scene_pane" {
-      title: "Sahne"
+      title: "Scene"
       slot: "center"
       closable: false
       paddings: 0
@@ -230,7 +230,7 @@ root qstd::vbox {
 
           node qstd::text "viewport_hud" {
             style: "hud_text"
-            text: "Viewport • Hazır"
+            text: "Viewport • Ready"
             color: "monet(OnSurface)"
           }
         }
@@ -253,7 +253,7 @@ root qstd::vbox {
 
             node qstd::text {
               style: "hud_text"
-              text: "3B Sahne Yükleniyor..."
+              text: "Loading 3D Scene..."
               anchor: "top-center"
               color: "monet(OnSurfaceVariant)"
             }
@@ -277,7 +277,7 @@ root qstd::vbox {
 
     // Bottom: Console
     node dock::pane "console_pane" {
-      title: "Konsol"
+      title: "Console"
       slot: "bottom"
       paddings: 8
 
@@ -305,7 +305,7 @@ root qstd::vbox {
 
     // Left-Top: Scene Hierarchy (dedicated dock pane)
     node dock::pane "hierarchy_pane" {
-      title: "Hiyerarşi"
+      title: "Hierarchy"
       slot: "left"
       closable: false
       paddings: 8
@@ -321,13 +321,13 @@ root qstd::vbox {
           color: "color(transparent)"
 
           node qstd::edit "hierarchy_search" {
-            title: "Entity ara..."
+            title: "Search entities..."
             anchor: "fill"
             on_changed: "OnHierarchySearch"
           }
 
           node qstd::button {
-            text: "+ Ekle"
+            text: "+ Add"
             variant: "tonal"
             on_click: "EditorAddEntity"
           }
@@ -344,7 +344,7 @@ root qstd::vbox {
 
     // Left-Bottom: Godot-style VFS FileSystem TreeView (separate dock pane)
     node dock::pane "vfs_pane" {
-      title: "Dosya Sistemi"
+      title: "File System"
       slot: "left"
       closable: false
       paddings: 8
@@ -360,13 +360,13 @@ root qstd::vbox {
           color: "color(transparent)"
 
           node qstd::edit "vfs_search" {
-            title: "VFS dosya ara..."
+            title: "Search VFS files..."
             anchor: "fill"
             on_changed: "OnVfsSearch"
           }
 
           node qstd::button {
-            text: "Klasör"
+            text: "Folder"
             variant: "outlined"
             on_click: "OnVfsReveal"
           }
@@ -408,13 +408,13 @@ root qstd::vbox {
 
           node qstd::text {
             style: "panel_title"
-            text: "Bileşenler"
+            text: "Components"
             anchor: "fill"
             color: "monet(OnSurfaceVariant)"
           }
 
           node qstd::button "btn_delete_entity" {
-            text: "Sil"
+            text: "Delete"
             variant: "outlined"
             on_click: "EditorDeleteEntity"
           }
@@ -439,7 +439,7 @@ root qstd::vbox {
 
     node qstd::text "editor_status_text" {
       style: "subtitle"
-      text: "Hazır"
+      text: "Ready"
       anchor: "fill"
       color: "monet(OnSurfaceVariant)"
     }

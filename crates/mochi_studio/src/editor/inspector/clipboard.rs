@@ -63,7 +63,7 @@ pub fn build_clipboard_row(tree: &mut UiTree, parent: ObjectID, idx: usize, stat
 		tree.insert_child(
 			row,
 			Button::builder()
-				.text(format!("Bileşenleri Kopyala ({own_count})"))
+				.text(format!("Copy Components ({own_count})"))
 				.font_size(12.0)
 				.variant(ButtonVariant::Outlined)
 				.on_click(move || {
@@ -77,7 +77,7 @@ pub fn build_clipboard_row(tree: &mut UiTree, parent: ObjectID, idx: usize, stat
 					let st = Arc::clone(&state);
 					let tk = tasks.clone();
 					tasks.push_tree(move |tree| {
-						update_header_and_status(tree, &st, Some(format!("{count} bileşen panoya kopyalandı")));
+						update_header_and_status(tree, &st, Some(format!("Copied {count} components to clipboard")));
 						rebuild_inspector(tree, &st, &tk);
 					});
 				})
@@ -91,14 +91,14 @@ pub fn build_clipboard_row(tree: &mut UiTree, parent: ObjectID, idx: usize, stat
 		tree.insert_child(
 			row,
 			Button::builder()
-				.text(format!("Yapıştır ({clip_count})"))
+				.text(format!("Paste ({clip_count})"))
 				.font_size(12.0)
 				.variant(ButtonVariant::Tonal)
 				.on_click(move || {
 					let applied = {
 						let mut guard = state.lock().unwrap();
 						let clip = guard.component_clipboard.clone();
-						guard.record_undo("Bileşenleri Yapıştır");
+						guard.record_undo("Paste Components");
 						let applied = guard.scene.entities.get_mut(idx).map_or(0, |e| paste_components(e, &clip));
 						if applied > 0 {
 							guard.dirty = true;
@@ -109,7 +109,7 @@ pub fn build_clipboard_row(tree: &mut UiTree, parent: ObjectID, idx: usize, stat
 					let st = Arc::clone(&state);
 					let tk = tasks.clone();
 					tasks.push_tree(move |tree| {
-						let msg = format!("{applied} bileşen yapıştırıldı");
+						let msg = format!("Pasted {applied} components");
 						push_console_log(tree, &st, "ECS", &msg);
 						update_header_and_status(tree, &st, Some(msg));
 						rebuild_hierarchy(tree, &st);

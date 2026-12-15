@@ -51,8 +51,8 @@ pub(super) fn build_editor_methods(
 				let _ = &state;
 				tasks.push_tree(|tree| {
 					Toast::builder()
-						.title("Android Modu")
-						.message("Ayrı süreçte oynatma yalnızca masaüstünde desteklenir.")
+						.title("Android Mode")
+						.message("Running in a separate process is only supported on desktop.")
 						.kind(ToastKind::Info)
 						.show(tree);
 				});
@@ -80,10 +80,10 @@ pub(super) fn build_editor_methods(
 				if let Some(ids) = ids {
 					if let Some(btn) = tree.get_widget_mut::<Button>(ids.btn_pie_play) {
 						if now_playing {
-							btn.label = "■ Durdur".to_string();
+							btn.label = "■ Stop".to_string();
 							btn.variant = ButtonVariant::Tonal;
 						} else {
-							btn.label = "▶ Oynat".to_string();
+							btn.label = "▶ Play".to_string();
 							btn.variant = ButtonVariant::Filled;
 						}
 					}
@@ -94,9 +94,9 @@ pub(super) fn build_editor_methods(
 					}
 				}
 				let msg = if now_playing {
-					"Play-in-Editor (PIE) simülasyonu başlatıldı"
+					"Play-in-Editor (PIE) simulation started"
 				} else {
-					"Play-in-Editor durduruldu, sahne geri yüklendi"
+					"Play-in-Editor stopped, scene restored"
 				};
 				update_viewport_hud(tree, &state_inner);
 				update_header_and_status(tree, &state_inner, Some(msg.to_string()));
@@ -118,10 +118,10 @@ pub(super) fn build_editor_methods(
 
 				let state_start = Arc::clone(&state);
 				tasks.push_tree(move |tree| {
-					push_console_log(tree, &state_start, "EXPORT", "Android APK dışa aktarılıyor...");
+					push_console_log(tree, &state_start, "EXPORT", "Exporting Android APK...");
 					Toast::builder()
-						.title("Android APK Dışa Aktarılıyor")
-						.message("Paketleme ve imzalama arka planda çalışıyor...")
+						.title("Exporting Android APK")
+						.message("Packaging and signing in background...")
 						.kind(ToastKind::Info)
 						.show(tree);
 				});
@@ -132,11 +132,11 @@ pub(super) fn build_editor_methods(
 					let res = projects::export_android_apk(&project_dir, &project_name);
 					tasks_done.push_tree(move |tree| match res {
 						Ok(apk_path) => {
-							let msg = format!("APK hazır: {}", apk_path.display());
+							let msg = format!("APK ready: {}", apk_path.display());
 							push_console_log(tree, &state_done, "EXPORT", &msg);
 							update_header_and_status(tree, &state_done, Some(msg.clone()));
 							Toast::builder()
-								.title("Android APK Oluşturuldu")
+								.title("Android APK Built")
 								.message(msg)
 								.kind(ToastKind::Success)
 								.show(tree);
@@ -144,7 +144,7 @@ pub(super) fn build_editor_methods(
 						Err(err) => {
 							push_console_log(tree, &state_done, "ERR", &err);
 							Toast::builder()
-								.title("Android Export Hatası")
+								.title("Android Export Error")
 								.message(err)
 								.kind(ToastKind::Error)
 								.show(tree);
@@ -157,8 +157,8 @@ pub(super) fn build_editor_methods(
 				let _ = &state;
 				tasks.push_tree(|tree| {
 					Toast::builder()
-						.title("Android Modu")
-						.message("Android APK dışa aktarma masaüstü Mochi Studio üzerinden desteklenir.")
+						.title("Android Mode")
+						.message("Android APK export is supported on desktop Mochi Studio.")
 						.kind(ToastKind::Info)
 						.show(tree);
 				});
@@ -254,7 +254,7 @@ pub(super) fn build_editor_methods(
 				};
 				let state_log = Arc::clone(&state);
 				tasks.push_tree(move |tree| {
-					let msg = if enabled { "Izgara açıldı" } else { "Izgara gizlendi" };
+					let msg = if enabled { "Grid shown" } else { "Grid hidden" };
 					push_console_log(tree, &state_log, "UI", msg);
 				});
 			}
@@ -269,9 +269,9 @@ pub(super) fn build_editor_methods(
 				let state_log = Arc::clone(&state);
 				tasks.push_tree(move |tree| {
 					let msg = if enabled {
-						"Işık & kamera çizimleri açıldı"
+						"Light & camera gizmos shown"
 					} else {
-						"Işık & kamera çizimleri gizlendi"
+						"Light & camera gizmos hidden"
 					};
 					push_console_log(tree, &state_log, "UI", msg);
 				});
@@ -286,7 +286,7 @@ pub(super) fn build_editor_methods(
 				};
 				let state_log = Arc::clone(&state);
 				tasks.push_tree(move |tree| {
-					let msg = if enabled { "NavMesh çizimi açıldı" } else { "NavMesh çizimi gizlendi" };
+					let msg = if enabled { "NavMesh overlay shown" } else { "NavMesh overlay hidden" };
 					push_console_log(tree, &state_log, "UI", msg);
 				});
 			}
@@ -302,9 +302,9 @@ pub(super) fn build_editor_methods(
 				let state_log = Arc::clone(&state);
 				tasks.push_tree(move |tree| {
 					let msg = if enabled {
-						"Tüm collider çizimleri açıldı"
+						"All collider gizmos shown"
 					} else {
-						"Yalnızca seçili collider çiziliyor"
+						"Showing selected collider only"
 					};
 					push_console_log(tree, &state_log, "UI", msg);
 				});
@@ -350,19 +350,19 @@ pub(super) fn build_editor_methods(
 				tasks.push_tree(move |tree| {
 					if report.is_ok() {
 						let msg = format!(
-							"Export Merkezi hazır ({} profil, export_presets.ron doğrulandı).",
+							"Export Center ready ({} profiles, export_presets.ron verified).",
 							presets.presets.len()
 						);
 						Toast::builder()
-							.title("Export Merkezi")
+							.title("Export Center")
 							.message(msg.clone())
 							.kind(ToastKind::Success)
 							.show(tree);
 						push_console_log(tree, &state_inner, "EXPORT", &msg);
 					} else {
-						let msg = format!("Export doğrulama hatası: {}", report.errors.join(" | "));
+						let msg = format!("Export validation error: {}", report.errors.join(" | "));
 						Toast::builder()
-							.title("Export Doğrulama Hatası")
+							.title("Export Validation Error")
 							.message(msg.clone())
 							.kind(ToastKind::Error)
 							.show(tree);
@@ -392,8 +392,8 @@ pub(super) fn build_editor_methods(
 				});
 				let state_log = Arc::clone(&state);
 				tasks.push_tree(move |tree| {
-					let label = if dark { "Koyu" } else { "Açık" };
-					push_console_log(tree, &state_log, "UI", &format!("Tema değiştirildi: {label}"));
+					let label = if dark { "Dark" } else { "Light" };
+					push_console_log(tree, &state_log, "UI", &format!("Theme changed: {label}"));
 				});
 			}
 			"ViewRadiusCompact" | "ViewRadiusRounded" => {
@@ -446,8 +446,8 @@ pub(super) fn build_editor_methods(
 					&& !super::commands::close_scene_pane_by_title(tree, &st, &tk, &title)
 				{
 					Toast::builder()
-						.title("Panel Kapatıldı")
-						.message(format!("'{title}' paneli kapatıldı."))
+						.title("Panel Closed")
+						.message(format!("'{title}' panel closed."))
 						.kind(ToastKind::Info)
 						.show(tree);
 				}
@@ -563,10 +563,10 @@ pub(super) fn build_editor_methods(
 				}
 				if parsed.rel.ends_with(".masset.ron") {
 					let asset_res = std::fs::read_to_string(&os_path)
-						.map_err(|e| format!("Asset okunamadı: {e}"))
+						.map_err(|e| format!("Failed to read asset: {e}"))
 						.and_then(|src| {
 							ron::from_str::<mochi_files::masset_raw::RawAsset>(&src)
-								.map_err(|e| format!("Geçersiz .masset.ron: {e}"))
+								.map_err(|e| format!("Invalid .masset.ron: {e}"))
 						});
 					match asset_res {
 						Ok(raw) => match raw.source {
@@ -593,7 +593,7 @@ pub(super) fn build_editor_methods(
 								});
 							}
 							mochi_files::masset_raw::AssetSource::Hdri(_) => {
-								let msg = format!("HDRI asset: {vfs_uri} (Gökyüzü & IBL bölümünden atanabilir)");
+								let msg = format!("HDRI asset: {vfs_uri} (can be assigned from Sky & IBL section)");
 								let st = Arc::clone(&state);
 								tasks.push_tree(move |tree| {
 									push_console_log(tree, &st, "VFS", &msg);
@@ -620,15 +620,15 @@ pub(super) fn build_editor_methods(
 				}
 				if parsed.rel.ends_with(".mprefab.ron") {
 					let spawn_res: Result<String, String> = std::fs::read_to_string(&os_path)
-						.map_err(|e| format!("Prefab okunamadı: {e}"))
+						.map_err(|e| format!("Failed to read prefab: {e}"))
 						.and_then(|src| {
 							ron::from_str::<mochi_files::mprefab_raw::RawPrefab>(&src)
-								.map_err(|e| format!("Geçersiz .mprefab.ron: {e}"))
+								.map_err(|e| format!("Invalid .mprefab.ron: {e}"))
 						})
 						.map(|prefab| {
 							let label = prefab.name.clone();
 							let mut guard = state.lock().unwrap();
-							guard.record_undo(format!("Prefab Ekle: {label}"));
+							guard.record_undo(format!("Add Prefab: {label}"));
 							let new_idx = guard.scene.entities.len();
 							guard.scene.entities.push(prefab.root);
 							guard.selected_index = Some(new_idx);
@@ -643,8 +643,8 @@ pub(super) fn build_editor_methods(
 							super::hierarchy::rebuild_hierarchy(tree, &st);
 							super::inspector::rebuild_inspector(tree, &st, &tk);
 							super::viewport::sync_gizmo_from_selection(tree, &st);
-							super::viewport::update_header_and_status(tree, &st, Some(format!("Prefab sahneye eklendi: {label}")));
-							super::console::push_console_log(tree, &st, "INFO", &format!("Prefab sahneye eklendi: {label}"));
+							super::viewport::update_header_and_status(tree, &st, Some(format!("Added prefab to scene: {label}")));
+							super::console::push_console_log(tree, &st, "INFO", &format!("Added prefab to scene: {label}"));
 						}
 						Err(err) => {
 							super::console::push_console_log(tree, &st, "ERROR", &err);
@@ -652,7 +652,7 @@ pub(super) fn build_editor_methods(
 					});
 					return;
 				}
-				let msg = format!("Seçili VFS varlığı: {vfs_uri} [{}]", kind.badge());
+				let msg = format!("Selected VFS asset: {vfs_uri} [{}]", kind.badge());
 				let st = Arc::clone(&state);
 				tasks.push_tree(move |tree| {
 					push_console_log(tree, &st, "VFS", &msg);
@@ -769,8 +769,8 @@ pub(super) fn build_editor_methods(
 					rebuild_inspector(tree, &state, &tasks_inner);
 					sync_gizmo_from_selection(tree, &state);
 					let msg = match picked_name {
-						Some(name) => format!("Seçildi: {name}"),
-						None => "Seçim temizlendi".to_string(),
+						Some(name) => format!("Selected: {name}"),
+						None => "Selection cleared".to_string(),
 					};
 					update_header_and_status(tree, &state, Some(msg));
 				}

@@ -126,8 +126,8 @@ impl ExportPresetsFile {
 	pub fn save(&self, project_dir: &Path) -> Result<PathBuf, String> {
 		let path = project_dir.join("export_presets.ron");
 		let txt = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
-			.map_err(|e| format!("export_presets.ron serileştirme hatası: {e}"))?;
-		fs::write(&path, txt).map_err(|e| format!("export_presets.ron yazılamadı: {e}"))?;
+			.map_err(|e| format!("Failed to serialize export_presets.ron: {e}"))?;
+		fs::write(&path, txt).map_err(|e| format!("Failed to write export_presets.ron: {e}"))?;
 		Ok(path)
 	}
 }
@@ -149,7 +149,7 @@ pub fn validate_project_for_export(project_dir: &Path) -> ExportValidationReport
 	let mut report = ExportValidationReport::default();
 
 	if !project_dir.join("mochi.ron").is_file() {
-		report.errors.push("Proje kökünde mochi.ron bulunamadı.".to_string());
+		report.errors.push("mochi.ron not found in project root.".to_string());
 		return report;
 	}
 
@@ -157,16 +157,16 @@ pub fn validate_project_for_export(project_dir: &Path) -> ExportValidationReport
 		Ok(cfg) => {
 			let start = cfg.scene.start_scene.trim();
 			if start.is_empty() {
-				report.errors.push("Başlangıç sahnesi (start_scene) tanımlı değil.".to_string());
+				report.errors.push("Startup scene (start_scene) is not defined.".to_string());
 			} else {
 				let direct = project_dir.join(start);
 				let with_ron = project_dir.join(format!("{start}.ron"));
 				if !direct.is_file() && !with_ron.is_file() {
-					report.errors.push(format!("Başlangıç sahnesi diskte bulunamadı: {start}"));
+					report.errors.push(format!("Startup scene not found on disk: {start}"));
 				}
 			}
 		}
-		Err(e) => report.errors.push(format!("mochi.ron okunamadı: {e}")),
+		Err(e) => report.errors.push(format!("Failed to read mochi.ron: {e}")),
 	}
 
 	report
@@ -201,7 +201,7 @@ where
 			project_dir.join(&preset.output_dir)
 		};
 		if let Err(e) = fs::create_dir_all(&out_dir) {
-			on_stage(ExportStage::Failed(format!("Çıktı klasörü oluşturulamadı: {e}")));
+			on_stage(ExportStage::Failed(format!("Failed to create output directory: {e}")));
 			return;
 		}
 
