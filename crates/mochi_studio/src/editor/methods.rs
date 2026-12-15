@@ -276,6 +276,21 @@ pub(super) fn build_editor_methods(
 					push_console_log(tree, &state_log, "UI", msg);
 				});
 			}
+			"ViewToggleNavMesh" => {
+				let enabled = {
+					let mut guard = state.lock().unwrap();
+					guard.overlays.show_navmesh = !guard.overlays.show_navmesh;
+					let opts = guard.overlays;
+					guard.vp_ctrl.set_overlays(opts);
+					opts.show_navmesh
+				};
+				let state_log = Arc::clone(&state);
+				tasks.push_tree(move |tree| {
+					let msg = if enabled { "NavMesh çizimi açıldı" } else { "NavMesh çizimi gizlendi" };
+					push_console_log(tree, &state_log, "UI", msg);
+				});
+			}
+			"BakeNavMesh" => super::inspector::navigation::bake_navmesh(&state, &tasks),
 			"ViewToggleColliders" => {
 				let enabled = {
 					let mut guard = state.lock().unwrap();

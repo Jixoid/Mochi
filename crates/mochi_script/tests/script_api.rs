@@ -706,3 +706,49 @@ fn script_animator_parameters_states_and_layers() {
 	}
 	assert_eq!(scene.world().get::<&AnimatorComponent>(mesh).unwrap().layer_weight(1), Some(0.25));
 }
+
+#[test]
+fn script_navigation_queries() {
+	use mochi_nav::{NavGeometry, NavMesh, NavSettings, bake};
+	use mochi_script::api::{
+		mochi_nav_available, mochi_nav_closest_point, mochi_nav_find_path, mochi_nav_path_partial, mochi_nav_path_point,
+		mochi_nav_random_point, mochi_nav_raycast,
+	};
+
+	let mut floor = NavGeometry::default();
+	floor.append(
+		[[-8.0, 0.0, -8.0], [8.0, 0.0, -8.0], [8.0, 0.0, 8.0], [-8.0, 0.0, 8.0]],
+		[[0, 2, 1], [0, 3, 2]],
+	);
+	let mut scene = Scene::new();
+	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let input = Input::new();
+	let v = |x: f32, y: f32, z: f32| CVec3 { x, y, z };
+	let mut out = v(0.0, 0.0, 0.0);
+
+	{
+		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
+		assert!(!mochi_nav_available());
+		assert_eq!(mochi_nav_find_path(&v(0.0, 0.0, 0.0), &v(1.0, 0.0, 1.0)), 0, "no navmesh, no path");
+		assert!(!mochi_nav_closest_point(&v(0.0, 0.0, 0.0), &mut out));
+	}
+
+	scene.set_navmesh(Some(NavMesh::from_data(&bake(&floor, &NavSettings::default()).unwrap()).unwrap()));
+	{
+		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
+		assert!(mochi_nav_available());
+		let n = mochi_nav_find_path(&v(-5.0, 0.0, -5.0), &v(5.0, 0.0, 5.0));
+		assert_eq!(n, 2, "open floor: straight line");
+		assert!(mochi_nav_path_point(1, &mut out));
+		assert!((out.x - 5.0).abs() < 0.3 && (out.z - 5.0).abs() < 0.3);
+		assert!(!mochi_nav_path_point(2, &mut out));
+		assert!(!mochi_nav_path_partial());
+
+		assert!(mochi_nav_closest_point(&v(2.0, 1.0, 2.0), &mut out));
+		assert!(out.y.abs() < 0.3);
+		assert!(mochi_nav_raycast(&v(0.0, 0.0, 0.0), &v(20.0, 0.0, 0.0), &mut out), "the floor ends at x = 8");
+		assert!(out.x < 8.5);
+		assert!(mochi_nav_random_point(3, &mut out));
+		assert!(out.x.abs() <= 8.0 && out.z.abs() <= 8.0);
+	}
+}

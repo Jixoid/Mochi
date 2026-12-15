@@ -17,6 +17,7 @@ pub use mochi_except as except;
 
 pub use mochi_rendering as rendering;
 pub use mochi_audio as audio;
+pub use mochi_nav as nav;
 pub use mochi_script as script;
 
 pub use mochi_asset as asset;

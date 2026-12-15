@@ -50,9 +50,13 @@ impl Progress {
 	}
 
 	pub fn start(&self, name: &str) {
+		self.start_as("Compiling", name);
+	}
+
+	pub fn start_as(&self, verb: &str, name: &str) {
 		let mut st = self.state.lock().unwrap();
 		self.clear(&mut st);
-		eprintln!("{:>12} {name}", "Compiling".green().bold());
+		eprintln!("{:>12} {name}", verb.green().bold());
 		st.active.push(name.to_string());
 		self.draw(&mut st);
 	}
@@ -70,6 +74,11 @@ impl Progress {
 		st.errors += 1;
 		Self::retire(&mut st, name);
 		self.draw(&mut st);
+	}
+
+	/// Adds work discovered after the bar was created.
+	pub fn extend(&self, n: usize) {
+		self.state.lock().unwrap().total += n;
 	}
 
 	pub fn errors(&self) -> usize {

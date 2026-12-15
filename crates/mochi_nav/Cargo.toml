@@ -1,0 +1,13 @@
+[package]
+name = "mochi_nav"
+edition = "2024"
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+mochi_math = { path = "../mochi_math" }
+mochi_except = { path = "../mochi_except" }
+mochi_files = { path = "../mochi_files" }
+
+[build-dependencies]
+cc = "1"

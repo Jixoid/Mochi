@@ -315,6 +315,27 @@ pub fun mochi_anim_set_layer_weight(entity: u64, layer: u32, weight: f32) -> boo
 pub fun mochi_anim_layer_index(entity: u64, name: &u8, name_len: u64) -> i32;
 
 ![C, import]
+pub fun mochi_nav_available() -> bool;
+
+![C, import]
+pub fun mochi_nav_find_path(from: &Vec3, to: &Vec3) -> u32;
+
+![C, import]
+pub fun mochi_nav_path_point(index: u32, out: &mut Vec3) -> bool;
+
+![C, import]
+pub fun mochi_nav_path_partial() -> bool;
+
+![C, import]
+pub fun mochi_nav_closest_point(pos: &Vec3, out: &mut Vec3) -> bool;
+
+![C, import]
+pub fun mochi_nav_raycast(from: &Vec3, to: &Vec3, out_hit: &mut Vec3) -> bool;
+
+![C, import]
+pub fun mochi_nav_random_point(seed: u32, out: &mut Vec3) -> bool;
+
+![C, import]
 pub fun mochi_tween(entity: u64, name: &u8, name_len: u64, x: f32, y: f32, z: f32, w: f32, duration: f32, ease: &u8, ease_len: u64, delay: f32, loops: u32, options: u32, after_id: u64) -> u64;
 
 ![C, import]
@@ -852,6 +873,38 @@ pub fun tween_is_running(id: u64) -> bool {
 
 pub fun tween_pause(id: u64, paused: bool) {
 	mochi_tween_set_paused(id, paused);
+}
+
+// Navigation (requires a baked navmesh: `navigation: Some(...)` in the scene settings)
+pub fun nav_available() -> bool {
+	ret mochi_nav_available();
+}
+
+// Finds a path; read its corners with nav_path_point(0 .. count). Returns 0 if there is none.
+pub fun nav_find_path(from: Vec3, to: Vec3) -> u32 {
+	ret mochi_nav_find_path(from.&, to.&);
+}
+
+pub fun nav_path_point(index: u32) -> Vec3 {
+	var p = Vec3::zero();
+	mochi_nav_path_point(index, p.&mut);
+	ret p;
+}
+
+pub fun nav_path_partial() -> bool {
+	ret mochi_nav_path_partial();
+}
+
+pub fun nav_closest_point(pos: Vec3, out: &mut Vec3) -> bool {
+	ret mochi_nav_closest_point(pos.&, out);
+}
+
+pub fun nav_raycast(from: Vec3, to: Vec3, out_hit: &mut Vec3) -> bool {
+	ret mochi_nav_raycast(from.&, to.&, out_hit);
+}
+
+pub fun nav_random_point(seed: u32, out: &mut Vec3) -> bool {
+	ret mochi_nav_random_point(seed, out);
 }
 
 // Audio bus helpers

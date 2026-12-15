@@ -492,9 +492,19 @@ impl AssetManager {
 		scene: &mut Scene,
 	) -> Result<MSceneData, AssetError> {
 		let bytes = self.source.read(path)?;
-		self
+		let data = self
 			.load_scene_bytes_tracked(&bytes, device, alloc, uploader, rendering, scene)
-			.map(|(data, _)| data)
+			.map(|(data, _)| data)?;
+		scene.set_navmesh(None);
+		if data.settings.navigation.is_some() {
+			let nav_path = mochi_files::mscene::navmesh_path_for_scene(path);
+			match self.source.read(&nav_path).map(|b| mochi_nav::NavMesh::from_bytes(&b)) {
+				Ok(Ok(nav)) => scene.set_navmesh(Some(nav)),
+				Ok(Err(e)) => mochi_error!("Navmesh '{nav_path}': {e}"),
+				Err(e) => mochi_warn!("Scene has navigation enabled but '{nav_path}' is missing ({e}); run `mochi compile`"),
+			}
+		}
+		Ok(data)
 	}
 
 	/// Bellek içi binary `.mscene` verisini sahneye yükler ve her entity için spawn edilen ECS entity'lerini döndürür.

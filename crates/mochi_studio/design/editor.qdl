@@ -84,6 +84,8 @@ root qstd::vbox {
             { text: "Izgara Göster / Gizle", action: "ViewToggleGrid" },
             { text: "Işık & Kamera İkonları", action: "ViewToggleGizmos" },
             { text: "Tüm Collider'ları Göster", action: "ViewToggleColliders" },
+            { text: "NavMesh'i Göster / Gizle", action: "ViewToggleNavMesh" },
+            { text: "NavMesh'i Pişir", action: "BakeNavMesh" },
             "-",
             { text: "Shader Builder (PurplePrint)", action: "OpenShaderBuilder" },
             { text: "Panel Düzenini Sıfırla", action: "ViewResetDockLayout" },

@@ -48,6 +48,8 @@ pub struct ScriptContext {
 	pub world: NonNull<hecs::World>,
 	/// `None` when the context was built from a bare world (tween calls are then no-ops).
 	pub tweens: Option<NonNull<mochi_scene::TweenSystem>>,
+	/// The scene's navmesh, if it has one.
+	pub navmesh: Option<NonNull<mochi_nav::NavMesh>>,
 	pub physics: NonNull<PhysicsWorld>,
 	pub input: NonNull<Input>,
 	pub time: f32,
@@ -65,6 +67,7 @@ impl ContextGuard {
 			*ctx.borrow_mut() = Some(ScriptContext {
 				world: NonNull::from(world),
 				tweens: None,
+				navmesh: None,
 				physics: NonNull::from(physics),
 				input: NonNull::from(input),
 				time,
@@ -74,11 +77,12 @@ impl ContextGuard {
 	}
 
 	pub fn with_scene(scene: &mut mochi_scene::Scene, physics: &mut PhysicsWorld, input: &Input, time: f32) -> Self {
-		let (world, tweens) = scene.world_and_tweens_mut();
+		let (world, tweens, navmesh) = scene.parts_mut();
 		CURRENT_CONTEXT.with(|ctx| {
 			*ctx.borrow_mut() = Some(ScriptContext {
 				world: NonNull::from(world),
 				tweens: Some(NonNull::from(tweens)),
+				navmesh: navmesh.map(NonNull::from),
 				physics: NonNull::from(physics),
 				input: NonNull::from(input),
 				time,
@@ -2626,6 +2630,97 @@ pub extern "C" fn mochi_tween_is_running(id: u64) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_tween_set_paused(id: u64, paused: bool) {
 	with_tweens((), |t| t.set_paused(id, paused));
+}
+
+
+// Navigation API
+
+thread_local! {
+	static LAST_NAV_PATH: RefCell<(Vec<mochi_math::Vec3<f32>>, bool)> = const { RefCell::new((Vec::new(), false)) };
+}
+
+fn with_navmesh<R>(default: R, f: impl FnOnce(&mut mochi_nav::NavMesh) -> R) -> R {
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		match borrow.as_ref().and_then(|c| c.navmesh) {
+			Some(n) => f(unsafe { &mut *n.as_ptr() }),
+			None => default,
+		}
+	})
+}
+
+fn read_cvec(p: *const CVec3) -> Option<mochi_math::Vec3<f32>> {
+	(!p.is_null()).then(|| {
+		let v = unsafe { *p };
+		mochi_math::Vec3::new(v.x, v.y, v.z)
+	})
+}
+
+fn write_cvec(out: *mut CVec3, v: mochi_math::Vec3<f32>) {
+	if !out.is_null() {
+		unsafe { *out = CVec3 { x: v.x, y: v.y, z: v.z } };
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_available() -> bool {
+	with_navmesh(false, |_| true)
+}
+
+/// Finds a path and keeps it for `mochi_nav_path_point`. Returns the corner count, or 0 if there is no path.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_find_path(from: *const CVec3, to: *const CVec3) -> u32 {
+	let (Some(from), Some(to)) = (read_cvec(from), read_cvec(to)) else {
+		return 0;
+	};
+	let path = with_navmesh(None, |n| n.find_path(from, to));
+	LAST_NAV_PATH.with(|p| {
+		let mut p = p.borrow_mut();
+		*p = path.map_or((Vec::new(), false), |path| (path.points, path.partial));
+		p.0.len() as u32
+	})
+}
+
+/// Corner `index` of the last found path.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_path_point(index: u32, out: *mut CVec3) -> bool {
+	LAST_NAV_PATH.with(|p| match p.borrow().0.get(index as usize) {
+		Some(&v) => {
+			write_cvec(out, v);
+			true
+		}
+		None => false,
+	})
+}
+
+/// Whether the last path stops short because the goal was unreachable.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_path_partial() -> bool {
+	LAST_NAV_PATH.with(|p| p.borrow().1)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_closest_point(pos: *const CVec3, out: *mut CVec3) -> bool {
+	let Some(pos) = read_cvec(pos) else {
+		return false;
+	};
+	with_navmesh(None, |n| n.closest_point(pos)).map(|p| write_cvec(out, p)).is_some()
+}
+
+/// True if the navmesh edge blocks the straight walk from `from` to `to`; the hit point goes to `out_hit`.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_raycast(from: *const CVec3, to: *const CVec3, out_hit: *mut CVec3) -> bool {
+	let (Some(from), Some(to)) = (read_cvec(from), read_cvec(to)) else {
+		return false;
+	};
+	with_navmesh(None, |n| n.raycast(from, to))
+		.map(|hit| write_cvec(out_hit, hit.position))
+		.is_some()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_random_point(seed: u32, out: *mut CVec3) -> bool {
+	with_navmesh(None, |n| n.random_point(seed)).map(|p| write_cvec(out, p)).is_some()
 }
 
 

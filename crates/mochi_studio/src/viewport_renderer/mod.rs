@@ -52,7 +52,11 @@ pub enum RenderCommand {
 		asset: Box<RawScene>,
 		scene_dir: Option<PathBuf>,
 		project_root: Option<PathBuf>,
+		/// Baked `.mnav` to show, if the scene has navigation enabled.
+		navmesh_path: Option<PathBuf>,
 	},
+	/// Replaces the preview navmesh with cooked `.mnav` bytes (`None` clears it).
+	SetNavMesh(Option<Vec<u8>>),
 	UpdateCamera {
 		yaw_deg: f32,
 		pitch_deg: f32,
@@ -192,12 +196,17 @@ impl ViewportController {
 		}
 	}
 
-	pub fn load_scene(&self, asset: RawScene, scene_dir: Option<PathBuf>, project_root: Option<PathBuf>) {
+	pub fn load_scene(&self, asset: RawScene, scene_dir: Option<PathBuf>, project_root: Option<PathBuf>, navmesh_path: Option<PathBuf>) {
 		let _ = self.cmd_tx.send(RenderCommand::LoadScene {
 			asset: Box::new(asset),
 			scene_dir,
 			project_root,
+			navmesh_path,
 		});
+	}
+
+	pub fn set_navmesh(&self, bytes: Option<Vec<u8>>) {
+		let _ = self.cmd_tx.send(RenderCommand::SetNavMesh(bytes));
 	}
 
 	pub fn update_camera(&self, yaw_deg: f32, pitch_deg: f32, distance: f32, target: [f32; 3]) {

@@ -465,6 +465,9 @@ pub struct RawSceneSettings {
 	pub sky: RawSkySettings,
 	#[serde(default)]
 	pub fog: FogSettings,
+	/// `Some(())` (all defaults) or `Some((agent_radius: 0.5, ...))` enables navmesh baking.
+	#[serde(default)]
+	pub navigation: Option<crate::mnav::NavSettings>,
 }
 
 impl Default for RawSceneSettings {
@@ -475,6 +478,7 @@ impl Default for RawSceneSettings {
 			post_process: RawPostProcessSettings::default(),
 			sky: RawSkySettings::default(),
 			fog: FogSettings::default(),
+			navigation: None,
 		}
 	}
 }
@@ -487,6 +491,7 @@ impl From<&RawSceneSettings> for SceneSettings {
 			post_process: PostProcessSettings::from(&s.post_process),
 			sky: SkySettings::from(&s.sky),
 			fog: s.fog,
+			navigation: s.navigation.clone(),
 		}
 	}
 }

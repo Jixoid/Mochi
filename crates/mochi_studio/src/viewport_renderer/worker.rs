@@ -144,6 +144,7 @@ pub(super) fn mochi_render_thread_main(
 
 		let mut pending_resize: Option<(u32, u32)> = None;
 		let mut pending_scene: Option<(RawScene, Option<PathBuf>, Option<PathBuf>)> = None;
+		let mut pending_navmesh: Option<Option<Vec<u8>>> = None;
 		let mut pending_playing: Option<bool> = None;
 		let mut delta_cmds: Vec<RenderCommand> = Vec::new();
 		let mut needs_render = is_playing || particles_animating || exposure_settling;
@@ -170,8 +171,14 @@ pub(super) fn mochi_render_thread_main(
 					asset,
 					scene_dir,
 					project_root,
+					navmesh_path,
 				} => {
 					active = true;
+					pending_navmesh = Some(
+						navmesh_path
+							.filter(|_| asset.settings.navigation.is_some())
+							.and_then(|p| std::fs::read(p).ok()),
+					);
 					pending_scene = Some((*asset, scene_dir, project_root));
 					if is_playing {
 						is_playing = false;
@@ -341,6 +348,18 @@ pub(super) fn mochi_render_thread_main(
 			}
 		}
 
+		if let Some(bytes) = pending_navmesh.take() {
+			let nav = bytes.and_then(|b| match mochi::nav::NavMesh::from_bytes(&b) {
+				Ok(n) => Some(n),
+				Err(e) => {
+					mochi_error!("Navmesh önizlemesi yüklenemedi: {e}");
+					None
+				}
+			});
+			ctx.engine.scene.set_navmesh(nav);
+			needs_render = true;
+		}
+
 		// Incremental in-memory ECS delta updates (ZERO disk I/O, ZERO scene reload!)
 		for delta in delta_cmds {
 			match delta {
@@ -506,6 +525,11 @@ pub(super) fn mochi_render_thread_main(
 				}
 				RenderCommand::UpdateFog(fog) => {
 					ctx.engine.scene.set_fog(mochi::asset::fog_from_desc(&fog));
+					needs_render = true;
+				}
+				RenderCommand::SetNavMesh(bytes) => {
+					let nav = bytes.and_then(|b| mochi::nav::NavMesh::from_bytes(&b).ok());
+					ctx.engine.scene.set_navmesh(nav);
 					needs_render = true;
 				}
 				RenderCommand::UpdateSky(sky) => {

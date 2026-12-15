@@ -280,6 +280,7 @@ pub struct Scene {
 	sky: SkySettings,
 	fog: FogSettings,
 	tweens: TweenSystem,
+	navmesh: Option<mochi_nav::NavMesh>,
 }
 
 impl Scene {
@@ -291,7 +292,20 @@ impl Scene {
 			sky: SkySettings::default(),
 			fog: FogSettings::default(),
 			tweens: TweenSystem::default(),
+			navmesh: None,
 		}
+	}
+
+	pub fn navmesh(&self) -> Option<&mochi_nav::NavMesh> {
+		self.navmesh.as_ref()
+	}
+
+	pub fn navmesh_mut(&mut self) -> Option<&mut mochi_nav::NavMesh> {
+		self.navmesh.as_mut()
+	}
+
+	pub fn set_navmesh(&mut self, navmesh: Option<mochi_nav::NavMesh>) {
+		self.navmesh = navmesh;
 	}
 
 	pub fn tweens(&self) -> &TweenSystem {
@@ -302,9 +316,9 @@ impl Scene {
 		&mut self.tweens
 	}
 
-	/// Both halves at once, for code that edits entities while scheduling tweens (scripts).
-	pub fn world_and_tweens_mut(&mut self) -> (&mut hecs::World, &mut TweenSystem) {
-		(&mut self.world, &mut self.tweens)
+	/// Disjoint mutable parts, for code that edits entities while using tweens or navigation (scripts).
+	pub fn parts_mut(&mut self) -> (&mut hecs::World, &mut TweenSystem, Option<&mut mochi_nav::NavMesh>) {
+		(&mut self.world, &mut self.tweens, self.navmesh.as_mut())
 	}
 
 	pub fn update_tweens(&mut self, dt: f32) {

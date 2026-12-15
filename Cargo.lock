@@ -1709,6 +1709,7 @@ dependencies = [
  "mochi_except",
  "mochi_material",
  "mochi_math",
+ "mochi_nav",
  "mochi_phi",
  "mochi_rendering",
  "mochi_rhi",
@@ -1740,6 +1741,7 @@ dependencies = [
  "mochi_files",
  "mochi_material",
  "mochi_math",
+ "mochi_nav",
  "mochi_rendering",
  "mochi_rhi",
  "mochi_scene",
@@ -1766,6 +1768,7 @@ dependencies = [
  "clap",
  "mochi",
  "mochi_files",
+ "mochi_nav",
  "owo-colors",
  "ron 0.12.3",
 ]
@@ -1847,6 +1850,16 @@ dependencies = [
 [[package]]
 name = "mochi_math"
 version = "0.6.0"
+
+[[package]]
+name = "mochi_nav"
+version = "0.6.0"
+dependencies = [
+ "cc",
+ "mochi_except",
+ "mochi_files",
+ "mochi_math",
+]
 
 [[package]]
 name = "mochi_nimbus"
@@ -1979,6 +1992,7 @@ dependencies = [
  "mochi_files",
  "mochi_material",
  "mochi_math",
+ "mochi_nav",
  "mochi_phi",
  "mochi_rhi",
  "ron 0.8.1",
@@ -1994,6 +2008,7 @@ dependencies = [
  "mochi_files",
  "mochi_input",
  "mochi_math",
+ "mochi_nav",
  "mochi_phi",
  "mochi_phi_baryon",
  "mochi_rendering",

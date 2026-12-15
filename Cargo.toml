@@ -24,6 +24,7 @@ mochi_except = { path = "crates/mochi_except" }
 
 mochi_rendering = { path = "crates/mochi_rendering" }
 mochi_audio = { path = "crates/mochi_audio" }
+mochi_nav = { path = "crates/mochi_nav" }
 mochi_script = { path = "crates/mochi_script" }
 
 mochi_asset = { path = "crates/mochi_asset" }

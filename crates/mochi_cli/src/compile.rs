@@ -16,7 +16,9 @@ use clap::ValueEnum;
 use mochi::core::ProjectConfig;
 use mochi_files::masset_raw::{RawAsset, TextureCompression};
 use mochi_files::mprefab_raw::RawPrefab;
+use mochi_files::mscene::{MSceneReader, navmesh_path_for_scene};
 use mochi_files::mscene_raw::RawScene;
+use mochi_nav::gather_scene_geometry;
 use owo_colors::OwoColorize;
 
 use crate::exit_panic;
@@ -63,6 +65,7 @@ pub struct CompileStats {
 	pub compiled_scenes: usize,
 	pub compiled_prefabs: usize,
 	pub compiled_anim_graphs: usize,
+	pub baked_navmeshes: usize,
 	pub copied_scripts: usize,
 	pub skipped: usize,
 }
@@ -142,6 +145,7 @@ impl CompileInfo {
 			}
 			jobs
 		};
+		let scene_sources = sources.mscenes.clone();
 		let assets = plan(JobKind::Asset, sources.massets);
 		let rest: Vec<Job> = [
 			plan(JobKind::Scene, sources.mscenes),
@@ -159,6 +163,7 @@ impl CompileInfo {
 			compiled_scenes: 0,
 			compiled_prefabs: 0,
 			compiled_anim_graphs: 0,
+			baked_navmeshes: 0,
 			copied_scripts: 0,
 			skipped,
 		};
@@ -195,6 +200,7 @@ impl CompileInfo {
 				}
 			}
 		}
+		stats.baked_navmeshes = bake_navmeshes(project_dir, target_dir, &scene_sources, force, &progress);
 		progress.clear_bar();
 
 		let errors = progress.errors();
@@ -209,7 +215,7 @@ impl CompileInfo {
 		}
 
 		eprintln!(
-			"{:>12} `{}` in {}: {} asset(s), {} scene(s), {} prefab(s), {} anim graph(s), {} script(s) ({} up-to-date)",
+			"{:>12} `{}` in {}: {} asset(s), {} scene(s), {} prefab(s), {} anim graph(s), {} navmesh(es), {} script(s) ({} up-to-date)",
 			"Finished".green().bold(),
 			target_display(project_dir, target_dir),
 			format_elapsed(started.elapsed()),
@@ -217,6 +223,7 @@ impl CompileInfo {
 			stats.compiled_scenes,
 			stats.compiled_prefabs,
 			stats.compiled_anim_graphs,
+			stats.baked_navmeshes,
 			stats.copied_scripts,
 			stats.skipped
 		);
@@ -286,6 +293,55 @@ fn run_job(job: &Job, project_dir: &Path, compression: TextureCompression, scrip
 			false
 		}
 	}
+}
+
+/// Bakes `<scene>.mnav` for every cooked scene with navigation settings whose navmesh is missing or older than the
+/// scene or any asset it uses. Returns how many were baked.
+fn bake_navmeshes(project_dir: &Path, target_dir: &Path, scenes: &[PathBuf], force: bool, progress: &Progress) -> usize {
+	let mut baked = 0;
+	let mut scenes = scenes.to_vec();
+	scenes.sort();
+	for src in scenes {
+		let rel = strip_ron_suffix(src.strip_prefix(project_dir).unwrap_or(&src));
+		let cooked = target_dir.join(&rel);
+		let Ok(bytes) = fs::read(&cooked) else {
+			continue;
+		};
+		let Ok(reader) = MSceneReader::load(&bytes) else {
+			continue;
+		};
+		let data = reader.data();
+		let Some(settings) = data.settings.navigation.clone() else {
+			continue;
+		};
+		let out_rel = navmesh_path_for_scene(&rel.to_string_lossy().replace('\\', "/"));
+		let out_path = target_dir.join(&out_rel);
+		let inputs_older = is_up_to_date(&cooked, &out_path)
+			&& data.assets.iter().all(|a| is_up_to_date(&target_dir.join(a), &out_path));
+		if !force && inputs_older {
+			continue;
+		}
+
+		progress.extend(1);
+		progress.start_as("Baking", &out_rel);
+		let geometry = gather_scene_geometry(data, settings.source, |p| fs::read(target_dir.join(p)).ok());
+		let result = mochi_nav::bake(&geometry, &settings)
+			.map_err(|e| match e {
+				mochi_nav::NavError::NoGeometry => {
+					format!("scene `{}` has navigation enabled but no static walkable geometry", rel.display())
+				}
+				e => format!("failed to bake navmesh for `{}`: {e}", rel.display()),
+			})
+			.and_then(|nav| write_output(&out_path, &nav.to_bytes()));
+		match result {
+			Ok(()) => {
+				progress.finish(&out_rel);
+				baked += 1;
+			}
+			Err(e) => progress.fail(&out_rel, e),
+		}
+	}
+	baked
 }
 
 fn compile_script(job: &Job, script_target: ScriptTarget<'_>) -> Result<(), String> {

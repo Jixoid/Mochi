@@ -124,6 +124,13 @@ fn pack_compiled_scene(mpak: &mut MPakWriter, target_dir: &Path, scene_rel: &str
 		push_file(mpak, target_dir, Path::new(&compiled_rel), false);
 	}
 
+	if reader.data().settings.navigation.is_some() {
+		let nav_rel = mochi_files::mscene::navmesh_path_for_scene(scene_rel);
+		if target_dir.join(&nav_rel).is_file() {
+			push_file(mpak, target_dir, Path::new(&nav_rel), false);
+		}
+	}
+
 	mpak.push(scene_rel.replace('\\', "/"), scene_bytes);
 }
 

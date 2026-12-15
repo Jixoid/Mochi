@@ -616,7 +616,20 @@ impl EditorState {
 			self.scene.clone(),
 			self.entry.scene_path.parent().map(|p| p.to_path_buf()),
 			Some(self.entry.project_dir.clone()),
+			Some(self.navmesh_path()),
 		);
+	}
+
+	/// Where `mochi compile` (and the editor's bake) writes this scene's navmesh.
+	pub fn navmesh_path(&self) -> std::path::PathBuf {
+		let rel = self
+			.entry
+			.scene_path
+			.strip_prefix(&self.entry.project_dir)
+			.unwrap_or(&self.entry.scene_path)
+			.to_string_lossy()
+			.replace('\\', "/");
+		self.entry.project_dir.join("target").join(mochi_files::mscene::navmesh_path_for_scene(&rel))
 	}
 
 	pub fn sync_active_tab_from_live(&mut self) {

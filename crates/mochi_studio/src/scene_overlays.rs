@@ -20,6 +20,7 @@ pub struct ViewportOverlayOptions {
 	pub show_grid: bool,
 	pub show_gizmos: bool,
 	pub show_colliders: bool,
+	pub show_navmesh: bool,
 }
 
 impl Default for ViewportOverlayOptions {
@@ -28,6 +29,7 @@ impl Default for ViewportOverlayOptions {
 			show_grid: true,
 			show_gizmos: true,
 			show_colliders: false,
+			show_navmesh: true,
 		}
 	}
 }
@@ -35,6 +37,15 @@ impl Default for ViewportOverlayOptions {
 
 pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], options: ViewportOverlayOptions, debug: &mut DebugDraw) {
 	debug.draw_grid = options.show_grid;
+
+	if options.show_navmesh
+		&& let Some(nav) = scene.navmesh()
+	{
+		let lift = mochi::math::Vec3::new(0.0, 0.04, 0.0);
+		for [a, b] in nav.edges() {
+			debug.line(a + lift, b + lift, [0.2, 0.85, 0.95, 0.9]);
+		}
+	}
 
 	let is_selected = |e: Entity| selected_entities.contains(&e);
 

@@ -244,6 +244,9 @@ pub struct SceneSettings {
 	pub post_process: PostProcessSettings,
 	pub sky: SkySettings,
 	pub fog: FogSettings,
+	/// Bake settings; `Some` means the scene has a navmesh (`<scene>.mnav` next to the cooked scene).
+	#[serde(default)]
+	pub navigation: Option<crate::mnav::NavSettings>,
 }
 
 impl Default for SceneSettings {
@@ -254,8 +257,19 @@ impl Default for SceneSettings {
 			post_process: PostProcessSettings::default(),
 			sky: SkySettings::default(),
 			fog: FogSettings::default(),
+			navigation: None,
 		}
 	}
+}
+
+/// Path of the baked navmesh that belongs to a cooked scene path.
+pub fn navmesh_path_for_scene(scene_path: &str) -> String {
+	let stem = scene_path
+		.strip_suffix(".ron")
+		.unwrap_or(scene_path)
+		.strip_suffix(".mscene")
+		.unwrap_or(scene_path);
+	format!("{stem}.mnav")
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
