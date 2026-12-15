@@ -30,11 +30,18 @@ pub struct Instance {
 }
 
 ![layout: scalar]
+pub struct PackedPos {
+	pub x: f32;
+	pub y: f32;
+	pub z: f32;
+}
+
+![layout: scalar]
 pub struct ShadowPushConstants {
 	pub view_proj: mat4;
 	pub vertex_addr: BufPtr<[Vertex]>;
 	pub instance_addr: BufPtr<[Instance]>;
-	pub position_addr: BufPtr<[vec3]>;
+	pub position_addr: BufPtr<[PackedPos]>;
 }
 
 pub struct VsOut {
@@ -50,7 +57,8 @@ pub fun main(
 	let ibuf = pc.instance_addr;
 	let inst = ibuf[iid as usize];
 	let pbuf = pc.position_addr;
-	var local_pos = pbuf[vid as usize];
+	let p = pbuf[vid as usize];
+	var local_pos = vec3::new(p.x, p.y, p.z);
 
 	if inst.joint_address.addr() != 0 {
 		let vbuf = pc.vertex_addr;

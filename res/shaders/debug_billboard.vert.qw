@@ -51,8 +51,8 @@ pub fun main(
 	let off = offsets[corner];
 
 	// Camera world-space basis from row_major view matrix
-	let cam_right = vec3::new(scene.view.c0.x, scene.view.c1.x, scene.view.c2.x);
-	let cam_up = vec3::new(scene.view.c0.y, scene.view.c1.y, scene.view.c2.y);
+	let cam_right = vec3::new(scene.view.c0.x, scene.view.c0.y, scene.view.c0.z);
+	let cam_up = vec3::new(scene.view.c1.x, scene.view.c1.y, scene.view.c1.z);
 
 	let center = vec3::new(b.position_size.x, b.position_size.y, b.position_size.z);
 	let cam_pos = vec3::new(scene.camera_position.x, scene.camera_position.y, scene.camera_position.z);

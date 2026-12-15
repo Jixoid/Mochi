@@ -6,12 +6,13 @@ license.workspace = true
 
 [features]
 default = []
-rhi_vulkan = ["dep:mochi_rhi_vk"]
-phi_baryon = ["dep:mochi_phi_baryon"]
-phi_jolt   = ["dep:mochi_phi_jolt"]
-phi_physx  = ["dep:mochi_phi_physx"]
-phi_dummy  = ["dep:mochi_phi_dummy"]
-ahi_cpal   = ["dep:mochi_ahi_cpal"]
+rhi_vulkan  = ["dep:mochi_rhi_vk"]
+rhi_directx = ["dep:mochi_rhi_directx"]
+phi_baryon  = ["dep:mochi_phi_baryon"]
+phi_jolt    = ["dep:mochi_phi_jolt"]
+phi_physx   = ["dep:mochi_phi_physx"]
+phi_dummy   = ["dep:mochi_phi_dummy"]
+ahi_cpal    = ["dep:mochi_ahi_cpal"]
 
 [dependencies]
 winit = "0.30"
@@ -39,3 +40,6 @@ mochi_except = { path = "../mochi_except" }
 
 [target.'cfg(target_os = "android")'.dependencies]
 winit = { version = "0.30", features = ["android-native-activity"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+mochi_rhi_directx = { path = "../mochi_rhi_directx", optional = true }

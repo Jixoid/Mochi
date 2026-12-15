@@ -1787,6 +1787,7 @@ dependencies = [
  "mochi_phi_physx",
  "mochi_rendering",
  "mochi_rhi",
+ "mochi_rhi_directx",
  "mochi_rhi_vk",
  "mochi_scene",
  "mochi_script",
@@ -1928,6 +1929,18 @@ dependencies = [
  "mochi_except",
  "mochi_math",
  "raw-window-handle",
+]
+
+[[package]]
+name = "mochi_rhi_directx"
+version = "0.4.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "mochi_except",
+ "mochi_math",
+ "mochi_rhi",
+ "raw-window-handle",
+ "windows",
 ]
 
 [[package]]

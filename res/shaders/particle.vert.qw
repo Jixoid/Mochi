@@ -56,8 +56,8 @@ pub fun main(
 	];
 	let off = offsets[corner];
 
-	let cam_right = vec3::new(scene.view.c0.x, scene.view.c1.x, scene.view.c2.x);
-	let cam_up = vec3::new(scene.view.c0.y, scene.view.c1.y, scene.view.c2.y);
+	let cam_right = vec3::new(scene.view.c0.x, scene.view.c0.y, scene.view.c0.z);
+	let cam_up = vec3::new(scene.view.c1.x, scene.view.c1.y, scene.view.c1.z);
 
 	let half_size = p.position_size.w * 0.5;
 	let center = vec3::new(p.position_size.x, p.position_size.y, p.position_size.z);

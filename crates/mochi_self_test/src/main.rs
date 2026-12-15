@@ -62,7 +62,7 @@ fn self_test() -> Result<(), ()> {
 
 	run_step(8, "Cargo Audit (security advisories)", || cargo_cmd(&["audit"], &[]))?;
 
-	run_step(9, "Shader-SPIR-V Sync (res/shaders/)", check_shaders)?;
+	run_step(9, "Shader Sync (res/shaders/: .qw -> .spv + .dxil)", check_shaders)?;
 
 
 	let elapsed = total_start.elapsed().as_secs_f64();
@@ -184,21 +184,39 @@ fn check_windows() -> Result<(), ()> {
 			&[],
 		)
 	} else {
-		cargo_cmd(
-			&[
-				"check",
-				"--target",
-				"x86_64-pc-windows-msvc",
-				"--no-default-features",
-				"-p",
-				"mochi_cli",
-				"-p",
-				"mochi_studio",
-				"-p",
-				"mochi_runtime",
-			],
-			&[],
-		)
+		let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+		let has_xwin = Command::new(&cargo)
+			.args(["xwin", "--version"])
+			.output()
+			.is_ok_and(|o| o.status.success());
+
+		if has_xwin {
+			cargo_cmd(
+				&[
+					"xwin",
+					"check",
+					"--target",
+					"x86_64-pc-windows-msvc",
+					"--no-default-features",
+					"-p",
+					"mochi_cli",
+					"-p",
+					"mochi_studio",
+					"-p",
+					"mochi_runtime",
+				],
+				&[],
+			)
+		} else {
+			println!(
+				"{:>12} `cargo-xwin` not found; checking `mochi_rhi_directx` only",
+				"Skipped".yellow().bold()
+			);
+			cargo_cmd(
+				&["check", "--target", "x86_64-pc-windows-msvc", "-p", "mochi_rhi_directx"],
+				&[],
+			)
+		}
 	}
 }
 
@@ -277,6 +295,7 @@ fn check_shaders() -> Result<(), ()> {
 
 	let mut sources: Vec<PathBuf> = Vec::new();
 	let mut spvs: Vec<PathBuf> = Vec::new();
+	let mut dxils: Vec<PathBuf> = Vec::new();
 
 	for entry in entries.flatten() {
 		let path = entry.path();
@@ -284,34 +303,40 @@ fn check_shaders() -> Result<(), ()> {
 			continue;
 		}
 		match path.extension().and_then(|e| e.to_str()) {
-			Some("vert" | "frag" | "comp") => sources.push(path),
+			Some("qw") => sources.push(path),
 			Some("spv") => spvs.push(path),
+			Some("dxil") => dxils.push(path),
 			_ => {}
 		}
 	}
 
 	sources.sort();
 	spvs.sort();
+	dxils.sort();
 
 	let mut failed = false;
 
-	// Every GLSL source must have a corresponding .spv file.
+	// Every .qw source must have corresponding .spv and .dxil files.
 	for src in &sources {
-		let mut spv_name = src.file_name().unwrap_or_default().to_os_string();
-		spv_name.push(".spv");
-		let spv_path = shader_dir.join(spv_name);
+		let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+		let spv_path = shader_dir.join(format!("{stem}.spv"));
 		if !spv_path.is_file() {
 			eprintln!("missing compiled SPIR-V for shader source: {}", src.display());
 			failed = true;
 		}
+		let dxil_path = shader_dir.join(format!("{stem}.dxil"));
+		if !dxil_path.is_file() {
+			eprintln!("missing compiled DXIL for shader source: {}", src.display());
+			failed = true;
+		}
 	}
 
-	// Every .spv file must have a matching source and valid SPIR-V header.
+	// Every .spv file must have a matching .qw source and valid SPIR-V header.
 	for spv in &spvs {
 		let stem = spv.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-		let src_path = shader_dir.join(stem);
+		let src_path = shader_dir.join(format!("{stem}.qw"));
 		if !src_path.is_file() {
-			eprintln!("orphan SPIR-V without GLSL source: {}", spv.display());
+			eprintln!("orphan SPIR-V without .qw source: {}", spv.display());
 			failed = true;
 		}
 
@@ -335,33 +360,145 @@ fn check_shaders() -> Result<(), ()> {
 		}
 	}
 
-	// If glslc is installed, verify every GLSL source compiles cleanly.
-	let has_glslc = Command::new("glslc").arg("--version").output().is_ok_and(|o| o.status.success());
+	// Every .dxil file must have a matching .qw source and valid DXBC/DXIL header.
+	for dxil in &dxils {
+		let stem = dxil.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+		let src_path = shader_dir.join(format!("{stem}.qw"));
+		if !src_path.is_file() {
+			eprintln!("orphan DXIL without .qw source: {}", dxil.display());
+			failed = true;
+		}
 
-	if has_glslc {
-		let tmp_out = env::temp_dir().join(format!("mochi_self_test_shader_{}.spv", std::process::id()));
-		for src in &sources {
-			let out = Command::new("glslc")
-				.arg("-I")
-				.arg(shader_dir)
-				.arg("--target-env=vulkan1.3")
-				.arg(src)
-				.arg("-o")
-				.arg(&tmp_out)
-				.output();
-			match out {
+		match fs::read(dxil) {
+			Ok(bytes) => {
+				if bytes.len() < 32 || &bytes[0..4] != b"DXBC" {
+					eprintln!("invalid DXIL container header: {}", dxil.display());
+					failed = true;
+				}
+			}
+			Err(e) => {
+				eprintln!("failed to read {}: {e}", dxil.display());
+				failed = true;
+			}
+		}
+	}
+
+	// If spirv-val is installed, validate every .spv file.
+	let has_spirv_val = Command::new("spirv-val")
+		.arg("--version")
+		.output()
+		.is_ok_and(|o| o.status.success());
+
+	if has_spirv_val {
+		for spv in &spvs {
+			match Command::new("spirv-val").arg(spv).output() {
 				Ok(o) if o.status.success() => {}
 				Ok(o) => {
-					eprintln!("glslc failed for {}:\n{}", src.display(), String::from_utf8_lossy(&o.stderr));
+					eprintln!(
+						"spirv-val failed for {}:\n{}",
+						spv.display(),
+						String::from_utf8_lossy(&o.stderr)
+					);
 					failed = true;
 				}
 				Err(e) => {
-					eprintln!("failed to run glslc on {}: {e}", src.display());
+					eprintln!("failed to run spirv-val on {}: {e}", spv.display());
 					failed = true;
 				}
 			}
 		}
-		let _ = fs::remove_file(&tmp_out);
+	}
+
+	// If qw is installed, compile-check every .qw shader source.
+	let has_qw = Command::new("qw")
+		.arg("--version")
+		.output()
+		.is_ok_and(|o| o.status.success());
+
+	if has_qw {
+		let has_dxc = Command::new("dxc")
+			.arg("--version")
+			.output()
+			.is_ok_and(|o| o.status.success());
+		let tmp_root = env::temp_dir().join(format!("mochi_self_test_shaders_{}", std::process::id()));
+		let _ = fs::create_dir_all(&tmp_root);
+
+		for src in &sources {
+			let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+			let spv_dir = tmp_root.join(format!("spv_{stem}"));
+			let spv_out = tmp_root.join(format!("{stem}.spv"));
+			match Command::new("qw")
+				.arg("compile")
+				.arg("--target")
+				.arg("spirv-unknown-vulkan")
+				.arg("--outdir")
+				.arg(&spv_dir)
+				.arg("-o")
+				.arg(&spv_out)
+				.arg("--path")
+				.arg(src)
+				.output()
+			{
+				Ok(o) if o.status.success() => {}
+				Ok(o) => {
+					eprintln!(
+						"qw SPIR-V compile failed for {}:\n{}\n{}",
+						src.display(),
+						String::from_utf8_lossy(&o.stdout),
+						String::from_utf8_lossy(&o.stderr)
+					);
+					failed = true;
+				}
+				Err(e) => {
+					eprintln!("failed to run qw on {}: {e}", src.display());
+					failed = true;
+				}
+			}
+
+			if has_dxc {
+				let dxil_dir = tmp_root.join(format!("dxil_{stem}"));
+				let dxil_out = tmp_root.join(format!("{stem}.dxil"));
+				match Command::new("qw")
+					.arg("compile")
+					.arg("--target")
+					.arg("dxil-unknown-directx")
+					.arg("--outdir")
+					.arg(&dxil_dir)
+					.arg("-o")
+					.arg(&dxil_out)
+					.arg("--path")
+					.arg(src)
+					.output()
+				{
+					Ok(o) if o.status.success() => match fs::read(&dxil_out) {
+						Ok(bytes) if bytes.len() >= 32 && &bytes[0..4] == b"DXBC" => {}
+						Ok(_) => {
+							eprintln!("qw DXIL output missing DXBC header for {}", src.display());
+							failed = true;
+						}
+						Err(e) => {
+							eprintln!("failed to read qw DXIL output for {}: {e}", src.display());
+							failed = true;
+						}
+					},
+					Ok(o) => {
+						eprintln!(
+							"qw DXIL compile failed for {}:\n{}\n{}",
+							src.display(),
+							String::from_utf8_lossy(&o.stdout),
+							String::from_utf8_lossy(&o.stderr)
+						);
+						failed = true;
+					}
+					Err(e) => {
+						eprintln!("failed to run qw on {}: {e}", src.display());
+						failed = true;
+					}
+				}
+			}
+		}
+
+		let _ = fs::remove_dir_all(&tmp_root);
 	}
 
 	if failed { Err(()) } else { Ok(()) }

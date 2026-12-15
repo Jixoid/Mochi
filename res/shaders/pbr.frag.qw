@@ -92,19 +92,16 @@ fun rotate_y(v: vec3, angle: f32) -> vec3 {
 	vec3::new(c * v.x + s * v.z, v.y, -s * v.x + c * v.z)
 }
 
-fun sample_shadow_bilinear(
-	tex: Texture2D,
-	smp: Sampler,
-	uv: vec2,
-	current_depth: f32,
-	bias: f32,
-	tex_size: vec2,
-) -> f32 {
-	let texel_pos = uv * tex_size - vec2::splat(0.5);
-	let base_coord = texel_pos.floor();
-	let f = texel_pos - base_coord;
+struct ShadowParams {
+	uv: vec2;
+	depth: f32;
+	bias: f32;
+	tex_size: f32;
+	valid: u32;
+	fallback: f32;
+}
 
-	let d = tex.gather(smp, (base_coord + vec2::splat(1.0)) / tex_size, 0);
+fun eval_shadow_bilinear(d: vec4, f: vec2, current_depth: f32, bias: f32) -> f32 {
 	let s00 = if current_depth - bias > d.w { 0.0 } else { 1.0 };
 	let s10 = if current_depth - bias > d.z { 0.0 } else { 1.0 };
 	let s01 = if current_depth - bias > d.x { 0.0 } else { 1.0 };
@@ -113,15 +110,13 @@ fun sample_shadow_bilinear(
 	mix_f32(mix_f32(s00, s10, f.x), mix_f32(s01, s11, f.x), f.y)
 }
 
-fun sample_single_cascade_shadow(
+fun compute_cascade_shadow_params(
 	scene_ptr: BufPtr<SceneFrameData>,
 	light_idx: usize,
 	cascade_idx: usize,
 	world_pos: vec3,
 	n: vec3,
-	tex: Texture2D,
-	smp: Sampler,
-) -> f32 {
+) -> ShadowParams {
 	let scene = scene_ptr.^;
 	let d_vec = scene.dir_lights[light_idx].direction;
 	let l = -(vec3::new(d_vec.x, d_vec.y, d_vec.z).normalize());
@@ -137,19 +132,25 @@ fun sample_single_cascade_shadow(
 	let current_depth = proj_coords.z;
 
 	if current_depth > 1.0 || current_depth < 0.0 || shadow_uv.x < 0.0 || shadow_uv.x > 1.0 || shadow_uv.y < 0.0 || shadow_uv.y > 1.0 {
-		ret 1.0;
+		ret ShadowParams {
+			uv: shadow_uv,
+			depth: current_depth,
+			bias: 0.0,
+			tex_size: 2048.0,
+			valid: 0,
+			fallback: 1.0,
+		};
 	}
 
 	let bias = (0.0008 * (1.0 - n_dot_l)).max(0.0002) * ((cascade_idx + 1) as f32);
-	let inv_size = vec2::splat(1.0 / 2048.0);
-	let ts = vec2::splat(2048.0);
-
-	var shadow: f32 = 0.0;
-	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new(-0.75, -0.75) * inv_size, current_depth, bias, ts);
-	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new( 0.75, -0.75) * inv_size, current_depth, bias, ts);
-	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new(-0.75,  0.75) * inv_size, current_depth, bias, ts);
-	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new( 0.75,  0.75) * inv_size, current_depth, bias, ts);
-	shadow * 0.25
+	ShadowParams {
+		uv: shadow_uv,
+		depth: current_depth,
+		bias: bias,
+		tex_size: 2048.0,
+		valid: 1,
+		fallback: 1.0,
+	}
 }
 
 fun cascade_shadow_tex_id(c_ids: uvec4, cascade_idx: usize) -> u32 {
@@ -178,13 +179,11 @@ fun find_csm_cascade(scene_ptr: BufPtr<SceneFrameData>, view_z: f32) -> i32 {
 	ret -1;
 }
 
-fun evaluate_spot_shadow(
+fun compute_spot_shadow_params(
 	spot: SpotLight,
 	world_pos: vec3,
 	n: vec3,
-	tex: Texture2D,
-	smp: Sampler,
-) -> f32 {
+) -> ShadowParams {
 	let light_vec = vec3::new(spot.position_radius.x, spot.position_radius.y, spot.position_radius.z) - world_pos;
 	let l = light_vec.normalize();
 	let n_dot_l = n.dot(l).max(0.0);
@@ -194,7 +193,14 @@ fun evaluate_spot_shadow(
 
 	let shadow_clip = rm_mul_vec4(spot.shadow_view_proj, vec4::new(biased_pos.x, biased_pos.y, biased_pos.z, 1.0));
 	if shadow_clip.w <= 0.001 {
-		ret 0.0;
+		ret ShadowParams {
+			uv: vec2::splat(0.0),
+			depth: 0.0,
+			bias: 0.0,
+			tex_size: 1024.0,
+			valid: 0,
+			fallback: 0.0,
+		};
 	}
 
 	let proj_coords = vec3::new(shadow_clip.x, shadow_clip.y, shadow_clip.z) / shadow_clip.w;
@@ -202,19 +208,25 @@ fun evaluate_spot_shadow(
 	let current_depth = proj_coords.z;
 
 	if current_depth > 1.0 || current_depth < 0.0 || shadow_uv.x < 0.0 || shadow_uv.x > 1.0 || shadow_uv.y < 0.0 || shadow_uv.y > 1.0 {
-		ret 1.0;
+		ret ShadowParams {
+			uv: shadow_uv,
+			depth: current_depth,
+			bias: 0.0,
+			tex_size: 1024.0,
+			valid: 0,
+			fallback: 1.0,
+		};
 	}
 
 	let bias = (0.0012 * (1.0 - n_dot_l)).max(0.0002);
-	let inv_size = vec2::splat(1.0 / 1024.0);
-	let ts = vec2::splat(1024.0);
-
-	var shadow: f32 = 0.0;
-	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new(-0.75, -0.75) * inv_size, current_depth, bias, ts);
-	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new( 0.75, -0.75) * inv_size, current_depth, bias, ts);
-	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new(-0.75,  0.75) * inv_size, current_depth, bias, ts);
-	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new( 0.75,  0.75) * inv_size, current_depth, bias, ts);
-	shadow * 0.25
+	ShadowParams {
+		uv: shadow_uv,
+		depth: current_depth,
+		bias: bias,
+		tex_size: 1024.0,
+		valid: 1,
+		fallback: 1.0,
+	}
 }
 
 fun select_cube_face(d: vec3) -> usize {
@@ -230,38 +242,49 @@ fun select_cube_face(d: vec3) -> usize {
 	}
 }
 
-fun evaluate_point_shadow(
+fun compute_point_shadow_params(
 	scene_ptr: BufPtr<SceneFrameData>,
 	slot: usize,
 	face: usize,
 	biased_pos: vec3,
 	n_dot_l: f32,
-	tex: Texture2D,
-	smp: Sampler,
-) -> f32 {
+) -> ShadowParams {
 	let scene = scene_ptr.^;
 	let shadow_clip = rm_mul_vec4(scene.point_shadow_view_proj[slot * 6 + face], vec4::new(biased_pos.x, biased_pos.y, biased_pos.z, 1.0));
 	if shadow_clip.w <= 0.001 {
-		ret 1.0;
+		ret ShadowParams {
+			uv: vec2::splat(0.0),
+			depth: 0.0,
+			bias: 0.0,
+			tex_size: 512.0,
+			valid: 0,
+			fallback: 1.0,
+		};
 	}
 
 	let proj_coords = vec3::new(shadow_clip.x, shadow_clip.y, shadow_clip.z) / shadow_clip.w;
 	let shadow_uv = vec2::new(proj_coords.x * 0.5 + 0.5, 0.5 - proj_coords.y * 0.5);
 	let current_depth = proj_coords.z;
 	if current_depth > 1.0 || current_depth < 0.0 {
-		ret 1.0;
+		ret ShadowParams {
+			uv: shadow_uv,
+			depth: current_depth,
+			bias: 0.0,
+			tex_size: 512.0,
+			valid: 0,
+			fallback: 1.0,
+		};
 	}
 
 	let bias = (0.002 * (1.0 - n_dot_l)).max(0.0004);
-	let inv_size = vec2::splat(1.0 / 512.0);
-	let ts = vec2::splat(512.0);
-
-	var shadow: f32 = 0.0;
-	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new(-0.75, -0.75) * inv_size, current_depth, bias, ts);
-	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new( 0.75, -0.75) * inv_size, current_depth, bias, ts);
-	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new(-0.75,  0.75) * inv_size, current_depth, bias, ts);
-	shadow = shadow + sample_shadow_bilinear(tex, smp, shadow_uv + vec2::new( 0.75,  0.75) * inv_size, current_depth, bias, ts);
-	shadow * 0.25
+	ShadowParams {
+		uv: shadow_uv,
+		depth: current_depth,
+		bias: bias,
+		tex_size: 512.0,
+		valid: 1,
+		fallback: 1.0,
+	}
 }
 
 fun sample_ssao_upsampled(
@@ -400,17 +423,68 @@ pub fun main(
 				let c_ids = scene.cascade_shadow_ids[di as usize];
 				let stex_id = cascade_shadow_tex_id(c_ids, c_u);
 				if stex_id != 0 {
-					shadow_factor = sample_single_cascade_shadow(scene_ptr, di as usize, c_u, world_pos, n, u_textures[stex_id.nonuniform() as usize], u_samplers[3]);
+					let sp = compute_cascade_shadow_params(scene_ptr, di as usize, c_u, world_pos, n);
+					if sp.valid != 0 {
+						let ts = vec2::splat(sp.tex_size);
+						let inv_size = vec2::splat(1.0 / sp.tex_size);
+						let stex = u_textures[stex_id.nonuniform() as usize];
+						let ssmp = u_samplers[3];
+						let tp0 = (sp.uv + vec2::new(-0.75, -0.75) * inv_size) * ts - vec2::splat(0.5);
+						let bc0 = tp0.floor();
+						let d0 = stex.gather(ssmp, (bc0 + vec2::splat(1.0)) / ts, 0);
+						let tp1 = (sp.uv + vec2::new( 0.75, -0.75) * inv_size) * ts - vec2::splat(0.5);
+						let bc1 = tp1.floor();
+						let d1 = stex.gather(ssmp, (bc1 + vec2::splat(1.0)) / ts, 0);
+						let tp2 = (sp.uv + vec2::new(-0.75,  0.75) * inv_size) * ts - vec2::splat(0.5);
+						let bc2 = tp2.floor();
+						let d2 = stex.gather(ssmp, (bc2 + vec2::splat(1.0)) / ts, 0);
+						let tp3 = (sp.uv + vec2::new( 0.75,  0.75) * inv_size) * ts - vec2::splat(0.5);
+						let bc3 = tp3.floor();
+						let d3 = stex.gather(ssmp, (bc3 + vec2::splat(1.0)) / ts, 0);
+						shadow_factor = (
+							eval_shadow_bilinear(d0, tp0 - bc0, sp.depth, sp.bias)
+							+ eval_shadow_bilinear(d1, tp1 - bc1, sp.depth, sp.bias)
+							+ eval_shadow_bilinear(d2, tp2 - bc2, sp.depth, sp.bias)
+							+ eval_shadow_bilinear(d3, tp3 - bc3, sp.depth, sp.bias)
+						) * 0.25;
+					} else {
+						shadow_factor = sp.fallback;
+					}
 					let split_val = split_depth_at(scene.cascade_split_depths, c_u);
 					let blend_start = split_val * 0.85;
 					if cascade_idx < 3 && view_z > blend_start {
 						let blend_factor = clamp_f32((view_z - blend_start) / (split_val - blend_start), 0.0, 1.0);
 						let ntex_id = cascade_shadow_tex_id(c_ids, c_u + 1);
-						let next_shadow = if ntex_id != 0 {
-							sample_single_cascade_shadow(scene_ptr, di as usize, c_u + 1, world_pos, n, u_textures[ntex_id.nonuniform() as usize], u_samplers[3])
-						} else {
-							1.0
-						};
+						var next_shadow = 1.0;
+						if ntex_id != 0 {
+							let nsp = compute_cascade_shadow_params(scene_ptr, di as usize, c_u + 1, world_pos, n);
+							if nsp.valid != 0 {
+								let nts = vec2::splat(nsp.tex_size);
+								let ninv = vec2::splat(1.0 / nsp.tex_size);
+								let ntex = u_textures[ntex_id.nonuniform() as usize];
+								let nsmp = u_samplers[3];
+								let ntp0 = (nsp.uv + vec2::new(-0.75, -0.75) * ninv) * nts - vec2::splat(0.5);
+								let nbc0 = ntp0.floor();
+								let nd0 = ntex.gather(nsmp, (nbc0 + vec2::splat(1.0)) / nts, 0);
+								let ntp1 = (nsp.uv + vec2::new( 0.75, -0.75) * ninv) * nts - vec2::splat(0.5);
+								let nbc1 = ntp1.floor();
+								let nd1 = ntex.gather(nsmp, (nbc1 + vec2::splat(1.0)) / nts, 0);
+								let ntp2 = (nsp.uv + vec2::new(-0.75,  0.75) * ninv) * nts - vec2::splat(0.5);
+								let nbc2 = ntp2.floor();
+								let nd2 = ntex.gather(nsmp, (nbc2 + vec2::splat(1.0)) / nts, 0);
+								let ntp3 = (nsp.uv + vec2::new( 0.75,  0.75) * ninv) * nts - vec2::splat(0.5);
+								let nbc3 = ntp3.floor();
+								let nd3 = ntex.gather(nsmp, (nbc3 + vec2::splat(1.0)) / nts, 0);
+								next_shadow = (
+									eval_shadow_bilinear(nd0, ntp0 - nbc0, nsp.depth, nsp.bias)
+									+ eval_shadow_bilinear(nd1, ntp1 - nbc1, nsp.depth, nsp.bias)
+									+ eval_shadow_bilinear(nd2, ntp2 - nbc2, nsp.depth, nsp.bias)
+									+ eval_shadow_bilinear(nd3, ntp3 - nbc3, nsp.depth, nsp.bias)
+								) * 0.25;
+							} else {
+								next_shadow = nsp.fallback;
+							}
+						}
 						shadow_factor = mix_f32(shadow_factor, next_shadow, blend_factor);
 					}
 				}
@@ -476,7 +550,34 @@ pub fun main(
 								let ps_face = select_cube_face(ps_bp - pl_pos);
 								let ps_tex_id = scene.point_shadow_ids[s * 6 + ps_face];
 								if ps_tex_id != 0 {
-									radiance = radiance * evaluate_point_shadow(scene_ptr, s, ps_face, ps_bp, ps_n_dot_l, u_textures[ps_tex_id.nonuniform() as usize], u_samplers[3]);
+									let psp = compute_point_shadow_params(scene_ptr, s, ps_face, ps_bp, ps_n_dot_l);
+									if psp.valid != 0 {
+										let pts = vec2::splat(psp.tex_size);
+										let pinv = vec2::splat(1.0 / psp.tex_size);
+										let ptex = u_textures[ps_tex_id.nonuniform() as usize];
+										let psmp = u_samplers[3];
+										let ptp0 = (psp.uv + vec2::new(-0.75, -0.75) * pinv) * pts - vec2::splat(0.5);
+										let pbc0 = ptp0.floor();
+										let pd0 = ptex.gather(psmp, (pbc0 + vec2::splat(1.0)) / pts, 0);
+										let ptp1 = (psp.uv + vec2::new( 0.75, -0.75) * pinv) * pts - vec2::splat(0.5);
+										let pbc1 = ptp1.floor();
+										let pd1 = ptex.gather(psmp, (pbc1 + vec2::splat(1.0)) / pts, 0);
+										let ptp2 = (psp.uv + vec2::new(-0.75,  0.75) * pinv) * pts - vec2::splat(0.5);
+										let pbc2 = ptp2.floor();
+										let pd2 = ptex.gather(psmp, (pbc2 + vec2::splat(1.0)) / pts, 0);
+										let ptp3 = (psp.uv + vec2::new( 0.75,  0.75) * pinv) * pts - vec2::splat(0.5);
+										let pbc3 = ptp3.floor();
+										let pd3 = ptex.gather(psmp, (pbc3 + vec2::splat(1.0)) / pts, 0);
+										let ps_val = (
+											eval_shadow_bilinear(pd0, ptp0 - pbc0, psp.depth, psp.bias)
+											+ eval_shadow_bilinear(pd1, ptp1 - pbc1, psp.depth, psp.bias)
+											+ eval_shadow_bilinear(pd2, ptp2 - pbc2, psp.depth, psp.bias)
+											+ eval_shadow_bilinear(pd3, ptp3 - pbc3, psp.depth, psp.bias)
+										) * 0.25;
+										radiance = radiance * ps_val;
+									} else {
+										radiance = radiance * psp.fallback;
+									}
 								}
 								break;
 							}
@@ -537,7 +638,34 @@ pub fun main(
 							if spot.params.y > 0.5 {
 								let sp_tex_id = vec2::new(spot.params.z, 0.0).to_bits().x;
 								if sp_tex_id != 0 {
-									radiance = radiance * evaluate_spot_shadow(spot, world_pos, n, u_textures[sp_tex_id.nonuniform() as usize], u_samplers[3]);
+									let ssp = compute_spot_shadow_params(spot, world_pos, n);
+									if ssp.valid != 0 {
+										let sts = vec2::splat(ssp.tex_size);
+										let sinv = vec2::splat(1.0 / ssp.tex_size);
+										let stex = u_textures[sp_tex_id.nonuniform() as usize];
+										let ssmp = u_samplers[3];
+										let stp0 = (ssp.uv + vec2::new(-0.75, -0.75) * sinv) * sts - vec2::splat(0.5);
+										let sbc0 = stp0.floor();
+										let sd0 = stex.gather(ssmp, (sbc0 + vec2::splat(1.0)) / sts, 0);
+										let stp1 = (ssp.uv + vec2::new( 0.75, -0.75) * sinv) * sts - vec2::splat(0.5);
+										let sbc1 = stp1.floor();
+										let sd1 = stex.gather(ssmp, (sbc1 + vec2::splat(1.0)) / sts, 0);
+										let stp2 = (ssp.uv + vec2::new(-0.75,  0.75) * sinv) * sts - vec2::splat(0.5);
+										let sbc2 = stp2.floor();
+										let sd2 = stex.gather(ssmp, (sbc2 + vec2::splat(1.0)) / sts, 0);
+										let stp3 = (ssp.uv + vec2::new( 0.75,  0.75) * sinv) * sts - vec2::splat(0.5);
+										let sbc3 = stp3.floor();
+										let sd3 = stex.gather(ssmp, (sbc3 + vec2::splat(1.0)) / sts, 0);
+										let sp_val = (
+											eval_shadow_bilinear(sd0, stp0 - sbc0, ssp.depth, ssp.bias)
+											+ eval_shadow_bilinear(sd1, stp1 - sbc1, ssp.depth, ssp.bias)
+											+ eval_shadow_bilinear(sd2, stp2 - sbc2, ssp.depth, ssp.bias)
+											+ eval_shadow_bilinear(sd3, stp3 - sbc3, ssp.depth, ssp.bias)
+										) * 0.25;
+										radiance = radiance * sp_val;
+									} else {
+										radiance = radiance * ssp.fallback;
+									}
 								}
 							}
 

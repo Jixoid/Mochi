@@ -12,6 +12,10 @@ path = "src/main.rs"
 name = "mochi_studio"
 crate-type = ["cdylib", "rlib"]
 
+[features]
+default = ["compress"]
+compress = ["mochi_files/compress"]
+
 [dependencies]
 mochi_nimbus = { path = "../mochi_nimbus" }
 nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "01a3a2f18a6b727876e3407b2eacd28163fc5456" }
@@ -20,7 +24,7 @@ ron = "0.8"
 serde = { version = "1.0", features = ["derive"] }
 mochi = { path = "../.." }
 mochi_cli = { path = "../mochi_cli", default-features = false }
-mochi_files = { path = "../mochi_files", features = ["raw", "compress"] }
+mochi_files = { path = "../mochi_files", features = ["raw"] }
 mochi_phi_baryon = { path = "../mochi_phi_baryon" }
 mochi_rhi_vk = { path = "../mochi_rhi_vk" }
 
