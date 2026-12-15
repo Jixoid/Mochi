@@ -27,7 +27,7 @@ Other languages: [tr](README.tr.md)
   - **Asset Browser:** VFS tree with reload, one-click `.hdr` sky import, and direct editor dispatch.
 - **Modular Physics, Audio & Scripting:**
   - **Physics (PHI):** Pluggable backends selectable via `--backend-phi` — **Baryon** *(default, pure Rust)*, **Jolt Physics**, **NVIDIA PhysX**, and **Dummy**, plus a backend-agnostic kinematic capsule `CharacterController` (slope limit, auto step-up, ground snapping).
-  - **Audio (AHI):** Cross-platform 3D spatial audio powered by `cpal`.
+  - **Audio (AHI):** Cross-platform 3D spatial audio powered by `cpal`, with a lock-free mixer and a configurable bus hierarchy (`audio: (buses: [...])` in `mochi.ron`; volume, mute, solo, peak meters).
   - **Scripting:** Built-in **[QW](https://github.com/Jixoid/QW)** scripting with scene, physics, particle, fog/exposure, HUD, and audio APIs.
 - **CLI Workflow:** Simple commands to initialize projects, compile assets (parallel, incremental, with a cargo-style progress view; textures default to BC7), run/debug scenes, package `.mpak` archives, export builds, or launch Mochi Studio.
 

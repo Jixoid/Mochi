@@ -27,7 +27,7 @@ Diğer diller: [en](README.md)
   - **Varlık Tarayıcı:** Yenileme butonlu VFS ağacı, `.hdr` dosyasından tek tıkla gökyüzü içe aktarma ve doğrudan editör açma.
 - **Modüler Fizik, Ses ve Script:**
   - **Fizik (PHI):** `--backend-phi` ile seçilebilen değiştirilebilir arka uçlar — **Baryon** *(varsayılan, saf Rust)*, **Jolt Physics**, **NVIDIA PhysX** ve **Dummy**; ayrıca arka uçtan bağımsız kinematik kapsül `CharacterController` (eğim sınırı, otomatik basamak çıkma, zemine yapışma).
-  - **Ses (AHI):** `cpal` tabanlı, platformlar arası 3D konumsal ses çıkışı.
+  - **Ses (AHI):** `cpal` tabanlı, platformlar arası 3D konumsal ses çıkışı; kilitsiz (lock-free) mikser ve yapılandırılabilir bus hiyerarşisi (`mochi.ron` içinde `audio: (buses: [...])`; ses seviyesi, mute, solo, tepe ölçerler).
   - **Script:** Sahne, fizik, parçacık, sis/pozlama, HUD ve ses API'leriyle yerleşik **[QW](https://github.com/Jixoid/QW)** script dili desteği.
 - **Komut Satırı Araçları:** Yeni proje oluşturmak, varlıkları derlemek (paralel ve artımlı, cargo tarzı ilerleme görünümüyle; dokular varsayılan olarak BC7), sahne çalıştırmak, `.mpak` paketlemek, dışa aktarmak veya Mochi Studio'yu açmak için sade CLI komutları.
 

@@ -7,9 +7,12 @@
 // Copyright Kadir Aydın
 
 
-use std::sync::{Arc, Mutex};
 use mochi_math::Vec3;
-use crate::AudioSource;
+use crate::{BusGraph, BusLayout, Command, Event, Voice, VoiceHandle, VoiceState};
+
+
+pub(crate) const MAX_BLOCK_FRAMES: usize = 4096;
+const VOICE_SLOT_RESERVE: usize = 256;
 
 
 #[derive(Copy, Clone, Debug)]
@@ -36,142 +39,199 @@ impl Default for Listener {
 }
 
 
+struct VoiceSlot {
+	generation: u32,
+	voice: Box<Voice>,
+}
+
+
+/// Audio-thread mixer. Owns all voices and the bus graph; driven only through [`Command`]s.
 pub struct Mixer {
-	sources: Vec<Arc<Mutex<AudioSource>>>,
+	voices: Vec<Option<VoiceSlot>>,
+	graph: Box<BusGraph>,
 	listener: Listener,
-	master_volume: f32,
-	output_sample_rate: u32,
-	output_channels: u16,
+	sample_rate: u32,
+	channels: u16,
+	commands: Option<rtrb::Consumer<Command>>,
+	events: Option<rtrb::Producer<Event>>,
 }
 
 impl Mixer {
-	pub fn new() -> Self {
-		Self::with_output_format(48000, 2)
-	}
-
 	pub fn with_output_format(sample_rate: u32, channels: u16) -> Self {
+		let channels = channels.max(1);
+		let graph = BusGraph::new(&BusLayout::default().resolve(), MAX_BLOCK_FRAMES * channels as usize);
+		Self::with_graph(sample_rate, channels, Box::new(graph))
+	}
+
+	pub(crate) fn with_graph(sample_rate: u32, channels: u16, graph: Box<BusGraph>) -> Self {
 		Self {
-			sources: Vec::new(),
+			voices: Vec::with_capacity(VOICE_SLOT_RESERVE),
+			graph,
 			listener: Listener::new(),
-			master_volume: 1.0,
-			output_sample_rate: sample_rate.max(8000),
-			output_channels: channels.max(1),
+			sample_rate: sample_rate.max(8000),
+			channels: channels.max(1),
+			commands: None,
+			events: None,
 		}
 	}
 
-	pub fn set_output_format(&mut self, sample_rate: u32, channels: u16) {
-		self.output_sample_rate = sample_rate.max(8000);
-		self.output_channels = channels.max(1);
+	pub(crate) fn connect(&mut self, commands: rtrb::Consumer<Command>, events: rtrb::Producer<Event>) {
+		self.commands = Some(commands);
+		self.events = Some(events);
 	}
 
-	pub fn set_listener(&mut self, listener: Listener) {
-		self.listener = listener;
+	pub fn sample_rate(&self) -> u32 {
+		self.sample_rate
 	}
 
-	pub fn listener(&self) -> &Listener {
-		&self.listener
+	pub fn channels(&self) -> u16 {
+		self.channels
 	}
 
-	pub fn set_master_volume(&mut self, volume: f32) {
-		self.master_volume = volume.clamp(0.0, 2.0);
+	pub fn voice_count(&self) -> usize {
+		self.voices.iter().filter(|v| v.is_some()).count()
 	}
 
-	pub fn master_volume(&self) -> f32 {
-		self.master_volume
-	}
-
-	pub fn add_source(&mut self, source: Arc<Mutex<AudioSource>>) {
-		if !self.sources.iter().any(|s| Arc::ptr_eq(s, &source)) {
-			self.sources.push(source);
-		}
-	}
-
-	pub fn remove_source(&mut self, source: &Arc<Mutex<AudioSource>>) {
-		self.sources.retain(|s| !Arc::ptr_eq(s, source));
-	}
-
-	pub fn remove_stopped_sources(&mut self) {
-		self.sources.retain(|s| {
-			if let Ok(src) = s.lock() {
-				src.is_playing() || src.is_paused()
-			} else {
-				false
+	pub fn apply(&mut self, command: Command) {
+		match command {
+			Command::AddVoice { handle, voice } => {
+				let slot = handle.slot as usize;
+				if self.voices.len() <= slot {
+					self.voices.resize_with(slot + 1, || None);
+				}
+				if let Some(old) = self.voices[slot].take() {
+					self.retire_voice(VoiceHandle { slot: handle.slot, generation: old.generation }, old.voice);
+				}
+				self.voices[slot] = Some(VoiceSlot { generation: handle.generation, voice });
 			}
-		});
-	}
-
-	pub fn source_count(&self) -> usize {
-		self.sources.len()
-	}
-
-	pub fn process(&mut self, output_buffer: &mut [f32], frame_count: u32) {
-		// Zero the output stereo buffer first
-		output_buffer.fill(0.0);
-
-		if self.master_volume <= 0.0001 {
-			return;
-		}
-
-		let right = self.listener.forward.cross(&self.listener.up).normalize();
-
-		for source_arc in &self.sources {
-			let mut source = match source_arc.try_lock() {
-				Ok(s) => s,
-				Err(_) => continue,
-			};
-
-			if !source.is_playing() {
-				continue;
+			Command::Pause(h) => {
+				if let Some(v) = self.voice_mut(h)
+					&& v.is_playing()
+				{
+					v.pause();
+				}
 			}
-
-			// Relative position
-			let rel_pos = source.position - self.listener.position;
-			let dist = rel_pos.length();
-
-			// Distance attenuation
-			let mut attenuation = 1.0f32;
-			if dist > source.min_distance {
-				if dist >= source.max_distance {
-					attenuation = 0.0;
-				} else {
-					let range = source.max_distance - source.min_distance;
-					if range > 0.0001 {
-						attenuation = (1.0 - (dist - source.min_distance) / range).clamp(0.0, 1.0);
+			Command::Resume(h) => {
+				if let Some(v) = self.voice_mut(h)
+					&& v.state() == VoiceState::Paused
+				{
+					v.play();
+				}
+			}
+			Command::Stop(h) => {
+				if self.voice_mut(h).is_some()
+					&& let Some(slot) = self.voices[h.slot as usize].take()
+				{
+					self.retire_voice(h, slot.voice);
+				}
+			}
+			Command::SetParams(h, params) => {
+				if let Some(v) = self.voice_mut(h) {
+					v.params = params.sanitized();
+				}
+			}
+			Command::StopAll => {
+				for i in 0..self.voices.len() {
+					if let Some(slot) = self.voices[i].take() {
+						self.retire_voice(VoiceHandle { slot: i as u32, generation: slot.generation }, slot.voice);
 					}
 				}
 			}
-
-			// Panning: -1.0 (Left) to 1.0 (Right)
-			let mut pan = 0.0f32;
-			if dist > 0.0001 {
-				pan = (rel_pos / dist).dot(&right).clamp(-1.0, 1.0);
+			Command::SetListener(listener) => self.listener = listener,
+			Command::SetBusState(bus, state) => self.graph.set_state(bus, state),
+			Command::ReplaceGraph(graph) => {
+				let old = std::mem::replace(&mut self.graph, graph);
+				if let Some(events) = &mut self.events {
+					let _ = events.push(Event::GraphRetired(old));
+				}
 			}
-
-			// Volume multipliers
-			let vol_l = source.volume * self.master_volume * attenuation * (1.0 - pan).clamp(0.0, 1.0);
-			let vol_r = source.volume * self.master_volume * attenuation * (1.0 + pan).clamp(0.0, 1.0);
-
-			if vol_l > 0.001 || vol_r > 0.001 {
-				source.mix_frames_resampled(
-					output_buffer,
-					frame_count,
-					self.output_sample_rate,
-					self.output_channels,
-					vol_l,
-					vol_r,
-				);
-			}
-		}
-
-		// Prevent clipping/overflow when multiple sources sum above full scale.
-		for sample in output_buffer.iter_mut() {
-			*sample = sample.clamp(-1.0, 1.0);
 		}
 	}
-}
 
-impl Default for Mixer {
-	fn default() -> Self {
-		Self::new()
+	fn voice_mut(&mut self, h: VoiceHandle) -> Option<&mut Voice> {
+		match self.voices.get_mut(h.slot as usize) {
+			Some(Some(slot)) if slot.generation == h.generation => Some(&mut slot.voice),
+			_ => None,
+		}
+	}
+
+	fn retire_voice(&mut self, handle: VoiceHandle, voice: Box<Voice>) {
+		if let Some(events) = &mut self.events {
+			let _ = events.push(Event::VoiceEnded(handle, voice));
+		}
+	}
+
+	fn spatial_gain(&self, voice: &Voice, right: Vec3<f32>) -> (f32, f32) {
+		let p = &voice.params;
+		if !p.spatial {
+			return (p.volume, p.volume);
+		}
+
+		let rel = p.position - self.listener.position;
+		let dist = rel.length();
+
+		let attenuation = if dist <= p.min_distance {
+			1.0
+		} else if dist >= p.max_distance {
+			0.0
+		} else {
+			let range = p.max_distance - p.min_distance;
+			if range > 1e-4 { (1.0 - (dist - p.min_distance) / range).clamp(0.0, 1.0) } else { 1.0 }
+		};
+
+		let pan = if dist > 1e-4 { (rel / dist).dot(&right).clamp(-1.0, 1.0) } else { 0.0 };
+		let gain = p.volume * attenuation;
+		(gain * (1.0 - pan).clamp(0.0, 1.0), gain * (1.0 + pan).clamp(0.0, 1.0))
+	}
+
+	pub fn process(&mut self, output: &mut [f32], frame_count: u32) {
+		while let Some(cmd) = self.commands.as_mut().and_then(|c| c.pop().ok()) {
+			self.apply(cmd);
+		}
+
+		let channels = self.channels as usize;
+		let frames = (frame_count as usize).min(output.len() / channels);
+		output.fill(0.0);
+
+		let right = self.listener.forward.cross(&self.listener.up).normalize();
+
+		let mut start = 0;
+		while start < frames {
+			let block = (frames - start).min(MAX_BLOCK_FRAMES);
+			let samples = block * channels;
+			self.graph.begin(samples);
+
+			for i in 0..self.voices.len() {
+				let Some(slot) = &self.voices[i] else {
+					continue;
+				};
+				if !slot.voice.is_playing() {
+					continue;
+				}
+				let gain = self.spatial_gain(&slot.voice, right);
+				let bus = slot.voice.params.bus;
+				let (rate, ch) = (self.sample_rate, self.channels);
+
+				let Some(slot) = &mut self.voices[i] else {
+					continue;
+				};
+				match self.graph.input(bus, samples) {
+					Some(buf) => {
+						slot.voice.mix_ramped(buf, block as u32, rate, ch, gain);
+					}
+					// Inaudible due to solo: keep the timeline advancing silently.
+					None => slot.voice.advance(block as u32, rate),
+				}
+
+				if slot.voice.state() == VoiceState::Stopped
+					&& let Some(slot) = self.voices[i].take()
+				{
+					self.retire_voice(VoiceHandle { slot: i as u32, generation: slot.generation }, slot.voice);
+				}
+			}
+
+			self.graph.finish(&mut output[start * channels..], block, channels, self.sample_rate);
+			start += block;
+		}
 	}
 }

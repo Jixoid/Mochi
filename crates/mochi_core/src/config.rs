@@ -64,6 +64,9 @@ pub struct ProjectConfig {
 	#[serde(default)]
 	pub rendering: RenderingConfig,
 
+	#[serde(default)]
+	pub audio: mochi_audio::BusLayout,
+
 	#[serde(skip, default = "default_root_dir")]
 	pub root_dir: PathBuf,
 
@@ -83,6 +86,7 @@ impl Default for ProjectConfig {
 			version: "0.1.0".to_string(),
 			window: WindowConfig::default(),
 			rendering: RenderingConfig::default(),
+			audio: mochi_audio::BusLayout::default(),
 			scene: SceneConfig::default(),
 			root_dir: default_root_dir(),
 

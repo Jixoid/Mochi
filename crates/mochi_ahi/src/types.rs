@@ -9,4 +9,4 @@
 
 pub use mochi_except::AsAny;
 
-pub type AudioCallback = Box<dyn FnMut(&mut [f32], u32) + Send + Sync>;
+pub type AudioCallback = Box<dyn FnMut(&mut [f32], u32) + Send>;

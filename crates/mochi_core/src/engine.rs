@@ -26,6 +26,10 @@ use crate::config::ProjectConfig;
 use crate::runner;
 
 
+/// Bus for script one-shots; falls back to `Master` when the project has no such bus.
+const ONE_SHOT_BUS: &str = "SFX";
+
+
 #[derive(Default)]
 pub(crate) struct FrameBudget {
 	pub(crate) phys_step_ns: u64,
@@ -272,7 +276,7 @@ impl Engine {
 			let ahi = backends::select_ahi_builder(config.ahi.as_deref());
 			mochi_log!("AHI backend selected: {}", ahi.id);
 			Some(
-				AudioSystem::new(ahi.builder.as_ref(), "Mochi Audio", 0, 1, 0)
+				AudioSystem::new(ahi.builder.as_ref(), "Mochi Audio", 0, 1, 0, config.audio.clone())
 					.map_err(|err| format!("AHI: failed to initialize: {err}"))?,
 			)
 		} else {
@@ -668,9 +672,9 @@ impl Engine {
 				};
 				if let Some(clip) = clip {
 					if let Some(pos) = req.position {
-						audio.play_one_shot_3d(clip, pos, req.volume);
+						audio.play_one_shot_3d(clip, pos, req.volume, ONE_SHOT_BUS);
 					} else {
-						audio.play_one_shot(clip, req.volume);
+						audio.play_one_shot(clip, req.volume, ONE_SHOT_BUS);
 					}
 				}
 			}

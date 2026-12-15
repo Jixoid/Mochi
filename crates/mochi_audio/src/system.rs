@@ -7,140 +7,374 @@
 // Copyright Kadir Aydın
 
 
-use std::sync::{Arc, Mutex};
+use std::collections::VecDeque;
+use std::sync::Arc;
 use mochi_ahi::{AhiResult, Device, DeviceBuilder};
 use mochi_except::*;
-use crate::{AudioClip, AudioSource, Listener, Mixer};
+use mochi_math::Vec3;
+use crate::mixer::MAX_BLOCK_FRAMES;
+use crate::{
+	AudioClip, BusGraph, BusLayout, BusMeters, BusState, Command, Event, Listener, MASTER_BUS_INDEX, Mixer, ResolvedLayout, Voice,
+	VoiceHandle, VoiceParams, VoiceState,
+};
 
 
+const COMMAND_CAPACITY: usize = 4096;
+const EVENT_CAPACITY: usize = 4096;
+
+
+struct SlotMirror {
+	generation: u32,
+	live: bool,
+	state: VoiceState,
+	params: VoiceParams,
+}
+
+
+/// Game-thread front end of the audio engine. The [`Mixer`] runs on the device callback and is controlled
+/// through a lock-free command queue; finished voices come back through an event queue.
 pub struct AudioSystem {
-	device: Box<dyn Device>,
-	mixer: Arc<Mutex<Mixer>>,
+	device: Option<Box<dyn Device>>,
+	commands: rtrb::Producer<Command>,
+	events: rtrb::Consumer<Event>,
+	pending: VecDeque<Command>,
+	slots: Vec<SlotMirror>,
+	free_slots: Vec<u32>,
+	layout: BusLayout,
+	resolved: ResolvedLayout,
+	meters: Arc<BusMeters>,
+	sample_rate: u32,
+	channels: u16,
 }
 
 impl AudioSystem {
-	pub fn new(builder: &dyn DeviceBuilder, app_name: &str, major: u16, minor: u16, patch: u16) -> AhiResult<Self> {
+	pub fn new(builder: &dyn DeviceBuilder, app_name: &str, major: u16, minor: u16, patch: u16, layout: BusLayout) -> AhiResult<Self> {
 		let device = builder.build(app_name, major, minor, patch)?;
-		Ok(Self::from_device(device))
+		Ok(Self::from_device(device, layout))
 	}
 
-	pub fn from_device(mut device: Box<dyn Device>) -> Self {
-		let mixer = Arc::new(Mutex::new(Mixer::with_output_format(device.sample_rate(), device.channels())));
+	pub fn from_device(mut device: Box<dyn Device>, layout: BusLayout) -> Self {
+		let (mut system, mut mixer) = Self::headless(device.sample_rate(), device.channels(), layout);
+		device.set_callback(Box::new(move |output, frame_count| mixer.process(output, frame_count)));
 
-		let mixer_cb = Arc::clone(&mixer);
-		device.set_callback(Box::new(move |output, frame_count| {
-			if let Ok(mut m) = mixer_cb.try_lock() {
-				m.process(output, frame_count);
-			} else {
-				output.fill(0.0);
-			}
-		}));
+		// The stream may settle on a different format than first reported.
+		system.sample_rate = device.sample_rate();
+		system.channels = device.channels();
 
-		if let Ok(mut m) = mixer.lock() {
-			m.set_output_format(device.sample_rate(), device.channels());
-		}
-
-		let started = device.start();
-		if started {
-			mochi_log!("Audio device started successfully");
+		if device.start() {
+			mochi_log!("Audio device started ({} Hz, {} ch)", system.sample_rate, system.channels);
 		} else {
 			mochi_error!("Failed to start audio device!");
 		}
-
-		Self { device, mixer }
+		system.device = Some(device);
+		system
 	}
 
-	pub fn device(&self) -> &dyn Device {
-		self.device.as_ref()
+	/// A system without a device; the caller drives the returned mixer (tests, offline rendering).
+	pub fn headless(sample_rate: u32, channels: u16, layout: BusLayout) -> (Self, Mixer) {
+		let channels = channels.max(1);
+		let resolved = layout.resolve();
+		let graph = BusGraph::new(&resolved, MAX_BLOCK_FRAMES * channels as usize);
+		let meters = Arc::clone(graph.meters());
+
+		let (cmd_tx, cmd_rx) = rtrb::RingBuffer::new(COMMAND_CAPACITY);
+		let (evt_tx, evt_rx) = rtrb::RingBuffer::new(EVENT_CAPACITY);
+		let mut mixer = Mixer::with_graph(sample_rate, channels, Box::new(graph));
+		mixer.connect(cmd_rx, evt_tx);
+
+		let system = Self {
+			device: None,
+			commands: cmd_tx,
+			events: evt_rx,
+			pending: VecDeque::new(),
+			slots: Vec::new(),
+			free_slots: Vec::new(),
+			layout,
+			resolved,
+			meters,
+			sample_rate,
+			channels,
+		};
+		(system, mixer)
 	}
 
-	pub fn device_mut(&mut self) -> &mut dyn Device {
-		self.device.as_mut()
+	pub fn device(&self) -> Option<&dyn Device> {
+		self.device.as_deref()
 	}
 
-	pub fn mixer(&self) -> &Arc<Mutex<Mixer>> {
-		&self.mixer
+	pub fn sample_rate(&self) -> u32 {
+		self.sample_rate
 	}
 
-	pub fn set_master_volume(&self, volume: f32) {
-		if let Ok(mut mixer) = self.mixer.lock() {
-			mixer.set_master_volume(volume);
+	pub fn channels(&self) -> u16 {
+		self.channels
+	}
+
+	fn send(&mut self, cmd: Command) {
+		let cmd = if self.pending.is_empty() {
+			match self.commands.push(cmd) {
+				Ok(()) => return,
+				Err(rtrb::PushError::Full(cmd)) => cmd,
+			}
+		} else {
+			cmd
+		};
+		self.pending.push_back(cmd);
+	}
+
+	fn flush_pending(&mut self) {
+		while let Some(cmd) = self.pending.pop_front() {
+			if let Err(rtrb::PushError::Full(cmd)) = self.commands.push(cmd) {
+				self.pending.push_front(cmd);
+				break;
+			}
 		}
 	}
 
-	pub fn master_volume(&self) -> f32 {
-		self.mixer.lock().map_or(1.0, |m| m.master_volume())
-	}
-
-	pub fn set_listener(&self, listener: Listener) {
-		if let Ok(mut mixer) = self.mixer.lock() {
-			mixer.set_listener(listener);
+	/// Flushes queued commands and collects voices the mixer has finished. Call once per frame.
+	pub fn update(&mut self) {
+		self.flush_pending();
+		while let Ok(event) = self.events.pop() {
+			match event {
+				Event::VoiceEnded(handle, _voice) => {
+					if let Some(slot) = self.slots.get_mut(handle.slot as usize)
+						&& slot.live && slot.generation == handle.generation
+					{
+						slot.live = false;
+						slot.state = VoiceState::Stopped;
+						self.free_slots.push(handle.slot);
+					}
+				}
+				Event::GraphRetired(_graph) => {}
+			}
 		}
 	}
 
-	pub fn set_listener_transform(
-		&self,
-		position: impl Into<mochi_math::Vec3<f32>>,
-		forward: impl Into<mochi_math::Vec3<f32>>,
-		up: impl Into<mochi_math::Vec3<f32>>,
-	) {
-		if let Ok(mut mixer) = self.mixer.lock() {
-			mixer.set_listener(Listener {
-				position: position.into(),
-				forward: forward.into(),
-				up: up.into(),
-			});
+	// Listener
+
+	pub fn set_listener(&mut self, listener: Listener) {
+		self.send(Command::SetListener(listener));
+	}
+
+	pub fn set_listener_transform(&mut self, position: impl Into<Vec3<f32>>, forward: impl Into<Vec3<f32>>, up: impl Into<Vec3<f32>>) {
+		self.set_listener(Listener {
+			position: position.into(),
+			forward: forward.into(),
+			up: up.into(),
+		});
+	}
+
+	// Voices
+
+	pub fn play(&mut self, clip: Arc<AudioClip>, params: VoiceParams) -> VoiceHandle {
+		let params = params.sanitized();
+		let slot = match self.free_slots.pop() {
+			Some(s) => s,
+			None => {
+				self.slots.push(SlotMirror {
+					generation: 0,
+					live: false,
+					state: VoiceState::Stopped,
+					params,
+				});
+				(self.slots.len() - 1) as u32
+			}
+		};
+		let mirror = &mut self.slots[slot as usize];
+		mirror.generation = mirror.generation.wrapping_add(1);
+		mirror.live = true;
+		mirror.state = VoiceState::Playing;
+		mirror.params = params;
+		let handle = VoiceHandle {
+			slot,
+			generation: mirror.generation,
+		};
+
+		let mut voice = Box::new(Voice::new(clip, params));
+		voice.play();
+		self.send(Command::AddVoice { handle, voice });
+		handle
+	}
+
+	pub fn play_one_shot(&mut self, clip: Arc<AudioClip>, volume: f32, bus: &str) -> VoiceHandle {
+		let params = VoiceParams {
+			volume,
+			bus: self.bus_index_or_master(bus),
+			..Default::default()
+		};
+		self.play(clip, params)
+	}
+
+	pub fn play_one_shot_3d(&mut self, clip: Arc<AudioClip>, position: impl Into<Vec3<f32>>, volume: f32, bus: &str) -> VoiceHandle {
+		let params = VoiceParams {
+			volume,
+			spatial: true,
+			position: position.into(),
+			bus: self.bus_index_or_master(bus),
+			..Default::default()
+		};
+		self.play(clip, params)
+	}
+
+	fn mirror_mut(&mut self, h: VoiceHandle) -> Option<&mut SlotMirror> {
+		self.slots
+			.get_mut(h.slot as usize)
+			.filter(|s| s.live && s.generation == h.generation)
+	}
+
+	pub fn voice_state(&self, h: VoiceHandle) -> VoiceState {
+		self.slots
+			.get(h.slot as usize)
+			.filter(|s| s.live && s.generation == h.generation)
+			.map_or(VoiceState::Stopped, |s| s.state)
+	}
+
+	pub fn voice_params(&self, h: VoiceHandle) -> Option<VoiceParams> {
+		self.slots
+			.get(h.slot as usize)
+			.filter(|s| s.live && s.generation == h.generation)
+			.map(|s| s.params)
+	}
+
+	pub fn pause(&mut self, h: VoiceHandle) {
+		if let Some(m) = self.mirror_mut(h) {
+			m.state = VoiceState::Paused;
+			self.send(Command::Pause(h));
 		}
 	}
 
-	pub fn create_source(&self, clip: Option<Arc<AudioClip>>) -> Arc<Mutex<AudioSource>> {
-		let mut source = AudioSource::new();
-		if let Some(c) = clip {
-			source.bind_clip(c);
+	pub fn resume(&mut self, h: VoiceHandle) {
+		if let Some(m) = self.mirror_mut(h) {
+			m.state = VoiceState::Playing;
+			self.send(Command::Resume(h));
 		}
-		let source_arc = Arc::new(Mutex::new(source));
-
-		if let Ok(mut mixer) = self.mixer.lock() {
-			mixer.add_source(Arc::clone(&source_arc));
-		}
-
-		source_arc
 	}
 
-	pub fn play_one_shot(&self, clip: Arc<AudioClip>, volume: f32) -> Arc<Mutex<AudioSource>> {
-		let mut source = AudioSource::new();
-		source.bind_clip(clip);
-		source.set_volume(volume);
-		source.play();
-
-		let source_arc = Arc::new(Mutex::new(source));
-
-		if let Ok(mut mixer) = self.mixer.lock() {
-			mixer.add_source(Arc::clone(&source_arc));
+	pub fn stop(&mut self, h: VoiceHandle) {
+		if let Some(m) = self.mirror_mut(h) {
+			m.live = false;
+			m.state = VoiceState::Stopped;
+			self.free_slots.push(h.slot);
+			self.send(Command::Stop(h));
 		}
-
-		source_arc
 	}
 
-	pub fn play_one_shot_3d(&self, clip: Arc<AudioClip>, position: impl Into<mochi_math::Vec3<f32>>, volume: f32) -> Arc<Mutex<AudioSource>> {
-		let mut source = AudioSource::new();
-		source.bind_clip(clip);
-		source.set_position(position.into());
-		source.set_volume(volume);
-		source.play();
-
-		let source_arc = Arc::new(Mutex::new(source));
-
-		if let Ok(mut mixer) = self.mixer.lock() {
-			mixer.add_source(Arc::clone(&source_arc));
+	pub fn set_params(&mut self, h: VoiceHandle, params: VoiceParams) {
+		let params = params.sanitized();
+		if let Some(m) = self.mirror_mut(h) {
+			m.params = params;
+			self.send(Command::SetParams(h, params));
 		}
-
-		source_arc
 	}
 
-	pub fn update(&self) {
-		if let Ok(mut mixer) = self.mixer.lock() {
-			mixer.remove_stopped_sources();
+	pub fn stop_all(&mut self) {
+		for (i, slot) in self.slots.iter_mut().enumerate() {
+			if slot.live {
+				slot.live = false;
+				slot.state = VoiceState::Stopped;
+				self.free_slots.push(i as u32);
+			}
+		}
+		self.send(Command::StopAll);
+	}
+
+	pub fn voice_count(&self) -> usize {
+		self.slots.iter().filter(|s| s.live).count()
+	}
+
+	// Buses
+
+	pub fn bus_layout(&self) -> &BusLayout {
+		&self.layout
+	}
+
+	pub fn bus_names(&self) -> impl Iterator<Item = &str> {
+		self.resolved.buses.iter().map(|b| b.name.as_str())
+	}
+
+	pub fn bus_index(&self, name: &str) -> Option<usize> {
+		self.resolved.index_of(name)
+	}
+
+	fn bus_index_or_master(&self, name: &str) -> usize {
+		self.bus_index(name).unwrap_or(MASTER_BUS_INDEX)
+	}
+
+	/// Replaces the whole bus layout. Live voices keep their bus by name (or fall back to `Master`).
+	pub fn set_bus_layout(&mut self, layout: BusLayout) {
+		let resolved = layout.resolve();
+		let graph = BusGraph::new(&resolved, MAX_BLOCK_FRAMES * self.channels as usize);
+		self.meters = Arc::clone(graph.meters());
+		self.send(Command::ReplaceGraph(Box::new(graph)));
+
+		let old = std::mem::replace(&mut self.resolved, resolved);
+		self.layout = layout;
+
+		let mut remapped = Vec::new();
+		for (i, slot) in self.slots.iter_mut().enumerate() {
+			if !slot.live {
+				continue;
+			}
+			let name = old.buses.get(slot.params.bus).map(|b| b.name.as_str());
+			let bus = name.and_then(|n| self.resolved.index_of(n)).unwrap_or(MASTER_BUS_INDEX);
+			if bus != slot.params.bus {
+				slot.params.bus = bus;
+				remapped.push((
+					VoiceHandle {
+						slot: i as u32,
+						generation: slot.generation,
+					},
+					slot.params,
+				));
+			}
+		}
+		for (h, params) in remapped {
+			self.send(Command::SetParams(h, params));
+		}
+	}
+
+	fn update_bus(&mut self, name: &str, f: impl FnOnce(&mut crate::BusDesc)) -> bool {
+		let Some(idx) = self.bus_index(name) else {
+			return false;
+		};
+		let desc = &mut self.resolved.buses[idx];
+		f(desc);
+		let state = BusState::from(&*desc);
+		let desc = desc.clone();
+		match self.layout.buses.iter_mut().find(|b| b.name == name) {
+			Some(b) => {
+				b.volume_db = desc.volume_db;
+				b.mute = desc.mute;
+				b.solo = desc.solo;
+			}
+			None => self.layout.buses.push(desc),
+		}
+		self.send(Command::SetBusState(idx, state));
+		true
+	}
+
+	pub fn set_bus_volume_db(&mut self, name: &str, volume_db: f32) -> bool {
+		self.update_bus(name, |b| b.volume_db = volume_db.clamp(-80.0, 24.0))
+	}
+
+	pub fn set_bus_mute(&mut self, name: &str, mute: bool) -> bool {
+		self.update_bus(name, |b| b.mute = mute)
+	}
+
+	pub fn set_bus_solo(&mut self, name: &str, solo: bool) -> bool {
+		self.update_bus(name, |b| b.solo = solo)
+	}
+
+	/// Post-fader peak level `(left, right)` with a short release, linear scale.
+	pub fn bus_peak(&self, name: &str) -> Option<(f32, f32)> {
+		self.bus_index(name).map(|i| self.meters.peak(i))
+	}
+}
+
+impl Drop for AudioSystem {
+	fn drop(&mut self) {
+		if let Some(device) = &mut self.device {
+			device.stop();
 		}
 	}
 }
