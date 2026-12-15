@@ -50,6 +50,29 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 	}
 
 	if options.show_gizmos {
+		let orange = |sel: bool| [1.0, 0.55, 0.15, if sel { 0.95 } else { 0.5 }];
+		for (entity, (tf, obstacle)) in scene.world().query::<(&TransformComponent, &mochi::scene::NavObstacleComponent)>().iter() {
+			let color = orange(is_selected(entity));
+			match obstacle.shape {
+				mochi::nav::ObstacleShape::Box { half_extents } => debug.wire_box(tf.translation, half_extents, tf.rotation, color),
+				mochi::nav::ObstacleShape::Cylinder { radius, height } => {
+					debug.wire_cylinder(tf.translation, radius, height, mochi::math::Quat::IDENTITY, color)
+				}
+			}
+		}
+		for (entity, (tf, link)) in scene.world().query::<(&TransformComponent, &mochi::scene::NavLinkComponent)>().iter() {
+			let color = [1.0, 0.9, 0.2, if is_selected(entity) { 1.0 } else { 0.6 }];
+			let end = tf.transform_point(link.end);
+			let to = end - tf.translation;
+			if to.length() > 1e-3 {
+				debug.arrow(tf.translation, to.normalize(), to.length(), 0.3, color);
+				if link.bidirectional {
+					debug.arrow(end, -to.normalize(), to.length(), 0.3, color);
+				}
+			}
+			debug.wire_sphere(tf.translation, link.radius, color);
+			debug.wire_sphere(end, link.radius, color);
+		}
 		for (entity, (tf, agent)) in scene.world().query::<(&TransformComponent, &mochi::scene::NavAgentComponent)>().iter() {
 			let alpha = if is_selected(entity) { 0.95 } else { 0.45 };
 			let center = tf.translation + mochi::math::Vec3::new(0.0, agent.height * 0.5, 0.0);

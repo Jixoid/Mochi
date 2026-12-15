@@ -14,9 +14,9 @@ mod scene;
 
 use std::fmt;
 use mochi_except::*;
-pub use mochi_files::mnav::{NavGeometrySource, NavMeshData, NavSettings, NavTile};
+pub use mochi_files::mnav::{NavGeometrySource, NavLink, NavMeshData, NavSettings, NavSourceGeometry, NavTile};
 use mochi_math::Vec3;
-pub use scene::gather_scene_geometry;
+pub use scene::{gather_scene_geometry, gather_scene_links, scene_has_obstacles};
 
 
 /// Maximum corners returned by [`NavMesh::find_path`].
@@ -120,75 +120,193 @@ pub fn box_corners(half: [f32; 3]) -> [[f32; 3]; 8] {
 
 /// Bakes a tiled navmesh from world-space triangles.
 pub fn bake(geometry: &NavGeometry, settings: &NavSettings) -> Result<NavMeshData, NavError> {
+	bake_with_links(geometry, settings, &[])
+}
+
+/// Bakes a tiled navmesh with off-mesh links (jumps, ladders). Keeps the geometry if `settings.runtime_rebuild`.
+pub fn bake_with_links(geometry: &NavGeometry, settings: &NavSettings, links: &[NavLink]) -> Result<NavMeshData, NavError> {
 	let (min, max) = geometry.bounds().ok_or(NavError::NoGeometry)?;
-	let tile_size = settings.tile_size.clamp(16, 1024);
-	let tile_world = tile_size as f32 * settings.cell_size;
-	let tiles_x = (((max[0] - min[0]) / tile_world).ceil() as i32).max(1);
-	let tiles_z = (((max[2] - min[2]) / tile_world).ceil() as i32).max(1);
-
-	let tile_bits = ((tiles_x * tiles_z) as u32).next_power_of_two().trailing_zeros().min(14);
-	let poly_bits = 22 - tile_bits;
-
-	let config = ffi::MnConfig {
-		cell_size: settings.cell_size.max(0.01),
-		cell_height: settings.cell_height.max(0.01),
-		agent_height: settings.agent_height,
-		agent_radius: settings.agent_radius,
-		agent_max_climb: settings.agent_max_climb,
-		agent_max_slope_deg: settings.agent_max_slope_deg,
-		region_min_size: settings.region_min_size,
-		region_merge_size: settings.region_merge_size,
-		edge_max_len: settings.edge_max_len,
-		edge_max_error: settings.edge_max_error,
-		detail_sample_dist: settings.detail_sample_dist,
-		detail_sample_max_error: settings.detail_sample_max_error,
-		verts_per_poly: 6,
-		tile_size: tile_size as i32,
-		bmin: min,
-		bmax: max,
-	};
-	let verts: Vec<f32> = geometry.vertices.iter().flatten().copied().collect();
-	let tris: Vec<i32> = geometry.triangles.iter().flatten().map(|&i| i as i32).collect();
+	let builder = TileBuilder::new(&geometry.vertices, &geometry.triangles, settings, links, min, max);
 
 	let mut tiles = Vec::new();
-	for y in 0..tiles_z {
-		for x in 0..tiles_x {
-			let mut data = std::ptr::null_mut();
-			let mut size = 0;
-			let code = unsafe {
-				ffi::mn_build_tile(
-					&config,
-					verts.as_ptr(),
-					geometry.vertices.len() as i32,
-					tris.as_ptr(),
-					geometry.triangles.len() as i32,
-					x,
-					y,
-					&mut data,
-					&mut size,
-				)
-			};
-			match code {
-				1 => {
-					let bytes = unsafe { std::slice::from_raw_parts(data, size as usize) }.to_vec();
-					unsafe { ffi::mn_free(data) };
-					tiles.push(NavTile { x, y, data: bytes });
-				}
-				0 => {}
-				code => return Err(NavError::TileBuild { x, y, code }),
+	for y in 0..builder.tiles_z {
+		for x in 0..builder.tiles_x {
+			if let Some(data) = builder.build(x, y, &[])? {
+				tiles.push(NavTile { x, y, data });
 			}
 		}
 	}
 
+	let tile_bits = ((builder.tiles_x * builder.tiles_z) as u32).next_power_of_two().trailing_zeros().min(14);
 	Ok(NavMeshData {
 		settings: settings.clone(),
 		origin: min,
-		tile_world_size: tile_world,
+		bounds_max: max,
+		tiles_x: builder.tiles_x,
+		tiles_z: builder.tiles_z,
+		links: links.to_vec(),
+		geometry: settings.runtime_rebuild.then(|| NavSourceGeometry {
+			vertices: geometry.vertices.clone(),
+			triangles: geometry.triangles.clone(),
+		}),
+		tile_world_size: builder.tile_world,
 		max_tiles: 1 << tile_bits,
-		max_polys_per_tile: 1 << poly_bits,
+		max_polys_per_tile: 1 << (22 - tile_bits),
 		tiles,
 	})
 }
+
+
+/// Everything needed to (re)build any tile of one navmesh.
+struct TileBuilder {
+	config: ffi::MnConfig,
+	verts: Vec<f32>,
+	tris: Vec<i32>,
+	links: Vec<ffi::MnLink>,
+	tile_world: f32,
+	tiles_x: i32,
+	tiles_z: i32,
+}
+
+impl TileBuilder {
+	fn new(vertices: &[[f32; 3]], triangles: &[[u32; 3]], settings: &NavSettings, links: &[NavLink], min: [f32; 3], max: [f32; 3]) -> Self {
+		let tile_size = settings.tile_size.clamp(16, 1024);
+		let tile_world = tile_size as f32 * settings.cell_size.max(0.01);
+		Self {
+			config: ffi::MnConfig {
+				cell_size: settings.cell_size.max(0.01),
+				cell_height: settings.cell_height.max(0.01),
+				agent_height: settings.agent_height,
+				agent_radius: settings.agent_radius,
+				agent_max_climb: settings.agent_max_climb,
+				agent_max_slope_deg: settings.agent_max_slope_deg,
+				region_min_size: settings.region_min_size,
+				region_merge_size: settings.region_merge_size,
+				edge_max_len: settings.edge_max_len,
+				edge_max_error: settings.edge_max_error,
+				detail_sample_dist: settings.detail_sample_dist,
+				detail_sample_max_error: settings.detail_sample_max_error,
+				verts_per_poly: 6,
+				tile_size: tile_size as i32,
+				bmin: min,
+				bmax: max,
+			},
+			verts: vertices.iter().flatten().copied().collect(),
+			tris: triangles.iter().flatten().map(|&i| i as i32).collect(),
+			links: links
+				.iter()
+				.map(|l| ffi::MnLink {
+					start: l.start,
+					end: l.end,
+					radius: l.radius.max(0.05),
+					bidirectional: l.bidirectional as i32,
+				})
+				.collect(),
+			tile_world,
+			tiles_x: (((max[0] - min[0]) / tile_world).ceil() as i32).max(1),
+			tiles_z: (((max[2] - min[2]) / tile_world).ceil() as i32).max(1),
+		}
+	}
+
+	fn from_data(data: &NavMeshData) -> Option<Self> {
+		let g = data.geometry.as_ref()?;
+		Some(Self::new(&g.vertices, &g.triangles, &data.settings, &data.links, data.origin, data.bounds_max))
+	}
+
+	/// Detour data of tile (x, y), or `None` if the tile has no walkable area.
+	fn build(&self, x: i32, y: i32, obstacles: &[ffi::MnObstacle]) -> Result<Option<Vec<u8>>, NavError> {
+		let mut data = std::ptr::null_mut();
+		let mut size = 0;
+		let code = unsafe {
+			ffi::mn_build_tile(
+				&self.config,
+				self.verts.as_ptr(),
+				(self.verts.len() / 3) as i32,
+				self.tris.as_ptr(),
+				(self.tris.len() / 3) as i32,
+				obstacles.as_ptr(),
+				obstacles.len() as i32,
+				self.links.as_ptr(),
+				self.links.len() as i32,
+				x,
+				y,
+				&mut data,
+				&mut size,
+			)
+		};
+		match code {
+			1 => {
+				let bytes = unsafe { std::slice::from_raw_parts(data, size as usize) }.to_vec();
+				unsafe { ffi::mn_free(data) };
+				Ok(Some(bytes))
+			}
+			0 => Ok(None),
+			code => Err(NavError::TileBuild { x, y, code }),
+		}
+	}
+
+	/// Tiles whose area (plus the agent border) overlaps the XZ rectangle.
+	fn tiles_overlapping(&self, min: [f32; 2], max: [f32; 2]) -> impl Iterator<Item = (i32, i32)> + use<> {
+		let border = self.config.agent_radius + self.config.cell_size * 3.0;
+		let to_tile = |v: f32, origin: f32, count: i32| (((v - origin) / self.tile_world).floor() as i32).clamp(0, count - 1);
+		let (x0, x1) = (
+			to_tile(min[0] - border, self.config.bmin[0], self.tiles_x),
+			to_tile(max[0] + border, self.config.bmin[0], self.tiles_x),
+		);
+		let (z0, z1) = (
+			to_tile(min[1] - border, self.config.bmin[2], self.tiles_z),
+			to_tile(max[1] + border, self.config.bmin[2], self.tiles_z),
+		);
+		(z0..=z1).flat_map(move |z| (x0..=x1).map(move |x| (x, z)))
+	}
+}
+
+
+/// Shape of a navmesh obstacle; boxes may be rotated around the vertical axis.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum ObstacleShape {
+	Box { half_extents: Vec3<f32> },
+	Cylinder { radius: f32, height: f32 },
+}
+
+/// A carved obstacle: its position is the shape's center.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Obstacle {
+	pub shape: ObstacleShape,
+	pub position: Vec3<f32>,
+	/// Rotation around +Y in radians (boxes only).
+	pub yaw: f32,
+}
+
+impl Obstacle {
+	fn ffi(&self) -> ffi::MnObstacle {
+		let (kind, half) = match self.shape {
+			ObstacleShape::Box { half_extents } => (0, v(half_extents)),
+			ObstacleShape::Cylinder { radius, height } => (1, [radius, height * 0.5, radius]),
+		};
+		ffi::MnObstacle {
+			kind,
+			center: v(self.position),
+			half,
+			yaw: self.yaw,
+		}
+	}
+
+	/// XZ footprint (conservative for rotated boxes).
+	fn footprint(&self) -> ([f32; 2], [f32; 2]) {
+		let r = match self.shape {
+			ObstacleShape::Box { half_extents } => (half_extents.x * half_extents.x + half_extents.z * half_extents.z).sqrt(),
+			ObstacleShape::Cylinder { radius, .. } => radius,
+		};
+		(
+			[self.position.x - r, self.position.z - r],
+			[self.position.x + r, self.position.z + r],
+		)
+	}
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ObstacleId(u32);
 
 
 /// Result of [`NavMesh::find_path`].
@@ -261,6 +379,8 @@ pub struct AgentState {
 	/// The path ends short of the target.
 	pub partial: bool,
 	pub on_mesh: bool,
+	/// Currently traversing an off-mesh link (jump, ladder).
+	pub on_link: bool,
 }
 
 
@@ -272,6 +392,11 @@ pub struct NavMesh {
 	max_agent_radius: f32,
 	extents: Vec3<f32>,
 	poly_count: usize,
+	/// Present when the data kept its geometry: enables obstacles and tile rebuilds.
+	builder: Option<TileBuilder>,
+	obstacles: std::collections::BTreeMap<ObstacleId, Obstacle>,
+	next_obstacle: u32,
+	dirty_tiles: std::collections::BTreeSet<(i32, i32)>,
 }
 
 // Detour objects have no thread affinity; queries need `&mut self`, so shared access is read-only.
@@ -310,6 +435,10 @@ impl NavMesh {
 			max_agent_radius: (data.settings.agent_radius * 4.0).max(2.0),
 			extents: DEFAULT_SEARCH_EXTENTS,
 			poly_count,
+			builder: TileBuilder::from_data(data),
+			obstacles: Default::default(),
+			next_obstacle: 0,
+			dirty_tiles: Default::default(),
 		})
 	}
 
@@ -320,6 +449,11 @@ impl NavMesh {
 
 	pub fn poly_count(&self) -> usize {
 		self.poly_count
+	}
+
+	/// Whether obstacles and tile rebuilds are available (the `.mnav` kept its geometry).
+	pub fn supports_rebuild(&self) -> bool {
+		self.builder.is_some()
 	}
 
 	/// Half extents of the box searched when snapping query points onto the mesh.
@@ -381,6 +515,18 @@ impl NavMesh {
 	pub fn random_point(&mut self, seed: u32) -> Option<Vec3<f32>> {
 		let mut out = [0.0f32; 3];
 		(unsafe { ffi::mn_random_point(self.query, seed, out.as_mut_ptr()) } == 1).then(|| vec3(out))
+	}
+
+	/// Off-mesh links as `[start, end]`, for debug drawing.
+	pub fn links(&self) -> Vec<[Vec3<f32>; 2]> {
+		let needed = unsafe { ffi::mn_navmesh_links(self.nav, std::ptr::null_mut(), 0) }.max(0) as usize;
+		let mut buf = vec![0.0f32; needed];
+		unsafe { ffi::mn_navmesh_links(self.nav, buf.as_mut_ptr(), needed as i32) };
+		buf.as_chunks::<6>()
+			.0
+			.iter()
+			.map(|c| [Vec3::new(c[0], c[1], c[2]), Vec3::new(c[3], c[4], c[5])])
+			.collect()
 	}
 
 	/// Polygon outlines as line segments, for debug drawing.
@@ -458,7 +604,87 @@ impl NavMesh {
 			target_failed: s.target_failed != 0,
 			partial: s.partial != 0,
 			on_mesh: s.on_mesh != 0,
+			on_link: s.on_link != 0,
 		})
+	}
+}
+
+// Obstacles and runtime tile rebuilds
+impl NavMesh {
+	fn mark_dirty(&mut self, obstacle: &Obstacle) {
+		if let Some(b) = &self.builder {
+			let (min, max) = obstacle.footprint();
+			self.dirty_tiles.extend(b.tiles_overlapping(min, max));
+		}
+	}
+
+	/// Carves an obstacle out of the mesh (applied by [`NavMesh::rebuild_dirty_tiles`]). `None` without rebuild support.
+	pub fn add_obstacle(&mut self, obstacle: Obstacle) -> Option<ObstacleId> {
+		self.builder.as_ref()?;
+		let id = ObstacleId(self.next_obstacle);
+		self.next_obstacle = self.next_obstacle.wrapping_add(1);
+		self.mark_dirty(&obstacle);
+		self.obstacles.insert(id, obstacle);
+		Some(id)
+	}
+
+	pub fn move_obstacle(&mut self, id: ObstacleId, obstacle: Obstacle) {
+		if let Some(old) = self.obstacles.get(&id).copied() {
+			self.mark_dirty(&old);
+			self.mark_dirty(&obstacle);
+			self.obstacles.insert(id, obstacle);
+		}
+	}
+
+	pub fn remove_obstacle(&mut self, id: ObstacleId) {
+		if let Some(old) = self.obstacles.remove(&id) {
+			self.mark_dirty(&old);
+		}
+	}
+
+	pub fn obstacle_count(&self) -> usize {
+		self.obstacles.len()
+	}
+
+	pub fn pending_tile_rebuilds(&self) -> usize {
+		self.dirty_tiles.len()
+	}
+
+	/// Marks every tile overlapping the XZ rectangle for rebuilding (e.g. after scripted level changes).
+	pub fn invalidate_area(&mut self, min: Vec3<f32>, max: Vec3<f32>) {
+		if let Some(b) = &self.builder {
+			self.dirty_tiles.extend(b.tiles_overlapping([min.x, min.z], [max.x, max.z]));
+		}
+	}
+
+	/// Rebuilds up to `max_tiles` dirty tiles with the current obstacles. Returns how many were rebuilt.
+	pub fn rebuild_dirty_tiles(&mut self, max_tiles: usize) -> usize {
+		let Some(builder) = &self.builder else {
+			return 0;
+		};
+		let obstacles: Vec<ffi::MnObstacle> = self.obstacles.values().map(Obstacle::ffi).collect();
+		let mut rebuilt = 0;
+		while rebuilt < max_tiles {
+			let Some((x, z)) = self.dirty_tiles.pop_first() else {
+				break;
+			};
+			let data = match builder.build(x, z, &obstacles) {
+				Ok(d) => d,
+				Err(e) => {
+					mochi_warn!("Navmesh tile rebuild failed: {e}");
+					continue;
+				}
+			};
+			let (ptr, len) = data.as_ref().map_or((std::ptr::null(), 0), |d| (d.as_ptr(), d.len() as i32));
+			if unsafe { ffi::mn_navmesh_replace_tile(self.nav, x, z, ptr, len) } == 0 {
+				mochi_warn!("Navmesh tile ({x}, {z}) could not be replaced");
+			}
+			rebuilt += 1;
+		}
+		if rebuilt > 0 {
+			self.poly_count = unsafe { ffi::mn_navmesh_poly_count(self.nav) }.max(0) as usize;
+		}
+		rebuilt
 	}
 }
 

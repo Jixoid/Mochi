@@ -914,6 +914,24 @@ impl AssetManager {
 						Component::NavAgent(d) => {
 							let _ = scene.world_mut().insert_one(entity, mochi_scene::NavAgentComponent::from_desc(d));
 						}
+						Component::NavObstacle(shape) => {
+							let shape = match *shape {
+								mochi_files::mscene::NavObstacleShape::Box { half_extents } => mochi_nav::ObstacleShape::Box {
+									half_extents: Vec3::new(half_extents[0], half_extents[1], half_extents[2]),
+								},
+								mochi_files::mscene::NavObstacleShape::Cylinder { radius, height } => {
+									mochi_nav::ObstacleShape::Cylinder { radius, height }
+								}
+							};
+							let _ = scene.world_mut().insert_one(entity, mochi_scene::NavObstacleComponent::new(shape));
+						}
+						Component::NavLink(link) => {
+							let _ = scene.world_mut().insert_one(entity, mochi_scene::NavLinkComponent {
+								end: Vec3::new(link.end[0], link.end[1], link.end[2]),
+								radius: link.radius,
+								bidirectional: link.bidirectional,
+							});
+						}
 						Component::Animator { graph } if graph.is_empty() => {}
 						Component::Animator { graph } => match self.load_anim_graph(graph) {
 							Ok(g) => {

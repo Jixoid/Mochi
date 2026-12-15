@@ -127,6 +127,21 @@ pub(super) fn build_scene_navigation_section(tree: &mut UiTree, parent: ObjectID
 		let tasks = tasks.clone();
 		let id = tree.insert_child(
 			sec,
+			Switch::builder()
+				.text("Çalışma Zamanında Yeniden İnşa")
+				.checked(nav.runtime_rebuild)
+				.on_changed(move |on: bool| edit_nav(&state, &tasks, |n| n.runtime_rebuild = on))
+				.build(),
+		);
+		tree.set_anchor(id, Some(Anchor::TopFill));
+	}
+	insert_label(tree, sec, "Geometriyi .mnav'da saklar (NavMesh Engeli olan sahnelerde otomatik açılır).");
+
+	{
+		let state = Arc::clone(state);
+		let tasks = tasks.clone();
+		let id = tree.insert_child(
+			sec,
 			Button::builder()
 				.text("NavMesh'i Pişir")
 				.variant(ButtonVariant::Filled)
@@ -165,15 +180,17 @@ pub fn bake_navmesh(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 		let result = (|| -> Result<(Vec<u8>, usize, usize), String> {
 			let cooked = scene.compile(&project_dir, &scene_dir).map_err(|e| format!("Sahne derlenemedi: {e}"))?;
 			let reader = MSceneReader::load(&cooked).map_err(|e| format!("Sahne okunamadı: {e:?}"))?;
-			let settings = reader
+			let mut settings = reader
 				.data()
 				.settings
 				.navigation
 				.clone()
 				.ok_or_else(|| "Bu sahnede navigasyon kapalı".to_string())?;
+			settings.runtime_rebuild |= mochi::nav::scene_has_obstacles(reader.data());
 			let target = project_dir.join("target");
 			let geometry = mochi::nav::gather_scene_geometry(reader.data(), settings.source, |p| std::fs::read(target.join(p)).ok());
-			let data = mochi::nav::bake(&geometry, &settings).map_err(|e| match e {
+			let links = mochi::nav::gather_scene_links(reader.data());
+			let data = mochi::nav::bake_with_links(&geometry, &settings, &links).map_err(|e| match e {
 				mochi::nav::NavError::NoGeometry => "Statik yürünebilir geometri bulunamadı (statik mesh veya collider ekleyin)".to_string(),
 				e => format!("NavMesh pişirilemedi: {e}"),
 			})?;

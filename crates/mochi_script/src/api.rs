@@ -2792,6 +2792,24 @@ pub extern "C" fn mochi_nav_agent_velocity(entity_id: u64, out: *mut CVec3) -> b
 	})
 }
 
+/// True while the agent crosses an off-mesh link (jump, ladder).
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_agent_on_link(entity_id: u64) -> bool {
+	with_nav_agent(entity_id, false, |a| a.on_link)
+}
+
+/// Queues the navmesh tiles over the box for rebuilding (needs a rebuildable navmesh). False without one.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_invalidate_area(min: *const CVec3, max: *const CVec3) -> bool {
+	let (Some(min), Some(max)) = (read_cvec(min), read_cvec(max)) else {
+		return false;
+	};
+	with_navmesh(false, |n| {
+		n.invalidate_area(min, max);
+		n.supports_rebuild()
+	})
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_agent_set_speed(entity_id: u64, max_speed: f32) {
 	with_nav_agent(entity_id, (), |a| a.max_speed = max_speed.max(0.0));

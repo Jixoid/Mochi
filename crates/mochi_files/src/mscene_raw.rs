@@ -14,7 +14,7 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::mscene::{
-	AudioAttenuation, AudioListenerDesc, AudioSourceDesc, BodyType, NavAgentDesc, CharacterControllerDesc, ColliderShape, Component, CustomPostProcessStageDesc, EntityRecord, FogSettings, JointKind,
+	AudioAttenuation, AudioListenerDesc, AudioSourceDesc, BodyType, NavAgentDesc, NavLinkDesc, NavObstacleShape, CharacterControllerDesc, ColliderShape, Component, CustomPostProcessStageDesc, EntityRecord, FogSettings, JointKind,
 	MSceneWriter, ParticleBlendMode, ParticleEmitterDesc, ParticleSimulationSpace, PostProcessSettings, SceneSettings, SkyMode, SkySettings,
 	Tonemapper, Transform,
 };
@@ -127,6 +127,13 @@ fn default_agent_quality() -> u8 {
 }
 fn default_agent_stopping() -> f32 {
 	d_agent().stopping_distance
+}
+
+fn default_link_end() -> [f32; 3] {
+	NavLinkDesc::default().end
+}
+fn default_link_radius() -> f32 {
+	NavLinkDesc::default().radius
 }
 
 fn default_audio_bus() -> String {
@@ -717,6 +724,19 @@ pub enum RawComponent {
 		#[serde(default = "default_true")]
 		face_movement: bool,
 	},
+	NavObstacle {
+		#[serde(default)]
+		shape: NavObstacleShape,
+	},
+	NavLink {
+		/// End point in the entity's local space; the start is the entity's position
+		#[serde(default = "default_link_end")]
+		end: [f32; 3],
+		#[serde(default = "default_link_radius")]
+		radius: f32,
+		#[serde(default = "default_true")]
+		bidirectional: bool,
+	},
 }
 
 impl RawComponent {
@@ -1228,6 +1248,16 @@ fn compile_raw_with_root(canon_root: &Path, canon_base: &Path, raw: &RawScene) -
 					Component::AudioListener(raw_comp.to_audio_listener_desc().expect("AudioListener variant"))
 				}
 				RawComponent::NavAgent { .. } => Component::NavAgent(raw_comp.to_nav_agent_desc().expect("NavAgent variant")),
+				RawComponent::NavObstacle { shape } => Component::NavObstacle(*shape),
+				RawComponent::NavLink {
+					end,
+					radius,
+					bidirectional,
+				} => Component::NavLink(NavLinkDesc {
+					end: *end,
+					radius: *radius,
+					bidirectional: *bidirectional,
+				}),
 				RawComponent::Animator { graph } if graph.is_empty() => Component::Animator { graph: String::new() },
 				RawComponent::Animator { graph } => {
 					let normalized = normalize_project_ref(canon_root, canon_base, graph)?;

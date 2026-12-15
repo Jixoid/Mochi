@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::{MAGIC, MNAV_MAGIC};
 
 
-const FORMAT_VERSION: u16 = 1;
+const FORMAT_VERSION: u16 = 2;
 const HEADER_LEN: usize = 34;
 
 
@@ -50,6 +50,9 @@ pub struct NavSettings {
 	pub detail_sample_dist: f32,
 	pub detail_sample_max_error: f32,
 	pub source: NavGeometrySource,
+	/// Keep the input geometry in the `.mnav` so tiles can be rebuilt at runtime (moving `NavObstacle`s).
+	/// Turned on automatically when the scene contains obstacles.
+	pub runtime_rebuild: bool,
 }
 
 impl Default for NavSettings {
@@ -69,6 +72,7 @@ impl Default for NavSettings {
 			detail_sample_dist: 6.0,
 			detail_sample_max_error: 1.0,
 			source: NavGeometrySource::Both,
+			runtime_rebuild: false,
 		}
 	}
 }
@@ -81,11 +85,34 @@ pub struct NavTile {
 	pub data: Vec<u8>,
 }
 
+/// Off-mesh connection (jump, drop, ladder) between two points on the navmesh, in world space.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct NavLink {
+	pub start: [f32; 3],
+	pub end: [f32; 3],
+	/// How far from `start`/`end` the link snaps onto the mesh.
+	pub radius: f32,
+	pub bidirectional: bool,
+}
+
+/// World-space triangles kept for runtime tile rebuilds.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct NavSourceGeometry {
+	pub vertices: Vec<[f32; 3]>,
+	pub triangles: Vec<[u32; 3]>,
+}
+
 /// A baked, tiled navmesh (`.mnav`).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct NavMeshData {
 	pub settings: NavSettings,
 	pub origin: [f32; 3],
+	pub bounds_max: [f32; 3],
+	pub tiles_x: i32,
+	pub tiles_z: i32,
+	pub links: Vec<NavLink>,
+	/// Present when `settings.runtime_rebuild` is on.
+	pub geometry: Option<NavSourceGeometry>,
 	/// World-space edge length of a tile.
 	pub tile_world_size: f32,
 	pub max_tiles: u32,

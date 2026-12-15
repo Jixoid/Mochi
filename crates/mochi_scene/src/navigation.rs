@@ -10,9 +10,9 @@
 use std::collections::{HashMap, HashSet};
 use hecs::{Entity, World};
 use mochi_math::{Quat, Rad, Vec3};
-use mochi_nav::{AgentId, AgentParams, NavMesh};
+use mochi_nav::{AgentId, AgentParams, NavMesh, Obstacle, ObstacleId, ObstacleShape};
 use mochi_phi::PhysicsWorld;
-use crate::{CharacterControllerComponent, RigidBodyComponent, TransformComponent};
+use crate::{CharacterControllerComponent, GlobalTransformComponent, RigidBodyComponent, TransformComponent};
 
 
 /// Movement further than this between frames, not caused by navigation, counts as a teleport.
@@ -21,6 +21,10 @@ const TURN_RATE: f32 = 10.0;
 /// Arrival also needs the agent nearly at rest; clearing the target while moving would let it coast past the goal.
 const ARRIVAL_SPEED: f32 = 0.25;
 const MIN_APPROACH_SPEED: f32 = 0.3;
+/// Navmesh tiles rebuilt per frame for moving obstacles; the rest waits for later frames.
+const TILE_REBUILD_BUDGET: usize = 4;
+const OBSTACLE_MOVE_EPSILON: f32 = 0.02;
+const OBSTACLE_TURN_EPSILON: f32 = 0.01;
 
 
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -57,6 +61,8 @@ pub struct NavAgentComponent {
 	pub partial: bool,
 	/// The last target was off the mesh or had no path.
 	pub unreachable: bool,
+	/// Currently crossing an off-mesh link (jump, ladder).
+	pub on_link: bool,
 	synced_params: Option<AgentParams>,
 	last_position: Option<Vec3<f32>>,
 }
@@ -80,6 +86,7 @@ impl Default for NavAgentComponent {
 			arrived: false,
 			partial: false,
 			unreachable: false,
+			on_link: false,
 			synced_params: None,
 			last_position: None,
 		}
@@ -147,25 +154,115 @@ impl NavAgentComponent {
 }
 
 
-/// Crowd bookkeeping of a scene: which entity owns which crowd agent.
+/// Carves its shape out of the scene's navmesh and follows the entity (position and yaw).
+/// Needs a navmesh baked with `runtime_rebuild`, which baking enables when a scene has obstacles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NavObstacleComponent {
+	pub shape: ObstacleShape,
+	handle: Option<ObstacleId>,
+	placed: Option<(Vec3<f32>, f32)>,
+}
+
+impl NavObstacleComponent {
+	pub fn new(shape: ObstacleShape) -> Self {
+		Self {
+			shape,
+			handle: None,
+			placed: None,
+		}
+	}
+
+	/// Whether the obstacle is registered with a rebuildable navmesh.
+	pub fn is_active(&self) -> bool {
+		self.handle.is_some()
+	}
+
+	fn forget(&mut self) {
+		self.handle = None;
+		self.placed = None;
+	}
+}
+
+/// Editor-facing description of a baked off-mesh link (from the entity to `end`, entity-local).
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct NavLinkComponent {
+	pub end: Vec3<f32>,
+	pub radius: f32,
+	pub bidirectional: bool,
+}
+
+
+/// Crowd and obstacle bookkeeping of a scene.
 #[derive(Default)]
 pub(crate) struct NavAgents {
 	agents: HashMap<Entity, AgentId>,
+	obstacles: HashMap<Entity, ObstacleId>,
+}
+
+/// Rotation around +Y that maps local +X onto the rotated +X (shim convention).
+fn yaw_of(rotation: Quat<f32>) -> f32 {
+	let x = rotation * Vec3::new(1.0, 0.0, 0.0);
+	(-x.z).atan2(x.x)
 }
 
 impl NavAgents {
 	/// Forgets every agent (the navmesh they lived in was replaced).
 	pub(crate) fn reset(&mut self, world: &mut World) {
 		self.agents.clear();
+		self.obstacles.clear();
 		for (_, agent) in world.query_mut::<&mut NavAgentComponent>() {
 			agent.forget_agent();
 		}
+		for (_, obstacle) in world.query_mut::<&mut NavObstacleComponent>() {
+			obstacle.forget();
+		}
+	}
+
+	fn sync_obstacles(&mut self, world: &mut World, nav: &mut NavMesh) {
+		let mut seen = HashMap::with_capacity(self.obstacles.len());
+		for (entity, (obstacle, tf, global)) in
+			world.query_mut::<(&mut NavObstacleComponent, &TransformComponent, Option<&GlobalTransformComponent>)>()
+		{
+			let position = global.map_or(tf.translation, |g| g.translation());
+			let yaw = yaw_of(tf.rotation);
+			let shape = Obstacle {
+				shape: obstacle.shape,
+				position,
+				yaw,
+			};
+			match obstacle.handle {
+				None => {
+					obstacle.handle = nav.add_obstacle(shape);
+					obstacle.placed = Some((position, yaw));
+				}
+				Some(id) => {
+					let moved = obstacle.placed.is_none_or(|(p, y)| {
+						(p - position).length() > OBSTACLE_MOVE_EPSILON || (y - yaw).abs() > OBSTACLE_TURN_EPSILON
+					});
+					if moved {
+						nav.move_obstacle(id, shape);
+						obstacle.placed = Some((position, yaw));
+					}
+				}
+			}
+			if let Some(id) = obstacle.handle {
+				seen.insert(entity, id);
+			}
+		}
+		for (entity, id) in &self.obstacles {
+			if seen.get(entity) != Some(id) {
+				nav.remove_obstacle(*id);
+			}
+		}
+		self.obstacles = seen;
+		nav.rebuild_dirty_tiles(TILE_REBUILD_BUDGET);
 	}
 
 	pub(crate) fn update(&mut self, world: &mut World, nav: Option<&mut NavMesh>, mut physics: Option<&mut PhysicsWorld>, dt: f32) {
 		let Some(nav) = nav else {
 			return;
 		};
+		self.sync_obstacles(world, nav);
 		let mut seen = HashSet::with_capacity(self.agents.len());
 
 		for (entity, (agent, tf)) in world.query_mut::<(&mut NavAgentComponent, &TransformComponent)>() {
@@ -251,6 +348,7 @@ impl NavAgents {
 			};
 			agent.velocity = state.velocity;
 			agent.partial = state.partial;
+			agent.on_link = state.on_link;
 
 			let start = tf.translation;
 			tf.translation = match (cc, physics.as_deref_mut()) {
@@ -395,6 +493,57 @@ mod tests {
 		run(&mut scene, 0.1);
 		assert_eq!(scene.nav_agents.agents.len(), 1);
 		assert!(scene.nav_agents.agents.contains_key(&other));
+	}
+
+	#[test]
+	fn obstacle_components_follow_their_entity_and_go_away_on_despawn() {
+		let mut g = NavGeometry::default();
+		g.append(
+			[[-10.0, 0.0, -10.0], [10.0, 0.0, -10.0], [10.0, 0.0, 10.0], [-10.0, 0.0, 10.0]],
+			[[0, 2, 1], [0, 3, 2]],
+		);
+		g.append_box(box_corners([8.0, 1.0, 0.25]).map(|[x, y, z]| [x - 2.0, y + 1.0, z]));
+		let settings = NavSettings {
+			runtime_rebuild: true,
+			..NavSettings::default()
+		};
+		let mut scene = Scene::new();
+		scene.set_navmesh(Some(NavMesh::from_data(&bake(&g, &settings).unwrap()).unwrap()));
+
+		let plug_tf = TransformComponent(mochi_math::Transform {
+			translation: Vec3::new(8.0, 1.0, 0.0),
+			..mochi_math::Transform::IDENTITY
+		});
+		let plug = scene.world_mut().spawn((
+			plug_tf,
+			NavObstacleComponent::new(ObstacleShape::Box {
+				half_extents: Vec3::new(2.2, 1.0, 0.5),
+			}),
+		));
+		let blocked = |scene: &mut Scene| {
+			scene
+				.navmesh_mut()
+				.unwrap()
+				.find_path(Vec3::new(-5.0, 0.0, -5.0), Vec3::new(-5.0, 0.0, 5.0))
+				.unwrap()
+				.partial
+		};
+		run(&mut scene, 0.2);
+		assert!(scene.world().get::<&NavObstacleComponent>(plug).unwrap().is_active());
+		assert_eq!(scene.navmesh().unwrap().pending_tile_rebuilds(), 0);
+		assert!(blocked(&mut scene));
+
+		scene.world().get::<&mut TransformComponent>(plug).unwrap().translation = Vec3::new(8.0, 1.0, 6.0);
+		run(&mut scene, 0.2);
+		assert!(!blocked(&mut scene), "moving the plug reopens the gap");
+
+		scene.world().get::<&mut TransformComponent>(plug).unwrap().translation = Vec3::new(8.0, 1.0, 0.0);
+		run(&mut scene, 0.2);
+		assert!(blocked(&mut scene));
+		scene.world_mut().despawn(plug).unwrap();
+		run(&mut scene, 0.2);
+		assert!(!blocked(&mut scene), "despawning removes the obstacle");
+		assert_eq!(scene.navmesh().unwrap().obstacle_count(), 0);
 	}
 
 	#[test]

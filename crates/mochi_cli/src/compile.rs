@@ -311,9 +311,10 @@ fn bake_navmeshes(project_dir: &Path, target_dir: &Path, scenes: &[PathBuf], for
 			continue;
 		};
 		let data = reader.data();
-		let Some(settings) = data.settings.navigation.clone() else {
+		let Some(mut settings) = data.settings.navigation.clone() else {
 			continue;
 		};
+		settings.runtime_rebuild |= mochi_nav::scene_has_obstacles(data);
 		let out_rel = navmesh_path_for_scene(&rel.to_string_lossy().replace('\\', "/"));
 		let out_path = target_dir.join(&out_rel);
 		let inputs_older = is_up_to_date(&cooked, &out_path)
@@ -325,7 +326,8 @@ fn bake_navmeshes(project_dir: &Path, target_dir: &Path, scenes: &[PathBuf], for
 		progress.extend(1);
 		progress.start_as("Baking", &out_rel);
 		let geometry = gather_scene_geometry(data, settings.source, |p| fs::read(target_dir.join(p)).ok());
-		let result = mochi_nav::bake(&geometry, &settings)
+		let links = mochi_nav::gather_scene_links(data);
+		let result = mochi_nav::bake_with_links(&geometry, &settings, &links)
 			.map_err(|e| match e {
 				mochi_nav::NavError::NoGeometry => {
 					format!("scene `{}` has navigation enabled but no static walkable geometry", rel.display())

@@ -23,7 +23,7 @@ pub use character::*;
 pub use components::*;
 pub use ik::*;
 pub use mesh::*;
-pub use navigation::{NavAgentComponent, NavAgentRequest};
+pub use navigation::{NavAgentComponent, NavAgentRequest, NavLinkComponent, NavObstacleComponent};
 pub use particles::*;
 pub use tween::*;
 pub use hecs::Entity;

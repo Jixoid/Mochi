@@ -53,6 +53,27 @@ pub(crate) struct MnAgentState {
 	pub target_failed: i32,
 	pub partial: i32,
 	pub on_mesh: i32,
+	pub on_link: i32,
+}
+
+/// Mirrors `MnObstacle` in `shim.cpp`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct MnObstacle {
+	pub kind: i32,
+	pub center: [f32; 3],
+	pub half: [f32; 3],
+	pub yaw: f32,
+}
+
+/// Mirrors `MnLink` in `shim.cpp`.
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct MnLink {
+	pub start: [f32; 3],
+	pub end: [f32; 3],
+	pub radius: f32,
+	pub bidirectional: i32,
 }
 
 unsafe extern "C" {
@@ -64,6 +85,10 @@ unsafe extern "C" {
 		nverts: i32,
 		tris: *const i32,
 		ntris: i32,
+		obstacles: *const MnObstacle,
+		nobstacles: i32,
+		links: *const MnLink,
+		nlinks: i32,
 		tx: i32,
 		ty: i32,
 		out_data: *mut *mut u8,
@@ -73,6 +98,8 @@ unsafe extern "C" {
 	pub(crate) fn mn_navmesh_create(orig: *const f32, tile_width: f32, tile_height: f32, max_tiles: i32, max_polys: i32) -> *mut c_void;
 	pub(crate) fn mn_navmesh_destroy(nav: *mut c_void);
 	pub(crate) fn mn_navmesh_add_tile(nav: *mut c_void, data: *const u8, size: i32) -> i32;
+	pub(crate) fn mn_navmesh_replace_tile(nav: *mut c_void, tx: i32, ty: i32, data: *const u8, size: i32) -> i32;
+	pub(crate) fn mn_navmesh_links(nav: *const c_void, out: *mut f32, max_floats: i32) -> i32;
 	pub(crate) fn mn_navmesh_edges(nav: *const c_void, out: *mut f32, max_floats: i32) -> i32;
 	pub(crate) fn mn_navmesh_poly_count(nav: *const c_void) -> i32;
 

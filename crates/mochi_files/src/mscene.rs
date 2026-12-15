@@ -449,6 +449,43 @@ pub enum Component {
 	/// Drives the entity's skinned meshes with a cooked `.manimgraph` (project-relative path).
 	Animator { graph: String },
 	NavAgent(NavAgentDesc),
+	/// Carves its shape out of the navmesh at runtime; follows the entity (needs `runtime_rebuild`, enabled automatically).
+	NavObstacle(NavObstacleShape),
+	/// Off-mesh link from the entity's position to `end` (entity-local), baked into the navmesh.
+	NavLink(NavLinkDesc),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub enum NavObstacleShape {
+	Box { half_extents: [f32; 3] },
+	Cylinder { radius: f32, height: f32 },
+}
+
+impl Default for NavObstacleShape {
+	fn default() -> Self {
+		Self::Box {
+			half_extents: [0.5, 0.5, 0.5],
+		}
+	}
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(default)]
+pub struct NavLinkDesc {
+	/// Link end point in the entity's local space; the start is the entity's position.
+	pub end: [f32; 3],
+	pub radius: f32,
+	pub bidirectional: bool,
+}
+
+impl Default for NavLinkDesc {
+	fn default() -> Self {
+		Self {
+			end: [0.0, 0.0, 2.0],
+			radius: 0.5,
+			bidirectional: true,
+		}
+	}
 }
 
 /// Crowd agent steered over the scene's navmesh.

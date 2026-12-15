@@ -360,6 +360,12 @@ pub fun mochi_nav_agent_velocity(entity: u64, out: &mut Vec3) -> bool;
 pub fun mochi_nav_agent_set_speed(entity: u64, max_speed: f32);
 
 ![C, import]
+pub fun mochi_nav_agent_on_link(entity: u64) -> bool;
+
+![C, import]
+pub fun mochi_nav_invalidate_area(min: &Vec3, max: &Vec3) -> bool;
+
+![C, import]
 pub fun mochi_tween(entity: u64, name: &u8, name_len: u64, x: f32, y: f32, z: f32, w: f32, duration: f32, ease: &u8, ease_len: u64, delay: f32, loops: u32, options: u32, after_id: u64) -> u64;
 
 ![C, import]
@@ -901,6 +907,10 @@ pub impl Entity {
 		mochi_nav_agent_set_speed(self.^.id, max_speed);
 	}
 
+	pub fun nav_on_link(&self) -> bool {
+		ret mochi_nav_agent_on_link(self.^.id);
+	}
+
 	pub fun kill_tweens(&self) {
 		mochi_tween_kill_entity(self.^.id);
 	}
@@ -959,6 +969,11 @@ pub fun nav_raycast(from: Vec3, to: Vec3, out_hit: &mut Vec3) -> bool {
 
 pub fun nav_random_point(seed: u32, out: &mut Vec3) -> bool {
 	ret mochi_nav_random_point(seed, out);
+}
+
+// Rebuilds the navmesh over a box after scripted level changes (scene needs NavObstacles or runtime_rebuild).
+pub fun nav_invalidate_area(min: Vec3, max: Vec3) -> bool {
+	ret mochi_nav_invalidate_area(min.&, max.&);
 }
 
 // Audio bus helpers

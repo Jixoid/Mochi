@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use mochi_except::*;
 use mochi_files::masset::{IndexFormat, MAssetReader};
-use mochi_files::mnav::NavGeometrySource;
+use mochi_files::mnav::{NavGeometrySource, NavLink};
 use mochi_files::mscene::{BodyType, ColliderShape, Component, EntityRecord, MSceneData};
 use mochi_math::{Mat4x4, Quat, Transform, Vec3, Vec4};
 use crate::{NavGeometry, box_corners};
@@ -63,6 +63,35 @@ pub fn gather_scene_geometry(
 		}
 	}
 	geometry
+}
+
+/// Off-mesh links of a cooked scene, in world space.
+pub fn gather_scene_links(scene: &MSceneData) -> Vec<NavLink> {
+	let mut world = vec![None; scene.entities.len()];
+	let mut links = Vec::new();
+	for (i, record) in scene.entities.iter().enumerate() {
+		for comp in &record.components {
+			if let Component::NavLink(link) = comp {
+				let m = world_matrix(scene, i, &mut world, 0);
+				links.push(NavLink {
+					start: transform(&m, [0.0; 3]),
+					end: transform(&m, link.end),
+					radius: link.radius,
+					bidirectional: link.bidirectional,
+				});
+			}
+		}
+	}
+	links
+}
+
+/// Whether the scene has `NavObstacle`s, which need a rebuildable navmesh.
+pub fn scene_has_obstacles(scene: &MSceneData) -> bool {
+	scene
+		.entities
+		.iter()
+		.flat_map(|e| &e.components)
+		.any(|c| matches!(c, Component::NavObstacle(_)))
 }
 
 fn is_static(record: &EntityRecord) -> bool {

@@ -940,3 +940,32 @@ fn nav_agent_cooks_with_defaults_and_overrides() {
 	};
 	assert_eq!((fast.max_speed, fast.face_movement, fast.radius), (7.0, false, NavAgentDesc::default().radius));
 }
+
+#[test]
+fn nav_obstacle_and_link_cook_with_defaults() {
+	use mochi_files::mscene::{NavLinkDesc, NavObstacleShape};
+
+	let tmp = TempDir::new("mochi_navobstacle_cook");
+	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
+	let scene_ron = r#"RawScene(
+		name: "N",
+		entities: [
+			(name: "Crate", components: [NavObstacle()]),
+			(name: "Pillar", components: [NavObstacle(shape: Cylinder(radius: 0.5, height: 3.0))]),
+			(name: "Jump", components: [NavLink(end: (0.0, 1.0, 2.5), bidirectional: false)]),
+		],
+	)"#;
+	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), scene_ron).unwrap();
+	let reader = MSceneReader::load(&bytes).unwrap();
+	let c = |i: usize| reader.data().entities[i].components[0].clone();
+	assert_eq!(c(0), Component::NavObstacle(NavObstacleShape::default()));
+	assert_eq!(c(1), Component::NavObstacle(NavObstacleShape::Cylinder { radius: 0.5, height: 3.0 }));
+	assert_eq!(
+		c(2),
+		Component::NavLink(NavLinkDesc {
+			end: [0.0, 1.0, 2.5],
+			radius: NavLinkDesc::default().radius,
+			bidirectional: false
+		})
+	);
+}

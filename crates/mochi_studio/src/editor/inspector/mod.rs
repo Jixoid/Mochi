@@ -17,6 +17,7 @@ mod fog;
 mod lights;
 mod mesh;
 mod nav_agent;
+mod nav_shapes;
 pub mod navigation;
 mod particles;
 mod physics;
@@ -59,10 +60,12 @@ enum AddableComponent {
 	AudioListener,
 	Animator,
 	NavAgent,
+	NavObstacle,
+	NavLink,
 }
 
 impl AddableComponent {
-	const ALL: [Self; 15] = [
+	const ALL: [Self; 17] = [
 		Self::MeshRenderer,
 		Self::DirectionalLight,
 		Self::PointLight,
@@ -77,6 +80,8 @@ impl AddableComponent {
 		Self::AudioListener,
 		Self::Animator,
 		Self::NavAgent,
+		Self::NavObstacle,
+		Self::NavLink,
 		Self::Script,
 	];
 
@@ -97,6 +102,8 @@ impl AddableComponent {
 			Self::AudioListener => "Ses Dinleyici",
 			Self::Animator => "Animator",
 			Self::NavAgent => "NavMesh Ajanı",
+			Self::NavObstacle => "NavMesh Engeli",
+			Self::NavLink => "NavMesh Bağlantısı",
 		}
 	}
 
@@ -116,6 +123,8 @@ impl AddableComponent {
 			Self::AudioListener => matches!(c, RawComponent::AudioListener { .. }),
 			Self::Animator => matches!(c, RawComponent::Animator { .. }),
 			Self::NavAgent => matches!(c, RawComponent::NavAgent { .. }),
+			Self::NavObstacle => matches!(c, RawComponent::NavObstacle { .. }),
+			Self::NavLink => matches!(c, RawComponent::NavLink { .. }),
 			Self::SpringJoint => matches!(
 				c,
 				RawComponent::Joint {
@@ -139,6 +148,8 @@ impl AddableComponent {
 				| Self::ParticleEmitter
 				| Self::CharacterController
 				| Self::NavAgent
+				| Self::NavObstacle
+				| Self::NavLink
 		)
 	}
 
@@ -213,6 +224,15 @@ impl AddableComponent {
 			Self::AudioListener => RawComponent::from_audio_listener_desc(&Default::default()),
 			Self::Animator => RawComponent::Animator { graph: String::new() },
 			Self::NavAgent => RawComponent::from_nav_agent_desc(&Default::default()),
+			Self::NavObstacle => RawComponent::NavObstacle { shape: Default::default() },
+			Self::NavLink => {
+				let d = mochi_files::mscene::NavLinkDesc::default();
+				RawComponent::NavLink {
+					end: d.end,
+					radius: d.radius,
+					bidirectional: d.bidirectional,
+				}
+			}
 		};
 		e.components.push(comp);
 	}
@@ -360,6 +380,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	audio::build_audio_sections(tree, ids.inspector_content, &entity, state, tasks);
 	animator::build_animator_section(tree, ids.inspector_content, &entity, state, tasks);
 	nav_agent::build_nav_agent_section(tree, ids.inspector_content, &entity, state, tasks);
+	nav_shapes::build_nav_shape_sections(tree, ids.inspector_content, &entity, state, tasks);
 
 	// "+ Bileşen Ekle" section for missing components
 	build_add_component_section(tree, ids.inspector_content, &entity, state, tasks);

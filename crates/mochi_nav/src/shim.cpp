@@ -77,13 +77,52 @@ struct MnConfig {
 	float bmax[3];
 };
 
+/// kind 0: box (center, half extents, yaw in radians); kind 1: cylinder (center, half = (r, h/2, r)).
+struct MnObstacle {
+	int kind;
+	float center[3];
+	float half[3];
+	float yaw;
+};
+
+struct MnLink {
+	float start[3];
+	float end[3];
+	float radius;
+	int bidirectional;
+};
+
+static void carve_obstacles(rcContext* ctx, const MnObstacle* obstacles, int count, float agent_radius, rcCompactHeightfield& chf) {
+	for (int i = 0; i < count; ++i) {
+		const MnObstacle& o = obstacles[i];
+		const float lo = o.center[1] - o.half[1];
+		const float hi = o.center[1] + o.half[1];
+		if (o.kind == 1) {
+			const float base[3] = {o.center[0], lo, o.center[2]};
+			rcMarkCylinderArea(ctx, base, o.half[0] + agent_radius, hi - lo, RC_NULL_AREA, chf);
+			continue;
+		}
+		const float hx = o.half[0] + agent_radius;
+		const float hz = o.half[2] + agent_radius;
+		const float c = std::cos(o.yaw), sn = std::sin(o.yaw);
+		const float local[4][2] = {{-hx, -hz}, {hx, -hz}, {hx, hz}, {-hx, hz}};
+		float verts[12];
+		for (int k = 0; k < 4; ++k) {
+			verts[k * 3 + 0] = o.center[0] + local[k][0] * c + local[k][1] * sn;
+			verts[k * 3 + 1] = lo;
+			verts[k * 3 + 2] = o.center[2] - local[k][0] * sn + local[k][1] * c;
+		}
+		rcMarkConvexPolyArea(ctx, verts, 4, lo, hi, RC_NULL_AREA, chf);
+	}
+}
+
 void mn_free(unsigned char* data) {
 	dtFree(data);
 }
 
 /// Builds Detour tile data for tile (tx, ty). Returns 1 with data, 0 for an empty tile, < 0 on failure.
-int mn_build_tile(const MnConfig* c, const float* verts, int nverts, const int* tris, int ntris, int tx, int ty,
-                  unsigned char** out_data, int* out_size) {
+int mn_build_tile(const MnConfig* c, const float* verts, int nverts, const int* tris, int ntris, const MnObstacle* obstacles,
+                  int nobstacles, const MnLink* links, int nlinks, int tx, int ty, unsigned char** out_data, int* out_size) {
 	*out_data = nullptr;
 	*out_size = 0;
 
@@ -160,7 +199,12 @@ int mn_build_tile(const MnConfig* c, const float* verts, int nverts, const int* 
 		}
 		rcFreeHeightField(solid);
 		solid = nullptr;
-		if (!rcErodeWalkableArea(&ctx, cfg.walkableRadius, *chf) || !rcBuildDistanceField(&ctx, *chf) ||
+		if (!rcErodeWalkableArea(&ctx, cfg.walkableRadius, *chf)) {
+			result = -5;
+			break;
+		}
+		carve_obstacles(&ctx, obstacles, nobstacles, c->agent_radius, *chf);
+		if (!rcBuildDistanceField(&ctx, *chf) ||
 		    !rcBuildRegions(&ctx, *chf, cfg.borderSize, cfg.minRegionArea, cfg.mergeRegionArea)) {
 			result = -5;
 			break;
@@ -221,6 +265,29 @@ int mn_build_tile(const MnConfig* c, const float* verts, int nverts, const int* 
 		params.ch = cfg.ch;
 		params.buildBvTree = true;
 
+		// Detour keeps only the links that start inside this tile.
+		std::vector<float> link_verts(nlinks * 6);
+		std::vector<float> link_rads(nlinks);
+		std::vector<unsigned char> link_dirs(nlinks), link_areas(nlinks, 0);
+		std::vector<unsigned short> link_flags(nlinks, WALK_FLAG);
+		std::vector<unsigned int> link_ids(nlinks);
+		for (int i = 0; i < nlinks; ++i) {
+			rcVcopy(&link_verts[i * 6], links[i].start);
+			rcVcopy(&link_verts[i * 6 + 3], links[i].end);
+			link_rads[i] = links[i].radius;
+			link_dirs[i] = links[i].bidirectional ? DT_OFFMESH_CON_BIDIR : 0;
+			link_ids[i] = (unsigned int)i;
+		}
+		if (nlinks > 0) {
+			params.offMeshConVerts = link_verts.data();
+			params.offMeshConRad = link_rads.data();
+			params.offMeshConDir = link_dirs.data();
+			params.offMeshConAreas = link_areas.data();
+			params.offMeshConFlags = link_flags.data();
+			params.offMeshConUserID = link_ids.data();
+			params.offMeshConCount = nlinks;
+		}
+
 		if (!dtCreateNavMeshData(&params, out_data, out_size)) {
 			result = -9;
 			break;
@@ -272,6 +339,39 @@ int mn_navmesh_add_tile(void* nav, const unsigned char* data, int size) {
 		return 0;
 	}
 	return 1;
+}
+
+/// Removes the tile at (tx, ty) and, if `data` is given, adds the new tile data there. Returns 1 on success.
+int mn_navmesh_replace_tile(void* navp, int tx, int ty, const unsigned char* data, int size) {
+	dtNavMesh* nav = static_cast<dtNavMesh*>(navp);
+	dtTileRef ref = nav->getTileRefAt(tx, ty, 0);
+	if (ref) {
+		nav->removeTile(ref, nullptr, nullptr);
+	}
+	if (!data || size <= 0) {
+		return 1;
+	}
+	return mn_navmesh_add_tile(navp, data, size);
+}
+
+/// Writes off-mesh links as segments (6 floats each), like mn_navmesh_edges.
+int mn_navmesh_links(const void* navp, float* out, int max_floats) {
+	const dtNavMesh* nav = static_cast<const dtNavMesh*>(navp);
+	int n = 0;
+	for (int t = 0; t < nav->getMaxTiles(); ++t) {
+		const dtMeshTile* tile = nav->getTile(t);
+		if (!tile || !tile->header) {
+			continue;
+		}
+		for (int i = 0; i < tile->header->offMeshConCount; ++i) {
+			const dtOffMeshConnection& con = tile->offMeshCons[i];
+			if (out && n + 6 <= max_floats) {
+				std::memcpy(out + n, con.pos, sizeof(float) * 6);
+			}
+			n += 6;
+		}
+	}
+	return n;
 }
 
 /// Writes polygon edges as segments (6 floats each). Returns the float count needed; writes at most `max_floats`.
@@ -439,6 +539,7 @@ struct MnAgentState {
 	int target_failed;
 	int partial;
 	int on_mesh;
+	int on_link;
 };
 
 static void to_dt_params(const MnAgentParams* p, dtCrowdAgentParams* out) {
@@ -542,6 +643,7 @@ int mn_crowd_agent_state(void* crowdp, int idx, MnAgentState* out) {
 	out->target_failed = a->targetState == DT_CROWDAGENT_TARGET_FAILED;
 	out->partial = a->partial ? 1 : 0;
 	out->on_mesh = a->state != DT_CROWDAGENT_STATE_INVALID;
+	out->on_link = a->state == DT_CROWDAGENT_STATE_OFFMESH;
 	return 1;
 }
 

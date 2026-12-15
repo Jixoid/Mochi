@@ -174,3 +174,134 @@ fn crowd_agents_walk_around_the_wall_and_avoid_each_other() {
 	mesh.clear_agent_target(a);
 	assert!(mesh.agent_state(a).unwrap().target.is_none());
 }
+
+#[test]
+fn obstacles_carve_tiles_at_runtime() {
+	use mochi_nav::{Obstacle, ObstacleShape};
+	let rebuildable = NavSettings {
+		runtime_rebuild: true,
+		..NavSettings::default()
+	};
+	let data = bake(&arena(), &rebuildable).unwrap();
+	assert!(data.geometry.is_some());
+	let mut mesh = NavMesh::from_data(&data).unwrap();
+	assert!(mesh.supports_rebuild());
+
+	let (start, goal) = (Vec3::new(-5.0, 0.0, -5.0), Vec3::new(-5.0, 0.0, 5.0));
+	let open = path_length(&mesh.find_path(start, goal).unwrap().points);
+
+	// Plug the gap at x in (6, 10).
+	let plug = Obstacle {
+		shape: ObstacleShape::Box {
+			half_extents: Vec3::new(2.2, 1.0, 0.5),
+		},
+		position: Vec3::new(8.0, 1.0, 0.0),
+		yaw: 0.0,
+	};
+	let id = mesh.add_obstacle(plug).unwrap();
+	assert!(mesh.pending_tile_rebuilds() > 0);
+	let mut steps = 0;
+	while mesh.pending_tile_rebuilds() > 0 {
+		mesh.rebuild_dirty_tiles(2);
+		steps += 1;
+	}
+	assert!(steps >= 1);
+	let blocked = mesh.find_path(start, goal).unwrap();
+	assert!(blocked.partial, "the only way across is plugged");
+
+	// Rotated 90 degrees the plug no longer spans the gap.
+	mesh.move_obstacle(id, Obstacle { yaw: std::f32::consts::FRAC_PI_2, ..plug });
+	mesh.rebuild_dirty_tiles(usize::MAX);
+	let rotated = mesh.find_path(start, goal).unwrap();
+	assert!(!rotated.partial, "a gap opens beside the rotated plug");
+
+	mesh.remove_obstacle(id);
+	mesh.rebuild_dirty_tiles(usize::MAX);
+	let reopened = mesh.find_path(start, goal).unwrap();
+	assert!(!reopened.partial && (path_length(&reopened.points) - open).abs() < 0.5);
+	assert_eq!(mesh.obstacle_count(), 0);
+
+	let mut static_mesh = NavMesh::from_data(&baked()).unwrap();
+	assert!(!static_mesh.supports_rebuild());
+	assert!(static_mesh.add_obstacle(plug).is_none(), "obstacles need a rebuildable navmesh");
+}
+
+#[test]
+fn links_connect_islands_and_agents_cross_them() {
+	use mochi_nav::{AgentParams, NavLink, bake_with_links};
+	let mut g = NavGeometry::default();
+	g.append([[-6.0, 0.0, -3.0], [0.0, 0.0, -3.0], [0.0, 0.0, 3.0], [-6.0, 0.0, 3.0]], [[0, 2, 1], [0, 3, 2]]);
+	// A ledge 1.5 m higher, 1 m away: not walkable without a link.
+	g.append([[1.0, 1.5, -3.0], [7.0, 1.5, -3.0], [7.0, 1.5, 3.0], [1.0, 1.5, 3.0]], [[0, 2, 1], [0, 3, 2]]);
+	let (start, goal) = (Vec3::new(-4.0, 0.0, 0.0), Vec3::new(5.0, 1.5, 0.0));
+
+	let mut without = NavMesh::from_data(&bake(&g, &NavSettings::default()).unwrap()).unwrap();
+	assert!(without.find_path(start, goal).unwrap().partial);
+
+	let jump = NavLink {
+		start: [-0.5, 0.0, 0.0],
+		end: [1.5, 1.5, 0.0],
+		radius: 0.6,
+		bidirectional: true,
+	};
+	let mut mesh = NavMesh::from_data(&bake_with_links(&g, &NavSettings::default(), &[jump]).unwrap()).unwrap();
+	assert_eq!(mesh.links().len(), 1);
+	let path = mesh.find_path(start, goal).unwrap();
+	assert!(!path.partial, "the link joins the two floors: {:?}", path.points);
+
+	let agent = mesh.add_agent(start, &AgentParams::default()).unwrap();
+	assert!(mesh.set_agent_target(agent, goal));
+	let mut used_link = false;
+	for _ in 0..(15 * 60) {
+		mesh.update_agents(1.0 / 60.0);
+		used_link |= mesh.agent_state(agent).unwrap().on_link;
+	}
+	let end = mesh.agent_state(agent).unwrap().position;
+	assert!(used_link, "the agent traversed the link");
+	assert!((end - goal).length() < 0.6, "reached the ledge: {end:?}");
+}
+
+#[test]
+fn scene_links_and_obstacles_are_found() {
+	use mochi_files::mscene::{Component, EntityRecord, MSceneData, NavLinkDesc, NavObstacleShape, Transform};
+	use mochi_nav::{gather_scene_links, scene_has_obstacles};
+
+	let record = |parent, translation, rotation, components| EntityRecord {
+		name: String::new(),
+		parent,
+		transform: Transform {
+			translation,
+			rotation,
+			scale: [1.0; 3],
+		},
+		components,
+	};
+	let half_turn = [0.0, 1.0, 0.0, 0.0];
+	let scene = MSceneData {
+		entities: vec![
+			record(None, [10.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], vec![]),
+			record(
+				Some(0),
+				[1.0, 0.0, 0.0],
+				half_turn,
+				vec![Component::NavLink(NavLinkDesc {
+					end: [0.0, 2.0, 3.0],
+					radius: 0.4,
+					bidirectional: false,
+				})],
+			),
+		],
+		..Default::default()
+	};
+	let links = gather_scene_links(&scene);
+	assert_eq!(links.len(), 1);
+	assert_eq!(links[0].start, [11.0, 0.0, 0.0]);
+	let e = links[0].end;
+	assert!((e[0] - 11.0).abs() < 1e-4 && (e[1] - 2.0).abs() < 1e-4 && (e[2] + 3.0).abs() < 1e-4, "end follows the rotation: {e:?}");
+	assert!(!links[0].bidirectional);
+	assert!(!scene_has_obstacles(&scene));
+
+	let mut with_obstacle = scene.clone();
+	with_obstacle.entities[0].components.push(Component::NavObstacle(NavObstacleShape::default()));
+	assert!(scene_has_obstacles(&with_obstacle));
+}
