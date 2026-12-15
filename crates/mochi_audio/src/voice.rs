@@ -8,8 +8,48 @@
 
 
 use std::sync::Arc;
+use serde::{Deserialize, Serialize};
 use mochi_math::Vec3;
 use crate::AudioClip;
+
+
+/// Distance attenuation model for spatial voices. All models reach silence at `max_distance`.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Attenuation {
+	/// Panning only, no distance falloff.
+	None,
+	/// Linear from full volume at `min_distance` to silence at `max_distance`.
+	#[default]
+	Linear,
+	/// Physically motivated `min / d` falloff, faded out over the last 10% of the range.
+	Inverse,
+	/// Steeper `(min / d)²` falloff, faded out over the last 10% of the range.
+	InverseSquare,
+}
+
+impl Attenuation {
+	pub fn gain(self, distance: f32, min_distance: f32, max_distance: f32) -> f32 {
+		if distance >= max_distance && self != Self::None {
+			return 0.0;
+		}
+		if distance <= min_distance {
+			return 1.0;
+		}
+		let edge_fade = || {
+			let fade_len = (max_distance * 0.1).max(1e-4);
+			((max_distance - distance) / fade_len).clamp(0.0, 1.0)
+		};
+		match self {
+			Self::None => 1.0,
+			Self::Linear => {
+				let range = max_distance - min_distance;
+				if range > 1e-4 { (1.0 - (distance - min_distance) / range).clamp(0.0, 1.0) } else { 1.0 }
+			}
+			Self::Inverse => min_distance.max(1e-4) / distance * edge_fade(),
+			Self::InverseSquare => (min_distance.max(1e-4) / distance).powi(2) * edge_fade(),
+		}
+	}
+}
 
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -30,6 +70,7 @@ pub struct VoiceParams {
 	pub position: Vec3<f32>,
 	pub min_distance: f32,
 	pub max_distance: f32,
+	pub attenuation: Attenuation,
 	pub bus: usize,
 }
 
@@ -43,6 +84,7 @@ impl Default for VoiceParams {
 			position: Vec3::ZERO,
 			min_distance: 1.0,
 			max_distance: 100.0,
+			attenuation: Attenuation::Linear,
 			bus: 0,
 		}
 	}

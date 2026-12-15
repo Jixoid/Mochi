@@ -129,7 +129,7 @@ pub fn open_project_settings_window(app_tasks: &TaskQueue, editor_tasks: &TaskQu
 		);
 		tree.set_anchor(content_id, Some(Anchor::Fill));
 
-		build_project_settings_form(tree, content_id, &initial_cfg, Arc::clone(&draft));
+		build_project_settings_form(tree, content_id, &initial_cfg, Arc::clone(&draft), &settings_tasks);
 
 		// Footer actions
 		let footer = tree.insert_child(
@@ -273,7 +273,7 @@ pub fn open_project_settings_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorS
 	let body = tree.insert_child(dlg_id, VBox::builder().spacing(12.0).color(Color::TRANSPARENT).build());
 	tree.set_anchor(body, Some(Anchor::TopFill));
 
-	build_project_settings_form(tree, body, &initial_cfg, Arc::clone(&draft));
+	build_project_settings_form(tree, body, &initial_cfg, Arc::clone(&draft), tasks);
 
 	let actions = tree.insert_child(body, HBox::builder().spacing(8.0).color(Color::TRANSPARENT).build());
 	tree.set_anchor(actions, Some(Anchor::TopFill));
@@ -471,7 +471,13 @@ fn normalize_config(mut cfg: ProjectConfig) -> ProjectConfig {
 }
 
 
-fn build_project_settings_form(tree: &mut UiTree, body: ObjectID, initial_cfg: &ProjectConfig, draft: Arc<Mutex<ProjectConfig>>) {
+fn build_project_settings_form(
+	tree: &mut UiTree,
+	body: ObjectID,
+	initial_cfg: &ProjectConfig,
+	draft: Arc<Mutex<ProjectConfig>>,
+	tasks: &TaskQueue,
+) {
 	// --- Section 1: Genel ---
 	add_section_header(tree, body, "Genel");
 
@@ -657,6 +663,10 @@ fn build_project_settings_form(tree: &mut UiTree, body: ObjectID, initial_cfg: &
 		);
 		tree.set_anchor(id, Some(Anchor::TopFill));
 	}
+
+	// --- Section 4: Ses Bus'ları ---
+	add_section_header(tree, body, "Ses Bus'ları");
+	super::audio_buses::build_audio_bus_section(tree, body, &draft, tasks);
 }
 
 

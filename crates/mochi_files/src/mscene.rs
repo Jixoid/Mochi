@@ -430,6 +430,83 @@ pub enum Component {
 	},
 	ParticleEmitter(ParticleEmitterDesc),
 	CharacterController(CharacterControllerDesc),
+	AudioSource(AudioSourceDesc),
+	AudioListener(AudioListenerDesc),
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AudioAttenuation {
+	None,
+	Linear,
+	#[default]
+	Inverse,
+	InverseSquare,
+}
+
+impl AudioAttenuation {
+	pub const ALL: [Self; 4] = [Self::None, Self::Linear, Self::Inverse, Self::InverseSquare];
+
+	pub fn name(self) -> &'static str {
+		match self {
+			Self::None => "None",
+			Self::Linear => "Linear",
+			Self::Inverse => "Inverse",
+			Self::InverseSquare => "InverseSquare",
+		}
+	}
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(default)]
+pub struct AudioSourceDesc {
+	/// Project-relative audio file (`.wav`, `.ogg`, `.flac`, `.mp3`).
+	pub clip: String,
+	/// Target bus name; unknown names fall back to `Master`.
+	pub bus: String,
+	pub volume: f32,
+	pub pitch: f32,
+	pub looping: bool,
+	pub autoplay: bool,
+	pub spatial: bool,
+	pub attenuation: AudioAttenuation,
+	pub min_distance: f32,
+	pub max_distance: f32,
+	/// Doppler pitch-shift strength; 0 disables it.
+	pub doppler: f32,
+	/// Decode incrementally instead of loading the whole clip (long music/ambience).
+	pub stream: bool,
+}
+
+impl Default for AudioSourceDesc {
+	fn default() -> Self {
+		Self {
+			clip: String::new(),
+			bus: "SFX".to_string(),
+			volume: 1.0,
+			pitch: 1.0,
+			looping: false,
+			autoplay: true,
+			spatial: true,
+			attenuation: AudioAttenuation::Inverse,
+			min_distance: 1.0,
+			max_distance: 50.0,
+			doppler: 1.0,
+			stream: false,
+		}
+	}
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(default)]
+pub struct AudioListenerDesc {
+	/// The first active listener wins; without one the active camera listens.
+	pub active: bool,
+}
+
+impl Default for AudioListenerDesc {
+	fn default() -> Self {
+		Self { active: true }
+	}
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]

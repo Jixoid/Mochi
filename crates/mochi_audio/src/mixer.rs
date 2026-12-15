@@ -185,14 +185,7 @@ impl Mixer {
 		let rel = p.position - self.listener.position;
 		let dist = rel.length();
 
-		let attenuation = if dist <= p.min_distance {
-			1.0
-		} else if dist >= p.max_distance {
-			0.0
-		} else {
-			let range = p.max_distance - p.min_distance;
-			if range > 1e-4 { (1.0 - (dist - p.min_distance) / range).clamp(0.0, 1.0) } else { 1.0 }
-		};
+		let attenuation = p.attenuation.gain(dist, p.min_distance, p.max_distance);
 
 		let pan = if dist > 1e-4 { (rel / dist).dot(&right).clamp(-1.0, 1.0) } else { 0.0 };
 		let gain = p.volume * attenuation;

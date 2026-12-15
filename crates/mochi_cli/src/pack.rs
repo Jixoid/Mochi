@@ -72,6 +72,14 @@ impl PackInfo {
 		// Derlenmiş sahne ve referans verdiği tüm binary asset + script'ler
 		pack_compiled_scene(&mut mpak, &target_dir, &cooked_scene_rel);
 
+		// Audio is loaded by path (scene components and script one-shots alike), so ship every audio file.
+		let mut audio_files = Vec::new();
+		collect_audio_files(&project_dir, &project_dir, &mut audio_files);
+		audio_files.sort();
+		for rel in &audio_files {
+			push_file(&mut mpak, &project_dir, rel, true);
+		}
+
 		if let Some(parent) = self.output.parent()
 			&& !parent.as_os_str().is_empty()
 		{
@@ -101,6 +109,33 @@ fn pack_compiled_scene(mpak: &mut MPakWriter, target_dir: &Path, scene_rel: &str
 	}
 
 	mpak.push(scene_rel.replace('\\', "/"), scene_bytes);
+}
+
+
+const AUDIO_EXTENSIONS: [&str; 4] = ["wav", "ogg", "flac", "mp3"];
+
+fn collect_audio_files(project_dir: &Path, dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+	let Ok(entries) = fs::read_dir(dir) else {
+		return;
+	};
+	for entry in entries.flatten() {
+		let path = entry.path();
+		let name = entry.file_name();
+		let name = name.to_string_lossy();
+		if path.is_dir() {
+			if (dir == project_dir && name == "target") || name.starts_with('.') {
+				continue;
+			}
+			collect_audio_files(project_dir, &path, out);
+		} else if path
+			.extension()
+			.and_then(|e| e.to_str())
+			.is_some_and(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+			&& let Ok(rel) = path.strip_prefix(project_dir)
+		{
+			out.push(rel.to_path_buf());
+		}
+	}
 }
 
 

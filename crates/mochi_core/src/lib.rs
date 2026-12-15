@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+mod audio;
 pub mod backends;
 pub mod config;
 mod engine;

@@ -8,6 +8,7 @@
 
 
 pub mod animation;
+pub mod audio;
 pub mod character;
 pub mod components;
 pub mod ik;
@@ -15,6 +16,7 @@ pub mod mesh;
 pub mod particles;
 
 pub use animation::*;
+pub use audio::*;
 pub use character::*;
 pub use components::*;
 pub use ik::*;

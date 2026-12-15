@@ -23,11 +23,8 @@ use mochi_script::ScriptSystem;
 
 use crate::backends;
 use crate::config::ProjectConfig;
+use crate::audio::{AudioSync, ONE_SHOT_BUS};
 use crate::runner;
-
-
-/// Bus for script one-shots; falls back to `Master` when the project has no such bus.
-const ONE_SHOT_BUS: &str = "SFX";
 
 
 #[derive(Default)]
@@ -166,7 +163,7 @@ pub struct Engine {
 	pub rendering: RenderingSystem,
 	pub assets: AssetManager,
 	pub audio: Option<AudioSystem>,
-	audio_clip_cache: std::collections::HashMap<String, Arc<mochi_audio::AudioClip>>,
+	audio_sync: AudioSync,
 	pub script: ScriptSystem,
 	pub physics: PhysicsWorld,
 	pub input: Input,
@@ -303,7 +300,7 @@ impl Engine {
 			rendering,
 			assets,
 			audio,
-			audio_clip_cache: std::collections::HashMap::new(),
+			audio_sync: AudioSync::default(),
 			script,
 			physics,
 			input,
@@ -507,6 +504,11 @@ impl Engine {
 		self.device.wait_idle();
 		let time = self.elapsed_time();
 		self.script.shutdown_scene(&mut self.scene, &mut self.physics, &self.input, time);
+		if let Some(audio) = &mut self.audio {
+			self.audio_sync.stop_scene_voices(audio);
+			audio.stop_all();
+			audio.update();
+		}
 		self.scene = Scene::new();
 		mochi_log!("Cleanup completed cleanly");
 	}
@@ -649,33 +651,14 @@ impl Engine {
 			&& let Some(audio) = &mut self.audio
 		{
 			for req in mochi_script::api::take_requested_sounds() {
-				let clip = if let Some(cached) = self.audio_clip_cache.get(&req.path) {
-					Some(Arc::clone(cached))
-				} else {
-					let decoded = self
-						.assets
-						.read_bytes(&req.path)
-						.ok()
-						.and_then(|bytes| mochi_audio::AudioClip::from_memory(&bytes).ok())
-						.or_else(|| {
-							let disk_path = self.config.resolve_path(&req.path);
-							mochi_audio::AudioClip::from_file(&disk_path).ok()
-						});
-					if let Some(c) = decoded {
-						let arc = Arc::new(c);
-						self.audio_clip_cache.insert(req.path.clone(), Arc::clone(&arc));
-						Some(arc)
-					} else {
-						mochi_warn!("mochi_play_sound: failed to load audio clip '{}'", req.path);
-						None
-					}
+				let Some(clip) = self.audio_sync.clips.get(&self.assets, &self.config, &req.path) else {
+					continue;
 				};
-				if let Some(clip) = clip {
-					if let Some(pos) = req.position {
-						audio.play_one_shot_3d(clip, pos, req.volume, ONE_SHOT_BUS);
-					} else {
-						audio.play_one_shot(clip, req.volume, ONE_SHOT_BUS);
-					}
+				let bus = req.bus.as_deref().unwrap_or(ONE_SHOT_BUS);
+				if let Some(pos) = req.position {
+					audio.play_one_shot_3d(clip, pos, req.volume, bus);
+				} else {
+					audio.play_one_shot(clip, req.volume, bus);
 				}
 			}
 		}
@@ -838,11 +821,10 @@ impl Engine {
 			&& let Some(audio) = &mut self.audio
 		{
 			let t_audio = Instant::now();
-			if let Some((_cam_entity, cam_tf, _cam)) = self.scene.active_camera() {
-				let forward = cam_tf.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
-				let up = cam_tf.rotation * mochi_math::Vec3::new(0.0, 1.0, 0.0);
-				audio.set_listener_transform(cam_tf.translation, forward, up);
-			}
+			self.audio_sync
+				.apply_bus_requests(audio, mochi_script::api::take_requested_bus_changes());
+			self.audio_sync
+				.update(audio, &mut self.scene, &self.assets, &self.config, dt);
 			audio.update();
 			self.budget.audio_ns += t_audio.elapsed().as_nanos() as u64;
 		}

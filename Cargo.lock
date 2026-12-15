@@ -1974,6 +1974,7 @@ name = "mochi_scene"
 version = "0.5.0"
 dependencies = [
  "hecs",
+ "mochi_audio",
  "mochi_except",
  "mochi_material",
  "mochi_math",

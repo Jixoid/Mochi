@@ -412,3 +412,98 @@ fn character_controller_lands_slides_along_walls_and_climbs_steps() {
 	let p = cc_position(id);
 	assert!(p.y < 1.3, "climbed the steep ramp to y = {}", p.y);
 }
+
+#[test]
+fn script_audio_source_controls_and_bus_requests() {
+	use mochi_scene::{AudioRequest, AudioSourceComponent};
+	use mochi_script::api::{
+		AudioBusRequest, mochi_audio_is_playing, mochi_audio_pause, mochi_audio_play, mochi_audio_set_clip, mochi_audio_set_pitch,
+		mochi_audio_set_volume, mochi_audio_stop, mochi_bus_get_volume_db, mochi_bus_set_effect_param, mochi_bus_set_mute,
+		mochi_bus_set_volume_db, mochi_has_audio_source, mochi_play_sound_bus, publish_bus_volumes, take_requested_bus_changes,
+	};
+	let _lock = GLOBAL_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+
+	let mut scene = Scene::new();
+	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let input = Input::new();
+	let source = scene.world_mut().spawn((
+		TransformComponent::default(),
+		AudioSourceComponent {
+			autoplay: false,
+			..AudioSourceComponent::new("audio/hum.ogg")
+		},
+	));
+	let plain = scene.world_mut().spawn((TransformComponent::default(),));
+	let id = source.to_bits().get();
+	let plain_id = plain.to_bits().get();
+
+	{
+		let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 0.0);
+		assert!(mochi_has_audio_source(id));
+		assert!(!mochi_has_audio_source(plain_id));
+		assert!(!mochi_audio_is_playing(id));
+
+		mochi_audio_play(id);
+		assert!(mochi_audio_is_playing(id), "a pending play counts as playing");
+		mochi_audio_set_volume(id, 9.0);
+		mochi_audio_set_pitch(id, 0.0);
+		let clip = "audio/other.wav";
+		mochi_audio_set_clip(id, clip.as_ptr(), clip.len());
+
+		// No-ops on entities without a source.
+		mochi_audio_play(plain_id);
+		mochi_audio_stop(plain_id);
+	}
+	{
+		let a = scene.world().get::<&AudioSourceComponent>(source).unwrap();
+		assert_eq!(a.request, Some(AudioRequest::Play));
+		assert_eq!(a.volume, 4.0);
+		assert_eq!(a.pitch, 0.05);
+		assert_eq!(a.clip, "audio/other.wav");
+	}
+	{
+		let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 0.0);
+		mochi_audio_pause(id);
+		assert!(!mochi_audio_is_playing(id));
+	}
+
+	// Clones get settings but no runtime state.
+	scene.world().get::<&mut AudioSourceComponent>(source).unwrap().playing = true;
+	{
+		let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 0.0);
+		let pos = CVec3 { x: 1.0, y: 0.0, z: 0.0 };
+		let clone_id = mochi_clone_entity(id, &pos);
+		assert!(mochi_has_audio_source(clone_id));
+		assert!(!mochi_audio_is_playing(clone_id));
+	}
+
+	let _ = take_requested_bus_changes();
+	publish_bus_volumes(vec![("Music".into(), -6.0)]);
+	let (music, sfx, mix) = ("Music", "SFX", "mix");
+	assert_eq!(mochi_bus_get_volume_db(music.as_ptr(), music.len(), 0.0), -6.0);
+	assert_eq!(mochi_bus_get_volume_db(sfx.as_ptr(), sfx.len(), 1.5), 1.5);
+	mochi_bus_set_volume_db(music.as_ptr(), music.len(), -12.0);
+	assert_eq!(mochi_bus_get_volume_db(music.as_ptr(), music.len(), 0.0), -12.0, "setter updates the script-side mirror");
+	mochi_bus_set_mute(sfx.as_ptr(), sfx.len(), true);
+	mochi_bus_set_effect_param(sfx.as_ptr(), sfx.len(), 1, mix.as_ptr(), mix.len(), 0.25);
+	assert_eq!(
+		take_requested_bus_changes(),
+		vec![
+			AudioBusRequest::SetVolumeDb("Music".into(), -12.0),
+			AudioBusRequest::SetMute("SFX".into(), true),
+			AudioBusRequest::SetEffectParam {
+				bus: "SFX".into(),
+				index: 1,
+				param: "mix".into(),
+				value: 0.25
+			},
+		]
+	);
+
+	let _ = take_requested_sounds();
+	let path = "audio/ui.wav";
+	mochi_play_sound_bus(path.as_ptr(), path.len(), "UI".as_ptr(), 2, 1.0);
+	let sounds = take_requested_sounds();
+	assert_eq!(sounds.len(), 1);
+	assert_eq!(sounds[0].bus.as_deref(), Some("UI"));
+}

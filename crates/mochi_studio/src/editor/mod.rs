@@ -8,6 +8,7 @@
 
 
 pub mod asset_browser;
+mod audio_buses;
 pub mod commands;
 pub mod console;
 pub mod export;

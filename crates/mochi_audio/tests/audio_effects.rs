@@ -298,3 +298,41 @@ fn bus_effects_apply_and_reconfigure_at_runtime() {
 	));
 	assert!(settle(&mut system) <= 0.5 + 1e-4);
 }
+
+#[test]
+fn every_listed_param_can_be_set_by_name() {
+	for kind in EffectDesc::KIND_NAMES {
+		let mut desc = EffectDesc::default_for(kind).unwrap();
+		assert_eq!(desc.kind_name(), kind);
+		for p in desc.clone().params() {
+			let target = (p.min + p.max) * 0.5;
+			assert!(desc.set_param(&p.name, target), "{kind}.{} not settable", p.name);
+			let now = desc.params().into_iter().find(|q| q.name == p.name).unwrap();
+			assert_eq!(now.value, target, "{kind}.{} did not change", p.name);
+		}
+		assert!(!desc.set_param("no_such_param", 1.0));
+		assert!(!desc.set_param(&desc.params()[0].name.clone(), f32::NAN));
+	}
+
+	let mut filter = EffectDesc::default_for("Filter").unwrap();
+	assert!(filter.set_param("kind", FilterKind::HighShelf.index() as f32));
+	assert!(matches!(filter, EffectDesc::Filter { kind: FilterKind::HighShelf, .. }));
+	assert!(!filter.set_param("kind", 99.0));
+}
+
+#[test]
+fn attenuation_models_are_monotonic_and_silent_past_max() {
+	use mochi_audio::Attenuation;
+	for model in [Attenuation::Linear, Attenuation::Inverse, Attenuation::InverseSquare] {
+		assert_eq!(model.gain(0.5, 1.0, 50.0), 1.0);
+		assert_eq!(model.gain(50.0, 1.0, 50.0), 0.0);
+		let mut prev = 1.0;
+		for d in 1..50 {
+			let g = model.gain(d as f32, 1.0, 50.0);
+			assert!(g <= prev + 1e-6, "{model:?} not monotonic at {d}");
+			prev = g;
+		}
+	}
+	assert!(Attenuation::Inverse.gain(10.0, 1.0, 50.0) > Attenuation::InverseSquare.gain(10.0, 1.0, 50.0));
+	assert_eq!(Attenuation::None.gain(500.0, 1.0, 50.0), 1.0);
+}

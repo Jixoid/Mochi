@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+pub use mochi_audio::{Attenuation, VoiceHandle};
+use mochi_math::Vec3;
+
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum AudioRequest {
+	Play,
+	Stop,
+	Pause,
+	Resume,
+}
+
+
+/// A positional sound emitter. Playback is driven by the engine's audio sync each frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AudioSourceComponent {
+	/// Asset/VFS path of the clip.
+	pub clip: String,
+	pub bus: String,
+	pub volume: f32,
+	pub pitch: f32,
+	pub looping: bool,
+	pub autoplay: bool,
+	pub spatial: bool,
+	pub attenuation: Attenuation,
+	pub min_distance: f32,
+	pub max_distance: f32,
+	/// Doppler pitch-shift strength; 0 disables it.
+	pub doppler: f32,
+	pub stream: bool,
+
+	/// Pending transport request, consumed by the engine.
+	pub request: Option<AudioRequest>,
+
+	// Runtime state owned by the engine.
+	pub voice: Option<VoiceHandle>,
+	pub playing: bool,
+	pub paused: bool,
+	pub autoplayed: bool,
+	pub last_position: Option<Vec3<f32>>,
+}
+
+impl Default for AudioSourceComponent {
+	fn default() -> Self {
+		Self {
+			clip: String::new(),
+			bus: "SFX".to_string(),
+			volume: 1.0,
+			pitch: 1.0,
+			looping: false,
+			autoplay: true,
+			spatial: true,
+			attenuation: Attenuation::Inverse,
+			min_distance: 1.0,
+			max_distance: 50.0,
+			doppler: 1.0,
+			stream: false,
+			request: None,
+			voice: None,
+			playing: false,
+			paused: false,
+			autoplayed: false,
+			last_position: None,
+		}
+	}
+}
+
+impl AudioSourceComponent {
+	pub fn new(clip: impl Into<String>) -> Self {
+		Self {
+			clip: clip.into(),
+			..Default::default()
+		}
+	}
+
+	pub fn play(&mut self) {
+		self.request = Some(AudioRequest::Play);
+	}
+
+	pub fn stop(&mut self) {
+		self.request = Some(AudioRequest::Stop);
+	}
+
+	pub fn pause(&mut self) {
+		self.request = Some(AudioRequest::Pause);
+	}
+
+	pub fn resume(&mut self) {
+		self.request = Some(AudioRequest::Resume);
+	}
+
+	pub fn is_playing(&self) -> bool {
+		self.playing && !self.paused
+	}
+
+	/// Settings without runtime state, for duplicating an entity.
+	pub fn fresh_copy(&self) -> Self {
+		Self {
+			request: None,
+			voice: None,
+			playing: false,
+			paused: false,
+			autoplayed: false,
+			last_position: None,
+			..self.clone()
+		}
+	}
+}
+
+
+/// Marks the entity whose transform the audio listener follows.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct AudioListenerComponent {
+	pub active: bool,
+}
+
+impl Default for AudioListenerComponent {
+	fn default() -> Self {
+		Self { active: true }
+	}
+}

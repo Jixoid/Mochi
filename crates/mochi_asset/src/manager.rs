@@ -26,7 +26,8 @@ use mochi_math::{Quat, Transform, Vec3, Vec4};
 use mochi_rendering::RenderingSystem;
 use mochi_rhi as rhi;
 use mochi_scene::{
-	AnimChannelPath, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayerComponent, BodyDef, CameraComponent,
+	AnimChannelPath, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayerComponent, Attenuation, AudioListenerComponent,
+	AudioSourceComponent, BodyDef, CameraComponent,
 	CharacterControllerComponent, ColliderComponent, ColliderDef, DirectionalLightComponent, Mesh, MeshRendererComponent, NameComponent,
 	PhysicsMaterial, ParticleEmitterComponent, ParticleEmitterSettings, PointLightComponent, RigNode, RigSkin, RigidBodyComponent, Scene,
 	SkeletonComponent, SkeletonRig, SpotLightComponent, SpringJointComponent, SpringJointsComponent, TransformComponent, Vertex,
@@ -879,6 +880,14 @@ impl AssetManager {
 						Component::CharacterController(desc) => {
 							let _ = scene.world_mut().insert_one(entity, character_controller_from_desc(desc));
 						}
+						Component::AudioSource(desc) => {
+							let _ = scene.world_mut().insert_one(entity, audio_source_from_desc(desc));
+						}
+						Component::AudioListener(desc) => {
+							let _ = scene
+								.world_mut()
+								.insert_one(entity, AudioListenerComponent { active: desc.active });
+						}
 						Component::MeshRenderer { .. } => {}
 					}
 				}
@@ -1235,6 +1244,30 @@ pub fn fog_from_desc(f: &mochi_files::mscene::FogSettings) -> mochi_scene::FogSe
 
 pub fn character_controller_from_desc(d: &mochi_files::mscene::CharacterControllerDesc) -> CharacterControllerComponent {
 	CharacterControllerComponent::new(d.height, d.radius, d.max_slope_deg, d.step_height, d.skin_width)
+}
+
+pub fn audio_source_from_desc(d: &mochi_files::mscene::AudioSourceDesc) -> AudioSourceComponent {
+	use mochi_files::mscene::AudioAttenuation;
+	AudioSourceComponent {
+		clip: d.clip.clone(),
+		bus: d.bus.clone(),
+		volume: d.volume,
+		pitch: d.pitch,
+		looping: d.looping,
+		autoplay: d.autoplay,
+		spatial: d.spatial,
+		attenuation: match d.attenuation {
+			AudioAttenuation::None => Attenuation::None,
+			AudioAttenuation::Linear => Attenuation::Linear,
+			AudioAttenuation::Inverse => Attenuation::Inverse,
+			AudioAttenuation::InverseSquare => Attenuation::InverseSquare,
+		},
+		min_distance: d.min_distance,
+		max_distance: d.max_distance,
+		doppler: d.doppler,
+		stream: d.stream,
+		..Default::default()
+	}
 }
 
 pub fn particle_settings_from_desc(desc: &ParticleEmitterDesc) -> ParticleEmitterSettings {

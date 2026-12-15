@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+mod audio;
 mod camera;
 mod character;
 mod clipboard;
@@ -51,10 +52,12 @@ enum AddableComponent {
 	SpringJoint,
 	ParticleEmitter,
 	CharacterController,
+	AudioSource,
+	AudioListener,
 }
 
 impl AddableComponent {
-	const ALL: [Self; 11] = [
+	const ALL: [Self; 13] = [
 		Self::MeshRenderer,
 		Self::DirectionalLight,
 		Self::PointLight,
@@ -65,6 +68,8 @@ impl AddableComponent {
 		Self::SpringJoint,
 		Self::ParticleEmitter,
 		Self::CharacterController,
+		Self::AudioSource,
+		Self::AudioListener,
 		Self::Script,
 	];
 
@@ -81,6 +86,8 @@ impl AddableComponent {
 			Self::SpringJoint => "Spring Joint",
 			Self::ParticleEmitter => "Particle Emitter",
 			Self::CharacterController => "Character Controller",
+			Self::AudioSource => "Ses Kaynağı",
+			Self::AudioListener => "Ses Dinleyici",
 		}
 	}
 
@@ -96,6 +103,8 @@ impl AddableComponent {
 			Self::Collider => matches!(c, RawComponent::Collider { .. }),
 			Self::ParticleEmitter => matches!(c, RawComponent::ParticleEmitter { .. }),
 			Self::CharacterController => matches!(c, RawComponent::CharacterController { .. }),
+			Self::AudioSource => matches!(c, RawComponent::AudioSource { .. }),
+			Self::AudioListener => matches!(c, RawComponent::AudioListener { .. }),
 			Self::SpringJoint => matches!(
 				c,
 				RawComponent::Joint {
@@ -188,6 +197,8 @@ impl AddableComponent {
 			},
 			Self::ParticleEmitter => RawComponent::default_particle_emitter(),
 			Self::CharacterController => RawComponent::from_character_controller_desc(&Default::default()),
+			Self::AudioSource => RawComponent::from_audio_source_desc(&Default::default()),
+			Self::AudioListener => RawComponent::from_audio_listener_desc(&Default::default()),
 		};
 		e.components.push(comp);
 	}
@@ -331,6 +342,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	physics::build_physics_sections(tree, ids.inspector_content, &entity, state, tasks);
 	particles::build_particle_emitter_section(tree, ids.inspector_content, &entity, state, tasks);
 	character::build_character_controller_section(tree, ids.inspector_content, &entity, state, tasks);
+	audio::build_audio_sections(tree, ids.inspector_content, &entity, state, tasks);
 
 	// "+ Bileşen Ekle" section for missing components
 	build_add_component_section(tree, ids.inspector_content, &entity, state, tasks);

@@ -856,3 +856,62 @@ fn standalone_material_and_mesh_override_roundtrip() {
 		other => panic!("unexpected component: {other:?}"),
 	}
 }
+
+#[test]
+fn audio_components_cook_with_defaults_and_normalized_clip_path() {
+	use mochi_files::mscene::{AudioAttenuation, AudioListenerDesc, AudioSourceDesc};
+
+	let tmp = TempDir::new("mochi_audio_cook");
+	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
+	fs::create_dir_all(tmp.path().join("sounds")).unwrap();
+	fs::write(tmp.path().join("sounds/water.ogg"), b"").unwrap();
+
+	let scene_ron = r#"RawScene(
+		name: "Audio",
+		entities: [
+			(name: "Silent", components: [AudioSource(), AudioListener()]),
+			(
+				name: "Waterfall",
+				components: [
+					AudioSource(
+						clip: "../sounds/./water.ogg",
+						bus: "Ambience",
+						looping: true,
+						attenuation: InverseSquare,
+						max_distance: 80.0,
+					),
+					AudioListener(active: false),
+				],
+			),
+		],
+	)"#;
+
+	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), scene_ron).unwrap();
+	let reader = MSceneReader::load(&bytes).unwrap();
+	let data = reader.data();
+
+	assert_eq!(
+		data.entities[0].components,
+		vec![
+			Component::AudioSource(AudioSourceDesc::default()),
+			Component::AudioListener(AudioListenerDesc::default())
+		]
+	);
+
+	let Component::AudioSource(water) = &data.entities[1].components[0] else {
+		panic!("expected AudioSource, got {:?}", data.entities[1].components[0]);
+	};
+	assert_eq!(water.clip, "sounds/water.ogg");
+	assert_eq!(water.bus, "Ambience");
+	assert!(water.looping && water.autoplay && water.spatial);
+	assert_eq!(water.attenuation, AudioAttenuation::InverseSquare);
+	assert_eq!(water.max_distance, 80.0);
+	assert_eq!(water.min_distance, AudioSourceDesc::default().min_distance);
+	assert_eq!(data.entities[1].components[1], Component::AudioListener(AudioListenerDesc { active: false }));
+
+	let escaping = r#"RawScene(name: "Bad", entities: [(name: "X", components: [AudioSource(clip: "../../outside.wav")])])"#;
+	assert!(matches!(
+		RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), escaping),
+		Err(RawSceneError::PathOutsideProject(_))
+	));
+}

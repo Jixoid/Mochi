@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
 use mochi_scene::{
-	AnimationPlayerComponent, CameraComponent, CharacterControllerComponent, Children, ColliderComponent, IkComponent,
+	AnimationPlayerComponent, AudioSourceComponent, CameraComponent, CharacterControllerComponent, Children, ColliderComponent, IkComponent,
 	LookAtIkConstraint, MeshRendererComponent, TwoBoneIkConstraint,
 	NameComponent, Parent, ParticleEmitterComponent, PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent,
 	SpotLightComponent, TagComponent, TransformComponent,
@@ -1430,6 +1430,8 @@ pub struct SoundPlayRequest {
 	pub path: String,
 	pub volume: f32,
 	pub position: Option<mochi_math::Vec3<f32>>,
+	/// `None` = the engine's default one-shot bus.
+	pub bus: Option<String>,
 }
 
 static REQUESTED_SOUNDS: Mutex<Vec<SoundPlayRequest>> = Mutex::new(Vec::new());
@@ -1545,6 +1547,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			.get::<&CharacterControllerComponent>(src_entity)
 			.ok()
 			.map(|c| CharacterControllerComponent::new(c.height, c.radius, c.max_slope_deg, c.step_height, c.skin_width));
+		let audio_source = world.get::<&AudioSourceComponent>(src_entity).ok().map(|a| a.fresh_copy());
 		let script_comp = world.get::<&ScriptComponent>(src_entity).ok().map(|s| (*s).clone());
 		let tag_comp = world.get::<&TagComponent>(src_entity).ok().map(|t| (*t).clone());
 		let vars_comp = world.get::<&ScriptVarsComponent>(src_entity).ok().map(|v| (*v).clone());
@@ -1576,6 +1579,9 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		}
 		if let Some(cc) = controller {
 			let _ = world.insert_one(new_entity, cc);
+		}
+		if let Some(a) = audio_source {
+			let _ = world.insert_one(new_entity, a);
 		}
 		if let Some(sc) = script_comp {
 			let _ = world.insert_one(new_entity, sc);
@@ -2098,6 +2104,7 @@ pub extern "C" fn mochi_play_sound(path_ptr: *const u8, path_len: usize, volume:
 			path,
 			volume: volume.clamp(0.0, 4.0),
 			position: None,
+			bus: None,
 		});
 	}
 }
@@ -2116,6 +2123,203 @@ pub extern "C" fn mochi_play_sound_3d(path_ptr: *const u8, path_len: usize, pos:
 			path,
 			volume: volume.clamp(0.0, 4.0),
 			position: Some(mochi_math::Vec3::new(p.x, p.y, p.z)),
+			bus: None,
+		});
+	}
+}
+
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_play_sound_bus(path_ptr: *const u8, path_len: usize, bus_ptr: *const u8, bus_len: usize, volume: f32) {
+	let (Some(path), Some(bus)) = (decode_c_str(path_ptr, path_len), decode_c_str(bus_ptr, bus_len)) else {
+		return;
+	};
+	if path.is_empty() {
+		return;
+	}
+	if let Ok(mut queue) = REQUESTED_SOUNDS.lock() {
+		queue.push(SoundPlayRequest {
+			path,
+			volume: volume.clamp(0.0, 4.0),
+			position: None,
+			bus: Some(bus),
+		});
+	}
+}
+
+
+// ============================================================================
+// Audio Source / Bus API
+
+fn with_audio_source<R>(entity_id: u64, default: R, f: impl FnOnce(&mut AudioSourceComponent) -> R) -> R {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return default;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &mut *ctx.world.as_ptr() };
+			if let Ok(mut source) = world.get::<&mut AudioSourceComponent>(entity) {
+				return f(&mut source);
+			}
+		}
+		default
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_has_audio_source(entity_id: u64) -> bool {
+	with_audio_source(entity_id, false, |_| true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_audio_play(entity_id: u64) {
+	with_audio_source(entity_id, (), |a| a.play());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_audio_stop(entity_id: u64) {
+	with_audio_source(entity_id, (), |a| a.stop());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_audio_pause(entity_id: u64) {
+	with_audio_source(entity_id, (), |a| a.pause());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_audio_resume(entity_id: u64) {
+	with_audio_source(entity_id, (), |a| a.resume());
+}
+
+/// True while audible or about to start (a pending play request counts).
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_audio_is_playing(entity_id: u64) -> bool {
+	with_audio_source(entity_id, false, |a| match a.request {
+		Some(mochi_scene::AudioRequest::Play | mochi_scene::AudioRequest::Resume) => true,
+		Some(mochi_scene::AudioRequest::Stop | mochi_scene::AudioRequest::Pause) => false,
+		None => a.is_playing(),
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_audio_set_volume(entity_id: u64, volume: f32) {
+	with_audio_source(entity_id, (), |a| a.volume = volume.clamp(0.0, 4.0));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_audio_set_pitch(entity_id: u64, pitch: f32) {
+	with_audio_source(entity_id, (), |a| a.pitch = pitch.clamp(0.05, 8.0));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_audio_set_looping(entity_id: u64, looping: bool) {
+	with_audio_source(entity_id, (), |a| a.looping = looping);
+}
+
+/// Changes the clip; takes effect on the next play.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_audio_set_clip(entity_id: u64, path_ptr: *const u8, path_len: usize) {
+	let Some(path) = decode_c_str(path_ptr, path_len) else {
+		return;
+	};
+	with_audio_source(entity_id, (), |a| a.clip = path);
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum AudioBusRequest {
+	SetVolumeDb(String, f32),
+	SetMute(String, bool),
+	SetSolo(String, bool),
+	SetEffectParam { bus: String, index: usize, param: String, value: f32 },
+	SetEffectEnabled { bus: String, index: usize, enabled: bool },
+}
+
+static REQUESTED_BUS_CHANGES: Mutex<Vec<AudioBusRequest>> = Mutex::new(Vec::new());
+static BUS_VOLUMES: Mutex<Vec<(String, f32)>> = Mutex::new(Vec::new());
+
+pub fn take_requested_bus_changes() -> Vec<AudioBusRequest> {
+	REQUESTED_BUS_CHANGES.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
+}
+
+/// Bus volumes as seen by scripts; the engine publishes them after applying changes.
+pub fn publish_bus_volumes(volumes: Vec<(String, f32)>) {
+	if let Ok(mut v) = BUS_VOLUMES.lock() {
+		*v = volumes;
+	}
+}
+
+fn push_bus_request(req: AudioBusRequest) {
+	if let Ok(mut q) = REQUESTED_BUS_CHANGES.lock() {
+		q.push(req);
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_bus_set_volume_db(bus_ptr: *const u8, bus_len: usize, volume_db: f32) {
+	if let Some(bus) = decode_c_str(bus_ptr, bus_len) {
+		if let Ok(mut v) = BUS_VOLUMES.lock()
+			&& let Some(entry) = v.iter_mut().find(|(n, _)| *n == bus)
+		{
+			entry.1 = volume_db.clamp(-80.0, 24.0);
+		}
+		push_bus_request(AudioBusRequest::SetVolumeDb(bus, volume_db));
+	}
+}
+
+/// Current bus volume in dB, or `fallback` for unknown buses.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_bus_get_volume_db(bus_ptr: *const u8, bus_len: usize, fallback: f32) -> f32 {
+	let Some(bus) = decode_c_str(bus_ptr, bus_len) else {
+		return fallback;
+	};
+	BUS_VOLUMES
+		.lock()
+		.ok()
+		.and_then(|v| v.iter().find(|(n, _)| *n == bus).map(|(_, db)| *db))
+		.unwrap_or(fallback)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_bus_set_mute(bus_ptr: *const u8, bus_len: usize, mute: bool) {
+	if let Some(bus) = decode_c_str(bus_ptr, bus_len) {
+		push_bus_request(AudioBusRequest::SetMute(bus, mute));
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_bus_set_solo(bus_ptr: *const u8, bus_len: usize, solo: bool) {
+	if let Some(bus) = decode_c_str(bus_ptr, bus_len) {
+		push_bus_request(AudioBusRequest::SetSolo(bus, solo));
+	}
+}
+
+/// Sets an effect parameter by name (e.g. `"mix"`, `"cutoff_hz"`, `"band2.gain_db"`; a filter's `"kind"` takes its index).
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_bus_set_effect_param(
+	bus_ptr: *const u8,
+	bus_len: usize,
+	index: u32,
+	param_ptr: *const u8,
+	param_len: usize,
+	value: f32,
+) {
+	if let (Some(bus), Some(param)) = (decode_c_str(bus_ptr, bus_len), decode_c_str(param_ptr, param_len)) {
+		push_bus_request(AudioBusRequest::SetEffectParam {
+			bus,
+			index: index as usize,
+			param,
+			value,
+		});
+	}
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_bus_set_effect_enabled(bus_ptr: *const u8, bus_len: usize, index: u32, enabled: bool) {
+	if let Some(bus) = decode_c_str(bus_ptr, bus_len) {
+		push_bus_request(AudioBusRequest::SetEffectEnabled {
+			bus,
+			index: index as usize,
+			enabled,
 		});
 	}
 }

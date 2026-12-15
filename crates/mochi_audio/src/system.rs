@@ -402,6 +402,25 @@ impl AudioSystem {
 		true
 	}
 
+	pub fn set_bus_effect_param(&mut self, name: &str, index: usize, param: &str, value: f32) -> bool {
+		let Some(mut effect) = self.bus_effects(name).and_then(|e| e.get(index)).cloned() else {
+			return false;
+		};
+		effect.effect.set_param(param, value) && self.set_bus_effect(name, index, effect)
+	}
+
+	pub fn set_bus_effect_enabled(&mut self, name: &str, index: usize, enabled: bool) -> bool {
+		let Some(mut effect) = self.bus_effects(name).and_then(|e| e.get(index)).cloned() else {
+			return false;
+		};
+		effect.enabled = enabled;
+		self.set_bus_effect(name, index, effect)
+	}
+
+	pub fn bus_volume_db(&self, name: &str) -> Option<f32> {
+		self.bus_index(name).map(|i| self.resolved.buses[i].volume_db)
+	}
+
 	pub fn add_bus_effect(&mut self, name: &str, effect: BusEffect) -> bool {
 		self.edit_bus_effects(name, |effects| {
 			effects.push(effect);

@@ -14,7 +14,7 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::mscene::{
-	BodyType, CharacterControllerDesc, ColliderShape, Component, CustomPostProcessStageDesc, EntityRecord, FogSettings, JointKind,
+	AudioAttenuation, AudioListenerDesc, AudioSourceDesc, BodyType, CharacterControllerDesc, ColliderShape, Component, CustomPostProcessStageDesc, EntityRecord, FogSettings, JointKind,
 	MSceneWriter, ParticleBlendMode, ParticleEmitterDesc, ParticleSimulationSpace, PostProcessSettings, SceneSettings, SkyMode, SkySettings,
 	Tonemapper, Transform,
 };
@@ -102,6 +102,18 @@ fn default_cc_step_height() -> f32 {
 
 fn default_cc_skin_width() -> f32 {
 	CharacterControllerDesc::default().skin_width
+}
+
+fn default_audio_bus() -> String {
+	AudioSourceDesc::default().bus
+}
+
+fn default_audio_min_distance() -> f32 {
+	AudioSourceDesc::default().min_distance
+}
+
+fn default_audio_max_distance() -> f32 {
+	AudioSourceDesc::default().max_distance
 }
 
 fn default_particle_duration() -> f32 {
@@ -622,6 +634,37 @@ pub enum RawComponent {
 		#[serde(default)]
 		seed: u32,
 	},
+	AudioSource {
+		/// Project-relative audio file (`.wav`, `.ogg`, `.flac`, `.mp3`)
+		#[serde(default)]
+		clip: String,
+		#[serde(default = "default_audio_bus")]
+		bus: String,
+		#[serde(default = "default_one")]
+		volume: f32,
+		#[serde(default = "default_one")]
+		pitch: f32,
+		#[serde(default)]
+		looping: bool,
+		#[serde(default = "default_true")]
+		autoplay: bool,
+		#[serde(default = "default_true")]
+		spatial: bool,
+		#[serde(default)]
+		attenuation: AudioAttenuation,
+		#[serde(default = "default_audio_min_distance")]
+		min_distance: f32,
+		#[serde(default = "default_audio_max_distance")]
+		max_distance: f32,
+		#[serde(default = "default_one")]
+		doppler: f32,
+		#[serde(default)]
+		stream: bool,
+	},
+	AudioListener {
+		#[serde(default = "default_true")]
+		active: bool,
+	},
 }
 
 impl RawComponent {
@@ -653,6 +696,71 @@ impl RawComponent {
 			step_height: *step_height,
 			skin_width: *skin_width,
 		})
+	}
+}
+
+impl RawComponent {
+	pub fn from_audio_source_desc(d: &AudioSourceDesc) -> Self {
+		Self::AudioSource {
+			clip: d.clip.clone(),
+			bus: d.bus.clone(),
+			volume: d.volume,
+			pitch: d.pitch,
+			looping: d.looping,
+			autoplay: d.autoplay,
+			spatial: d.spatial,
+			attenuation: d.attenuation,
+			min_distance: d.min_distance,
+			max_distance: d.max_distance,
+			doppler: d.doppler,
+			stream: d.stream,
+		}
+	}
+
+	/// Audio source settings (`clip` is the raw, un-normalized path).
+	pub fn to_audio_source_desc(&self) -> Option<AudioSourceDesc> {
+		let Self::AudioSource {
+			clip,
+			bus,
+			volume,
+			pitch,
+			looping,
+			autoplay,
+			spatial,
+			attenuation,
+			min_distance,
+			max_distance,
+			doppler,
+			stream,
+		} = self
+		else {
+			return None;
+		};
+		Some(AudioSourceDesc {
+			clip: clip.clone(),
+			bus: bus.clone(),
+			volume: *volume,
+			pitch: *pitch,
+			looping: *looping,
+			autoplay: *autoplay,
+			spatial: *spatial,
+			attenuation: *attenuation,
+			min_distance: *min_distance,
+			max_distance: *max_distance,
+			doppler: *doppler,
+			stream: *stream,
+		})
+	}
+
+	pub fn from_audio_listener_desc(d: &AudioListenerDesc) -> Self {
+		Self::AudioListener { active: d.active }
+	}
+
+	pub fn to_audio_listener_desc(&self) -> Option<AudioListenerDesc> {
+		match self {
+			Self::AudioListener { active } => Some(AudioListenerDesc { active: *active }),
+			_ => None,
+		}
 	}
 }
 
@@ -1018,6 +1126,16 @@ fn compile_raw_with_root(canon_root: &Path, canon_base: &Path, raw: &RawScene) -
 							.unwrap_or(normalized);
 					}
 					Component::ParticleEmitter(desc)
+				}
+				RawComponent::AudioSource { .. } => {
+					let mut desc = raw_comp.to_audio_source_desc().expect("AudioSource variant");
+					if !desc.clip.is_empty() {
+						desc.clip = normalize_project_ref(canon_root, canon_base, &desc.clip)?;
+					}
+					Component::AudioSource(desc)
+				}
+				RawComponent::AudioListener { .. } => {
+					Component::AudioListener(raw_comp.to_audio_listener_desc().expect("AudioListener variant"))
 				}
 			};
 			components.push(comp);

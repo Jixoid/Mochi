@@ -279,6 +279,57 @@ pub fun mochi_play_sound(path: &u8, path_len: u64, volume: f32);
 pub fun mochi_play_sound_3d(path: &u8, path_len: u64, pos: &Vec3, volume: f32);
 
 ![C, import]
+pub fun mochi_play_sound_bus(path: &u8, path_len: u64, bus: &u8, bus_len: u64, volume: f32);
+
+![C, import]
+pub fun mochi_has_audio_source(entity: u64) -> bool;
+
+![C, import]
+pub fun mochi_audio_play(entity: u64);
+
+![C, import]
+pub fun mochi_audio_stop(entity: u64);
+
+![C, import]
+pub fun mochi_audio_pause(entity: u64);
+
+![C, import]
+pub fun mochi_audio_resume(entity: u64);
+
+![C, import]
+pub fun mochi_audio_is_playing(entity: u64) -> bool;
+
+![C, import]
+pub fun mochi_audio_set_volume(entity: u64, volume: f32);
+
+![C, import]
+pub fun mochi_audio_set_pitch(entity: u64, pitch: f32);
+
+![C, import]
+pub fun mochi_audio_set_looping(entity: u64, looping: bool);
+
+![C, import]
+pub fun mochi_audio_set_clip(entity: u64, path: &u8, path_len: u64);
+
+![C, import]
+pub fun mochi_bus_set_volume_db(bus: &u8, bus_len: u64, volume_db: f32);
+
+![C, import]
+pub fun mochi_bus_get_volume_db(bus: &u8, bus_len: u64, fallback: f32) -> f32;
+
+![C, import]
+pub fun mochi_bus_set_mute(bus: &u8, bus_len: u64, mute: bool);
+
+![C, import]
+pub fun mochi_bus_set_solo(bus: &u8, bus_len: u64, solo: bool);
+
+![C, import]
+pub fun mochi_bus_set_effect_param(bus: &u8, bus_len: u64, index: u32, param: &u8, param_len: u64, value: f32);
+
+![C, import]
+pub fun mochi_bus_set_effect_enabled(bus: &u8, bus_len: u64, index: u32, enabled: bool);
+
+![C, import]
 pub fun mochi_set_cursor_captured(captured: bool);
 
 ![C, import]
@@ -627,6 +678,77 @@ pub impl Entity {
 	pub fun particle_is_playing(&self) -> bool {
 		ret mochi_particle_is_playing(self.^.id);
 	}
+
+	pub fun audio_play(&self) {
+		mochi_audio_play(self.^.id);
+	}
+
+	pub fun audio_stop(&self) {
+		mochi_audio_stop(self.^.id);
+	}
+
+	pub fun audio_pause(&self) {
+		mochi_audio_pause(self.^.id);
+	}
+
+	pub fun audio_resume(&self) {
+		mochi_audio_resume(self.^.id);
+	}
+
+	pub fun audio_is_playing(&self) -> bool {
+		ret mochi_audio_is_playing(self.^.id);
+	}
+
+	pub fun audio_set_volume(&self, volume: f32) {
+		mochi_audio_set_volume(self.^.id, volume);
+	}
+
+	pub fun audio_set_pitch(&self, pitch: f32) {
+		mochi_audio_set_pitch(self.^.id, pitch);
+	}
+
+	pub fun audio_set_clip(&self, path: &str) {
+		let r = unsafe { path.ptr().^.& };
+		mochi_audio_set_clip(self.^.id, r, 0_u64);
+	}
+}
+
+// Audio bus helpers
+pub fun play_sound_bus(path: &str, bus: &str, volume: f32) {
+	let p = unsafe { path.ptr().^.& };
+	let b = unsafe { bus.ptr().^.& };
+	mochi_play_sound_bus(p, 0_u64, b, 0_u64, volume);
+}
+
+pub fun bus_set_volume_db(bus: &str, volume_db: f32) {
+	let b = unsafe { bus.ptr().^.& };
+	mochi_bus_set_volume_db(b, 0_u64, volume_db);
+}
+
+pub fun bus_volume_db(bus: &str, fallback: f32) -> f32 {
+	let b = unsafe { bus.ptr().^.& };
+	ret mochi_bus_get_volume_db(b, 0_u64, fallback);
+}
+
+pub fun bus_set_mute(bus: &str, mute: bool) {
+	let b = unsafe { bus.ptr().^.& };
+	mochi_bus_set_mute(b, 0_u64, mute);
+}
+
+pub fun bus_set_solo(bus: &str, solo: bool) {
+	let b = unsafe { bus.ptr().^.& };
+	mochi_bus_set_solo(b, 0_u64, solo);
+}
+
+pub fun bus_set_effect_param(bus: &str, index: u32, param: &str, value: f32) {
+	let b = unsafe { bus.ptr().^.& };
+	let p = unsafe { param.ptr().^.& };
+	mochi_bus_set_effect_param(b, 0_u64, index, p, 0_u64, value);
+}
+
+pub fun bus_set_effect_enabled(bus: &str, index: u32, enabled: bool) {
+	let b = unsafe { bus.ptr().^.& };
+	mochi_bus_set_effect_enabled(b, 0_u64, index, enabled);
 }
 
 // Ergonomic 2D HUD helpers
