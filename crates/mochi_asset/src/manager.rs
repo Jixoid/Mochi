@@ -911,6 +911,9 @@ impl AssetManager {
 						Component::AudioSource(desc) => {
 							let _ = scene.world_mut().insert_one(entity, audio_source_from_desc(desc));
 						}
+						Component::NavAgent(d) => {
+							let _ = scene.world_mut().insert_one(entity, mochi_scene::NavAgentComponent::from_desc(d));
+						}
 						Component::Animator { graph } if graph.is_empty() => {}
 						Component::Animator { graph } => match self.load_anim_graph(graph) {
 							Ok(g) => {

@@ -752,3 +752,64 @@ fn script_navigation_queries() {
 		assert!(out.x.abs() <= 8.0 && out.z.abs() <= 8.0);
 	}
 }
+
+#[test]
+fn script_nav_agent_moves_to_target() {
+	use mochi_nav::{NavGeometry, NavMesh, NavSettings, bake};
+	use mochi_scene::NavAgentComponent;
+	use mochi_script::api::{
+		mochi_has_nav_agent, mochi_nav_agent_arrived, mochi_nav_agent_is_moving, mochi_nav_agent_move_to, mochi_nav_agent_set_speed,
+		mochi_nav_agent_stop, mochi_nav_agent_unreachable, mochi_nav_agent_velocity,
+	};
+
+	let mut floor = NavGeometry::default();
+	floor.append(
+		[[-8.0, 0.0, -8.0], [8.0, 0.0, -8.0], [8.0, 0.0, 8.0], [-8.0, 0.0, 8.0]],
+		[[0, 2, 1], [0, 3, 2]],
+	);
+	let mut scene = Scene::new();
+	scene.set_navmesh(Some(NavMesh::from_data(&bake(&floor, &NavSettings::default()).unwrap()).unwrap()));
+	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let input = Input::new();
+	let agent = scene.world_mut().spawn((TransformComponent::default(), NavAgentComponent::default()));
+	let plain = scene.world_mut().spawn((TransformComponent::default(),));
+	let (id, plain_id) = (agent.to_bits().get(), plain.to_bits().get());
+	let goal = CVec3 { x: 5.0, y: 0.0, z: 0.0 };
+
+	{
+		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
+		assert!(mochi_has_nav_agent(id) && !mochi_has_nav_agent(plain_id));
+		assert!(!mochi_nav_agent_move_to(plain_id, &goal));
+		assert!(mochi_nav_agent_move_to(id, &goal));
+		assert!(mochi_nav_agent_is_moving(id), "a pending move counts as moving");
+		mochi_nav_agent_set_speed(id, 6.0);
+	}
+	for _ in 0..30 {
+		scene.update_navigation(1.0 / 60.0, Some(&mut physics));
+	}
+	{
+		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
+		let mut vel = CVec3 { x: 0.0, y: 0.0, z: 0.0 };
+		assert!(mochi_nav_agent_velocity(id, &mut vel));
+		assert!(vel.x > 1.0, "heading towards +x: {vel:?}");
+		assert!(!mochi_nav_agent_arrived(id));
+	}
+	for _ in 0..(5 * 60) {
+		scene.update_navigation(1.0 / 60.0, Some(&mut physics));
+	}
+	{
+		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
+		assert!(mochi_nav_agent_arrived(id) && !mochi_nav_agent_is_moving(id));
+		let off_mesh = CVec3 { x: 90.0, y: 0.0, z: 0.0 };
+		mochi_nav_agent_move_to(id, &off_mesh);
+		assert!(!mochi_nav_agent_arrived(id), "a new move clears arrival");
+	}
+	scene.update_navigation(1.0 / 60.0, Some(&mut physics));
+	{
+		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
+		assert!(mochi_nav_agent_unreachable(id));
+		mochi_nav_agent_stop(id);
+	}
+	let x = scene.world().get::<&TransformComponent>(agent).unwrap().translation.x;
+	assert!((x - 5.0).abs() < 0.5, "ended at the goal, x = {x}");
+}

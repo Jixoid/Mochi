@@ -22,6 +22,8 @@ pub use scene::gather_scene_geometry;
 /// Maximum corners returned by [`NavMesh::find_path`].
 pub const MAX_PATH_POINTS: usize = 256;
 const QUERY_MAX_NODES: i32 = 4096;
+/// Agents a scene's crowd can hold.
+pub const MAX_AGENTS: usize = 256;
 /// Default search box half extents when snapping positions onto the navmesh.
 pub const DEFAULT_SEARCH_EXTENTS: Vec3<f32> = Vec3 { x: 2.0, y: 4.0, z: 2.0 };
 
@@ -205,10 +207,69 @@ pub struct NavRayHit {
 }
 
 
-/// A loaded navmesh with its query object.
+/// Steering settings of a crowd agent.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct AgentParams {
+	pub radius: f32,
+	pub height: f32,
+	pub max_acceleration: f32,
+	pub max_speed: f32,
+	/// How strongly agents keep apart; 0 disables separation.
+	pub separation_weight: f32,
+	/// Obstacle avoidance quality, 0 (cheap) to 3 (best).
+	pub avoidance_quality: u8,
+}
+
+impl Default for AgentParams {
+	fn default() -> Self {
+		Self {
+			radius: 0.4,
+			height: 1.8,
+			max_acceleration: 8.0,
+			max_speed: 3.5,
+			separation_weight: 2.0,
+			avoidance_quality: 3,
+		}
+	}
+}
+
+impl AgentParams {
+	fn ffi(&self) -> ffi::MnAgentParams {
+		ffi::MnAgentParams {
+			radius: self.radius.max(0.01),
+			height: self.height.max(0.01),
+			max_acceleration: self.max_acceleration.max(0.0),
+			max_speed: self.max_speed.max(0.0),
+			separation_weight: self.separation_weight.max(0.0),
+			avoidance_quality: self.avoidance_quality.min(3) as i32,
+		}
+	}
+}
+
+/// Index of an agent in its navmesh's crowd.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct AgentId(i32);
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct AgentState {
+	pub position: Vec3<f32>,
+	pub velocity: Vec3<f32>,
+	/// Where the agent is heading (snapped onto the mesh), if it has a target.
+	pub target: Option<Vec3<f32>>,
+	/// The last target could not be reached by any path.
+	pub target_failed: bool,
+	/// The path ends short of the target.
+	pub partial: bool,
+	pub on_mesh: bool,
+}
+
+
+/// A loaded navmesh with its query object and (lazily created) agent crowd.
 pub struct NavMesh {
 	nav: *mut std::ffi::c_void,
 	query: *mut std::ffi::c_void,
+	crowd: *mut std::ffi::c_void,
+	max_agent_radius: f32,
 	extents: Vec3<f32>,
 	poly_count: usize,
 }
@@ -245,6 +306,8 @@ impl NavMesh {
 		Ok(Self {
 			nav,
 			query,
+			crowd: std::ptr::null_mut(),
+			max_agent_radius: (data.settings.agent_radius * 4.0).max(2.0),
 			extents: DEFAULT_SEARCH_EXTENTS,
 			poly_count,
 		})
@@ -333,9 +396,78 @@ impl NavMesh {
 	}
 }
 
+// Crowd agents
+impl NavMesh {
+	fn crowd(&mut self) -> Option<*mut std::ffi::c_void> {
+		if self.crowd.is_null() {
+			self.crowd = unsafe { ffi::mn_crowd_create(self.nav, MAX_AGENTS as i32, self.max_agent_radius) };
+			if self.crowd.is_null() {
+				mochi_error!("Could not create the navigation crowd");
+				return None;
+			}
+		}
+		Some(self.crowd)
+	}
+
+	/// Adds an agent at `position` (snapped onto the mesh). `None` if the crowd is full.
+	pub fn add_agent(&mut self, position: Vec3<f32>, params: &AgentParams) -> Option<AgentId> {
+		let crowd = self.crowd()?;
+		let idx = unsafe { ffi::mn_crowd_add_agent(crowd, v(position).as_ptr(), &params.ffi()) };
+		(idx >= 0).then_some(AgentId(idx))
+	}
+
+	pub fn remove_agent(&mut self, id: AgentId) {
+		if !self.crowd.is_null() {
+			unsafe { ffi::mn_crowd_remove_agent(self.crowd, id.0) };
+		}
+	}
+
+	pub fn set_agent_params(&mut self, id: AgentId, params: &AgentParams) {
+		if !self.crowd.is_null() {
+			unsafe { ffi::mn_crowd_update_params(self.crowd, id.0, &params.ffi()) };
+		}
+	}
+
+	/// Sends the agent towards `target`; false if the target is not on the mesh.
+	pub fn set_agent_target(&mut self, id: AgentId, target: Vec3<f32>) -> bool {
+		!self.crowd.is_null() && unsafe { ffi::mn_crowd_set_target(self.crowd, id.0, v(target).as_ptr()) } == 1
+	}
+
+	pub fn clear_agent_target(&mut self, id: AgentId) {
+		if !self.crowd.is_null() {
+			unsafe { ffi::mn_crowd_reset_target(self.crowd, id.0) };
+		}
+	}
+
+	/// Steers every agent for `dt` seconds (path following, avoidance, separation).
+	pub fn update_agents(&mut self, dt: f32) {
+		if !self.crowd.is_null() && dt > 0.0 {
+			unsafe { ffi::mn_crowd_update(self.crowd, dt) };
+		}
+	}
+
+	pub fn agent_state(&mut self, id: AgentId) -> Option<AgentState> {
+		if self.crowd.is_null() {
+			return None;
+		}
+		let mut s = ffi::MnAgentState::default();
+		(unsafe { ffi::mn_crowd_agent_state(self.crowd, id.0, &mut s) } == 1).then(|| AgentState {
+			position: vec3(s.position),
+			velocity: vec3(s.velocity),
+			target: (s.has_target != 0).then(|| vec3(s.target)),
+			target_failed: s.target_failed != 0,
+			partial: s.partial != 0,
+			on_mesh: s.on_mesh != 0,
+		})
+	}
+}
+
 impl Drop for NavMesh {
 	fn drop(&mut self) {
 		unsafe {
+			if !self.crowd.is_null() {
+				ffi::mn_crowd_destroy(self.crowd);
+			}
 			ffi::mn_query_destroy(self.query);
 			ffi::mn_navmesh_destroy(self.nav);
 		}

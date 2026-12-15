@@ -915,3 +915,28 @@ fn audio_components_cook_with_defaults_and_normalized_clip_path() {
 		Err(RawSceneError::PathOutsideProject(_))
 	));
 }
+
+#[test]
+fn nav_agent_cooks_with_defaults_and_overrides() {
+	use mochi_files::mscene::NavAgentDesc;
+
+	let tmp = TempDir::new("mochi_navagent_cook");
+	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
+	let scene_ron = r#"RawScene(
+		name: "Agents",
+		settings: (navigation: Some((agent_radius: 0.6))),
+		entities: [
+			(name: "Default", components: [NavAgent()]),
+			(name: "Fast", components: [NavAgent(max_speed: 7.0, face_movement: false)]),
+		],
+	)"#;
+	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), scene_ron).unwrap();
+	let reader = MSceneReader::load(&bytes).unwrap();
+	let data = reader.data();
+	assert_eq!(data.settings.navigation.as_ref().map(|n| n.agent_radius), Some(0.6));
+	assert_eq!(data.entities[0].components, vec![Component::NavAgent(NavAgentDesc::default())]);
+	let Component::NavAgent(fast) = data.entities[1].components[0] else {
+		panic!("expected NavAgent");
+	};
+	assert_eq!((fast.max_speed, fast.face_movement, fast.radius), (7.0, false, NavAgentDesc::default().radius));
+}

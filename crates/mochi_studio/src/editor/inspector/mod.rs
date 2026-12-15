@@ -16,6 +16,7 @@ pub mod fields;
 mod fog;
 mod lights;
 mod mesh;
+mod nav_agent;
 pub mod navigation;
 mod particles;
 mod physics;
@@ -57,10 +58,11 @@ enum AddableComponent {
 	AudioSource,
 	AudioListener,
 	Animator,
+	NavAgent,
 }
 
 impl AddableComponent {
-	const ALL: [Self; 14] = [
+	const ALL: [Self; 15] = [
 		Self::MeshRenderer,
 		Self::DirectionalLight,
 		Self::PointLight,
@@ -74,6 +76,7 @@ impl AddableComponent {
 		Self::AudioSource,
 		Self::AudioListener,
 		Self::Animator,
+		Self::NavAgent,
 		Self::Script,
 	];
 
@@ -93,6 +96,7 @@ impl AddableComponent {
 			Self::AudioSource => "Ses Kaynağı",
 			Self::AudioListener => "Ses Dinleyici",
 			Self::Animator => "Animator",
+			Self::NavAgent => "NavMesh Ajanı",
 		}
 	}
 
@@ -111,6 +115,7 @@ impl AddableComponent {
 			Self::AudioSource => matches!(c, RawComponent::AudioSource { .. }),
 			Self::AudioListener => matches!(c, RawComponent::AudioListener { .. }),
 			Self::Animator => matches!(c, RawComponent::Animator { .. }),
+			Self::NavAgent => matches!(c, RawComponent::NavAgent { .. }),
 			Self::SpringJoint => matches!(
 				c,
 				RawComponent::Joint {
@@ -133,6 +138,7 @@ impl AddableComponent {
 				| Self::SpringJoint
 				| Self::ParticleEmitter
 				| Self::CharacterController
+				| Self::NavAgent
 		)
 	}
 
@@ -206,6 +212,7 @@ impl AddableComponent {
 			Self::AudioSource => RawComponent::from_audio_source_desc(&Default::default()),
 			Self::AudioListener => RawComponent::from_audio_listener_desc(&Default::default()),
 			Self::Animator => RawComponent::Animator { graph: String::new() },
+			Self::NavAgent => RawComponent::from_nav_agent_desc(&Default::default()),
 		};
 		e.components.push(comp);
 	}
@@ -352,6 +359,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	character::build_character_controller_section(tree, ids.inspector_content, &entity, state, tasks);
 	audio::build_audio_sections(tree, ids.inspector_content, &entity, state, tasks);
 	animator::build_animator_section(tree, ids.inspector_content, &entity, state, tasks);
+	nav_agent::build_nav_agent_section(tree, ids.inspector_content, &entity, state, tasks);
 
 	// "+ Bileşen Ekle" section for missing components
 	build_add_component_section(tree, ids.inspector_content, &entity, state, tasks);

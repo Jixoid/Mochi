@@ -31,6 +31,30 @@ pub(crate) struct MnConfig {
 	pub bmax: [f32; 3],
 }
 
+/// Mirrors `MnAgentParams` in `shim.cpp`.
+#[repr(C)]
+pub(crate) struct MnAgentParams {
+	pub radius: f32,
+	pub height: f32,
+	pub max_acceleration: f32,
+	pub max_speed: f32,
+	pub separation_weight: f32,
+	pub avoidance_quality: i32,
+}
+
+/// Mirrors `MnAgentState` in `shim.cpp`.
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct MnAgentState {
+	pub position: [f32; 3],
+	pub velocity: [f32; 3],
+	pub target: [f32; 3],
+	pub has_target: i32,
+	pub target_failed: i32,
+	pub partial: i32,
+	pub on_mesh: i32,
+}
+
 unsafe extern "C" {
 	pub(crate) fn mn_free(data: *mut u8);
 
@@ -67,4 +91,14 @@ unsafe extern "C" {
 	) -> i32;
 	pub(crate) fn mn_raycast(query: *mut c_void, start: *const f32, end: *const f32, ext: *const f32, out_hit: *mut f32, out_normal: *mut f32) -> i32;
 	pub(crate) fn mn_random_point(query: *mut c_void, seed: u32, out: *mut f32) -> i32;
+
+	pub(crate) fn mn_crowd_create(nav: *mut c_void, max_agents: i32, max_agent_radius: f32) -> *mut c_void;
+	pub(crate) fn mn_crowd_destroy(crowd: *mut c_void);
+	pub(crate) fn mn_crowd_add_agent(crowd: *mut c_void, pos: *const f32, params: *const MnAgentParams) -> i32;
+	pub(crate) fn mn_crowd_remove_agent(crowd: *mut c_void, idx: i32);
+	pub(crate) fn mn_crowd_update_params(crowd: *mut c_void, idx: i32, params: *const MnAgentParams);
+	pub(crate) fn mn_crowd_set_target(crowd: *mut c_void, idx: i32, pos: *const f32) -> i32;
+	pub(crate) fn mn_crowd_reset_target(crowd: *mut c_void, idx: i32);
+	pub(crate) fn mn_crowd_update(crowd: *mut c_void, dt: f32);
+	pub(crate) fn mn_crowd_agent_state(crowd: *mut c_void, idx: i32, out: *mut MnAgentState) -> i32;
 }

@@ -14,7 +14,7 @@ use std::path::{Component as PathComponent, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::mscene::{
-	AudioAttenuation, AudioListenerDesc, AudioSourceDesc, BodyType, CharacterControllerDesc, ColliderShape, Component, CustomPostProcessStageDesc, EntityRecord, FogSettings, JointKind,
+	AudioAttenuation, AudioListenerDesc, AudioSourceDesc, BodyType, NavAgentDesc, CharacterControllerDesc, ColliderShape, Component, CustomPostProcessStageDesc, EntityRecord, FogSettings, JointKind,
 	MSceneWriter, ParticleBlendMode, ParticleEmitterDesc, ParticleSimulationSpace, PostProcessSettings, SceneSettings, SkyMode, SkySettings,
 	Tonemapper, Transform,
 };
@@ -102,6 +102,31 @@ fn default_cc_step_height() -> f32 {
 
 fn default_cc_skin_width() -> f32 {
 	CharacterControllerDesc::default().skin_width
+}
+
+fn d_agent() -> NavAgentDesc {
+	NavAgentDesc::default()
+}
+fn default_agent_radius() -> f32 {
+	d_agent().radius
+}
+fn default_agent_height() -> f32 {
+	d_agent().height
+}
+fn default_agent_speed() -> f32 {
+	d_agent().max_speed
+}
+fn default_agent_accel() -> f32 {
+	d_agent().max_acceleration
+}
+fn default_agent_separation() -> f32 {
+	d_agent().separation_weight
+}
+fn default_agent_quality() -> u8 {
+	d_agent().avoidance_quality
+}
+fn default_agent_stopping() -> f32 {
+	d_agent().stopping_distance
 }
 
 fn default_audio_bus() -> String {
@@ -674,6 +699,24 @@ pub enum RawComponent {
 		/// Project-relative animation graph (`.manimgraph.ron`)
 		graph: String,
 	},
+	NavAgent {
+		#[serde(default = "default_agent_radius")]
+		radius: f32,
+		#[serde(default = "default_agent_height")]
+		height: f32,
+		#[serde(default = "default_agent_speed")]
+		max_speed: f32,
+		#[serde(default = "default_agent_accel")]
+		max_acceleration: f32,
+		#[serde(default = "default_agent_separation")]
+		separation_weight: f32,
+		#[serde(default = "default_agent_quality")]
+		avoidance_quality: u8,
+		#[serde(default = "default_agent_stopping")]
+		stopping_distance: f32,
+		#[serde(default = "default_true")]
+		face_movement: bool,
+	},
 }
 
 impl RawComponent {
@@ -759,6 +802,44 @@ impl RawComponent {
 			doppler: *doppler,
 			stream: *stream,
 		})
+	}
+
+	pub fn from_nav_agent_desc(d: &NavAgentDesc) -> Self {
+		Self::NavAgent {
+			radius: d.radius,
+			height: d.height,
+			max_speed: d.max_speed,
+			max_acceleration: d.max_acceleration,
+			separation_weight: d.separation_weight,
+			avoidance_quality: d.avoidance_quality,
+			stopping_distance: d.stopping_distance,
+			face_movement: d.face_movement,
+		}
+	}
+
+	pub fn to_nav_agent_desc(&self) -> Option<NavAgentDesc> {
+		match *self {
+			Self::NavAgent {
+				radius,
+				height,
+				max_speed,
+				max_acceleration,
+				separation_weight,
+				avoidance_quality,
+				stopping_distance,
+				face_movement,
+			} => Some(NavAgentDesc {
+				radius,
+				height,
+				max_speed,
+				max_acceleration,
+				separation_weight,
+				avoidance_quality,
+				stopping_distance,
+				face_movement,
+			}),
+			_ => None,
+		}
 	}
 
 	pub fn from_audio_listener_desc(d: &AudioListenerDesc) -> Self {
@@ -1146,6 +1227,7 @@ fn compile_raw_with_root(canon_root: &Path, canon_base: &Path, raw: &RawScene) -
 				RawComponent::AudioListener { .. } => {
 					Component::AudioListener(raw_comp.to_audio_listener_desc().expect("AudioListener variant"))
 				}
+				RawComponent::NavAgent { .. } => Component::NavAgent(raw_comp.to_nav_agent_desc().expect("NavAgent variant")),
 				RawComponent::Animator { graph } if graph.is_empty() => Component::Animator { graph: String::new() },
 				RawComponent::Animator { graph } => {
 					let normalized = normalize_project_ref(canon_root, canon_base, graph)?;

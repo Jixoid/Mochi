@@ -13,6 +13,7 @@ pub mod character;
 pub mod components;
 pub mod ik;
 pub mod mesh;
+pub mod navigation;
 pub mod particles;
 pub mod tween;
 
@@ -22,6 +23,7 @@ pub use character::*;
 pub use components::*;
 pub use ik::*;
 pub use mesh::*;
+pub use navigation::{NavAgentComponent, NavAgentRequest};
 pub use particles::*;
 pub use tween::*;
 pub use hecs::Entity;
@@ -281,6 +283,7 @@ pub struct Scene {
 	fog: FogSettings,
 	tweens: TweenSystem,
 	navmesh: Option<mochi_nav::NavMesh>,
+	nav_agents: navigation::NavAgents,
 }
 
 impl Scene {
@@ -293,6 +296,7 @@ impl Scene {
 			fog: FogSettings::default(),
 			tweens: TweenSystem::default(),
 			navmesh: None,
+			nav_agents: navigation::NavAgents::default(),
 		}
 	}
 
@@ -304,8 +308,15 @@ impl Scene {
 		self.navmesh.as_mut()
 	}
 
+	/// Replaces the navmesh; agents re-join the new one on the next navigation update.
 	pub fn set_navmesh(&mut self, navmesh: Option<mochi_nav::NavMesh>) {
+		self.nav_agents.reset(&mut self.world);
 		self.navmesh = navmesh;
+	}
+
+	/// Steers every `NavAgentComponent` over the navmesh and moves its entity.
+	pub fn update_navigation(&mut self, dt: f32, physics: Option<&mut mochi_phi::PhysicsWorld>) {
+		self.nav_agents.update(&mut self.world, self.navmesh.as_mut(), physics, dt);
 	}
 
 	pub fn tweens(&self) -> &TweenSystem {

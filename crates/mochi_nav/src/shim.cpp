@@ -14,6 +14,7 @@
 
 #include "Recast.h"
 #include "DetourCommon.h"
+#include "DetourCrowd.h"
 #include "DetourNavMesh.h"
 #include "DetourNavMeshBuilder.h"
 #include "DetourNavMeshQuery.h"
@@ -418,6 +419,130 @@ int mn_random_point(void* qp, unsigned int seed, float* out) {
 	g_rng = seed ? seed : 0x9e3779b9u;
 	dtPolyRef ref = 0;
 	return dtStatusSucceed(q->query->findRandomPoint(&q->filter, frand, &ref, out)) && ref ? 1 : 0;
+}
+
+
+struct MnAgentParams {
+	float radius;
+	float height;
+	float max_acceleration;
+	float max_speed;
+	float separation_weight;
+	int avoidance_quality;
+};
+
+struct MnAgentState {
+	float position[3];
+	float velocity[3];
+	float target[3];
+	int has_target;
+	int target_failed;
+	int partial;
+	int on_mesh;
+};
+
+static void to_dt_params(const MnAgentParams* p, dtCrowdAgentParams* out) {
+	std::memset(out, 0, sizeof(*out));
+	out->radius = p->radius;
+	out->height = p->height;
+	out->maxAcceleration = p->max_acceleration;
+	out->maxSpeed = p->max_speed;
+	out->collisionQueryRange = p->radius * 12.0f;
+	out->pathOptimizationRange = p->radius * 30.0f;
+	out->separationWeight = p->separation_weight;
+	out->updateFlags = DT_CROWD_ANTICIPATE_TURNS | DT_CROWD_OPTIMIZE_VIS | DT_CROWD_OPTIMIZE_TOPO | DT_CROWD_OBSTACLE_AVOIDANCE;
+	if (p->separation_weight > 0.0f) {
+		out->updateFlags |= DT_CROWD_SEPARATION;
+	}
+	int q = p->avoidance_quality < 0 ? 0 : (p->avoidance_quality > 3 ? 3 : p->avoidance_quality);
+	out->obstacleAvoidanceType = (unsigned char)q;
+	out->queryFilterType = 0;
+	out->userData = nullptr;
+}
+
+void* mn_crowd_create(void* nav, int max_agents, float max_agent_radius) {
+	dtCrowd* crowd = dtAllocCrowd();
+	if (!crowd || !crowd->init(max_agents, max_agent_radius, static_cast<dtNavMesh*>(nav))) {
+		dtFreeCrowd(crowd);
+		return nullptr;
+	}
+	// Low / medium / good / high quality avoidance, as in the Recast demo.
+	dtObstacleAvoidanceParams params;
+	std::memcpy(&params, crowd->getObstacleAvoidanceParams(0), sizeof(params));
+	params.velBias = 0.5f;
+	params.adaptiveDivs = 5;
+	params.adaptiveRings = 2;
+	params.adaptiveDepth = 1;
+	crowd->setObstacleAvoidanceParams(0, &params);
+	params.adaptiveRings = 2;
+	params.adaptiveDepth = 2;
+	crowd->setObstacleAvoidanceParams(1, &params);
+	params.adaptiveDivs = 7;
+	params.adaptiveRings = 2;
+	params.adaptiveDepth = 3;
+	crowd->setObstacleAvoidanceParams(2, &params);
+	params.adaptiveDivs = 7;
+	params.adaptiveRings = 3;
+	params.adaptiveDepth = 3;
+	crowd->setObstacleAvoidanceParams(3, &params);
+	crowd->getEditableFilter(0)->setIncludeFlags(0xffff);
+	return crowd;
+}
+
+void mn_crowd_destroy(void* crowd) {
+	dtFreeCrowd(static_cast<dtCrowd*>(crowd));
+}
+
+int mn_crowd_add_agent(void* crowd, const float* pos, const MnAgentParams* p) {
+	dtCrowdAgentParams params;
+	to_dt_params(p, &params);
+	return static_cast<dtCrowd*>(crowd)->addAgent(pos, &params);
+}
+
+void mn_crowd_remove_agent(void* crowd, int idx) {
+	static_cast<dtCrowd*>(crowd)->removeAgent(idx);
+}
+
+void mn_crowd_update_params(void* crowd, int idx, const MnAgentParams* p) {
+	dtCrowdAgentParams params;
+	to_dt_params(p, &params);
+	static_cast<dtCrowd*>(crowd)->updateAgentParameters(idx, &params);
+}
+
+/// Snaps `pos` onto the navmesh and requests a move there. Returns 1 if the target is on the mesh.
+int mn_crowd_set_target(void* crowdp, int idx, const float* pos) {
+	dtCrowd* crowd = static_cast<dtCrowd*>(crowdp);
+	dtPolyRef ref = 0;
+	float nearest[3];
+	const dtNavMeshQuery* q = crowd->getNavMeshQuery();
+	if (dtStatusFailed(q->findNearestPoly(pos, crowd->getQueryHalfExtents(), crowd->getFilter(0), &ref, nearest)) || !ref) {
+		return 0;
+	}
+	return crowd->requestMoveTarget(idx, ref, nearest) ? 1 : 0;
+}
+
+void mn_crowd_reset_target(void* crowd, int idx) {
+	static_cast<dtCrowd*>(crowd)->resetMoveTarget(idx);
+}
+
+void mn_crowd_update(void* crowd, float dt) {
+	static_cast<dtCrowd*>(crowd)->update(dt, nullptr);
+}
+
+int mn_crowd_agent_state(void* crowdp, int idx, MnAgentState* out) {
+	dtCrowd* crowd = static_cast<dtCrowd*>(crowdp);
+	const dtCrowdAgent* a = crowd->getAgent(idx);
+	if (!a || !a->active) {
+		return 0;
+	}
+	dtVcopy(out->position, a->npos);
+	dtVcopy(out->velocity, a->vel);
+	dtVcopy(out->target, a->targetPos);
+	out->has_target = a->targetState != DT_CROWDAGENT_TARGET_NONE && a->targetState != DT_CROWDAGENT_TARGET_FAILED;
+	out->target_failed = a->targetState == DT_CROWDAGENT_TARGET_FAILED;
+	out->partial = a->partial ? 1 : 0;
+	out->on_mesh = a->state != DT_CROWDAGENT_STATE_INVALID;
+	return 1;
 }
 
 }  // extern "C"

@@ -142,3 +142,35 @@ fn scene_colliders_are_gathered_in_world_space() {
 	let p = mesh.closest_point(Vec3::new(100.0, 0.5, 0.0)).expect("walkable top of the floor");
 	assert!((p.y - 0.1).abs() < 0.25, "{p:?}");
 }
+
+#[test]
+fn crowd_agents_walk_around_the_wall_and_avoid_each_other() {
+	use mochi_nav::AgentParams;
+	let mut mesh = NavMesh::from_data(&baked()).unwrap();
+	let params = AgentParams::default();
+	let a = mesh.add_agent(Vec3::new(-5.0, 0.0, -5.0), &params).unwrap();
+	let b = mesh.add_agent(Vec3::new(-3.0, 0.0, -5.0), &params).unwrap();
+	assert!(mesh.set_agent_target(a, Vec3::new(-5.0, 0.0, 5.0)));
+	assert!(mesh.set_agent_target(b, Vec3::new(-3.0, 0.0, 5.0)));
+	assert!(!mesh.set_agent_target(a, Vec3::new(100.0, 0.0, 100.0)), "off-mesh targets are refused");
+	assert!(mesh.set_agent_target(a, Vec3::new(-5.0, 0.0, 5.0)));
+
+	let mut closest = f32::MAX;
+	let mut crossed_gap = false;
+	for _ in 0..(30 * 60) {
+		mesh.update_agents(1.0 / 60.0);
+		let (sa, sb) = (mesh.agent_state(a).unwrap(), mesh.agent_state(b).unwrap());
+		closest = closest.min((sa.position - sb.position).length());
+		crossed_gap |= sa.position.z.abs() < 0.3 && sa.position.x > 5.5;
+	}
+	let end = mesh.agent_state(a).unwrap();
+	assert!((end.position - Vec3::new(-5.0, 0.0, 5.0)).length() < 0.5, "agent arrived: {:?}", end.position);
+	assert!(crossed_gap, "the agent went through the gap past the wall");
+	assert!(closest > params.radius * 1.5, "agents kept apart, closest {closest}");
+	assert!(end.velocity.length() < 0.5);
+
+	mesh.remove_agent(b);
+	assert!(mesh.agent_state(b).is_none());
+	mesh.clear_agent_target(a);
+	assert!(mesh.agent_state(a).unwrap().target.is_none());
+}

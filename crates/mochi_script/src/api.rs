@@ -17,7 +17,7 @@ use mochi_except::mochi_warn;
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
 use mochi_scene::{
-	AnimationPlayerComponent, AnimatorComponent, AudioSourceComponent, CameraComponent, CharacterControllerComponent, Children, ColliderComponent, IkComponent,
+	AnimationPlayerComponent, AnimatorComponent, AudioSourceComponent, NavAgentComponent, CameraComponent, CharacterControllerComponent, Children, ColliderComponent, IkComponent,
 	LookAtIkConstraint, MeshRendererComponent, TwoBoneIkConstraint,
 	NameComponent, Parent, ParticleEmitterComponent, PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent,
 	SpotLightComponent, TagComponent, TransformComponent,
@@ -1573,6 +1573,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			.ok()
 			.map(|c| CharacterControllerComponent::new(c.height, c.radius, c.max_slope_deg, c.step_height, c.skin_width));
 		let audio_source = world.get::<&AudioSourceComponent>(src_entity).ok().map(|a| a.fresh_copy());
+		let nav_agent = world.get::<&NavAgentComponent>(src_entity).ok().map(|a| a.fresh_copy());
 		let script_comp = world.get::<&ScriptComponent>(src_entity).ok().map(|s| (*s).clone());
 		let tag_comp = world.get::<&TagComponent>(src_entity).ok().map(|t| (*t).clone());
 		let vars_comp = world.get::<&ScriptVarsComponent>(src_entity).ok().map(|v| (*v).clone());
@@ -1611,6 +1612,9 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			let _ = world.insert_one(new_entity, cc);
 		}
 		if let Some(a) = audio_source {
+			let _ = world.insert_one(new_entity, a);
+		}
+		if let Some(a) = nav_agent {
 			let _ = world.insert_one(new_entity, a);
 		}
 		if let Some(sc) = script_comp {
@@ -2721,6 +2725,76 @@ pub extern "C" fn mochi_nav_raycast(from: *const CVec3, to: *const CVec3, out_hi
 #[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_random_point(seed: u32, out: *mut CVec3) -> bool {
 	with_navmesh(None, |n| n.random_point(seed)).map(|p| write_cvec(out, p)).is_some()
+}
+
+
+// Navigation Agent API
+
+fn with_nav_agent<R>(entity_id: u64, default: R, f: impl FnOnce(&mut NavAgentComponent) -> R) -> R {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return default;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &mut *ctx.world.as_ptr() };
+			if let Ok(mut agent) = world.get::<&mut NavAgentComponent>(entity) {
+				return f(&mut agent);
+			}
+		}
+		default
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_has_nav_agent(entity_id: u64) -> bool {
+	with_nav_agent(entity_id, false, |_| true)
+}
+
+/// Sends the agent to `target` (applied on the next navigation update).
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_agent_move_to(entity_id: u64, target: *const CVec3) -> bool {
+	let Some(target) = read_cvec(target) else {
+		return false;
+	};
+	with_nav_agent(entity_id, false, |a| {
+		a.move_to(target);
+		true
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_agent_stop(entity_id: u64) {
+	with_nav_agent(entity_id, (), |a| a.stop());
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_agent_is_moving(entity_id: u64) -> bool {
+	with_nav_agent(entity_id, false, |a| a.is_moving())
+}
+
+/// True once the agent reached its last target (until it is given a new one).
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_agent_arrived(entity_id: u64) -> bool {
+	with_nav_agent(entity_id, false, |a| a.arrived && a.request.is_none())
+}
+
+/// True if the last target was off the navmesh or had no path.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_agent_unreachable(entity_id: u64) -> bool {
+	with_nav_agent(entity_id, false, |a| a.unreachable)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_agent_velocity(entity_id: u64, out: *mut CVec3) -> bool {
+	with_nav_agent(entity_id, false, |a| {
+		write_cvec(out, a.velocity);
+		true
+	})
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_nav_agent_set_speed(entity_id: u64, max_speed: f32) {
+	with_nav_agent(entity_id, (), |a| a.max_speed = max_speed.max(0.0));
 }
 
 

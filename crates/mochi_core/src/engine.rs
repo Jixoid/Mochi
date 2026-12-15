@@ -640,6 +640,9 @@ impl Engine {
 			}
 		}
 
+		if opts.physics {
+			self.scene.update_navigation(sim_dt, Some(&mut self.physics));
+		}
 		if opts.animations {
 			self.scene.update_tweens(sim_dt);
 			self.scene.update_animations(sim_dt);

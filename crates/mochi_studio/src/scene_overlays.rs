@@ -38,6 +38,8 @@ impl Default for ViewportOverlayOptions {
 pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], options: ViewportOverlayOptions, debug: &mut DebugDraw) {
 	debug.draw_grid = options.show_grid;
 
+	let is_selected = |e: Entity| selected_entities.contains(&e);
+
 	if options.show_navmesh
 		&& let Some(nav) = scene.navmesh()
 	{
@@ -47,7 +49,14 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 		}
 	}
 
-	let is_selected = |e: Entity| selected_entities.contains(&e);
+	if options.show_gizmos {
+		for (entity, (tf, agent)) in scene.world().query::<(&TransformComponent, &mochi::scene::NavAgentComponent)>().iter() {
+			let alpha = if is_selected(entity) { 0.95 } else { 0.45 };
+			let center = tf.translation + mochi::math::Vec3::new(0.0, agent.height * 0.5, 0.0);
+			debug.wire_cylinder(center, agent.radius, agent.height, mochi::math::Quat::IDENTITY, [0.25, 0.9, 0.6, alpha]);
+		}
+	}
+
 
 	if options.show_gizmos {
 		// Cameras

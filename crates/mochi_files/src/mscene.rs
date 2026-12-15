@@ -448,6 +448,37 @@ pub enum Component {
 	AudioListener(AudioListenerDesc),
 	/// Drives the entity's skinned meshes with a cooked `.manimgraph` (project-relative path).
 	Animator { graph: String },
+	NavAgent(NavAgentDesc),
+}
+
+/// Crowd agent steered over the scene's navmesh.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(default)]
+pub struct NavAgentDesc {
+	pub radius: f32,
+	pub height: f32,
+	pub max_speed: f32,
+	pub max_acceleration: f32,
+	pub separation_weight: f32,
+	/// 0 (cheap) to 3 (best).
+	pub avoidance_quality: u8,
+	pub stopping_distance: f32,
+	pub face_movement: bool,
+}
+
+impl Default for NavAgentDesc {
+	fn default() -> Self {
+		Self {
+			radius: 0.4,
+			height: 1.8,
+			max_speed: 3.5,
+			max_acceleration: 8.0,
+			separation_weight: 2.0,
+			avoidance_quality: 3,
+			stopping_distance: 0.2,
+			face_movement: true,
+		}
+	}
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
