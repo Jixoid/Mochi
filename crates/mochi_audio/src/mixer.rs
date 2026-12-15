@@ -132,7 +132,7 @@ impl Mixer {
 			}
 			Command::SetParams(h, params) => {
 				if let Some(v) = self.voice_mut(h) {
-					v.params = params.sanitized();
+					v.set_params(params);
 				}
 			}
 			Command::StopAll => {

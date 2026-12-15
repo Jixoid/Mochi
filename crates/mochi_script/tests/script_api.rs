@@ -501,6 +501,16 @@ fn script_audio_source_controls_and_bus_requests() {
 	);
 
 	let _ = take_requested_sounds();
+	let theme = "music/theme.ogg";
+	mochi_script::api::mochi_play_music(theme.as_ptr(), theme.len(), std::ptr::null(), 0, 0.7, true);
+	let music = take_requested_sounds();
+	assert!(music[0].stream && music[0].looping);
+	assert_eq!(music[0].bus.as_deref(), Some("Music"));
+	assert!(!mochi_script::api::take_requested_music_stop());
+	mochi_script::api::mochi_stop_music();
+	assert!(mochi_script::api::take_requested_music_stop());
+	assert!(!mochi_script::api::take_requested_music_stop());
+
 	let path = "audio/ui.wav";
 	mochi_play_sound_bus(path.as_ptr(), path.len(), "UI".as_ptr(), 2, 1.0);
 	let sounds = take_requested_sounds();

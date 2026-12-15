@@ -1432,6 +1432,9 @@ pub struct SoundPlayRequest {
 	pub position: Option<mochi_math::Vec3<f32>>,
 	/// `None` = the engine's default one-shot bus.
 	pub bus: Option<String>,
+	/// Decode incrementally (music); stoppable with `mochi_stop_music`.
+	pub stream: bool,
+	pub looping: bool,
 }
 
 static REQUESTED_SOUNDS: Mutex<Vec<SoundPlayRequest>> = Mutex::new(Vec::new());
@@ -2105,6 +2108,8 @@ pub extern "C" fn mochi_play_sound(path_ptr: *const u8, path_len: usize, volume:
 			volume: volume.clamp(0.0, 4.0),
 			position: None,
 			bus: None,
+			stream: false,
+			looping: false,
 		});
 	}
 }
@@ -2124,6 +2129,8 @@ pub extern "C" fn mochi_play_sound_3d(path_ptr: *const u8, path_len: usize, pos:
 			volume: volume.clamp(0.0, 4.0),
 			position: Some(mochi_math::Vec3::new(p.x, p.y, p.z)),
 			bus: None,
+			stream: false,
+			looping: false,
 		});
 	}
 }
@@ -2143,8 +2150,45 @@ pub extern "C" fn mochi_play_sound_bus(path_ptr: *const u8, path_len: usize, bus
 			volume: volume.clamp(0.0, 4.0),
 			position: None,
 			bus: Some(bus),
+			stream: false,
+			looping: false,
 		});
 	}
+}
+
+
+static REQUESTED_MUSIC_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn take_requested_music_stop() -> bool {
+	REQUESTED_MUSIC_STOP.swap(false, std::sync::atomic::Ordering::AcqRel)
+}
+
+/// Streams a (typically long) file on `bus`. An empty bus name means `Music`.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_play_music(path_ptr: *const u8, path_len: usize, bus_ptr: *const u8, bus_len: usize, volume: f32, looping: bool) {
+	let Some(path) = decode_c_str(path_ptr, path_len) else {
+		return;
+	};
+	if path.is_empty() {
+		return;
+	}
+	let bus = decode_c_str(bus_ptr, bus_len).filter(|b| !b.is_empty()).unwrap_or_else(|| "Music".into());
+	if let Ok(mut queue) = REQUESTED_SOUNDS.lock() {
+		queue.push(SoundPlayRequest {
+			path,
+			volume: volume.clamp(0.0, 4.0),
+			position: None,
+			bus: Some(bus),
+			stream: true,
+			looping,
+		});
+	}
+}
+
+/// Stops everything started with `mochi_play_music`.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_stop_music() {
+	REQUESTED_MUSIC_STOP.store(true, std::sync::atomic::Ordering::Release);
 }
 
 

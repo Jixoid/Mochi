@@ -23,7 +23,7 @@ use mochi_script::ScriptSystem;
 
 use crate::backends;
 use crate::config::ProjectConfig;
-use crate::audio::{AudioSync, ONE_SHOT_BUS};
+use crate::audio::AudioSync;
 use crate::runner;
 
 
@@ -650,17 +650,12 @@ impl Engine {
 		if opts.audio
 			&& let Some(audio) = &mut self.audio
 		{
-			for req in mochi_script::api::take_requested_sounds() {
-				let Some(clip) = self.audio_sync.clips.get(&self.assets, &self.config, &req.path) else {
-					continue;
-				};
-				let bus = req.bus.as_deref().unwrap_or(ONE_SHOT_BUS);
-				if let Some(pos) = req.position {
-					audio.play_one_shot_3d(clip, pos, req.volume, bus);
-				} else {
-					audio.play_one_shot(clip, req.volume, bus);
-				}
+			if mochi_script::api::take_requested_music_stop() {
+				self.audio_sync.stop_music(audio);
 			}
+			let requests = mochi_script::api::take_requested_sounds();
+			self.audio_sync
+				.play_requested_sounds(audio, &self.assets, &self.config, requests);
 		}
 
 		let cursor_captured = mochi_script::api::take_requested_cursor_capture();

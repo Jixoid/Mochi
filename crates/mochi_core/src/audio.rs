@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use mochi_asset::AssetManager;
-use mochi_audio::{AudioClip, AudioSystem, MASTER_BUS, VoiceHandle, VoiceParams, VoiceState};
+use mochi_audio::{AudioClip, AudioSystem, MASTER_BUS, StreamSource, VoiceHandle, VoiceParams, VoiceState};
 use mochi_except::*;
 use mochi_math::Vec3;
 use mochi_scene::{
@@ -33,10 +33,45 @@ const MAX_DOPPLER_SPEED: f32 = SPEED_OF_SOUND * 0.5;
 #[derive(Default)]
 pub(crate) struct ClipCache {
 	clips: HashMap<String, Arc<AudioClip>>,
+	/// Encoded bytes of streamed files that are not loose on disk (e.g. inside an `.mpak`).
+	encoded: HashMap<String, Arc<[u8]>>,
 	failed: HashSet<String>,
 }
 
 impl ClipCache {
+	/// A loose file streams straight from disk; anything else streams from its encoded bytes in memory.
+	pub(crate) fn stream_source(&mut self, assets: &AssetManager, config: &ProjectConfig, path: &str) -> Option<StreamSource> {
+		let extension = std::path::Path::new(path)
+			.extension()
+			.and_then(|e| e.to_str())
+			.map(str::to_ascii_lowercase);
+		if let Some(bytes) = self.encoded.get(path) {
+			return Some(StreamSource::Memory {
+				bytes: Arc::clone(bytes),
+				extension,
+			});
+		}
+		if self.failed.contains(path) {
+			return None;
+		}
+		let disk = config.resolve_path(path);
+		if disk.is_file() {
+			return Some(StreamSource::File(disk));
+		}
+		match assets.read_bytes(path) {
+			Ok(bytes) => {
+				let bytes: Arc<[u8]> = Arc::from(bytes);
+				self.encoded.insert(path.to_string(), Arc::clone(&bytes));
+				Some(StreamSource::Memory { bytes, extension })
+			}
+			Err(_) => {
+				mochi_warn!("Failed to open audio stream '{path}'");
+				self.failed.insert(path.to_string());
+				None
+			}
+		}
+	}
+
 	pub(crate) fn get(&mut self, assets: &AssetManager, config: &ProjectConfig, path: &str) -> Option<Arc<AudioClip>> {
 		if let Some(clip) = self.clips.get(path) {
 			return Some(Arc::clone(clip));
@@ -71,6 +106,8 @@ pub(crate) struct AudioSync {
 	pub(crate) clips: ClipCache,
 	/// Voices started by scene components; a voice whose entity or component disappeared is stopped.
 	scene_voices: HashMap<Entity, VoiceHandle>,
+	/// Voices started by `play_music`; `stop_music` stops all of them.
+	music: Vec<VoiceHandle>,
 	listener_prev: Option<Vec3<f32>>,
 	buses_published: bool,
 }
@@ -193,12 +230,17 @@ impl AudioSync {
 					}
 					source.playing = false;
 					source.paused = false;
-					if !source.clip.is_empty()
-						&& let Some(clip) = self.clips.get(assets, config, &source.clip)
-					{
+					if !source.clip.is_empty() {
 						let params = voice_params(audio, source, position, 1.0);
-						source.voice = Some(audio.play(clip, params));
-						source.playing = true;
+						let voice = if source.stream {
+							self.clips
+								.stream_source(assets, config, &source.clip)
+								.map(|s| audio.play_stream(s, params))
+						} else {
+							self.clips.get(assets, config, &source.clip).map(|c| audio.play(c, params))
+						};
+						source.playing = voice.is_some();
+						source.voice = voice;
 					}
 				}
 				Some(AudioRequest::Stop) => {
@@ -265,6 +307,44 @@ impl AudioSync {
 				.map(|n| (n.to_string(), audio.bus_volume_db(n).unwrap_or(0.0)))
 				.collect();
 			mochi_script::api::publish_bus_volumes(volumes);
+		}
+	}
+
+	/// Script one-shots: clips by default, streams for music.
+	pub(crate) fn play_requested_sounds(
+		&mut self,
+		audio: &mut AudioSystem,
+		assets: &AssetManager,
+		config: &ProjectConfig,
+		requests: Vec<mochi_script::api::SoundPlayRequest>,
+	) {
+		self.music.retain(|h| audio.voice_state(*h) != VoiceState::Stopped);
+		for req in requests {
+			let bus = audio
+				.bus_index(req.bus.as_deref().unwrap_or(ONE_SHOT_BUS))
+				.or_else(|| audio.bus_index(MASTER_BUS))
+				.unwrap_or(0);
+			let params = VoiceParams {
+				volume: req.volume,
+				looping: req.looping,
+				spatial: req.position.is_some(),
+				position: req.position.unwrap_or(Vec3::ZERO),
+				bus,
+				..Default::default()
+			};
+			if req.stream {
+				if let Some(source) = self.clips.stream_source(assets, config, &req.path) {
+					self.music.push(audio.play_stream(source, params));
+				}
+			} else if let Some(clip) = self.clips.get(assets, config, &req.path) {
+				audio.play(clip, params);
+			}
+		}
+	}
+
+	pub(crate) fn stop_music(&mut self, audio: &mut AudioSystem) {
+		for h in self.music.drain(..) {
+			audio.stop(h);
 		}
 	}
 
@@ -432,6 +512,66 @@ mod tests {
 		));
 		let pose = rig.sync.listener_pose(&rig.scene, 1.0 / 60.0).unwrap();
 		assert_eq!(pose.position, listener_pos);
+	}
+
+	fn write_wav(path: &std::path::Path, frames: usize) {
+		let data_len = (frames * 2) as u32;
+		let mut out = Vec::new();
+		out.extend_from_slice(b"RIFF");
+		out.extend_from_slice(&(36 + data_len).to_le_bytes());
+		out.extend_from_slice(b"WAVEfmt ");
+		for v in [16u32.to_le_bytes().as_slice(), &1u16.to_le_bytes(), &1u16.to_le_bytes(), &48_000u32.to_le_bytes()] {
+			out.extend_from_slice(v);
+		}
+		out.extend_from_slice(&96_000u32.to_le_bytes());
+		out.extend_from_slice(&2u16.to_le_bytes());
+		out.extend_from_slice(&16u16.to_le_bytes());
+		out.extend_from_slice(b"data");
+		out.extend_from_slice(&data_len.to_le_bytes());
+		for _ in 0..frames {
+			out.extend_from_slice(&16384i16.to_le_bytes());
+		}
+		std::fs::write(path, out).unwrap();
+	}
+
+	#[test]
+	fn streamed_sources_and_music_play_from_disk() {
+		let dir = std::env::temp_dir().join(format!("mochi_sync_stream_{}", std::process::id()));
+		std::fs::create_dir_all(dir.join("music")).unwrap();
+		write_wav(&dir.join("music/theme.wav"), 960);
+
+		let mut rig = Rig::new();
+		rig.config.root_dir = dir.clone();
+		let (tf, mut src) = source("music/theme.wav", false, true);
+		src.stream = true;
+		src.spatial = false;
+		let e = rig.scene.world_mut().spawn((tf, src));
+
+		rig.frame();
+		let h = rig.source(e).voice.expect("stream voice started");
+		let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+		while rig.audio.voice_state(h) != VoiceState::Stopped && std::time::Instant::now() < deadline {
+			rig.frame();
+			std::thread::sleep(std::time::Duration::from_micros(200));
+		}
+		assert_eq!(rig.audio.voice_state(h), VoiceState::Stopped, "960-frame stream should finish");
+		assert!(!rig.sync.clips.clips.contains_key("music/theme.wav"), "streams must not populate the decoded clip cache");
+
+		let request = |stream| mochi_script::api::SoundPlayRequest {
+			path: "music/theme.wav".into(),
+			volume: 1.0,
+			position: None,
+			bus: Some("Music".into()),
+			stream,
+			looping: true,
+		};
+		rig.sync
+			.play_requested_sounds(&mut rig.audio, &rig.assets, &rig.config, vec![request(true), request(false)]);
+		assert_eq!(rig.sync.music.len(), 1, "only the streamed request is music");
+		assert_eq!(rig.audio.voice_count(), 2);
+		rig.sync.stop_music(&mut rig.audio);
+		assert_eq!(rig.audio.voice_count(), 1);
+		let _ = std::fs::remove_dir_all(dir);
 	}
 
 	#[test]

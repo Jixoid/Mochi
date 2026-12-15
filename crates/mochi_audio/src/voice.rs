@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use mochi_math::Vec3;
-use crate::AudioClip;
+use crate::{AudioClip, StreamReader};
 
 
 /// Distance attenuation model for spatial voices. All models reach silence at `max_distance`.
@@ -101,9 +101,63 @@ impl VoiceParams {
 }
 
 
-/// A playing instance of a clip. Lives on the audio thread once submitted to the mixer.
+enum VoiceSource {
+	Clip(Arc<AudioClip>),
+	Stream(Box<StreamCursor>),
+}
+
+/// Linear-interpolation window over a stream: `cur` and `next` stereo frames, `frac` between them.
+struct StreamCursor {
+	reader: StreamReader,
+	cur: Option<(f32, f32)>,
+	next: Option<(f32, f32)>,
+	frac: f64,
+	/// `next` is a hold of the last frame; the stream ends when the cursor passes it.
+	ending: bool,
+}
+
+enum Pull {
+	Frame((f32, f32)),
+	Wait,
+	End,
+}
+
+impl StreamCursor {
+	fn pull(&mut self) -> Pull {
+		match self.reader.next_frame() {
+			Some(f) => Pull::Frame(f),
+			None if self.reader.is_exhausted() => Pull::End,
+			None => Pull::Wait,
+		}
+	}
+
+	/// Makes `cur` and `next` available. `Err(true)` = stream ended, `Err(false)` = buffer underrun.
+	fn ensure_window(&mut self) -> Result<(), bool> {
+		if self.cur.is_none() {
+			match self.pull() {
+				Pull::Frame(f) => self.cur = Some(f),
+				Pull::Wait => return Err(false),
+				Pull::End => return Err(true),
+			}
+		}
+		if self.next.is_none() {
+			match self.pull() {
+				Pull::Frame(f) => self.next = Some(f),
+				Pull::Wait => return Err(false),
+				Pull::End => {
+					self.next = self.cur;
+					self.ending = true;
+				}
+			}
+		}
+		Ok(())
+	}
+}
+
+
+/// A playing instance of a clip or stream. Lives on the audio thread once submitted to the mixer.
 pub struct Voice {
-	clip: Arc<AudioClip>,
+	source: VoiceSource,
 	cursor: f64,
 	state: VoiceState,
 	pub params: VoiceParams,
@@ -112,8 +166,26 @@ pub struct Voice {
 
 impl Voice {
 	pub fn new(clip: Arc<AudioClip>, params: VoiceParams) -> Self {
+		Self::with_source(VoiceSource::Clip(clip), params)
+	}
+
+	pub fn new_stream(reader: StreamReader, params: VoiceParams) -> Self {
+		reader.set_looping(params.looping);
+		Self::with_source(
+			VoiceSource::Stream(Box::new(StreamCursor {
+				reader,
+				cur: None,
+				next: None,
+				frac: 0.0,
+				ending: false,
+			})),
+			params,
+		)
+	}
+
+	fn with_source(source: VoiceSource, params: VoiceParams) -> Self {
 		Self {
-			clip,
+			source,
 			cursor: 0.0,
 			state: VoiceState::Stopped,
 			params: params.sanitized(),
@@ -121,8 +193,30 @@ impl Voice {
 		}
 	}
 
-	pub fn clip(&self) -> &Arc<AudioClip> {
-		&self.clip
+	pub fn clip(&self) -> Option<&Arc<AudioClip>> {
+		match &self.source {
+			VoiceSource::Clip(c) => Some(c),
+			VoiceSource::Stream(_) => None,
+		}
+	}
+
+	pub fn is_stream(&self) -> bool {
+		matches!(self.source, VoiceSource::Stream(_))
+	}
+
+	/// Times the stream ran dry during playback (0 for clips).
+	pub fn stream_underruns(&self) -> u32 {
+		match &self.source {
+			VoiceSource::Stream(s) => s.reader.underruns(),
+			VoiceSource::Clip(_) => 0,
+		}
+	}
+
+	pub fn set_params(&mut self, params: VoiceParams) {
+		self.params = params.sanitized();
+		if let VoiceSource::Stream(s) = &self.source {
+			s.reader.set_looping(self.params.looping);
+		}
 	}
 
 	pub fn state(&self) -> VoiceState {
@@ -150,15 +244,22 @@ impl Voice {
 	/// Advances playback without producing output.
 	pub fn advance(&mut self, frame_count: u32, output_sample_rate: u32) {
 		self.last_gain = None;
-		let total_frames = self.clip.frame_count();
 		if self.state != VoiceState::Playing || output_sample_rate == 0 {
 			return;
 		}
+		let clip = match &self.source {
+			VoiceSource::Clip(c) => Arc::clone(c),
+			VoiceSource::Stream(_) => {
+				self.run_stream(None, frame_count as usize, output_sample_rate, 2, (0.0, 0.0), (0.0, 0.0));
+				return;
+			}
+		};
+		let total_frames = clip.frame_count();
 		if total_frames == 0 {
 			self.stop();
 			return;
 		}
-		let rate_ratio = self.clip.sample_rate.max(1) as f64 / output_sample_rate as f64;
+		let rate_ratio = clip.sample_rate.max(1) as f64 / output_sample_rate as f64;
 		self.cursor += rate_ratio * self.params.pitch.clamp(0.05, 8.0) as f64 * frame_count as f64;
 		let total_f = total_frames as f64;
 		if self.cursor >= total_f {
@@ -200,7 +301,14 @@ impl Voice {
 			return 0;
 		}
 
-		let clip = Arc::clone(&self.clip);
+		let clip = match &self.source {
+			VoiceSource::Clip(c) => Arc::clone(c),
+			VoiceSource::Stream(_) => {
+				let out_channels = (output_channels as usize).max(1);
+				let frames = (frame_count as usize).min(mix_buffer.len() / out_channels);
+				return self.run_stream(Some(mix_buffer), frames, output_sample_rate, out_channels, start, target) as u32;
+			}
+		};
 		let total_frames = clip.frame_count();
 		let src_channels = clip.channels as usize;
 		let out_channels = (output_channels as usize).max(1);
@@ -271,9 +379,91 @@ impl Voice {
 	}
 }
 
+impl Voice {
+	/// Mixes (or with `out == None`, skips) `frames` output frames from a stream. Returns frames produced.
+	fn run_stream(
+		&mut self,
+		mut out: Option<&mut [f32]>,
+		frames: usize,
+		output_rate: u32,
+		out_channels: usize,
+		start: (f32, f32),
+		target: (f32, f32),
+	) -> usize {
+		let VoiceSource::Stream(s) = &mut self.source else {
+			return 0;
+		};
+		if !s.reader.is_ready() {
+			if s.reader.is_exhausted() {
+				self.stop();
+			}
+			return 0;
+		}
+		let step = (s.reader.sample_rate() as f64 / output_rate.max(1) as f64 * self.params.pitch.clamp(0.05, 8.0) as f64).max(1e-4);
+		let inv_frames = if frames > 0 { 1.0 / frames as f32 } else { 0.0 };
+		let mut ended = false;
+		let mut produced = 0;
+
+		'frames: for f in 0..frames {
+			match s.ensure_window() {
+				Ok(()) => {}
+				Err(true) => {
+					ended = true;
+					break;
+				}
+				Err(false) => {
+					s.reader.note_underrun();
+					break;
+				}
+			}
+			let (cur, next) = (s.cur.unwrap_or_default(), s.next.unwrap_or_default());
+			if let Some(buf) = out.as_deref_mut() {
+				let t = s.frac as f32;
+				let l = cur.0 + (next.0 - cur.0) * t;
+				let r = cur.1 + (next.1 - cur.1) * t;
+				let k = f as f32 * inv_frames;
+				let gl = start.0 + (target.0 - start.0) * k;
+				let gr = start.1 + (target.1 - start.1) * k;
+				let base = f * out_channels;
+				if out_channels == 1 {
+					buf[base] += (l * gl + r * gr) * 0.5;
+				} else {
+					buf[base] += l * gl;
+					buf[base + 1] += r * gr;
+				}
+			}
+			produced += 1;
+
+			s.frac += step;
+			while s.frac >= 1.0 {
+				s.frac -= 1.0;
+				if s.ending {
+					ended = true;
+					break 'frames;
+				}
+				s.cur = s.next.take();
+				match s.pull() {
+					Pull::Frame(n) => s.next = Some(n),
+					Pull::Wait => {}
+					Pull::End => {
+						s.next = s.cur;
+						s.ending = true;
+					}
+				}
+			}
+		}
+
+		if ended {
+			self.stop();
+		}
+		produced
+	}
+}
+
+
 /// Extracts or downmixes a single frame of an arbitrary channel count (mono, stereo, 5.1, 7.1, ...) into `(L, R)`.
 #[inline]
-fn sample_stereo_downmix(pcm: &[f32], frame_idx: usize, channels: usize) -> (f32, f32) {
+pub(crate) fn sample_stereo_downmix(pcm: &[f32], frame_idx: usize, channels: usize) -> (f32, f32) {
 	let base = frame_idx * channels;
 	match channels {
 		1 => {

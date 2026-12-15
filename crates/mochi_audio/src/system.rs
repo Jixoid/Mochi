@@ -13,8 +13,9 @@ use mochi_ahi::{AhiResult, Device, DeviceBuilder};
 use mochi_except::*;
 use mochi_math::Vec3;
 use crate::mixer::MAX_BLOCK_FRAMES;
+use crate::stream::StreamWorker;
 use crate::{
-	AudioClip, BusDesc, BusEffect, BusGraph, BusLayout, BusMeters, BusState, Command, Event, Listener, MASTER_BUS_INDEX, Mixer, ResolvedLayout, Voice,
+	AudioClip, BusDesc, BusEffect, BusGraph, BusLayout, StreamSource, BusMeters, BusState, Command, Event, Listener, MASTER_BUS_INDEX, Mixer, ResolvedLayout, Voice,
 	VoiceHandle, VoiceParams, VoiceState,
 };
 
@@ -45,6 +46,7 @@ pub struct AudioSystem {
 	meters: Arc<BusMeters>,
 	sample_rate: u32,
 	channels: u16,
+	streams: StreamWorker,
 }
 
 impl AudioSystem {
@@ -102,6 +104,7 @@ impl AudioSystem {
 			meters,
 			sample_rate,
 			channels,
+			streams: StreamWorker::new(),
 		};
 		(system, mixer)
 	}
@@ -176,6 +179,14 @@ impl AudioSystem {
 
 	pub fn play(&mut self, clip: Arc<AudioClip>, params: VoiceParams) -> VoiceHandle {
 		let params = params.sanitized();
+		let handle = self.allocate_voice(params);
+		let mut voice = Box::new(Voice::new(clip, params));
+		voice.play();
+		self.send(Command::AddVoice { handle, voice });
+		handle
+	}
+
+	fn allocate_voice(&mut self, params: VoiceParams) -> VoiceHandle {
 		let slot = match self.free_slots.pop() {
 			Some(s) => s,
 			None => {
@@ -193,12 +204,18 @@ impl AudioSystem {
 		mirror.live = true;
 		mirror.state = VoiceState::Playing;
 		mirror.params = params;
-		let handle = VoiceHandle {
+		VoiceHandle {
 			slot,
 			generation: mirror.generation,
-		};
+		}
+	}
 
-		let mut voice = Box::new(Voice::new(clip, params));
+	/// Plays a source decoded incrementally on a background thread instead of loaded whole.
+	pub fn play_stream(&mut self, source: StreamSource, params: VoiceParams) -> VoiceHandle {
+		let params = params.sanitized();
+		let handle = self.allocate_voice(params);
+		let reader = self.streams.open(source, params.looping, self.sample_rate);
+		let mut voice = Box::new(Voice::new_stream(reader, params));
 		voice.play();
 		self.send(Command::AddVoice { handle, voice });
 		handle

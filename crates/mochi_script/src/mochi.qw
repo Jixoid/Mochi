@@ -282,6 +282,12 @@ pub fun mochi_play_sound_3d(path: &u8, path_len: u64, pos: &Vec3, volume: f32);
 pub fun mochi_play_sound_bus(path: &u8, path_len: u64, bus: &u8, bus_len: u64, volume: f32);
 
 ![C, import]
+pub fun mochi_play_music(path: &u8, path_len: u64, bus: &u8, bus_len: u64, volume: f32, looping: bool);
+
+![C, import]
+pub fun mochi_stop_music();
+
+![C, import]
 pub fun mochi_has_audio_source(entity: u64) -> bool;
 
 ![C, import]
@@ -718,6 +724,16 @@ pub fun play_sound_bus(path: &str, bus: &str, volume: f32) {
 	let p = unsafe { path.ptr().^.& };
 	let b = unsafe { bus.ptr().^.& };
 	mochi_play_sound_bus(p, 0_u64, b, 0_u64, volume);
+}
+
+pub fun play_music(path: &str, bus: &str, volume: f32, looping: bool) {
+	let p = unsafe { path.ptr().^.& };
+	let b = unsafe { bus.ptr().^.& };
+	mochi_play_music(p, 0_u64, b, 0_u64, volume, looping);
+}
+
+pub fun stop_music() {
+	mochi_stop_music();
 }
 
 pub fun bus_set_volume_db(bus: &str, volume_db: f32) {

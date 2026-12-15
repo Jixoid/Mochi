@@ -12,6 +12,7 @@ pub mod clip;
 pub mod command;
 pub mod effects;
 pub mod mixer;
+pub mod stream;
 pub mod system;
 pub mod voice;
 
@@ -20,5 +21,6 @@ pub use clip::*;
 pub use command::*;
 pub use effects::*;
 pub use mixer::*;
+pub use stream::*;
 pub use system::*;
 pub use voice::*;
