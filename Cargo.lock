@@ -1700,7 +1700,7 @@ dependencies = [
 
 [[package]]
 name = "mochi"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "mochi_ahi",
  "mochi_asset",
@@ -1718,14 +1718,14 @@ dependencies = [
 
 [[package]]
 name = "mochi_ahi"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "mochi_except",
 ]
 
 [[package]]
 name = "mochi_ahi_cpal"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cpal",
  "mochi_ahi",
@@ -1734,7 +1734,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_asset"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "mochi_except",
  "mochi_files",
@@ -1748,7 +1748,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_audio"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "mochi_ahi",
  "mochi_except",
@@ -1761,7 +1761,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clap",
  "mochi",
@@ -1772,7 +1772,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "mochi_ahi",
  "mochi_ahi_cpal",
@@ -1801,7 +1801,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_display"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "mochi_except",
  "mochi_rhi",
@@ -1810,14 +1810,14 @@ dependencies = [
 
 [[package]]
 name = "mochi_except"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "owo-colors",
 ]
 
 [[package]]
 name = "mochi_files"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ctt-astcenc",
  "gltf",
@@ -1830,14 +1830,14 @@ dependencies = [
 
 [[package]]
 name = "mochi_input"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "winit",
 ]
 
 [[package]]
 name = "mochi_material"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "mochi_except",
  "mochi_math",
@@ -1846,11 +1846,11 @@ dependencies = [
 
 [[package]]
 name = "mochi_math"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "mochi_nimbus"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "nimbus",
  "ron 0.8.1",
@@ -1859,7 +1859,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_phi"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "bitflags 2.13.2",
  "mochi_math",
@@ -1867,7 +1867,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_phi_baryon"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "baryon",
  "mochi_math",
@@ -1876,7 +1876,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_phi_dummy"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "mochi_math",
  "mochi_phi",
@@ -1884,7 +1884,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_phi_jolt"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "mochi_math",
  "mochi_phi",
@@ -1894,7 +1894,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_phi_physx"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "mochi_math",
  "mochi_phi",
@@ -1905,7 +1905,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_plugin"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "bitflags 2.13.2",
  "libloading",
@@ -1913,7 +1913,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_rendering"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "hecs",
  "mochi_except",
@@ -1925,7 +1925,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_rhi"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
@@ -1936,7 +1936,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_rhi_directx"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "bitflags 2.13.2",
  "mochi_except",
@@ -1948,7 +1948,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_rhi_vulkan"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ash",
  "ash-window",
@@ -1962,7 +1962,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_runtime"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "libc",
  "mochi",
@@ -1971,7 +1971,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_scene"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "hecs",
  "mochi_audio",
@@ -1984,7 +1984,7 @@ dependencies = [
 
 [[package]]
 name = "mochi_script"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "hecs",
  "libloading",
@@ -2001,14 +2001,14 @@ dependencies = [
 
 [[package]]
 name = "mochi_self_test"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "owo-colors",
 ]
 
 [[package]]
 name = "mochi_studio"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clap",
  "image",
