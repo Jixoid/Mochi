@@ -357,9 +357,16 @@ impl Scene {
 
 	/// Evaluates all `AnimationPlayerComponent`s (and optional `IkComponent`s) and updates their `SkeletonComponent` joint matrices.
 	pub fn update_animations(&mut self, dt: f32) {
+		for (_entity, (animator, skeleton, ik)) in self
+			.world
+			.query_mut::<(&mut AnimatorComponent, &mut SkeletonComponent, Option<&IkComponent>)>()
+		{
+			animator.evaluate(dt, skeleton, ik);
+		}
 		for (_entity, (player, skeleton, ik)) in self
 			.world
 			.query_mut::<(&mut AnimationPlayerComponent, &mut SkeletonComponent, Option<&IkComponent>)>()
+			.without::<&AnimatorComponent>()
 		{
 			player.evaluate_with_ik(dt, skeleton, ik);
 		}

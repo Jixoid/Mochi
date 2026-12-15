@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+pub mod manimgraph;
 pub mod masset;
 #[cfg(feature = "raw")]
 pub mod masset_raw;
@@ -26,3 +27,4 @@ const MASSET_MAGIC:  [u8; 22] = *b"mochi-engine-assetpack";
 const MSCENE_MAGIC:  [u8; 22] = *b"mochi-engine-scenepack";
 const MPREFAB_MAGIC: [u8; 22] = *b"mochi-engine-prefabpak";
 const MRTPAK_MAGIC:  [u8; 22] = *b"mochi-engine-rtpackage";
+const MANIMGRAPH_MAGIC: [u8; 22] = *b"mochi-engine-animgraph";

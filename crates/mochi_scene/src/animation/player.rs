@@ -208,7 +208,7 @@ fn advance_time(raw: f32, duration: f32, looping: bool) -> f32 {
 	}
 }
 
-fn event_crossed(t0: f32, raw: f32, ev: f32, duration: f32, looping: bool) -> bool {
+pub(super) fn event_crossed(t0: f32, raw: f32, ev: f32, duration: f32, looping: bool) -> bool {
 	if duration <= 0.0 || raw == t0 {
 		return false;
 	}

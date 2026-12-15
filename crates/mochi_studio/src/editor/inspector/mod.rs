@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+mod animator;
 mod audio;
 mod camera;
 mod character;
@@ -54,10 +55,11 @@ enum AddableComponent {
 	CharacterController,
 	AudioSource,
 	AudioListener,
+	Animator,
 }
 
 impl AddableComponent {
-	const ALL: [Self; 13] = [
+	const ALL: [Self; 14] = [
 		Self::MeshRenderer,
 		Self::DirectionalLight,
 		Self::PointLight,
@@ -70,6 +72,7 @@ impl AddableComponent {
 		Self::CharacterController,
 		Self::AudioSource,
 		Self::AudioListener,
+		Self::Animator,
 		Self::Script,
 	];
 
@@ -88,6 +91,7 @@ impl AddableComponent {
 			Self::CharacterController => "Character Controller",
 			Self::AudioSource => "Ses Kaynağı",
 			Self::AudioListener => "Ses Dinleyici",
+			Self::Animator => "Animator",
 		}
 	}
 
@@ -105,6 +109,7 @@ impl AddableComponent {
 			Self::CharacterController => matches!(c, RawComponent::CharacterController { .. }),
 			Self::AudioSource => matches!(c, RawComponent::AudioSource { .. }),
 			Self::AudioListener => matches!(c, RawComponent::AudioListener { .. }),
+			Self::Animator => matches!(c, RawComponent::Animator { .. }),
 			Self::SpringJoint => matches!(
 				c,
 				RawComponent::Joint {
@@ -199,6 +204,7 @@ impl AddableComponent {
 			Self::CharacterController => RawComponent::from_character_controller_desc(&Default::default()),
 			Self::AudioSource => RawComponent::from_audio_source_desc(&Default::default()),
 			Self::AudioListener => RawComponent::from_audio_listener_desc(&Default::default()),
+			Self::Animator => RawComponent::Animator { graph: String::new() },
 		};
 		e.components.push(comp);
 	}
@@ -343,6 +349,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	particles::build_particle_emitter_section(tree, ids.inspector_content, &entity, state, tasks);
 	character::build_character_controller_section(tree, ids.inspector_content, &entity, state, tasks);
 	audio::build_audio_sections(tree, ids.inspector_content, &entity, state, tasks);
+	animator::build_animator_section(tree, ids.inspector_content, &entity, state, tasks);
 
 	// "+ Bileşen Ekle" section for missing components
 	build_add_component_section(tree, ids.inspector_content, &entity, state, tasks);

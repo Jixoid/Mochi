@@ -288,6 +288,33 @@ pub fun mochi_play_music(path: &u8, path_len: u64, bus: &u8, bus_len: u64, volum
 pub fun mochi_stop_music();
 
 ![C, import]
+pub fun mochi_anim_set_float(entity: u64, name: &u8, name_len: u64, value: f32) -> bool;
+
+![C, import]
+pub fun mochi_anim_set_int(entity: u64, name: &u8, name_len: u64, value: i32) -> bool;
+
+![C, import]
+pub fun mochi_anim_set_bool(entity: u64, name: &u8, name_len: u64, value: bool) -> bool;
+
+![C, import]
+pub fun mochi_anim_trigger(entity: u64, name: &u8, name_len: u64) -> bool;
+
+![C, import]
+pub fun mochi_anim_get_param(entity: u64, name: &u8, name_len: u64, fallback: f32) -> f32;
+
+![C, import]
+pub fun mochi_anim_in_state(entity: u64, layer: u32, state: &u8, state_len: u64) -> bool;
+
+![C, import]
+pub fun mochi_anim_is_transitioning(entity: u64, layer: u32) -> bool;
+
+![C, import]
+pub fun mochi_anim_set_layer_weight(entity: u64, layer: u32, weight: f32) -> bool;
+
+![C, import]
+pub fun mochi_anim_layer_index(entity: u64, name: &u8, name_len: u64) -> i32;
+
+![C, import]
 pub fun mochi_tween(entity: u64, name: &u8, name_len: u64, x: f32, y: f32, z: f32, w: f32, duration: f32, ease: &u8, ease_len: u64, delay: f32, loops: u32, options: u32, after_id: u64) -> u64;
 
 ![C, import]
@@ -754,6 +781,49 @@ pub impl Entity {
 	// Color properties: light_color (rgb), base_color (rgba), emissive (rgb + intensity in a)
 	pub fun tween_color(&self, name: &str, r: f32, g: f32, b: f32, a: f32, duration: f32, ease: &str) -> u64 {
 		ret tween(self.^.id, name, r, g, b, a, duration, ease, 0.0, 1_u32, 0_u32, 0_u64);
+	}
+
+	pub fun anim_set_float(&self, name: &str, value: f32) -> bool {
+		let n = unsafe { name.ptr().^.& };
+		ret mochi_anim_set_float(self.^.id, n, 0_u64, value);
+	}
+
+	pub fun anim_set_int(&self, name: &str, value: i32) -> bool {
+		let n = unsafe { name.ptr().^.& };
+		ret mochi_anim_set_int(self.^.id, n, 0_u64, value);
+	}
+
+	pub fun anim_set_bool(&self, name: &str, value: bool) -> bool {
+		let n = unsafe { name.ptr().^.& };
+		ret mochi_anim_set_bool(self.^.id, n, 0_u64, value);
+	}
+
+	pub fun anim_trigger(&self, name: &str) -> bool {
+		let n = unsafe { name.ptr().^.& };
+		ret mochi_anim_trigger(self.^.id, n, 0_u64);
+	}
+
+	pub fun anim_param(&self, name: &str, fallback: f32) -> f32 {
+		let n = unsafe { name.ptr().^.& };
+		ret mochi_anim_get_param(self.^.id, n, 0_u64, fallback);
+	}
+
+	pub fun anim_in_state(&self, layer: u32, state: &str) -> bool {
+		let s = unsafe { state.ptr().^.& };
+		ret mochi_anim_in_state(self.^.id, layer, s, 0_u64);
+	}
+
+	pub fun anim_is_transitioning(&self, layer: u32) -> bool {
+		ret mochi_anim_is_transitioning(self.^.id, layer);
+	}
+
+	pub fun anim_set_layer_weight(&self, layer: u32, weight: f32) -> bool {
+		ret mochi_anim_set_layer_weight(self.^.id, layer, weight);
+	}
+
+	pub fun anim_layer(&self, name: &str) -> i32 {
+		let n = unsafe { name.ptr().^.& };
+		ret mochi_anim_layer_index(self.^.id, n, 0_u64);
 	}
 
 	pub fun kill_tweens(&self) {

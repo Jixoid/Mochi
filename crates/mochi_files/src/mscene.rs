@@ -432,6 +432,8 @@ pub enum Component {
 	CharacterController(CharacterControllerDesc),
 	AudioSource(AudioSourceDesc),
 	AudioListener(AudioListenerDesc),
+	/// Drives the entity's skinned meshes with a cooked `.manimgraph` (project-relative path).
+	Animator { graph: String },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]

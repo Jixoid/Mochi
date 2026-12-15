@@ -581,3 +581,128 @@ fn script_tweens_schedule_chain_and_kill() {
 	}
 	assert!(scene.tweens().is_empty());
 }
+
+#[test]
+fn script_animator_parameters_states_and_layers() {
+	use std::sync::Arc;
+	use mochi_files::manimgraph::{
+		AnimConditionDesc, AnimGraphDesc, AnimLayerBlend, AnimLayerDesc, AnimMotionDesc, AnimParamDesc, AnimParamKind, AnimStateDesc,
+		AnimTransitionDesc,
+	};
+	use mochi_math::{Mat4x4, Quat};
+	use mochi_scene::{AnimGraph, AnimatorComponent, Parent, RigNode, RigSkin, SkeletonComponent, SkeletonRig};
+	use mochi_script::api::{
+		mochi_anim_get_param, mochi_anim_in_state, mochi_anim_is_transitioning, mochi_anim_layer_index, mochi_anim_set_bool,
+		mochi_anim_set_float, mochi_anim_set_int, mochi_anim_set_layer_weight, mochi_anim_trigger,
+	};
+
+	let state = |name: &str| AnimStateDesc {
+		name: name.into(),
+		motion: AnimMotionDesc::Clip(name.into()),
+		speed: 1.0,
+		looping: true,
+	};
+	let param = |name: &str, kind| AnimParamDesc { name: name.into(), kind };
+	let desc = AnimGraphDesc {
+		parameters: vec![
+			param("speed", AnimParamKind::Float(0.0)),
+			param("weapon", AnimParamKind::Int(0)),
+			param("crouch", AnimParamKind::Bool(false)),
+			param("jump", AnimParamKind::Trigger),
+		],
+		layers: vec![
+			AnimLayerDesc {
+				name: "Base".into(),
+				weight: 1.0,
+				blend: AnimLayerBlend::Override,
+				mask: Vec::new(),
+				mask_children: true,
+				entry: String::new(),
+				states: vec![state("Idle"), state("Jump")],
+				transitions: vec![AnimTransitionDesc {
+					from: "Idle".into(),
+					to: "Jump".into(),
+					conditions: vec![AnimConditionDesc::Trigger("jump".into())],
+					duration: 0.2,
+					exit_time: None,
+					interruptible: false,
+				}],
+			},
+			AnimLayerDesc {
+				name: "Upper".into(),
+				weight: 1.0,
+				blend: AnimLayerBlend::Override,
+				mask: Vec::new(),
+				mask_children: true,
+				entry: String::new(),
+				states: vec![state("Aim")],
+				transitions: Vec::new(),
+			},
+		],
+		events: Vec::new(),
+	};
+	let graph = Arc::new(AnimGraph::new(&desc).unwrap());
+	let rig = Arc::new(SkeletonRig::new(
+		vec![RigNode {
+			name: "Root".into(),
+			parent: None,
+			translation: Vec3::ZERO,
+			rotation: Quat::IDENTITY,
+			scale: Vec3::new(1.0, 1.0, 1.0),
+		}],
+		vec![RigSkin {
+			name: "skin".into(),
+			joint_node_indices: vec![0],
+			inverse_bind_matrices: vec![Mat4x4::IDENTITY],
+		}],
+		Vec::new(),
+	));
+
+	let mut scene = Scene::new();
+	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let input = Input::new();
+	let root = scene.world_mut().spawn((TransformComponent::default(),));
+	// The skinned mesh lives on a child, as glTF imports usually do.
+	let mesh = scene.world_mut().spawn((
+		TransformComponent::default(),
+		Parent(root),
+		SkeletonComponent::new(1),
+		AnimatorComponent::new(Arc::clone(&graph), Arc::clone(&rig), 0),
+	));
+	let (id, mesh_id) = (root.to_bits().get(), mesh.to_bits().get());
+	let s = |v: &'static str| (v.as_ptr(), v.len());
+
+	{
+		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
+		let (n, l) = s("speed");
+		assert!(mochi_anim_set_float(id, n, l, 3.5), "parameters reach animators on children");
+		assert_eq!(mochi_anim_get_param(id, n, l, -1.0), 3.5);
+		let (w, wl) = s("weapon");
+		assert!(mochi_anim_set_int(id, w, wl, 2));
+		assert!(!mochi_anim_set_float(id, w, wl, 2.0), "wrong parameter kind is rejected");
+		let (c, cl) = s("crouch");
+		assert!(mochi_anim_set_bool(mesh_id, c, cl, true));
+		let (m, ml) = s("missing");
+		assert_eq!(mochi_anim_get_param(id, m, ml, -1.0), -1.0);
+
+		let (st, stl) = s("Idle");
+		assert!(mochi_anim_in_state(id, 0, st, stl));
+		let (j, jl) = s("jump");
+		assert!(mochi_anim_trigger(id, j, jl));
+		let (u, ul) = s("Upper");
+		assert_eq!(mochi_anim_layer_index(id, u, ul), 1);
+		assert_eq!(mochi_anim_layer_index(id, m, ml), -1);
+		assert!(mochi_anim_set_layer_weight(id, 1, 0.25));
+		assert!(!mochi_anim_set_layer_weight(id, 7, 0.25));
+	}
+	scene.update_animations(0.016);
+	{
+		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
+		let (st, stl) = s("Jump");
+		assert!(mochi_anim_in_state(id, 0, st, stl));
+		assert!(mochi_anim_is_transitioning(id, 0));
+		let (j, jl) = s("jump");
+		assert_eq!(mochi_anim_get_param(id, j, jl, -1.0), 0.0, "trigger consumed");
+	}
+	assert_eq!(scene.world().get::<&AnimatorComponent>(mesh).unwrap().layer_weight(1), Some(0.25));
+}

@@ -665,6 +665,10 @@ pub enum RawComponent {
 		#[serde(default = "default_true")]
 		active: bool,
 	},
+	Animator {
+		/// Project-relative animation graph (`.manimgraph.ron`)
+		graph: String,
+	},
 }
 
 impl RawComponent {
@@ -1136,6 +1140,13 @@ fn compile_raw_with_root(canon_root: &Path, canon_base: &Path, raw: &RawScene) -
 				}
 				RawComponent::AudioListener { .. } => {
 					Component::AudioListener(raw_comp.to_audio_listener_desc().expect("AudioListener variant"))
+				}
+				RawComponent::Animator { graph } if graph.is_empty() => Component::Animator { graph: String::new() },
+				RawComponent::Animator { graph } => {
+					let normalized = normalize_project_ref(canon_root, canon_base, graph)?;
+					Component::Animator {
+						graph: normalized.strip_suffix(".ron").map(str::to_string).unwrap_or(normalized),
+					}
 				}
 			};
 			components.push(comp);

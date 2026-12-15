@@ -1976,10 +1976,12 @@ dependencies = [
  "hecs",
  "mochi_audio",
  "mochi_except",
+ "mochi_files",
  "mochi_material",
  "mochi_math",
  "mochi_phi",
  "mochi_rhi",
+ "ron 0.8.1",
 ]
 
 [[package]]
@@ -1989,6 +1991,7 @@ dependencies = [
  "hecs",
  "libloading",
  "mochi_except",
+ "mochi_files",
  "mochi_input",
  "mochi_math",
  "mochi_phi",

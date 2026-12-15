@@ -18,3 +18,4 @@ serde = { version = "1.0", features = ["derive"] }
 
 [dev-dependencies]
 mochi_phi_baryon = { path = "../mochi_phi_baryon" }
+mochi_files = { path = "../mochi_files" }

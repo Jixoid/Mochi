@@ -26,7 +26,8 @@ use mochi_math::{Quat, Transform, Vec3, Vec4};
 use mochi_rendering::RenderingSystem;
 use mochi_rhi as rhi;
 use mochi_scene::{
-	AnimChannelPath, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayerComponent, Attenuation, AudioListenerComponent,
+	AnimChannelPath, AnimGraph, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayerComponent, AnimatorComponent,
+	Attenuation, AudioListenerComponent,
 	AudioSourceComponent, BodyDef, CameraComponent,
 	CharacterControllerComponent, ColliderComponent, ColliderDef, DirectionalLightComponent, Mesh, MeshRendererComponent, NameComponent,
 	PhysicsMaterial, ParticleEmitterComponent, ParticleEmitterSettings, PointLightComponent, RigNode, RigSkin, RigidBodyComponent, Scene,
@@ -126,6 +127,7 @@ pub struct AssetManager {
 	shaders: std::sync::RwLock<HashMap<String, LoadedShaderCode>>,
 	/// GPU textures uploaded per asset path, so they can be released when the asset is dropped or re-cooked
 	owned_textures: HashMap<String, Vec<u32>>,
+	anim_graphs: HashMap<String, Arc<AnimGraph>>,
 }
 
 impl AssetManager {
@@ -153,6 +155,7 @@ impl AssetManager {
 			textures: HashMap::new(),
 			shaders: std::sync::RwLock::new(HashMap::new()),
 			owned_textures: HashMap::new(),
+			anim_graphs: HashMap::new(),
 		}
 	}
 
@@ -167,9 +170,24 @@ impl AssetManager {
 	pub fn clear_cache(&mut self) {
 		self.models.clear();
 		self.textures.clear();
+		self.anim_graphs.clear();
 		if let Ok(mut s) = self.shaders.write() {
 			s.clear();
 		}
+	}
+
+	/// Loads (and caches) a cooked `.manimgraph`.
+	pub fn load_anim_graph(&mut self, path: &str) -> Result<Arc<AnimGraph>, AssetError> {
+		if let Some(g) = self.anim_graphs.get(path) {
+			return Ok(Arc::clone(g));
+		}
+		let bytes = self.source.read(path)?;
+		let graph = mochi_files::manimgraph::AnimGraphDesc::from_bytes(&bytes)
+			.and_then(|desc| AnimGraph::new(&desc))
+			.map_err(|e| AssetError::Runtime(format!("animation graph '{path}': {e}")))?;
+		let graph = Arc::new(graph);
+		self.anim_graphs.insert(path.to_string(), Arc::clone(&graph));
+		Ok(graph)
 	}
 
 	pub fn load_shader_code(&self, path: &str) -> Result<LoadedShaderCode, AssetError> {
@@ -883,6 +901,20 @@ impl AssetManager {
 						Component::AudioSource(desc) => {
 							let _ = scene.world_mut().insert_one(entity, audio_source_from_desc(desc));
 						}
+						Component::Animator { graph } if graph.is_empty() => {}
+						Component::Animator { graph } => match self.load_anim_graph(graph) {
+							Ok(g) => {
+								let rig = scene
+									.world()
+									.get::<&AnimationPlayerComponent>(entity)
+									.ok()
+									.map(|p| (Arc::clone(&p.rig), p.skin_index));
+								if let Some((rig, skin)) = rig {
+									let _ = scene.world_mut().insert_one(entity, AnimatorComponent::new(g, rig, skin));
+								}
+							}
+							Err(err) => mochi_error!("{err}"),
+						},
 						Component::AudioListener(desc) => {
 							let _ = scene
 								.world_mut()

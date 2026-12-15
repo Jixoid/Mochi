@@ -12,3 +12,7 @@ mochi_audio = { path = "../mochi_audio" }
 mochi_math = { path = "../mochi_math" }
 mochi_phi = { path = "../mochi_phi" }
 mochi_except = { path = "../mochi_except" }
+mochi_files = { path = "../mochi_files" }
+
+[dev-dependencies]
+ron = "0.8"

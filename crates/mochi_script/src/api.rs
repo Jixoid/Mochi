@@ -17,7 +17,7 @@ use mochi_except::mochi_warn;
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
 use mochi_scene::{
-	AnimationPlayerComponent, AudioSourceComponent, CameraComponent, CharacterControllerComponent, Children, ColliderComponent, IkComponent,
+	AnimationPlayerComponent, AnimatorComponent, AudioSourceComponent, CameraComponent, CharacterControllerComponent, Children, ColliderComponent, IkComponent,
 	LookAtIkConstraint, MeshRendererComponent, TwoBoneIkConstraint,
 	NameComponent, Parent, ParticleEmitterComponent, PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent,
 	SpotLightComponent, TagComponent, TransformComponent,
@@ -1574,6 +1574,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		let vars_comp = world.get::<&ScriptVarsComponent>(src_entity).ok().map(|v| (*v).clone());
 		let skel_joints = world.get::<&SkeletonComponent>(src_entity).ok().map(|s| s.joint_matrices.len());
 		let anim_comp = world.get::<&AnimationPlayerComponent>(src_entity).ok().map(|a| (*a).clone());
+		let animator = world.get::<&AnimatorComponent>(src_entity).ok().map(|a| (*a).clone());
 		let rb_def = world.get::<&RigidBodyComponent>(src_entity).ok().map(|r| r.def.clone());
 		let col_def = world.get::<&ColliderComponent>(src_entity).ok().map(|c| c.def.clone());
 
@@ -1586,6 +1587,10 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			if let Some(mut anim) = anim_comp {
 				anim.evaluate(0.0, &mut skel);
 				let _ = world.insert_one(new_entity, anim);
+			}
+			if let Some(mut a) = animator {
+				a.evaluate(0.0, &mut skel, None);
+				let _ = world.insert_one(new_entity, a);
 			}
 			let _ = world.insert_one(new_entity, skel);
 		}
@@ -1649,6 +1654,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			});
 			let c_skel = world.get::<&SkeletonComponent>(child).ok().map(|s| s.joint_matrices.len());
 			let c_anim = world.get::<&AnimationPlayerComponent>(child).ok().map(|a| (*a).clone());
+			let c_animator = world.get::<&AnimatorComponent>(child).ok().map(|a| (*a).clone());
 			let new_child = world.spawn((c_tf, Parent(new_entity)));
 			if let Some(m) = c_mesh {
 				let _ = world.insert_one(new_child, m);
@@ -1658,6 +1664,10 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 				if let Some(mut anim) = c_anim {
 					anim.evaluate(0.0, &mut skel);
 					let _ = world.insert_one(new_child, anim);
+				}
+				if let Some(mut a) = c_animator {
+					a.evaluate(0.0, &mut skel, None);
+					let _ = world.insert_one(new_child, a);
 				}
 				let _ = world.insert_one(new_child, skel);
 			}
@@ -1780,7 +1790,122 @@ pub extern "C" fn mochi_anim_event_fired(entity_id: u64, name_ptr: *const u8, na
 	let Some(name) = decode_c_str(name_ptr, name_len) else {
 		return false;
 	};
-	with_anim_players(entity_id, |anim| anim.event_fired(&name))
+	with_anim_players(entity_id, |anim| anim.event_fired(&name)) || with_animators(entity_id, |a| a.event_fired(&name))
+}
+
+/// Runs `f` on the animators of `entity` and its direct children; true if any call returned true.
+fn with_animators(entity_id: u64, mut f: impl FnMut(&mut AnimatorComponent) -> bool) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return false;
+		};
+		let world = unsafe { &mut *ctx.world.as_ptr() };
+		let mut any = false;
+		if let Ok(mut a) = world.get::<&mut AnimatorComponent>(entity) {
+			any |= f(&mut a);
+		}
+		let children: Vec<hecs::Entity> = world
+			.query::<&Parent>()
+			.iter()
+			.filter_map(|(e, p)| (p.0 == entity).then_some(e))
+			.collect();
+		for child in children {
+			if let Ok(mut a) = world.get::<&mut AnimatorComponent>(child) {
+				any |= f(&mut a);
+			}
+		}
+		any
+	})
+}
+
+/// Sets a Float parameter on the entity's animators (and its children's). False if none has it.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_set_float(entity_id: u64, name_ptr: *const u8, name_len: usize, value: f32) -> bool {
+	let Some(name) = decode_c_str(name_ptr, name_len) else {
+		return false;
+	};
+	with_animators(entity_id, |a| a.set_float(&name, value))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_set_int(entity_id: u64, name_ptr: *const u8, name_len: usize, value: i32) -> bool {
+	let Some(name) = decode_c_str(name_ptr, name_len) else {
+		return false;
+	};
+	with_animators(entity_id, |a| a.set_int(&name, value))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_set_bool(entity_id: u64, name_ptr: *const u8, name_len: usize, value: bool) -> bool {
+	let Some(name) = decode_c_str(name_ptr, name_len) else {
+		return false;
+	};
+	with_animators(entity_id, |a| a.set_bool(&name, value))
+}
+
+/// Arms a Trigger parameter; it stays armed until a transition uses it.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_trigger(entity_id: u64, name_ptr: *const u8, name_len: usize) -> bool {
+	let Some(name) = decode_c_str(name_ptr, name_len) else {
+		return false;
+	};
+	with_animators(entity_id, |a| a.set_trigger(&name))
+}
+
+/// Any parameter as a number (bools/triggers as 0 or 1), or `fallback`.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_get_param(entity_id: u64, name_ptr: *const u8, name_len: usize, fallback: f32) -> f32 {
+	let Some(name) = decode_c_str(name_ptr, name_len) else {
+		return fallback;
+	};
+	let mut out = None;
+	with_animators(entity_id, |a| {
+		if out.is_none() {
+			out = a.param(&name);
+		}
+		out.is_some()
+	});
+	out.unwrap_or(fallback)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_in_state(entity_id: u64, layer: u32, state_ptr: *const u8, state_len: usize) -> bool {
+	let Some(state) = decode_c_str(state_ptr, state_len) else {
+		return false;
+	};
+	with_animators(entity_id, |a| a.is_in_state(layer as usize, &state))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_is_transitioning(entity_id: u64, layer: u32) -> bool {
+	with_animators(entity_id, |a| a.is_transitioning(layer as usize))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_set_layer_weight(entity_id: u64, layer: u32, weight: f32) -> bool {
+	with_animators(entity_id, |a| a.set_layer_weight(layer as usize, weight))
+}
+
+/// Index of a named layer, or -1.
+#[unsafe(no_mangle)]
+pub extern "C" fn mochi_anim_layer_index(entity_id: u64, name_ptr: *const u8, name_len: usize) -> i32 {
+	let Some(name) = decode_c_str(name_ptr, name_len) else {
+		return -1;
+	};
+	let mut out = -1;
+	with_animators(entity_id, |a| {
+		if out < 0
+			&& let Some(i) = a.graph().layer_index(&name)
+		{
+			out = i as i32;
+		}
+		out >= 0
+	});
+	out
 }
 
 #[unsafe(no_mangle)]

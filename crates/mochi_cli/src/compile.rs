@@ -62,6 +62,7 @@ pub struct CompileStats {
 	pub compiled_assets: usize,
 	pub compiled_scenes: usize,
 	pub compiled_prefabs: usize,
+	pub compiled_anim_graphs: usize,
 	pub copied_scripts: usize,
 	pub skipped: usize,
 }
@@ -121,7 +122,7 @@ impl CompileInfo {
 					&& match kind {
 						JobKind::Asset => compression.matches_cooked_file(&out_path),
 						JobKind::Scene => cooked_scene_is_current(&out_path),
-						JobKind::Prefab => true,
+						JobKind::Prefab | JobKind::AnimGraph => true,
 						JobKind::Script => match script_target {
 							ScriptTarget::Android { runtime_so, .. } => is_up_to_date(runtime_so, &out_path),
 							ScriptTarget::Host => true,
@@ -145,6 +146,7 @@ impl CompileInfo {
 		let rest: Vec<Job> = [
 			plan(JobKind::Scene, sources.mscenes),
 			plan(JobKind::Prefab, sources.mprefabs),
+			plan(JobKind::AnimGraph, sources.manimgraphs),
 			plan(JobKind::Script, sources.scripts),
 		]
 		.into_iter()
@@ -156,6 +158,7 @@ impl CompileInfo {
 			compiled_assets: 0,
 			compiled_scenes: 0,
 			compiled_prefabs: 0,
+			compiled_anim_graphs: 0,
 			copied_scripts: 0,
 			skipped,
 		};
@@ -187,6 +190,7 @@ impl CompileInfo {
 					JobKind::Asset => stats.compiled_assets += 1,
 					JobKind::Scene => stats.compiled_scenes += 1,
 					JobKind::Prefab => stats.compiled_prefabs += 1,
+					JobKind::AnimGraph => stats.compiled_anim_graphs += 1,
 					JobKind::Script => stats.copied_scripts += 1,
 				}
 			}
@@ -205,13 +209,14 @@ impl CompileInfo {
 		}
 
 		eprintln!(
-			"{:>12} `{}` in {}: {} asset(s), {} scene(s), {} prefab(s), {} script(s) ({} up-to-date)",
+			"{:>12} `{}` in {}: {} asset(s), {} scene(s), {} prefab(s), {} anim graph(s), {} script(s) ({} up-to-date)",
 			"Finished".green().bold(),
 			target_display(project_dir, target_dir),
 			format_elapsed(started.elapsed()),
 			stats.compiled_assets,
 			stats.compiled_scenes,
 			stats.compiled_prefabs,
+			stats.compiled_anim_graphs,
 			stats.copied_scripts,
 			stats.skipped
 		);
@@ -227,6 +232,7 @@ enum JobKind {
 	Asset,
 	Scene,
 	Prefab,
+	AnimGraph,
 	Script,
 }
 
@@ -243,6 +249,7 @@ struct Sources {
 	massets: Vec<PathBuf>,
 	mscenes: Vec<PathBuf>,
 	mprefabs: Vec<PathBuf>,
+	manimgraphs: Vec<PathBuf>,
 	scripts: Vec<PathBuf>,
 }
 
@@ -261,6 +268,12 @@ fn run_job(job: &Job, project_dir: &Path, compression: TextureCompression, scrip
 		JobKind::Prefab => RawPrefab::compile_file(project_dir, &job.src)
 			.map_err(|e| format!("failed to compile prefab `{rel}`: {e}"))
 			.and_then(|bytes| write_output(&job.out_path, &bytes)),
+		JobKind::AnimGraph => fs::read_to_string(&job.src)
+			.map_err(|e| format!("could not read `{rel}`: {e}"))
+			.and_then(|src| {
+				mochi_files::manimgraph::AnimGraphDesc::from_ron_str(&src).map_err(|e| format!("failed to compile animation graph `{rel}`: {e}"))
+			})
+			.and_then(|graph| write_output(&job.out_path, &graph.to_bytes())),
 		JobKind::Script => compile_script(job, script_target),
 	};
 	match result {
@@ -324,6 +337,8 @@ fn collect_sources(project_dir: &Path, dir: &Path, out: &mut Sources) {
 			out.mscenes.push(path);
 		} else if name.ends_with(".mprefab.ron") {
 			out.mprefabs.push(path);
+		} else if name.ends_with(".manimgraph.ron") {
+			out.manimgraphs.push(path);
 		} else if name.ends_with(".qw")
 			&& !path
 				.strip_prefix(project_dir)

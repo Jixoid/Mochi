@@ -7,10 +7,12 @@
 // Copyright Kadir Aydın
 
 
+mod animator;
 mod player;
 mod pose;
 mod rig;
 
+pub use animator::*;
 pub use player::*;
 pub use pose::*;
 pub use rig::*;

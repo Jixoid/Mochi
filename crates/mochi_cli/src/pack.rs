@@ -103,6 +103,22 @@ fn pack_compiled_scene(mpak: &mut MPakWriter, target_dir: &Path, scene_rel: &str
 		push_file(mpak, target_dir, Path::new(asset_rel), true);
 	}
 
+	let mut graphs: Vec<&str> = reader
+		.data()
+		.entities
+		.iter()
+		.flat_map(|e| &e.components)
+		.filter_map(|c| match c {
+			mochi_files::mscene::Component::Animator { graph } if !graph.is_empty() => Some(graph.as_str()),
+			_ => None,
+		})
+		.collect();
+	graphs.sort_unstable();
+	graphs.dedup();
+	for graph in graphs {
+		push_file(mpak, target_dir, Path::new(graph), false);
+	}
+
 	for script_rel in &reader.data().scripts {
 		let compiled_rel = mochi::script::ScriptSystem::compiled_script_key(script_rel);
 		push_file(mpak, target_dir, Path::new(&compiled_rel), false);
