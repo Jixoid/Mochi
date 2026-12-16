@@ -22,6 +22,7 @@
 			components: [
 				Camera(fov_deg: 65.0),
 				Script(path: "scripts/free_cam.qw"),
+				Script(path: "scripts/hud.qw"),
 			],
 		),
 		(

@@ -1,0 +1,92 @@
+use mochi::*;
+
+
+// Info panel: instance count, frame rate and AA; arrows move the sun to sweep shadows over the instances, O toggles SSAO.
+pub struct InstancingHud {
+	pub fps: f32;
+	pub elevation: f32;
+	pub azimuth: f32;
+	pub ssao: bool;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<InstancingHud>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<InstancingHud>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut InstancingHud, entity: u64) {
+	this.^ = InstancingHud{ fps: 60.0, elevation: 35.0, azimuth: 135.0, ssao: true };
+}
+
+fun aa_name(mode: i32) -> &str {
+	if mode == 0 { ret "Off"; }
+	ef mode == 1 { ret "MSAA 2x"; }
+	ef mode == 2 { ret "MSAA 4x"; }
+	ef mode == 3 { ret "MSAA 8x"; }
+	ef mode == 4 { ret "FXAA"; }
+	ef mode == 5 { ret "SMAA 1x"; }
+	ef mode == 6 { ret "SMAA T2x"; }
+	ef mode == 7 { ret "SMAA S2x"; }
+	ef mode == 8 { ret "SMAA 4x"; }
+	ef mode == 9 { ret "TAA"; }
+	ef mode == 10 { ret "FSR Native AA"; }
+	ef mode == 11 { ret "FSR Quality"; }
+	ef mode == 12 { ret "FSR Balanced"; }
+	ef mode == 13 { ret "FSR Performance"; }
+	ret "FSR Ultra Performance";
+}
+
+// Frame rate from the unscaled frame time, smoothed so the readout is legible.
+fun smooth_fps(prev: f32, dt: f32) -> f32 {
+	let scale = mochi_get_time_scale();
+	let real_dt = if scale > 0.001 { dt / scale } else { dt };
+	if real_dt <= 0.0 { ret prev; }
+	ret prev * 0.95 + (1.0 / real_dt) * 0.05;
+}
+
+fun render_status(x: f32, y: f32, fps: f32) {
+	hud_label_int(x, y, 1.4, 1.0, 1.0, 1.0, 1.0, "FPS: ", fps as i32);
+	hud_text(x + 130.0, y, 1.4, 0.6, 1.0, 0.6, 1.0, "AA:");
+	hud_text(x + 175.0, y, 1.4, 1.0, 1.0, 1.0, 1.0, aa_name(mochi_get_aa_mode()));
+	if mochi_is_frame_generation_enabled() {
+		hud_text(x + 400.0, y, 1.4, 0.4, 0.8, 1.0, 1.0, "Frame gen: ON");
+	} else {
+		hud_text(x + 400.0, y, 1.4, 0.6, 0.6, 0.6, 1.0, "Frame gen: off");
+	}
+}
+
+fun free_cam_help(y: f32) {
+	hud_text(22.0, y, 1.3, 0.75, 0.75, 0.75, 1.0, "Camera: click to capture, mouse look, WASD + Space/C fly, Shift fast, wheel speed");
+	hud_text(22.0, y + 16.0, 1.3, 0.75, 0.75, 0.75, 1.0, "M: cycle AA  G: frame generation  F: flashlight  Tab/Esc: release cursor");
+}
+
+![C, export]
+pub fun on_update(this: &mut InstancingHud, entity: u64, dt: f32) {
+	this.^.fps = smooth_fps(this.^.fps, dt);
+	var sun_changed = false;
+	if mochi_is_key_down(37) { this.^.azimuth -= 45.0 * dt; sun_changed = true; }
+	if mochi_is_key_down(39) { this.^.azimuth += 45.0 * dt; sun_changed = true; }
+	if mochi_is_key_down(38) { this.^.elevation = (this.^.elevation + 25.0 * dt).min(89.0); sun_changed = true; }
+	if mochi_is_key_down(40) { this.^.elevation = (this.^.elevation - 25.0 * dt).max(2.0); sun_changed = true; }
+	if sun_changed { mochi_set_sun_angles(this.^.elevation, this.^.azimuth); }
+	if mochi_is_key_just_pressed(79) { // O
+		this.^.ssao = !this.^.ssao;
+		mochi_set_ssao(this.^.ssao, 0.5, 1.0);
+	}
+
+	hud_rect(12.0, 12.0, 900.0, 172.0, 0.0, 0.0, 0.0, 0.55);
+	hud_text_shadow(22.0, 22.0, 2.0, 1.0, 0.85, 0.3, 1.0, "INSTANCING TEST");
+	hud_text(22.0, 50.0, 1.4, 0.9, 0.9, 0.9, 1.0, "3600 meshes (1800 cubes + 1800 spheres) drawn with GPU instancing");
+	hud_text(22.0, 68.0, 1.4, 0.6, 1.0, 0.6, 1.0, "Arrows: move the sun (shadows)   O: toggle SSAO");
+	hud_label_int(22.0, 92.0, 1.4, 1.0, 1.0, 1.0, 1.0, "Sun elevation: ", this.^.elevation as i32);
+	hud_label_int(260.0, 92.0, 1.4, 1.0, 1.0, 1.0, 1.0, "azimuth: ", this.^.azimuth as i32);
+	if this.^.ssao {
+		hud_text(460.0, 92.0, 1.4, 0.4, 0.9, 1.0, 1.0, "SSAO: on");
+	} else {
+		hud_text(460.0, 92.0, 1.4, 0.6, 0.6, 0.6, 1.0, "SSAO: off");
+	}
+	render_status(22.0, 114.0, this.^.fps);
+	free_cam_help(144.0);
+}

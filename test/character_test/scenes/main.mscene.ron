@@ -35,6 +35,7 @@
 			components: [
 				CharacterController(height: 1.8, radius: 0.35, max_slope_deg: 45.0, step_height: 0.3),
 				Script(path: "scripts/player.qw"),
+				Script(path: "scripts/hud.qw"),
 			],
 			children: [
 				(

@@ -58,6 +58,10 @@
                     path: "scripts/free_cam.qw",
                     is_active: true,
                 ),
+                Script(
+                    path: "scripts/hud.qw",
+                    is_active: true,
+                ),
             ],
             children: [],
         ),

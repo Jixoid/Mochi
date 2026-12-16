@@ -1,0 +1,118 @@
+use mochi::*;
+
+
+// Character controller panel: grounded state, height, horizontal speed and ground slope; R respawns, T slow motion.
+pub struct CharacterHud {
+	pub fps: f32;
+	pub start: Vec3;
+	pub prev: Vec3;
+	pub speed: f32;
+	pub slow: bool;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<CharacterHud>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<CharacterHud>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut CharacterHud, entity: u64) {
+	this.^ = CharacterHud{ fps: 60.0, start: Vec3::zero(), prev: Vec3::zero(), speed: 0.0, slow: false };
+}
+
+fun aa_name(mode: i32) -> &str {
+	if mode == 0 { ret "Off"; }
+	ef mode == 1 { ret "MSAA 2x"; }
+	ef mode == 2 { ret "MSAA 4x"; }
+	ef mode == 3 { ret "MSAA 8x"; }
+	ef mode == 4 { ret "FXAA"; }
+	ef mode == 5 { ret "SMAA 1x"; }
+	ef mode == 6 { ret "SMAA T2x"; }
+	ef mode == 7 { ret "SMAA S2x"; }
+	ef mode == 8 { ret "SMAA 4x"; }
+	ef mode == 9 { ret "TAA"; }
+	ef mode == 10 { ret "FSR Native AA"; }
+	ef mode == 11 { ret "FSR Quality"; }
+	ef mode == 12 { ret "FSR Balanced"; }
+	ef mode == 13 { ret "FSR Performance"; }
+	ret "FSR Ultra Performance";
+}
+
+// Frame rate from the unscaled frame time, smoothed so the readout is legible.
+fun smooth_fps(prev: f32, dt: f32) -> f32 {
+	let scale = mochi_get_time_scale();
+	let real_dt = if scale > 0.001 { dt / scale } else { dt };
+	if real_dt <= 0.0 { ret prev; }
+	ret prev * 0.95 + (1.0 / real_dt) * 0.05;
+}
+
+fun render_status(x: f32, y: f32, fps: f32) {
+	hud_label_int(x, y, 1.4, 1.0, 1.0, 1.0, 1.0, "FPS: ", fps as i32);
+	hud_text(x + 130.0, y, 1.4, 0.6, 1.0, 0.6, 1.0, "AA:");
+	hud_text(x + 175.0, y, 1.4, 1.0, 1.0, 1.0, 1.0, aa_name(mochi_get_aa_mode()));
+	if mochi_is_frame_generation_enabled() {
+		hud_text(x + 400.0, y, 1.4, 0.4, 0.8, 1.0, 1.0, "Frame gen: ON");
+	} else {
+		hud_text(x + 400.0, y, 1.4, 0.6, 0.6, 0.6, 1.0, "Frame gen: off");
+	}
+}
+
+fun free_cam_help(y: f32) {
+	hud_text(22.0, y, 1.3, 0.75, 0.75, 0.75, 1.0, "Camera: click to capture, mouse look, WASD + Space/C fly, Shift fast, wheel speed");
+	hud_text(22.0, y + 16.0, 1.3, 0.75, 0.75, 0.75, 1.0, "M: cycle AA  G: frame generation  F: flashlight  Tab/Esc: release cursor");
+}
+
+![C, export]
+pub fun on_start(this: &mut CharacterHud, entity: u64) {
+	this.^.start = Entity::from_id(entity).pos();
+	this.^.prev = this.^.start;
+}
+
+![C, export]
+pub fun on_update(this: &mut CharacterHud, entity: u64, dt: f32) {
+	let me = Entity::from_id(entity);
+	this.^.fps = smooth_fps(this.^.fps, dt);
+	if mochi_is_key_just_pressed(82) { // R
+		me.set_pos(this.^.start);
+		this.^.prev = this.^.start;
+	}
+	if mochi_is_key_just_pressed(84) { // T
+		this.^.slow = !this.^.slow;
+		mochi_set_time_scale(if this.^.slow { 0.25 } else { 1.0 });
+	}
+	let p = me.pos();
+	if dt > 0.0 {
+		let dx = p.x - this.^.prev.x;
+		let dz = p.z - this.^.prev.z;
+		let v = (dx * dx + dz * dz).sqrt() / dt;
+		this.^.speed = this.^.speed * 0.85 + v * 0.15;
+	}
+	this.^.prev = p;
+
+	let grounded = mochi_cc_is_grounded(entity);
+	var n = Vec3::zero();
+	let has_ground = mochi_cc_get_ground_normal(entity, n.&mut);
+
+	hud_rect(12.0, 12.0, 900.0, 194.0, 0.0, 0.0, 0.0, 0.55);
+	hud_text_shadow(22.0, 22.0, 2.0, 1.0, 0.85, 0.3, 1.0, "CHARACTER CONTROLLER TEST");
+	hud_text(22.0, 50.0, 1.4, 0.9, 0.9, 0.9, 1.0, "Kinematic capsule: 45 deg slope limit, 0.3 m auto step-up, ground snapping");
+	hud_text(22.0, 68.0, 1.4, 0.9, 0.9, 0.9, 1.0, "Stairs, a walkable and a too-steep ramp, jump boxes and a wall");
+	hud_text(22.0, 86.0, 1.4, 0.6, 1.0, 0.6, 1.0, "WASD: move  Shift: run  Space: jump  Mouse: look  R: respawn  T: slow motion");
+	if grounded {
+		hud_text(22.0, 110.0, 1.4, 0.4, 1.0, 0.5, 1.0, "GROUNDED");
+	} else {
+		hud_text(22.0, 110.0, 1.4, 1.0, 0.7, 0.3, 1.0, "AIRBORNE");
+	}
+	hud_label_int(160.0, 110.0, 1.4, 1.0, 1.0, 1.0, 1.0, "Height cm: ", (p.y * 100.0) as i32);
+	hud_label_int(380.0, 110.0, 1.4, 1.0, 1.0, 1.0, 1.0, "Speed cm/s: ", (this.^.speed * 100.0) as i32);
+	if has_ground && n.y > 0.01 {
+		let grade = (1.0 - n.y * n.y).max(0.0).sqrt() / n.y * 100.0;
+		hud_label_int(22.0, 130.0, 1.4, 1.0, 1.0, 1.0, 1.0, "Ground slope (grade %): ", grade as i32);
+	}
+	if this.^.slow {
+		hud_text(400.0, 130.0, 1.4, 1.0, 0.6, 0.3, 1.0, "SLOW MOTION x0.25");
+	}
+	render_status(22.0, 154.0, this.^.fps);
+	hud_text(22.0, 178.0, 1.3, 0.75, 0.75, 0.75, 1.0, "Esc: release cursor / quit   Click: capture cursor");
+}
