@@ -305,3 +305,14 @@ fn scene_links_and_obstacles_are_found() {
 	with_obstacle.entities[0].components.push(Component::NavObstacle(NavObstacleShape::default()));
 	assert!(scene_has_obstacles(&with_obstacle));
 }
+
+#[test]
+fn box_tops_are_walkable() {
+	let mut g = NavGeometry::default();
+	g.append_box(box_corners([20.0, 0.5, 20.0]).map(|[x, y, z]| [x, y - 0.5, z]));
+	let data = bake(&g, &NavSettings::default()).unwrap();
+	assert_eq!(data.tiles.len(), (data.tiles_x * data.tiles_z) as usize, "every tile of a box floor has walkable polys");
+	let mut mesh = NavMesh::from_data(&data).unwrap();
+	let p = mesh.closest_point(Vec3::new(15.0, 0.0, -15.0)).expect("point on the box top");
+	assert!(p.y.abs() < 0.3, "snapped to the top face, got {p:?}");
+}

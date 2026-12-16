@@ -71,19 +71,20 @@ impl NavGeometry {
 
 	/// Adds an axis-aligned-in-local-space box given its 8 world-space corners (ordered as in [`box_corners`]).
 	pub fn append_box(&mut self, corners: [[f32; 3]; 8]) {
+		// Outward-facing: Recast only marks triangles whose normal points up as walkable.
 		const FACES: [[u32; 3]; 12] = [
-			[0, 2, 1],
-			[0, 3, 2],
-			[4, 5, 6],
-			[4, 6, 7],
-			[0, 1, 5],
-			[0, 5, 4],
-			[2, 3, 7],
-			[2, 7, 6],
-			[1, 2, 6],
-			[1, 6, 5],
-			[0, 4, 7],
-			[0, 7, 3],
+			[0, 1, 2],
+			[0, 2, 3],
+			[4, 6, 5],
+			[4, 7, 6],
+			[0, 5, 1],
+			[0, 4, 5],
+			[2, 7, 3],
+			[2, 6, 7],
+			[1, 6, 2],
+			[1, 5, 6],
+			[0, 7, 4],
+			[0, 3, 7],
 		];
 		self.append(corners, FACES);
 	}
