@@ -593,6 +593,7 @@ pub fun mochi_cc_is_grounded(entity: u64) -> bool;
 ![C, import]
 pub fun mochi_cc_get_ground_normal(entity: u64, out_normal: &mut Vec3) -> bool;
 
+// Yaws the entity so its forward (-Z) points at `target` on the XZ plane.
 ![C, import]
 pub fun mochi_look_at_xz(entity: u64, target: &Vec3);
 

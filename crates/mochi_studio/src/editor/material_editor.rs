@@ -559,6 +559,7 @@ mod tests {
 				rings: 12,
 			}),
 			scale: 1.0,
+			forward: Default::default(),
 			exclude_meshes: Vec::new(),
 			materials: vec![default_raw_material()],
 			options: CookOptions::default(),

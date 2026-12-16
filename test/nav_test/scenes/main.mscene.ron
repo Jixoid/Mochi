@@ -326,7 +326,6 @@
 			children: [
 				(
 					name: "Agent_0_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -344,7 +343,6 @@
 			children: [
 				(
 					name: "Agent_1_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -362,7 +360,6 @@
 			children: [
 				(
 					name: "Agent_2_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -380,7 +377,6 @@
 			children: [
 				(
 					name: "Agent_3_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -398,7 +394,6 @@
 			children: [
 				(
 					name: "Agent_4_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -416,7 +411,6 @@
 			children: [
 				(
 					name: "Agent_5_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -434,7 +428,6 @@
 			children: [
 				(
 					name: "Agent_6_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -452,7 +445,6 @@
 			children: [
 				(
 					name: "Agent_7_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -470,7 +462,6 @@
 			children: [
 				(
 					name: "Agent_8_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -488,7 +479,6 @@
 			children: [
 				(
 					name: "Agent_9_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -506,7 +496,6 @@
 			children: [
 				(
 					name: "Agent_10_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -524,7 +513,6 @@
 			children: [
 				(
 					name: "Agent_11_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -542,7 +530,6 @@
 			children: [
 				(
 					name: "Agent_12_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -560,7 +547,6 @@
 			children: [
 				(
 					name: "Agent_13_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -578,7 +564,6 @@
 			children: [
 				(
 					name: "Agent_14_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -596,7 +581,6 @@
 			children: [
 				(
 					name: "Agent_15_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -614,7 +598,6 @@
 			children: [
 				(
 					name: "Agent_16_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -632,7 +615,6 @@
 			children: [
 				(
 					name: "Agent_17_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -650,7 +632,6 @@
 			children: [
 				(
 					name: "Agent_18_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -668,7 +649,6 @@
 			children: [
 				(
 					name: "Agent_19_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -686,7 +666,6 @@
 			children: [
 				(
 					name: "Agent_20_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -704,7 +683,6 @@
 			children: [
 				(
 					name: "Agent_21_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -722,7 +700,6 @@
 			children: [
 				(
 					name: "Agent_22_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),
@@ -740,7 +717,6 @@
 			children: [
 				(
 					name: "Agent_23_Model",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/agent.manimgraph.ron"),

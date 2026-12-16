@@ -18,7 +18,7 @@ Other languages: [tr](README.tr.md)
   - **Custom Shaders:** Custom post-process stages (`BeforeTonemap` HDR & `AfterTonemap` LDR with per-stage parameters) and custom object surface shaders compiled from **[QW](https://github.com/Jixoid/QW)** to Vulkan SPIR-V.
   - **Effects & Animation:** HDR soft/additive/alpha-blended particles, skeletal animation with cross-fade blending and timeline events, animation state machines (`.manimgraph.ron`: parameters, transitions with conditions/exit time, 1D/2D blend spaces, masked override and additive layers, clip events; driven from QW), property tweens (transform, light, camera, material, script variables; 31 easing curves, delays, loops, ping-pong, chaining), and a 2D HUD overlay pass.
 - **Scenes & Assets:**
-  - Entity-component (ECS) scenes and glTF/GLB model importing.
+  - Entity-component (ECS) scenes and glTF/GLB model importing (models are turned to the engine's -Z forward at cook time; `forward: NegZ` keeps a model as authored).
   - Readable `.ron` project, scene, prefab, and shader-graph files (`.mscene.ron`, `.mprefab.ron`, `.mshader.ron`) plus `.qw` GPU shaders.
   - Compiled binary pipeline (`.masset`, `.mscene`, `.mpak`) with BC7/ASTC texture compression and VFS support.
 - **Mochi Studio:**

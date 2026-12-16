@@ -25,6 +25,12 @@ pub(super) fn cook_gltf(
 	let gltf_dir = gltf_path.parent().unwrap_or(canon_root);
 	let (document, buffers, images) = gltf::import(gltf_path).map_err(|e| RawAssetError::Gltf(e.to_string()))?;
 
+	let signs = raw.forward.axis_signs();
+	let turn = |v: [f32; 3]| [v[0] * signs[0], v[1] * signs[1], v[2] * signs[2]];
+	let turn_tangent = |t: [f32; 4]| [t[0] * signs[0], t[1] * signs[1], t[2] * signs[2], t[3]];
+	// Conjugating a rotation by a 180° turn about Y keeps its angle and turns its axis.
+	let turn_quat = |q: [f32; 4]| [q[0] * signs[0], q[1] * signs[1], q[2] * signs[2], q[3]];
+
 	// Exporters sometimes list the same file once per material; cook each file once.
 	let canon_img: Vec<usize> = {
 		let mut first_by_uri: HashMap<&str, usize> = HashMap::new();
@@ -172,7 +178,7 @@ pub(super) fn cook_gltf(
 				continue;
 			};
 
-			let raw_positions: Vec<[f32; 3]> = pos_iter.map(|p| [p[0] * raw.scale, p[1] * raw.scale, p[2] * raw.scale]).collect();
+			let raw_positions: Vec<[f32; 3]> = pos_iter.map(|p| turn(p.map(|c| c * raw.scale))).collect();
 			let vcount = raw_positions.len();
 			if vcount == 0 {
 				continue;
@@ -180,7 +186,7 @@ pub(super) fn cook_gltf(
 
 			let normals: Vec<[f32; 3]> = reader
 				.read_normals()
-				.map(|it| it.collect())
+				.map(|it| it.map(turn).collect())
 				.unwrap_or_else(|| vec![[0.0, 1.0, 0.0]; vcount]);
 
 			let uv0s: Vec<[f32; 2]> = reader
@@ -193,7 +199,7 @@ pub(super) fn cook_gltf(
 				.map(|it| it.into_u32().collect())
 				.unwrap_or_else(|| (0..vcount as u32).collect());
 
-			let tangents: Vec<[f32; 4]> = reader.read_tangents().map(|it| it.collect()).unwrap_or_else(|| {
+			let tangents: Vec<[f32; 4]> = reader.read_tangents().map(|it| it.map(turn_tangent).collect()).unwrap_or_else(|| {
 				if raw.options.generate_tangents {
 					compute_tangents(&raw_positions, &normals, &uv0s, &indices)
 				} else {
@@ -280,8 +286,8 @@ pub(super) fn cook_gltf(
 		writer.add_node(NodeDesc {
 			name: node.name().map(str::to_string).unwrap_or_else(|| format!("node_{}", node.index())),
 			parent: parent_map.get(&node.index()).copied(),
-			translation: [t[0] * raw.scale, t[1] * raw.scale, t[2] * raw.scale],
-			rotation: r,
+			translation: turn(t.map(|c| c * raw.scale)),
+			rotation: turn_quat(r),
 			scale: s,
 			submesh_indices,
 			skin_index: node.skin().map(|sk| sk.index() as u32),
@@ -297,11 +303,15 @@ pub(super) fn cook_gltf(
 			.map(|it| {
 				it.map(|m| {
 					// glTF sütun-büyük 4x4 -> satır-büyük 3x4
-					[
-						[m[0][0], m[1][0], m[2][0], m[3][0] * raw.scale],
-						[m[0][1], m[1][1], m[2][1], m[3][1] * raw.scale],
-						[m[0][2], m[1][2], m[2][2], m[3][2] * raw.scale],
-					]
+					// R * M * R^-1 with R = diag(signs): the turn is a similarity transform of the whole rig
+					std::array::from_fn(|r| {
+						[
+							m[0][r] * signs[r] * signs[0],
+							m[1][r] * signs[r] * signs[1],
+							m[2][r] * signs[r] * signs[2],
+							m[3][r] * raw.scale * signs[r],
+						]
+					})
 				})
 				.collect()
 			})
@@ -339,9 +349,9 @@ pub(super) fn cook_gltf(
 			let (path, values): (AnimationPath, Vec<f32>) = match outputs {
 				gltf::animation::util::ReadOutputs::Translations(it) => (
 					AnimationPath::Translation,
-					it.flat_map(|v| [v[0] * raw.scale, v[1] * raw.scale, v[2] * raw.scale]).collect(),
+					it.flat_map(|v| turn(v.map(|c| c * raw.scale))).collect(),
 				),
-				gltf::animation::util::ReadOutputs::Rotations(it) => (AnimationPath::Rotation, it.into_f32().flatten().collect()),
+				gltf::animation::util::ReadOutputs::Rotations(it) => (AnimationPath::Rotation, it.into_f32().flat_map(turn_quat).collect()),
 				gltf::animation::util::ReadOutputs::Scales(it) => (AnimationPath::Scale, it.flatten().collect()),
 				gltf::animation::util::ReadOutputs::MorphTargetWeights(_) => continue,
 			};

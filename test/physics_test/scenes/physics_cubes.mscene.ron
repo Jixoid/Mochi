@@ -400,7 +400,7 @@
             name: "Physics_DamagedHelmet",
             transform: (
                 translation: (0.0, 16.0, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
+                rotation: (-0.0, 1.0, 0.0, -0.0),
                 scale: (0.8, 0.8, 0.8),
             ),
             components: [
@@ -432,7 +432,7 @@
             name: "Physics_Duck",
             transform: (
                 translation: (-2.5, 12.0, 0.5),
-                rotation: (0.0, 0.0, 0.0, 1.0),
+                rotation: (-0.0, 1.0, 0.0, -0.0),
                 scale: (0.015, 0.015, 0.015),
             ),
             components: [
@@ -464,7 +464,7 @@
             name: "Physics_GoldSphere",
             transform: (
                 translation: (2.5, 13.5, -0.5),
-                rotation: (0.0, 0.0, 0.0, 1.0),
+                rotation: (-0.0, 1.0, 0.0, -0.0),
                 scale: (0.7, 0.7, 0.7),
             ),
             components: [

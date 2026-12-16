@@ -48,6 +48,24 @@ fn default_alpha_cutoff() -> f32 {
 }
 
 
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModelForward {
+	#[default]
+	PosZ,
+	NegZ,
+}
+
+impl ModelForward {
+	/// Per-axis signs of the 180° Y turn that maps this forward onto -Z (identity for `NegZ`).
+	pub fn axis_signs(self) -> [f32; 3] {
+		match self {
+			Self::PosZ => [-1.0, 1.0, -1.0],
+			Self::NegZ => [1.0, 1.0, 1.0],
+		}
+	}
+}
+
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct RawAsset {
 	pub name: String,
@@ -55,6 +73,10 @@ pub struct RawAsset {
 
 	#[serde(default = "default_one")]
 	pub scale: f32,
+
+	/// Axis the source model faces; glTF models face +Z by convention. Cooking turns them to the engine's -Z forward.
+	#[serde(default)]
+	pub forward: ModelForward,
 
 	#[serde(default)]
 	pub exclude_meshes: Vec<String>,

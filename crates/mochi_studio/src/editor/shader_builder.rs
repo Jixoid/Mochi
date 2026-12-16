@@ -267,6 +267,7 @@ fn save_and_compile_graph(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 		name: safe_name.clone(),
 		source: AssetSource::ShaderGraph(format!("shaders/{safe_name}.mshader.ron")),
 		scale: 1.0,
+		forward: Default::default(),
 		exclude_meshes: Vec::new(),
 		materials: Vec::new(),
 		options: CookOptions::default(),

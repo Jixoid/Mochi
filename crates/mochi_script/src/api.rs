@@ -2126,7 +2126,8 @@ pub extern "C" fn mochi_look_at_xz(entity_id: u64, target: *const CVec3) {
 			let dx = tgt.x - tf.translation.x;
 			let dz = tgt.z - tf.translation.z;
 			if dx * dx + dz * dz > 1e-4 {
-				let yaw = dx.atan2(dz);
+				// Engine forward is -Z, like cameras and nav agents
+				let yaw = (-dx).atan2(-dz);
 				let q = mochi_math::Quat::from_axis_angle(mochi_math::Vec3::new(0.0, 1.0, 0.0), mochi_math::Rad::new(yaw));
 				tf.rotation = q;
 				new_rot = Some(q);

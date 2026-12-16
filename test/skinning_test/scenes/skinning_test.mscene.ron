@@ -149,7 +149,7 @@
             name: "CesiumMan",
             transform: (
                 translation: (-1.2, 0.4, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
+                rotation: (-0.0, 1.0, 0.0, -0.0),
                 scale: (1.0, 1.0, 1.0),
             ),
             components: [
@@ -181,7 +181,7 @@
             name: "RiggedFigure",
             transform: (
                 translation: (1.2, 0.4, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
+                rotation: (-0.0, 1.0, 0.0, -0.0),
                 scale: (1.0, 1.0, 1.0),
             ),
             components: [

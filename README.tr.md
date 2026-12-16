@@ -18,7 +18,7 @@ Diğer diller: [en](README.md)
   - **Özel Shader'lar:** **[QW](https://github.com/Jixoid/QW)** ile Vulkan SPIR-V'ye derlenen özel post-process aşamaları (`BeforeTonemap` HDR ve `AfterTonemap` LDR, aşama başı parametrelerle) ve özel nesne yüzey shader'ları.
   - **Efektler ve Animasyon:** HDR yumuşak/additive/alpha-blend parçacıklar, cross-fade geçişli ve zaman çizelgesi olaylı iskelet animasyonu, animasyon durum makineleri (`.manimgraph.ron`: parametreler, koşullu/çıkış zamanlı geçişler, 1D/2D blend uzayları, maskeli override ve additive katmanlar, klip olayları; QW'den kontrol), özellik tween'leri (transform, ışık, kamera, materyal, script değişkenleri; 31 easing eğrisi, gecikme, döngü, ping-pong, zincirleme) ve 2D HUD katmanı.
 - **Sahne ve Varlıklar:**
-  - Varlık-bileşen (ECS) tabanlı sahneler ve glTF/GLB model içe aktarma.
+  - Varlık-bileşen (ECS) tabanlı sahneler ve glTF/GLB model içe aktarma (modeller pişirme sırasında motorun -Z ileri yönüne çevrilir; `forward: NegZ` modeli olduğu gibi bırakır).
   - Okunabilir `.ron` proje, sahne, prefab ve shader-graph dosyaları (`.mscene.ron`, `.mprefab.ron`, `.mshader.ron`) ile `.qw` GPU shader'ları.
   - BC7/ASTC doku sıkıştırmalı derlenmiş ikili hat (`.masset`, `.mscene`, `.mpak`) ve VFS desteği.
 - **Mochi Studio:**

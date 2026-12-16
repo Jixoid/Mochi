@@ -979,3 +979,39 @@ fn nav_obstacle_and_link_cook_with_defaults() {
 		})
 	);
 }
+
+#[test]
+fn gltf_forward_turns_the_model_to_negative_z() {
+	let tmp = TempDir::new("mochi_forward_cook");
+	let glb = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/physics_test/models/duck.glb");
+	fs::copy(&glb, tmp.path().join("duck.glb")).unwrap();
+	let cook = |forward: &str| {
+		let rel = format!("duck_{forward}.masset.ron");
+		fs::write(
+			tmp.path().join(&rel),
+			format!(r#"RawAsset(name: "Duck", source: File("duck.glb"), forward: {forward})"#),
+		)
+		.unwrap();
+		RawAsset::compile_file(tmp.path(), &rel).unwrap()
+	};
+	let (turned, kept) = (cook("PosZ"), cook("NegZ"));
+	let (turned, kept) = (MAssetReader::load(&turned).unwrap(), MAssetReader::load(&kept).unwrap());
+	let positions = |r: &MAssetReader| -> Vec<[f32; 3]> {
+		r.blob(r.meta().submeshes[0].positions)
+			.as_chunks::<12>()
+			.0
+			.iter()
+			.map(|c| std::array::from_fn(|i| f32::from_le_bytes(c[i * 4..i * 4 + 4].try_into().unwrap())))
+			.collect()
+	};
+	let (a, b) = (positions(&turned), positions(&kept));
+	assert_eq!(a.len(), b.len());
+	assert!(!a.is_empty());
+	for (p, q) in a.iter().zip(&b) {
+		assert_eq!(*p, [-q[0], q[1], -q[2]], "a +Z model is turned 180° about Y");
+	}
+	for (n, m) in turned.meta().nodes.iter().zip(&kept.meta().nodes) {
+		assert_eq!(n.translation, [-m.translation[0], m.translation[1], -m.translation[2]]);
+		assert_eq!(n.rotation, [-m.rotation[0], m.rotation[1], -m.rotation[2], m.rotation[3]]);
+	}
+}

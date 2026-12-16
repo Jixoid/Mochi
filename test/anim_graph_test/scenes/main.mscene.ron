@@ -47,7 +47,7 @@
 			children: [
 				(
 					name: "PlayerModel",
-					transform: (translation: (0.0, -0.7, 0.0), rotation: (0.0, 1.0, 0.0, 0.0)),
+					transform: (translation: (0.0, -0.7, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/rusher.manimgraph.ron"),
@@ -81,7 +81,6 @@
 			children: [
 				(
 					name: "NpcBlendModel",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/rusher.manimgraph.ron"),
@@ -115,7 +114,6 @@
 			children: [
 				(
 					name: "NpcTriggersModel",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/rusher.manimgraph.ron"),
@@ -149,7 +147,6 @@
 			children: [
 				(
 					name: "NpcLayersModel",
-					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
 					components: [
 						Mesh(asset: "models/rusher.masset.ron"),
 						Animator(graph: "anims/rusher.manimgraph.ron"),

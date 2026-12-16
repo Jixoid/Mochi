@@ -131,7 +131,7 @@
             name: "Helmet",
             transform: (
                 translation: (0.0, 1.45, 0.0),
-                rotation: (0.5, 0.0, 0.0, 0.8660254),
+                rotation: (-0.0, 0.8660254, 0.5, -0.0),
                 scale: (0.65, 0.65, 0.65),
             ),
             components: [
@@ -163,7 +163,7 @@
             name: "ToyCar",
             transform: (
                 translation: (-3.5, 0.43, 0.0),
-                rotation: (0.7071068, 0.0, 0.0, 0.7071068),
+                rotation: (-0.0, 0.7071068, 0.7071068, -0.0),
                 scale: (0.007, 0.007, 0.007),
             ),
             components: [
@@ -195,7 +195,7 @@
             name: "Duck",
             transform: (
                 translation: (3.5, 0.74, 0.0),
-                rotation: (0.0, -0.8660254, 0.0, 0.5),
+                rotation: (-0.0, 0.5, 0.0, 0.8660254),
                 scale: (0.006, 0.006, 0.006),
             ),
             components: [
@@ -227,7 +227,7 @@
             name: "GoldSphere",
             transform: (
                 translation: (1.6, 0.9, 2.2),
-                rotation: (0.0, 0.0, 0.0, 1.0),
+                rotation: (-0.0, 1.0, 0.0, -0.0),
                 scale: (0.3, 0.3, 0.3),
             ),
             components: [
@@ -259,7 +259,7 @@
             name: "RubySphere",
             transform: (
                 translation: (-1.6, 0.9, 2.2),
-                rotation: (0.0, 0.0, 0.0, 1.0),
+                rotation: (-0.0, 1.0, 0.0, -0.0),
                 scale: (0.3, 0.3, 0.3),
             ),
             components: [
@@ -291,7 +291,7 @@
             name: "ChromeSphere",
             transform: (
                 translation: (0.0, 0.8, 3.2),
-                rotation: (0.0, 0.0, 0.0, 1.0),
+                rotation: (-0.0, 1.0, 0.0, -0.0),
                 scale: (0.3, 0.3, 0.3),
             ),
             components: [
@@ -323,7 +323,7 @@
             name: "CesiumMan",
             transform: (
                 translation: (5.5, 0.5, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
+                rotation: (-0.0, 1.0, 0.0, -0.0),
                 scale: (1.0, 1.0, 1.0),
             ),
             components: [
