@@ -364,12 +364,10 @@ pub(super) fn mochi_render_thread_main(
 		for delta in delta_cmds {
 			match delta {
 				RenderCommand::UpdateTransform { index, transform } => {
-					if let Some(entities) = ctx.entity_map.get(index) {
-						let t = raw_to_transform(&transform);
-						for &entity in entities {
-							if let Ok(mut tc) = ctx.engine.scene.world_mut().get::<&mut TransformComponent>(entity) {
-								tc.0 = t;
-							}
+					// Extra submeshes are identity children of the first entity and follow it.
+					if let Some(&entity) = ctx.entity_map.get(index).and_then(|v| v.first()) {
+						if let Ok(mut tc) = ctx.engine.scene.world_mut().get::<&mut TransformComponent>(entity) {
+							tc.0 = raw_to_transform(&transform);
 						}
 						needs_render = true;
 					}

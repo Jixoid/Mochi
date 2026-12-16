@@ -31,7 +31,7 @@ use mochi_scene::{
 	AudioSourceComponent, BodyDef, CameraComponent,
 	CharacterControllerComponent, ColliderComponent, ColliderDef, DirectionalLightComponent, Mesh, MeshRendererComponent, NameComponent,
 	PhysicsMaterial, ParticleEmitterComponent, ParticleEmitterSettings, PointLightComponent, RigNode, RigSkin, RigidBodyComponent, Scene,
-	SkeletonComponent, SkeletonRig, SpotLightComponent, JointComponent, JointsComponent, TransformComponent, Vertex,
+	SkeletonComponent, SkeletonRig, SpotLightComponent, JointComponent, JointsComponent, SubmeshPart, TransformComponent, Vertex,
 	mat3x4_to_mat4x4,
 };
 use mochi_script::{ScriptComponent, ScriptSlot};
@@ -707,6 +707,8 @@ impl AssetManager {
 						renderer.is_visible = is_visible;
 						renderer.cast_shadows = cast_shadows;
 
+						// Only the first submesh carries the record's transform; the others are identity children of it.
+						let transform = if sub_idx == 0 { transform } else { TransformComponent::default() };
 						let entity = if let (Some(rig), Some(skin_idx)) = (&model.rig, model.submesh_skins.get(sub_idx).copied().flatten()) {
 							let jc = rig.skins.get(skin_idx).map(|s| s.joint_node_indices.len()).unwrap_or(0);
 							let mut skel = SkeletonComponent::new(jc);
@@ -718,6 +720,10 @@ impl AssetManager {
 						} else {
 							scene.spawn((transform, renderer))
 						};
+						if let Some(&owner) = spawned.first() {
+							let _ = scene.world_mut().insert_one(entity, SubmeshPart);
+							scene.set_parent(entity, owner);
+						}
 						spawned.push(entity);
 					}
 				}
@@ -726,7 +732,24 @@ impl AssetManager {
 				vec![scene.spawn((transform,))]
 			};
 
-			for &entity in &spawned_entities {
+			for (part_idx, &entity) in spawned_entities.iter().enumerate() {
+				if part_idx > 0 {
+					// Skinned parts need their own animator to pose their skeleton; nothing else is duplicated.
+					for comp in &entity_rec.components {
+						if let Component::Animator { graph } = comp
+							&& !graph.is_empty()
+							&& let Some((rig, skin)) = scene
+								.world()
+								.get::<&AnimationPlayerComponent>(entity)
+								.ok()
+								.map(|p| (Arc::clone(&p.rig), p.skin_index))
+							&& let Ok(g) = self.load_anim_graph(graph)
+						{
+							let _ = scene.world_mut().insert_one(entity, AnimatorComponent::new(g, rig, skin));
+						}
+					}
+					continue;
+				}
 				if !entity_rec.name.is_empty() {
 					let _ = scene.world_mut().insert_one(entity, NameComponent::new(entity_rec.name.clone()));
 				}
@@ -949,11 +972,9 @@ impl AssetManager {
 		for (idx, entity_rec) in entities.iter().enumerate() {
 			if let Some(parent_idx) = entity_rec.parent
 				&& let Some(parent_entity) = spawned_map.get(parent_idx as usize).and_then(|v| v.first().copied())
-				&& let Some(children) = spawned_map.get(idx)
+				&& let Some(&owner) = spawned_map.get(idx).and_then(|v| v.first())
 			{
-				for &child_entity in children {
-					scene.set_parent(child_entity, parent_entity);
-				}
+				scene.set_parent(owner, parent_entity);
 			}
 		}
 		scene.propagate_transforms();

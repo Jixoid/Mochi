@@ -428,7 +428,11 @@ impl Scene {
 		self.remove_parent(entity);
 		if let Ok(children) = self.world.get::<&Children>(entity).map(|c| c.0.clone()) {
 			for child in children {
-				let _ = self.world.remove_one::<Parent>(child);
+				if self.world.get::<&SubmeshPart>(child).is_ok() {
+					let _ = self.world.despawn(child);
+				} else {
+					let _ = self.world.remove_one::<Parent>(child);
+				}
 			}
 		}
 		self.world.despawn(entity)

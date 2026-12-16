@@ -84,6 +84,11 @@ impl GlobalTransformComponent {
 	}
 }
 
+/// Extra submesh of a multi-submesh model, spawned as a child of the entity that owns the model.
+/// It carries only rendering/skinning state; the owner holds every other component.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct SubmeshPart;
+
 /// Links an entity to its parent in the scene hierarchy.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Parent(pub hecs::Entity);

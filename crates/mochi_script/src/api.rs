@@ -20,7 +20,7 @@ use mochi_scene::{
 	AnimationPlayerComponent, AnimatorComponent, AudioSourceComponent, NavAgentComponent, CameraComponent, CharacterControllerComponent, Children, ColliderComponent, IkComponent,
 	LookAtIkConstraint, MeshRendererComponent, TwoBoneIkConstraint,
 	NameComponent, Parent, ParticleEmitterComponent, PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent,
-	SpotLightComponent, TagComponent, TransformComponent,
+	SpotLightComponent, SubmeshPart, TagComponent, TransformComponent,
 };
 use mochi_rhi::MsaaSamples;
 use mochi_rendering::AntiAliasingMode;
@@ -1663,7 +1663,11 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			let c_skel = world.get::<&SkeletonComponent>(child).ok().map(|s| s.joint_matrices.len());
 			let c_anim = world.get::<&AnimationPlayerComponent>(child).ok().map(|a| (*a).clone());
 			let c_animator = world.get::<&AnimatorComponent>(child).ok().map(|a| (*a).clone());
+			let is_part = world.get::<&SubmeshPart>(child).is_ok();
 			let new_child = world.spawn((c_tf, Parent(new_entity)));
+			if is_part {
+				let _ = world.insert_one(new_child, SubmeshPart);
+			}
 			if let Some(m) = c_mesh {
 				let _ = world.insert_one(new_child, m);
 			}
@@ -1723,6 +1727,22 @@ pub extern "C" fn mochi_despawn_entity(entity_id: u64) -> bool {
 	exists
 }
 
+/// The entity, its direct children, and the submesh parts of those children: everything that animates as one model.
+fn anim_targets(world: &hecs::World, entity: hecs::Entity) -> Vec<hecs::Entity> {
+	// Children are found through `Parent`: cloned entities do not maintain a `Children` list.
+	let children_of = |parent: hecs::Entity| -> Vec<hecs::Entity> {
+		world.query::<&Parent>().iter().filter_map(|(e, p)| (p.0 == parent).then_some(e)).collect()
+	};
+	let mut targets = vec![entity];
+	for child in children_of(entity) {
+		targets.push(child);
+		if world.get::<&SubmeshPart>(child).is_err() {
+			targets.extend(children_of(child).into_iter().filter(|&g| world.get::<&SubmeshPart>(g).is_ok()));
+		}
+	}
+	targets
+}
+
 fn with_anim_players(entity_id: u64, mut f: impl FnMut(&mut AnimationPlayerComponent) -> bool) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
@@ -1734,16 +1754,8 @@ fn with_anim_players(entity_id: u64, mut f: impl FnMut(&mut AnimationPlayerCompo
 		};
 		let world = unsafe { &mut *ctx.world.as_ptr() };
 		let mut any = false;
-		if let Ok(mut anim) = world.get::<&mut AnimationPlayerComponent>(entity) {
-			any |= f(&mut anim);
-		}
-		let children: Vec<hecs::Entity> = world
-			.query::<&Parent>()
-			.iter()
-			.filter_map(|(e, p)| if p.0 == entity { Some(e) } else { None })
-			.collect();
-		for child in children {
-			if let Ok(mut anim) = world.get::<&mut AnimationPlayerComponent>(child) {
+		for target in anim_targets(world, entity) {
+			if let Ok(mut anim) = world.get::<&mut AnimationPlayerComponent>(target) {
 				any |= f(&mut anim);
 			}
 		}
@@ -1813,16 +1825,8 @@ fn with_animators(entity_id: u64, mut f: impl FnMut(&mut AnimatorComponent) -> b
 		};
 		let world = unsafe { &mut *ctx.world.as_ptr() };
 		let mut any = false;
-		if let Ok(mut a) = world.get::<&mut AnimatorComponent>(entity) {
-			any |= f(&mut a);
-		}
-		let children: Vec<hecs::Entity> = world
-			.query::<&Parent>()
-			.iter()
-			.filter_map(|(e, p)| (p.0 == entity).then_some(e))
-			.collect();
-		for child in children {
-			if let Ok(mut a) = world.get::<&mut AnimatorComponent>(child) {
+		for target in anim_targets(world, entity) {
+			if let Ok(mut a) = world.get::<&mut AnimatorComponent>(target) {
 				any |= f(&mut a);
 			}
 		}
