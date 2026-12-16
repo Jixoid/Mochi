@@ -53,7 +53,7 @@ enum AddableComponent {
 	Script,
 	RigidBody,
 	Collider,
-	SpringJoint,
+	Joint,
 	ParticleEmitter,
 	CharacterController,
 	AudioSource,
@@ -73,7 +73,7 @@ impl AddableComponent {
 		Self::Camera,
 		Self::RigidBody,
 		Self::Collider,
-		Self::SpringJoint,
+		Self::Joint,
 		Self::ParticleEmitter,
 		Self::CharacterController,
 		Self::AudioSource,
@@ -95,7 +95,7 @@ impl AddableComponent {
 			Self::Script => "Script",
 			Self::RigidBody => "RigidBody",
 			Self::Collider => "Collider",
-			Self::SpringJoint => "Spring Joint",
+			Self::Joint => "Joint",
 			Self::ParticleEmitter => "Particle Emitter",
 			Self::CharacterController => "Character Controller",
 			Self::AudioSource => "Audio Source",
@@ -125,13 +125,7 @@ impl AddableComponent {
 			Self::NavAgent => matches!(c, RawComponent::NavAgent { .. }),
 			Self::NavObstacle => matches!(c, RawComponent::NavObstacle { .. }),
 			Self::NavLink => matches!(c, RawComponent::NavLink { .. }),
-			Self::SpringJoint => matches!(
-				c,
-				RawComponent::Joint {
-					kind: JointKind::Spring { .. },
-					..
-				}
-			),
+			Self::Joint => false,
 		})
 	}
 
@@ -144,7 +138,7 @@ impl AddableComponent {
 				| Self::SpotLight
 				| Self::RigidBody
 				| Self::Collider
-				| Self::SpringJoint
+				| Self::Joint
 				| Self::ParticleEmitter
 				| Self::CharacterController
 				| Self::NavAgent
@@ -208,7 +202,7 @@ impl AddableComponent {
 				restitution: 0.0,
 				is_trigger: false,
 			},
-			Self::SpringJoint => RawComponent::Joint {
+			Self::Joint => RawComponent::Joint {
 				target_entity: String::new(),
 				local_anchor_a: [0.0, 0.0, 0.0],
 				local_anchor_b: [0.0, 0.0, 0.0],

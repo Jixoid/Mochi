@@ -391,26 +391,24 @@ impl ScriptVarsComponent {
 	}
 }
 
+pub use mochi_files::mscene::JointKind;
+
 #[derive(Clone, Debug, PartialEq)]
-pub struct SpringJointComponent {
+pub struct JointComponent {
 	pub target_entity_name: String,
 	pub local_anchor_a: Vec3<f32>,
 	pub local_anchor_b: Vec3<f32>,
-	pub rest_length: f32,
-	pub stiffness: f32,
-	pub damping: f32,
+	pub kind: JointKind,
 	pub handle: JointHandle,
 }
 
-impl SpringJointComponent {
-	pub fn new(target_entity_name: impl Into<String>, rest_length: f32, stiffness: f32, damping: f32) -> Self {
+impl JointComponent {
+	pub fn new(target_entity_name: impl Into<String>, kind: JointKind) -> Self {
 		Self {
 			target_entity_name: target_entity_name.into(),
 			local_anchor_a: Vec3::ZERO,
 			local_anchor_b: Vec3::ZERO,
-			rest_length,
-			stiffness,
-			damping,
+			kind,
 			handle: JointHandle::INVALID,
 		}
 	}
@@ -423,16 +421,16 @@ impl SpringJointComponent {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct SpringJointsComponent {
-	pub joints: Vec<SpringJointComponent>,
+pub struct JointsComponent {
+	pub joints: Vec<JointComponent>,
 }
 
-impl SpringJointsComponent {
-	pub fn new(joints: Vec<SpringJointComponent>) -> Self {
+impl JointsComponent {
+	pub fn new(joints: Vec<JointComponent>) -> Self {
 		Self { joints }
 	}
 
-	pub fn single(joint: SpringJointComponent) -> Self {
+	pub fn single(joint: JointComponent) -> Self {
 		Self { joints: vec![joint] }
 	}
 }

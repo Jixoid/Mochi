@@ -18,7 +18,7 @@ use mochi_files::masset::{
 };
 use mochi_files::mprefab::{MPrefabData, MPrefabReader};
 use mochi_files::mscene::{
-	BodyType, ColliderShape, Component, EntityRecord, JointKind, MSceneData, MSceneReader, ParticleBlendMode, ParticleEmitterDesc,
+	BodyType, ColliderShape, Component, EntityRecord, MSceneData, MSceneReader, ParticleBlendMode, ParticleEmitterDesc,
 	ParticleSimulationSpace,
 };
 use mochi_material::{MaterialInstance, PbrProperties, TextureManager};
@@ -31,7 +31,7 @@ use mochi_scene::{
 	AudioSourceComponent, BodyDef, CameraComponent,
 	CharacterControllerComponent, ColliderComponent, ColliderDef, DirectionalLightComponent, Mesh, MeshRendererComponent, NameComponent,
 	PhysicsMaterial, ParticleEmitterComponent, ParticleEmitterSettings, PointLightComponent, RigNode, RigSkin, RigidBodyComponent, Scene,
-	SkeletonComponent, SkeletonRig, SpotLightComponent, SpringJointComponent, SpringJointsComponent, TransformComponent, Vertex,
+	SkeletonComponent, SkeletonRig, SpotLightComponent, JointComponent, JointsComponent, TransformComponent, Vertex,
 	mat3x4_to_mat4x4,
 };
 use mochi_script::{ScriptComponent, ScriptSlot};
@@ -731,7 +731,7 @@ impl AssetManager {
 					let _ = scene.world_mut().insert_one(entity, NameComponent::new(entity_rec.name.clone()));
 				}
 
-				let mut spring_joints = Vec::new();
+				let mut joints = Vec::new();
 
 				for comp in &entity_rec.components {
 					match comp {
@@ -874,26 +874,8 @@ impl AssetManager {
 							local_anchor_b,
 							kind,
 						} => {
-							if let JointKind::Spring {
-								rest_length,
-								stiffness,
-								damping,
-							} = *kind
-							{
-								let target_name = entities
-									.get(*target_entity as usize)
-									.map(|e| e.name.clone())
-									.unwrap_or_default();
-								spring_joints.push(SpringJointComponent {
-									target_entity_name: target_name,
-									local_anchor_a: Vec3::new(local_anchor_a[0], local_anchor_a[1], local_anchor_a[2]),
-									local_anchor_b: Vec3::new(local_anchor_b[0], local_anchor_b[1], local_anchor_b[2]),
-									rest_length,
-									stiffness,
-									damping,
-									handle: mochi_scene::JointHandle::INVALID,
-								});
-							}
+							let target_name = entities.get(*target_entity as usize).map(|e| e.name.clone()).unwrap_or_default();
+							joints.push(JointComponent::new(target_name, *kind).with_anchors(Vec3::from(*local_anchor_a), Vec3::from(*local_anchor_b)));
 						}
 						Component::ParticleEmitter(desc) => {
 							let mut emitter = ParticleEmitterComponent::new(particle_settings_from_desc(desc));
@@ -955,8 +937,8 @@ impl AssetManager {
 					}
 				}
 
-				if !spring_joints.is_empty() {
-					let _ = scene.world_mut().insert_one(entity, SpringJointsComponent::new(spring_joints));
+				if !joints.is_empty() {
+					let _ = scene.world_mut().insert_one(entity, JointsComponent::new(joints));
 				}
 			}
 

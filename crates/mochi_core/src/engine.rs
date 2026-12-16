@@ -416,50 +416,107 @@ impl Engine {
 			}
 		}
 
-		let mut spring_count = 0usize;
-		for (_entity, (rb, springs)) in self
+		let mut joint_counts = [0usize; 4];
+		for (_entity, (rb, joints)) in self
 			.scene
 			.world_mut()
-			.query_mut::<(&mochi_scene::RigidBodyComponent, &mut mochi_scene::SpringJointsComponent)>()
+			.query_mut::<(&mochi_scene::RigidBodyComponent, &mut mochi_scene::JointsComponent)>()
 		{
 			if !rb.handle.is_valid() {
 				continue;
 			}
-			for joint in &mut springs.joints {
+			for joint in &mut joints.joints {
 				if joint.handle.is_valid() {
 					continue;
 				}
-				if let Some(&target_body) = name_to_body.get(&joint.target_entity_name) {
-					let def = mochi_phi::SpringJointDef {
-						body_a: rb.handle,
-						body_b: target_body,
-						local_anchor_a: joint.local_anchor_a,
-						local_anchor_b: joint.local_anchor_b,
-						rest_length: joint.rest_length,
-						stiffness: joint.stiffness,
-						damping: joint.damping,
-					};
-					if let Ok(handle) = self.physics.add_spring_joint(&def) {
-						joint.handle = handle;
-						spring_count += 1;
-					} else {
-						mochi_warn!(
-							"Failed to add spring joint between {:?} and '{}'",
-							rb.handle,
-							joint.target_entity_name
-						);
-					}
-				} else {
+				let Some(&body_b) = name_to_body.get(&joint.target_entity_name) else {
 					mochi_warn!(
-						"Target entity '{}' for spring joint not found or has no rigid body",
+						"Target entity '{}' for joint not found or has no rigid body",
 						joint.target_entity_name
 					);
+					continue;
+				};
+				let (body_a, anchor_a, anchor_b) = (rb.handle, joint.local_anchor_a, joint.local_anchor_b);
+				let (slot, result) = match joint.kind {
+					mochi_scene::JointKind::Spring {
+						rest_length,
+						stiffness,
+						damping,
+					} => (
+						0,
+						self.physics.add_spring_joint(&mochi_phi::SpringJointDef {
+							body_a,
+							body_b,
+							local_anchor_a: anchor_a,
+							local_anchor_b: anchor_b,
+							rest_length,
+							stiffness,
+							damping,
+						}),
+					),
+					mochi_scene::JointKind::Distance {
+						target_distance,
+						stiffness,
+						damping,
+					} => (
+						1,
+						self.physics.add_distance_joint(&mochi_phi::DistanceJointDef {
+							body_a,
+							body_b,
+							local_anchor_a: anchor_a,
+							local_anchor_b: anchor_b,
+							target_distance,
+							stiffness,
+							damping,
+						}),
+					),
+					mochi_scene::JointKind::Fixed => (
+						2,
+						self.physics.add_fixed_joint(&mochi_phi::FixedJointDef {
+							body_a,
+							body_b,
+							local_anchor_a: anchor_a,
+							local_anchor_b: anchor_b,
+						}),
+					),
+					mochi_scene::JointKind::Revolute {
+						local_axis_a,
+						local_axis_b,
+						enable_limits,
+						lower_angle_rad,
+						upper_angle_rad,
+					} => (
+						3,
+						self.physics.add_revolute_joint(&mochi_phi::RevoluteJointDef {
+							body_a,
+							body_b,
+							local_anchor_a: anchor_a,
+							local_anchor_b: anchor_b,
+							local_axis_a: local_axis_a.into(),
+							local_axis_b: local_axis_b.into(),
+							enable_limits,
+							lower_angle_rad,
+							upper_angle_rad,
+						}),
+					),
+				};
+				match result {
+					Ok(handle) => {
+						joint.handle = handle;
+						joint_counts[slot] += 1;
+					}
+					Err(e) => mochi_warn!("Failed to add {:?} joint to '{}': {e:?}", joint.kind, joint.target_entity_name),
 				}
 			}
 		}
 
-		if body_count > 0 || collider_count > 0 || spring_count > 0 {
-			mochi_log!("PHI: registered {body_count} bodies, {collider_count} colliders, {spring_count} spring joints");
+		let joint_count: usize = joint_counts.iter().sum();
+		if body_count > 0 || collider_count > 0 || joint_count > 0 {
+			let [spring, distance, fixed, revolute] = joint_counts;
+			mochi_log!(
+				"PHI: registered {body_count} bodies, {collider_count} colliders, {joint_count} joints \
+				 ({spring} spring, {distance} distance, {fixed} fixed, {revolute} revolute)"
+			);
 		}
 	}
 
@@ -484,8 +541,8 @@ impl Engine {
 		for (_entity, col) in self.scene.world_mut().query_mut::<&mut mochi_scene::ColliderComponent>() {
 			col.handle = mochi_phi::ColliderHandle::INVALID;
 		}
-		for (_entity, springs) in self.scene.world_mut().query_mut::<&mut mochi_scene::SpringJointsComponent>() {
-			for joint in &mut springs.joints {
+		for (_entity, joints) in self.scene.world_mut().query_mut::<&mut mochi_scene::JointsComponent>() {
+			for joint in &mut joints.joints {
 				joint.handle = mochi_phi::JointHandle::INVALID;
 			}
 		}
