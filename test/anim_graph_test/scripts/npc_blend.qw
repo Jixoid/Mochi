@@ -1,0 +1,25 @@
+use mochi::*;
+
+
+// Sweeps the Blend1D "speed" parameter through Idle -> Walk -> Run and back.
+pub struct NpcBlend {
+	pub t: f32;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<NpcBlend>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<NpcBlend>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut NpcBlend, entity: u64) {
+	this.^ = NpcBlend{ t: 0.0 };
+}
+
+![C, export]
+pub fun on_update(this: &mut NpcBlend, entity: u64, dt: f32) {
+	this.^.t += dt;
+	let speed = (1.0 - (this.^.t * 0.6).cos()) * 2.75;
+	Entity::from_id(entity).anim_set_float("speed", speed);
+}

@@ -1,0 +1,12 @@
+RawAsset(
+	name: "Door",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "DoorMaterial",
+			base_color: (0.2, 0.45, 0.85, 1.0),
+			roughness: 0.5,
+			metallic: 0.0,
+		),
+	],
+)

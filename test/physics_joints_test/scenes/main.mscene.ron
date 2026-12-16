@@ -1,0 +1,687 @@
+(
+	name: "Physics Joints Test",
+	settings: (
+		ambient_color: (0.05, 0.05, 0.06, 1.0),
+		post_process: (tonemapper: Aces, bloom_enabled: true, bloom_intensity: 0.05, ssao_enabled: true),
+		sky: (mode: Procedural, sun_elevation_deg: 40.0, sun_azimuth_deg: 135.0),
+	),
+	entities: [
+		(
+			name: "MainCamera",
+			transform: (translation: (0.0, 4.0, 12.0)),
+			components: [
+				Camera(fov_deg: 65.0),
+			],
+		),
+		(
+			name: "Sun",
+			components: [
+				DirectionalLight(color: (1.0, 0.95, 0.88), intensity: 2.5, direction: (0.45, -1.0, 0.35), cast_shadows: true),
+			],
+		),
+		(
+			name: "Ground",
+			transform: (translation: (0.0, -0.5, 0.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (30.0, 0.5, 30.0)), friction: 0.7),
+			],
+			children: [
+				(
+					name: "GroundMesh",
+					transform: (translation: (0.0, 0.5, 0.0), scale: (30.0, 1.0, 30.0)),
+					components: [
+						Mesh(asset: "models/floor.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Player",
+			transform: (translation: (0.0, 1.2, 8.0)),
+			components: [
+				CharacterController(height: 1.8, radius: 0.35, max_slope_deg: 45.0, step_height: 0.3),
+				Script(path: "scripts/player.qw"),
+			],
+			children: [
+				(
+					name: "PlayerMesh",
+					components: [
+						Mesh(asset: "models/player.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "BallShelf",
+			transform: (translation: (0.0, -50.5, 0.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (1.0, 0.5, 1.0)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "BallShelfMesh",
+					transform: (scale: (2.0, 1.0, 2.0)),
+					components: [
+						Mesh(asset: "models/post.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "BallTemplate",
+			transform: (translation: (0.0, -49.7, 0.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 3.0, linear_damping: 0.05, use_ccd: true),
+				Collider(shape: Sphere(radius: 0.3), friction: 0.4, restitution: 0.3),
+			],
+			children: [
+				(
+					name: "BallTemplateMesh",
+					components: [
+						Mesh(asset: "models/ball.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "SpringAnchor",
+			transform: (translation: (-10.0, 6.0, -4.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.15, 0.15, 0.15)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "SpringAnchorMesh",
+					transform: (scale: (0.3, 0.3, 0.3)),
+					components: [
+						Mesh(asset: "models/post.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Spring_0",
+			transform: (translation: (-10.0, 5.0, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.5, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.2, 0.2, 0.2)), friction: 0.5),
+				Joint(target_entity: "SpringAnchor", kind: Spring(rest_length: 0.9, stiffness: 60.0, damping: 1.5)),
+			],
+			children: [
+				(
+					name: "Spring_0Mesh",
+					transform: (scale: (0.4, 0.4, 0.4)),
+					components: [
+						Mesh(asset: "models/spring_link.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Spring_1",
+			transform: (translation: (-10.0, 4.0, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.5, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.2, 0.2, 0.2)), friction: 0.5),
+				Joint(target_entity: "Spring_0", kind: Spring(rest_length: 0.9, stiffness: 60.0, damping: 1.5)),
+			],
+			children: [
+				(
+					name: "Spring_1Mesh",
+					transform: (scale: (0.4, 0.4, 0.4)),
+					components: [
+						Mesh(asset: "models/spring_link.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Spring_2",
+			transform: (translation: (-10.0, 3.0, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.5, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.2, 0.2, 0.2)), friction: 0.5),
+				Joint(target_entity: "Spring_1", kind: Spring(rest_length: 0.9, stiffness: 60.0, damping: 1.5)),
+			],
+			children: [
+				(
+					name: "Spring_2Mesh",
+					transform: (scale: (0.4, 0.4, 0.4)),
+					components: [
+						Mesh(asset: "models/spring_link.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Spring_3",
+			transform: (translation: (-10.0, 2.0, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.5, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.2, 0.2, 0.2)), friction: 0.5),
+				Joint(target_entity: "Spring_2", kind: Spring(rest_length: 0.9, stiffness: 60.0, damping: 1.5)),
+			],
+			children: [
+				(
+					name: "Spring_3Mesh",
+					transform: (scale: (0.4, 0.4, 0.4)),
+					components: [
+						Mesh(asset: "models/spring_link.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Spring_4",
+			transform: (translation: (-10.0, 1.0, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.5, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.2, 0.2, 0.2)), friction: 0.5),
+				Joint(target_entity: "Spring_3", kind: Spring(rest_length: 0.9, stiffness: 60.0, damping: 1.5)),
+			],
+			children: [
+				(
+					name: "Spring_4Mesh",
+					transform: (scale: (0.4, 0.4, 0.4)),
+					components: [
+						Mesh(asset: "models/spring_link.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "ChainAnchor",
+			transform: (translation: (-6.0, 6.0, -4.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.15, 0.15, 0.15)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "ChainAnchorMesh",
+					transform: (scale: (0.3, 0.3, 0.3)),
+					components: [
+						Mesh(asset: "models/post.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Chain_0",
+			transform: (translation: (-5.5, 6.0, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.3, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.22, 0.06, 0.06)), friction: 0.5),
+				Joint(target_entity: "ChainAnchor", local_anchor_a: (-0.25, 0.0, 0.0), local_anchor_b: (0.15, 0.0, 0.0), kind: Revolute(local_axis_a: (0.0, 0.0, 1.0), local_axis_b: (0.0, 0.0, 1.0), enable_limits: false, lower_angle_rad: 0.0, upper_angle_rad: 0.0)),
+			],
+			children: [
+				(
+					name: "Chain_0Mesh",
+					transform: (scale: (0.44, 0.12, 0.12)),
+					components: [
+						Mesh(asset: "models/link.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Chain_1",
+			transform: (translation: (-5.0, 6.0, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.3, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.22, 0.06, 0.06)), friction: 0.5),
+				Joint(target_entity: "Chain_0", local_anchor_a: (-0.25, 0.0, 0.0), local_anchor_b: (0.25, 0.0, 0.0), kind: Revolute(local_axis_a: (0.0, 0.0, 1.0), local_axis_b: (0.0, 0.0, 1.0), enable_limits: false, lower_angle_rad: 0.0, upper_angle_rad: 0.0)),
+			],
+			children: [
+				(
+					name: "Chain_1Mesh",
+					transform: (scale: (0.44, 0.12, 0.12)),
+					components: [
+						Mesh(asset: "models/link.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Chain_2",
+			transform: (translation: (-4.5, 6.0, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.3, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.22, 0.06, 0.06)), friction: 0.5),
+				Joint(target_entity: "Chain_1", local_anchor_a: (-0.25, 0.0, 0.0), local_anchor_b: (0.25, 0.0, 0.0), kind: Revolute(local_axis_a: (0.0, 0.0, 1.0), local_axis_b: (0.0, 0.0, 1.0), enable_limits: false, lower_angle_rad: 0.0, upper_angle_rad: 0.0)),
+			],
+			children: [
+				(
+					name: "Chain_2Mesh",
+					transform: (scale: (0.44, 0.12, 0.12)),
+					components: [
+						Mesh(asset: "models/link.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Chain_3",
+			transform: (translation: (-4.0, 6.0, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.3, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.22, 0.06, 0.06)), friction: 0.5),
+				Joint(target_entity: "Chain_2", local_anchor_a: (-0.25, 0.0, 0.0), local_anchor_b: (0.25, 0.0, 0.0), kind: Revolute(local_axis_a: (0.0, 0.0, 1.0), local_axis_b: (0.0, 0.0, 1.0), enable_limits: false, lower_angle_rad: 0.0, upper_angle_rad: 0.0)),
+			],
+			children: [
+				(
+					name: "Chain_3Mesh",
+					transform: (scale: (0.44, 0.12, 0.12)),
+					components: [
+						Mesh(asset: "models/link.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Chain_4",
+			transform: (translation: (-3.5, 6.0, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.3, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.22, 0.06, 0.06)), friction: 0.5),
+				Joint(target_entity: "Chain_3", local_anchor_a: (-0.25, 0.0, 0.0), local_anchor_b: (0.25, 0.0, 0.0), kind: Revolute(local_axis_a: (0.0, 0.0, 1.0), local_axis_b: (0.0, 0.0, 1.0), enable_limits: false, lower_angle_rad: 0.0, upper_angle_rad: 0.0)),
+			],
+			children: [
+				(
+					name: "Chain_4Mesh",
+					transform: (scale: (0.44, 0.12, 0.12)),
+					components: [
+						Mesh(asset: "models/link.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Chain_5",
+			transform: (translation: (-3.0, 6.0, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.3, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.22, 0.06, 0.06)), friction: 0.5),
+				Joint(target_entity: "Chain_4", local_anchor_a: (-0.25, 0.0, 0.0), local_anchor_b: (0.25, 0.0, 0.0), kind: Revolute(local_axis_a: (0.0, 0.0, 1.0), local_axis_b: (0.0, 0.0, 1.0), enable_limits: false, lower_angle_rad: 0.0, upper_angle_rad: 0.0)),
+			],
+			children: [
+				(
+					name: "Chain_5Mesh",
+					transform: (scale: (0.44, 0.12, 0.12)),
+					components: [
+						Mesh(asset: "models/link.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Chain_6",
+			transform: (translation: (-2.5, 6.0, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.3, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.22, 0.06, 0.06)), friction: 0.5),
+				Joint(target_entity: "Chain_5", local_anchor_a: (-0.25, 0.0, 0.0), local_anchor_b: (0.25, 0.0, 0.0), kind: Revolute(local_axis_a: (0.0, 0.0, 1.0), local_axis_b: (0.0, 0.0, 1.0), enable_limits: false, lower_angle_rad: 0.0, upper_angle_rad: 0.0)),
+			],
+			children: [
+				(
+					name: "Chain_6Mesh",
+					transform: (scale: (0.44, 0.12, 0.12)),
+					components: [
+						Mesh(asset: "models/link.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Chain_7",
+			transform: (translation: (-2.0, 6.0, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.3, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.22, 0.06, 0.06)), friction: 0.5),
+				Joint(target_entity: "Chain_6", local_anchor_a: (-0.25, 0.0, 0.0), local_anchor_b: (0.25, 0.0, 0.0), kind: Revolute(local_axis_a: (0.0, 0.0, 1.0), local_axis_b: (0.0, 0.0, 1.0), enable_limits: false, lower_angle_rad: 0.0, upper_angle_rad: 0.0)),
+			],
+			children: [
+				(
+					name: "Chain_7Mesh",
+					transform: (scale: (0.44, 0.12, 0.12)),
+					components: [
+						Mesh(asset: "models/link.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "DoorPost",
+			transform: (translation: (2.0, 1.25, -4.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.1, 1.25, 0.1)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "DoorPostMesh",
+					transform: (scale: (0.2, 2.5, 0.2)),
+					components: [
+						Mesh(asset: "models/post.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Door",
+			transform: (translation: (2.75, 1.2, -4.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 4.0, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.6, 1.0, 0.05)), friction: 0.5),
+				Joint(target_entity: "DoorPost", local_anchor_a: (-0.7, 0.0, 0.0), local_anchor_b: (0.0, -0.05, 0.0), kind: Revolute(local_axis_a: (0.0, 1.0, 0.0), local_axis_b: (0.0, 1.0, 0.0), enable_limits: true, lower_angle_rad: -1.5708, upper_angle_rad: 1.5708)),
+			],
+			children: [
+				(
+					name: "DoorMesh",
+					transform: (scale: (1.2, 2.0, 0.1)),
+					components: [
+						Mesh(asset: "models/door.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "BridgePostL",
+			transform: (translation: (5.0, 1.0, -10.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.2, 1.0, 0.8)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "BridgePostLMesh",
+					transform: (scale: (0.4, 2.0, 1.6)),
+					components: [
+						Mesh(asset: "models/post.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "BridgePostR",
+			transform: (translation: (13.0, 1.0, -10.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.2, 1.0, 0.8)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "BridgePostRMesh",
+					transform: (scale: (0.4, 2.0, 1.6)),
+					components: [
+						Mesh(asset: "models/post.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Plank_0",
+			transform: (translation: (5.6, 2.0, -10.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.8, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.4, 0.05, 0.6)), friction: 0.5),
+				Joint(target_entity: "BridgePostL", local_anchor_a: (-0.4, 0.0, -0.5), local_anchor_b: (0.2, 1.0, -0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+				Joint(target_entity: "BridgePostL", local_anchor_a: (-0.4, 0.0, 0.5), local_anchor_b: (0.2, 1.0, 0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+			],
+			children: [
+				(
+					name: "Plank_0Mesh",
+					transform: (scale: (0.8, 0.1, 1.2)),
+					components: [
+						Mesh(asset: "models/plank.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Plank_1",
+			transform: (translation: (6.45, 2.0, -10.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.8, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.4, 0.05, 0.6)), friction: 0.5),
+				Joint(target_entity: "Plank_0", local_anchor_a: (-0.4, 0.0, -0.5), local_anchor_b: (0.4, 0.0, -0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+				Joint(target_entity: "Plank_0", local_anchor_a: (-0.4, 0.0, 0.5), local_anchor_b: (0.4, 0.0, 0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+			],
+			children: [
+				(
+					name: "Plank_1Mesh",
+					transform: (scale: (0.8, 0.1, 1.2)),
+					components: [
+						Mesh(asset: "models/plank.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Plank_2",
+			transform: (translation: (7.3, 2.0, -10.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.8, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.4, 0.05, 0.6)), friction: 0.5),
+				Joint(target_entity: "Plank_1", local_anchor_a: (-0.4, 0.0, -0.5), local_anchor_b: (0.4, 0.0, -0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+				Joint(target_entity: "Plank_1", local_anchor_a: (-0.4, 0.0, 0.5), local_anchor_b: (0.4, 0.0, 0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+			],
+			children: [
+				(
+					name: "Plank_2Mesh",
+					transform: (scale: (0.8, 0.1, 1.2)),
+					components: [
+						Mesh(asset: "models/plank.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Plank_3",
+			transform: (translation: (8.15, 2.0, -10.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.8, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.4, 0.05, 0.6)), friction: 0.5),
+				Joint(target_entity: "Plank_2", local_anchor_a: (-0.4, 0.0, -0.5), local_anchor_b: (0.4, 0.0, -0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+				Joint(target_entity: "Plank_2", local_anchor_a: (-0.4, 0.0, 0.5), local_anchor_b: (0.4, 0.0, 0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+			],
+			children: [
+				(
+					name: "Plank_3Mesh",
+					transform: (scale: (0.8, 0.1, 1.2)),
+					components: [
+						Mesh(asset: "models/plank.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Plank_4",
+			transform: (translation: (9.0, 2.0, -10.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.8, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.4, 0.05, 0.6)), friction: 0.5),
+				Joint(target_entity: "Plank_3", local_anchor_a: (-0.4, 0.0, -0.5), local_anchor_b: (0.4, 0.0, -0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+				Joint(target_entity: "Plank_3", local_anchor_a: (-0.4, 0.0, 0.5), local_anchor_b: (0.4, 0.0, 0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+			],
+			children: [
+				(
+					name: "Plank_4Mesh",
+					transform: (scale: (0.8, 0.1, 1.2)),
+					components: [
+						Mesh(asset: "models/plank.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Plank_5",
+			transform: (translation: (9.85, 2.0, -10.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.8, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.4, 0.05, 0.6)), friction: 0.5),
+				Joint(target_entity: "Plank_4", local_anchor_a: (-0.4, 0.0, -0.5), local_anchor_b: (0.4, 0.0, -0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+				Joint(target_entity: "Plank_4", local_anchor_a: (-0.4, 0.0, 0.5), local_anchor_b: (0.4, 0.0, 0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+			],
+			children: [
+				(
+					name: "Plank_5Mesh",
+					transform: (scale: (0.8, 0.1, 1.2)),
+					components: [
+						Mesh(asset: "models/plank.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Plank_6",
+			transform: (translation: (10.7, 2.0, -10.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.8, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.4, 0.05, 0.6)), friction: 0.5),
+				Joint(target_entity: "Plank_5", local_anchor_a: (-0.4, 0.0, -0.5), local_anchor_b: (0.4, 0.0, -0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+				Joint(target_entity: "Plank_5", local_anchor_a: (-0.4, 0.0, 0.5), local_anchor_b: (0.4, 0.0, 0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+			],
+			children: [
+				(
+					name: "Plank_6Mesh",
+					transform: (scale: (0.8, 0.1, 1.2)),
+					components: [
+						Mesh(asset: "models/plank.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Plank_7",
+			transform: (translation: (11.55, 2.0, -10.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.8, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.4, 0.05, 0.6)), friction: 0.5),
+				Joint(target_entity: "Plank_6", local_anchor_a: (-0.4, 0.0, -0.5), local_anchor_b: (0.4, 0.0, -0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+				Joint(target_entity: "Plank_6", local_anchor_a: (-0.4, 0.0, 0.5), local_anchor_b: (0.4, 0.0, 0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+			],
+			children: [
+				(
+					name: "Plank_7Mesh",
+					transform: (scale: (0.8, 0.1, 1.2)),
+					components: [
+						Mesh(asset: "models/plank.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Plank_8",
+			transform: (translation: (12.4, 2.0, -10.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 0.8, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.4, 0.05, 0.6)), friction: 0.5),
+				Joint(target_entity: "Plank_7", local_anchor_a: (-0.4, 0.0, -0.5), local_anchor_b: (0.4, 0.0, -0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+				Joint(target_entity: "Plank_7", local_anchor_a: (-0.4, 0.0, 0.5), local_anchor_b: (0.4, 0.0, 0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+				Joint(target_entity: "BridgePostR", local_anchor_a: (0.4, 0.0, -0.5), local_anchor_b: (-0.2, 1.0, -0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+				Joint(target_entity: "BridgePostR", local_anchor_a: (0.4, 0.0, 0.5), local_anchor_b: (-0.2, 1.0, 0.5), kind: Distance(target_distance: 0.1, stiffness: 2000.0, damping: 20.0)),
+			],
+			children: [
+				(
+					name: "Plank_8Mesh",
+					transform: (scale: (0.8, 0.1, 1.2)),
+					components: [
+						Mesh(asset: "models/plank.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "WeldA",
+			transform: (translation: (8.0, 4.0, -3.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 1.0, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.5, 0.15, 0.15)), friction: 0.5),
+			],
+			children: [
+				(
+					name: "WeldAMesh",
+					transform: (scale: (1.0, 0.3, 0.3)),
+					components: [
+						Mesh(asset: "models/weld.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "WeldB",
+			transform: (translation: (8.35, 4.5, -3.0)),
+			components: [
+				RigidBody(body_type: Dynamic, mass: 1.0, linear_damping: 0.1, angular_damping: 0.3),
+				Collider(shape: Box(half_extents: (0.15, 0.5, 0.15)), friction: 0.5),
+				Joint(target_entity: "WeldA", local_anchor_a: (0.0, -0.5, 0.0), local_anchor_b: (0.35, 0.0, 0.0), kind: Fixed),
+			],
+			children: [
+				(
+					name: "WeldBMesh",
+					transform: (scale: (0.3, 1.0, 0.3)),
+					components: [
+						Mesh(asset: "models/weld.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "PlatformSlide",
+			transform: (translation: (-6.0, 0.6, 4.0)),
+			components: [
+				RigidBody(body_type: Kinematic, mass: 0.0),
+				Collider(shape: Box(half_extents: (1.5, 0.15, 1.5)), friction: 0.8),
+				Script(path: "scripts/platform.qw"),
+			],
+			children: [
+				(
+					name: "PlatformSlideMesh",
+					transform: (scale: (3.0, 0.3, 3.0)),
+					components: [
+						Mesh(asset: "models/platform.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "PlatformLift",
+			transform: (translation: (-11.0, 0.6, 4.0)),
+			components: [
+				RigidBody(body_type: Kinematic, mass: 0.0),
+				Collider(shape: Box(half_extents: (1.5, 0.15, 1.5)), friction: 0.8),
+				Script(path: "scripts/platform.qw"),
+			],
+			children: [
+				(
+					name: "PlatformLiftMesh",
+					transform: (scale: (3.0, 0.3, 3.0)),
+					components: [
+						Mesh(asset: "models/platform.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "LiftTop",
+			transform: (translation: (-11.0, 3.85, -0.5)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (1.5, 0.15, 1.5)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "LiftTopMesh",
+					transform: (scale: (3.0, 0.3, 3.0)),
+					components: [
+						Mesh(asset: "models/post.masset.ron"),
+					],
+				),
+			],
+		),
+	],
+)

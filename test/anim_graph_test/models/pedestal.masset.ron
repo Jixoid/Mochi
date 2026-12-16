@@ -1,0 +1,12 @@
+RawAsset(
+	name: "Pedestal",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "PedestalMaterial",
+			base_color: (0.3, 0.32, 0.38, 1.0),
+			roughness: 0.5,
+			metallic: 0.2,
+		),
+	],
+)

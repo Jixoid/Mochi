@@ -1,0 +1,12 @@
+RawAsset(
+	name: "FanBlade",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "FanBladeMaterial",
+			base_color: (0.9, 0.3, 0.1, 1.0),
+			roughness: 0.4,
+			metallic: 0.5,
+		),
+	],
+)

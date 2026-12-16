@@ -1,0 +1,13 @@
+ProjectConfig(
+	name: "Mochi Engine - Prefab & Tween Test",
+	version: "0.1.0",
+	window: WindowConfig(
+		title: "Mochi Engine - Prefabs, Tweens & Scene Switching",
+		width: 1280,
+		height: 720,
+		vsync: true,
+	),
+	scene: SceneConfig(
+		start_scene: "scenes/gallery.mscene.ron",
+	),
+)

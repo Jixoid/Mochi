@@ -1,0 +1,51 @@
+use mochi::*;
+
+
+// Kinematic platform driven by set_body_pos. The per-frame delta is published as f32 vars so the
+// player can ride along (the character controller does not inherit platform motion by itself).
+pub struct Platform {
+	pub base: Vec3;
+	pub prev: Vec3;
+	pub lift: bool;
+	pub t: f32;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<Platform>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<Platform>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut Platform, entity: u64) {
+	this.^ = Platform{ base: Vec3::zero(), prev: Vec3::zero(), lift: false, t: 0.0 };
+}
+
+![C, export]
+pub fun on_start(this: &mut Platform, entity: u64) {
+	let me = Entity::from_id(entity);
+	this.^.base = me.pos();
+	this.^.prev = this.^.base;
+	this.^.lift = Entity::find("PlatformLift").id == entity;
+	me.set_tag("platform");
+}
+
+![C, export]
+pub fun on_fixed_update(this: &mut Platform, entity: u64, dt: f32) {
+	let me = Entity::from_id(entity);
+	this.^.t += dt;
+	// Smooth back-and-forth with a pause at each end: clamp a scaled sine
+	let s = ((this.^.t * 0.6).sin() * 1.4).max(-1.0).min(1.0);
+	var p = this.^.base;
+	if this.^.lift {
+		p.y += (s + 1.0) * 1.5;
+		p.z -= (s + 1.0) * 1.0;
+	} else {
+		p.x += s * 3.5;
+	}
+	me.set_body_pos(p);
+	me.set_f32("dx", p.x - this.^.prev.x);
+	me.set_f32("dy", p.y - this.^.prev.y);
+	me.set_f32("dz", p.z - this.^.prev.z);
+	this.^.prev = p;
+}

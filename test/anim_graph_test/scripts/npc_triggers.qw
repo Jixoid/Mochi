@@ -1,0 +1,46 @@
+use mochi::*;
+
+
+// Fires Trigger parameters on a timer: attack every 3 s, jump every 7 s, death + revive every 13 s.
+pub struct NpcTriggers {
+	pub t: f32;
+	pub next_attack: f32;
+	pub next_jump: f32;
+	pub next_death: f32;
+	pub revive_at: f32;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<NpcTriggers>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<NpcTriggers>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut NpcTriggers, entity: u64) {
+	this.^ = NpcTriggers{ t: 0.0, next_attack: 1.0, next_jump: 4.5, next_death: 9.0, revive_at: -1.0 };
+}
+
+![C, export]
+pub fun on_update(this: &mut NpcTriggers, entity: u64, dt: f32) {
+	let me = Entity::from_id(entity);
+	this.^.t += dt;
+	let t = this.^.t;
+	if t >= this.^.next_attack {
+		me.anim_trigger("attack");
+		this.^.next_attack = t + 3.0;
+	}
+	if t >= this.^.next_jump {
+		me.anim_trigger("jump");
+		this.^.next_jump = t + 7.0;
+	}
+	if t >= this.^.next_death {
+		me.anim_set_bool("dead", true);
+		this.^.revive_at = t + 2.5;
+		this.^.next_death = t + 13.0;
+	}
+	if this.^.revive_at > 0.0 && t >= this.^.revive_at {
+		me.anim_set_bool("dead", false);
+		this.^.revive_at = -1.0;
+	}
+}

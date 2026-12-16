@@ -1,0 +1,160 @@
+use mochi::*;
+
+
+pub struct AudioControl {
+	pub sources: [u64; 4];
+	pub lights: [u64; 4];
+	pub orbiter: u64;
+	pub active: i32;
+	pub music_on: bool;
+	pub lowpass: bool;
+	pub reverb: bool;
+	pub delay: bool;
+	pub distortion: bool;
+	pub sfx_muted: bool;
+	pub music_solo: bool;
+	pub orbit_paused: bool;
+	pub master_db: f32;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<AudioControl>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<AudioControl>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut AudioControl, entity: u64) {
+	this.^ = AudioControl{
+		sources: [0_u64; 4],
+		lights: [0_u64; 4],
+		orbiter: 0_u64,
+		active: -1,
+		music_on: false,
+		lowpass: false,
+		reverb: false,
+		delay: false,
+		distortion: false,
+		sfx_muted: false,
+		music_solo: false,
+		orbit_paused: false,
+		master_db: 0.0,
+	};
+}
+
+![C, export]
+pub fun on_start(this: &mut AudioControl, entity: u64) {
+	this.^.sources[0] = Entity::find("SourceLinear").id;
+	this.^.sources[1] = Entity::find("SourceInverse").id;
+	this.^.sources[2] = Entity::find("SourceInverseSquare").id;
+	this.^.sources[3] = Entity::find("SourceNone").id;
+	this.^.lights[0] = Entity::find("LightLinear").id;
+	this.^.lights[1] = Entity::find("LightInverse").id;
+	this.^.lights[2] = Entity::find("LightInverseSquare").id;
+	this.^.lights[3] = Entity::find("LightNone").id;
+	this.^.orbiter = Entity::find("Orbiter").id;
+}
+
+// Only one attenuation pylon plays at a time so the falloff curves can be compared by walking away.
+fun select_source(this: &mut AudioControl, index: i32) {
+	var i = 0;
+	while i < 4 {
+		let e = Entity::from_id(this.^.sources[i as usize]);
+		if i == index {
+			e.audio_play();
+			mochi_set_point_light_intensity(this.^.lights[i as usize], 8.0);
+		} else {
+			e.audio_stop();
+			mochi_set_point_light_intensity(this.^.lights[i as usize], 0.0);
+		}
+		i += 1;
+	}
+	this.^.active = index;
+}
+
+fun on_off(x: f32, y: f32, label: &str, on: bool) {
+	if on {
+		hud_text(x, y, 1.4, 0.4, 1.0, 0.5, 1.0, label);
+	} else {
+		hud_text(x, y, 1.4, 0.55, 0.55, 0.6, 1.0, label);
+	}
+}
+
+![C, export]
+pub fun on_update(this: &mut AudioControl, entity: u64, dt: f32) {
+	let cam = Entity::from_id(entity);
+
+	if mochi_is_key_just_pressed(49) { select_source(this, if this.^.active == 0 { -1 } else { 0 }); }
+	if mochi_is_key_just_pressed(50) { select_source(this, if this.^.active == 1 { -1 } else { 1 }); }
+	if mochi_is_key_just_pressed(51) { select_source(this, if this.^.active == 2 { -1 } else { 2 }); }
+	if mochi_is_key_just_pressed(52) { select_source(this, if this.^.active == 3 { -1 } else { 3 }); }
+
+	if mochi_is_key_just_pressed(78) { // N - streamed music
+		this.^.music_on = !this.^.music_on;
+		if this.^.music_on {
+			play_music("audio/exit_daylight.wav", "Music", 0.8, true);
+		} else {
+			stop_music();
+		}
+	}
+	if mochi_is_key_just_pressed(76) { // L - low-pass sweep target on the Music bus
+		this.^.lowpass = !this.^.lowpass;
+		bus_set_effect_param("Music", 0_u32, "cutoff_hz", if this.^.lowpass { 450.0 } else { 20000.0 });
+	}
+	if mochi_is_key_just_pressed(82) { // R
+		this.^.reverb = !this.^.reverb;
+		bus_set_effect_enabled("SFX", 0_u32, this.^.reverb);
+	}
+	if mochi_is_key_just_pressed(89) { // Y
+		this.^.delay = !this.^.delay;
+		bus_set_effect_enabled("Weapons", 1_u32, this.^.delay);
+	}
+	if mochi_is_key_just_pressed(84) { // T
+		this.^.distortion = !this.^.distortion;
+		bus_set_effect_enabled("Weapons", 2_u32, this.^.distortion);
+	}
+	if mochi_is_key_just_pressed(85) { // U
+		this.^.sfx_muted = !this.^.sfx_muted;
+		bus_set_mute("SFX", this.^.sfx_muted);
+	}
+	if mochi_is_key_just_pressed(79) { // O
+		this.^.music_solo = !this.^.music_solo;
+		bus_set_solo("Music", this.^.music_solo);
+	}
+	if mochi_is_key_just_pressed(80) { // P
+		this.^.orbit_paused = !this.^.orbit_paused;
+		let orb = Entity::from_id(this.^.orbiter);
+		if this.^.orbit_paused { orb.audio_pause(); } else { orb.audio_resume(); }
+	}
+	if mochi_is_key_just_pressed(38) { // Up
+		this.^.master_db = (this.^.master_db + 3.0).min(6.0);
+		bus_set_volume_db("Master", this.^.master_db);
+	}
+	if mochi_is_key_just_pressed(40) { // Down
+		this.^.master_db = (this.^.master_db - 3.0).max(-60.0);
+		bus_set_volume_db("Master", this.^.master_db);
+	}
+	if mochi_is_key_just_pressed(66) { // B - non-spatial one-shot on the Weapons bus
+		play_sound_bus("audio/blaster.ogg", "Weapons", 0.9);
+	}
+	if mochi_is_key_just_pressed(88) { // X - spatial one-shot 8 m ahead
+		let p = cam.pos() + cam.forward().mul(8.0);
+		let r = unsafe { "audio/explosion.wav".ptr().^.& };
+		mochi_play_sound_3d(r, 0_u64, p.&, 1.0);
+	}
+
+	hud_rect(12.0, 12.0, 640.0, 300.0, 0.0, 0.0, 0.0, 0.55);
+	hud_text_shadow(22.0, 22.0, 2.0, 1.0, 0.85, 0.3, 1.0, "AUDIO TEST");
+	hud_text(22.0, 50.0, 1.4, 0.9, 0.9, 0.9, 1.0, "1-4: attenuation pylon (Linear/Inverse/InvSq/None)");
+	hud_text(22.0, 68.0, 1.4, 0.9, 0.9, 0.9, 1.0, "B: blaster (Weapons)  X: explosion 3D  K: orbit speed");
+	hud_text(22.0, 86.0, 1.4, 0.9, 0.9, 0.9, 1.0, "Up/Down: master volume  P: pause orbiting source");
+	hud_label_int(22.0, 114.0, 1.5, 1.0, 1.0, 1.0, 1.0, "Active pylon: ", this.^.active + 1);
+	hud_label_int(22.0, 136.0, 1.5, 1.0, 1.0, 1.0, 1.0, "Master dB: ", bus_volume_db("Master", 0.0) as i32);
+	on_off(22.0, 162.0, "N: streamed music", this.^.music_on);
+	on_off(22.0, 182.0, "L: music low-pass 450 Hz", this.^.lowpass);
+	on_off(22.0, 202.0, "R: SFX reverb", this.^.reverb);
+	on_off(22.0, 222.0, "Y: Weapons delay", this.^.delay);
+	on_off(22.0, 242.0, "T: Weapons distortion", this.^.distortion);
+	on_off(22.0, 262.0, "U: mute SFX", this.^.sfx_muted);
+	on_off(22.0, 282.0, "O: solo Music", this.^.music_solo);
+}

@@ -1,0 +1,41 @@
+use mochi::*;
+
+
+// Prefab script: pops in (scale OutElastic), bobs with a chained ping-pong tween, shrinks away after 10 s.
+pub struct Orb {
+	pub age: f32;
+	pub dying: u64;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<Orb>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<Orb>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut Orb, entity: u64) {
+	this.^ = Orb{ age: 0.0, dying: 0_u64 };
+}
+
+![C, export]
+pub fun on_start(this: &mut Orb, entity: u64) {
+	let me = Entity::from_id(entity);
+	mochi_set_scale(entity, Vec3{ x: 0.01, y: 0.01, z: 0.01 }.&);
+	let pop = me.tween_scale(Vec3{ x: 1.0, y: 1.0, z: 1.0 }, 0.9, "OutElastic");
+	let opts = TWEEN_RELATIVE() | TWEEN_PING_PONG();
+	tween(entity, "position", 0.0, 0.6, 0.0, 0.0, 1.1, "InOutSine", 0.0, 0_u32, opts, pop);
+}
+
+![C, export]
+pub fun on_update(this: &mut Orb, entity: u64, dt: f32) {
+	this.^.age += dt;
+	if this.^.age > 10.0 && this.^.dying == 0 {
+		let me = Entity::from_id(entity);
+		me.kill_tweens();
+		this.^.dying = me.tween_scale(Vec3{ x: 0.01, y: 0.01, z: 0.01 }, 0.5, "InBack");
+	}
+	if this.^.dying != 0 && !tween_is_running(this.^.dying) {
+		Entity::from_id(entity).despawn();
+	}
+}

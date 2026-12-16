@@ -1,0 +1,13 @@
+RawAsset(
+	name: "emitter_green",
+	source: Primitive(Sphere(radius: 0.4)),
+	materials: [
+		RawMaterial(
+			name: "emitter_greenMaterial",
+			base_color: (0.1, 0.1, 0.1, 1.0),
+			roughness: 0.3,
+			metallic: 0.0,
+			emissive: (0.3, 3.0, 0.4),
+		),
+	],
+)

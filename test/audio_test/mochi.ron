@@ -1,0 +1,26 @@
+ProjectConfig(
+	name: "Mochi Engine - Audio Test",
+	version: "0.1.0",
+	window: WindowConfig(
+		title: "Mochi Engine - Spatial Audio, Buses & Effects",
+		width: 1280,
+		height: 720,
+		vsync: true,
+	),
+	scene: SceneConfig(
+		start_scene: "scenes/main.mscene.ron",
+	),
+	audio: (
+		buses: [
+			(name: "Master", effects: [(effect: Limiter(ceiling_db: -0.5))]),
+			(name: "Music", parent: Some("Master"), volume_db: -4.0, effects: [(effect: Filter(kind: LowPass, cutoff_hz: 20000.0))]),
+			(name: "SFX", parent: Some("Master"), effects: [(effect: Reverb(room_size: 0.8, damping: 0.4, mix: 0.35), enabled: false)]),
+			(name: "Ambience", parent: Some("SFX"), volume_db: -8.0, effects: [(effect: Eq())]),
+			(name: "Weapons", parent: Some("SFX"), effects: [
+				(effect: Compressor(threshold_db: -14.0, ratio: 4.0)),
+				(effect: Delay(time_ms: 180.0, feedback: 0.35, mix: 0.3), enabled: false),
+				(effect: Distortion(drive_db: 18.0, mix: 0.6), enabled: false),
+			]),
+		],
+	),
+)

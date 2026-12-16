@@ -1,0 +1,51 @@
+AnimGraph(
+	parameters: [
+		(name: "speed", kind: Float(0.0)),
+		(name: "grounded", kind: Bool(true)),
+		(name: "dead", kind: Bool(false)),
+		(name: "jump", kind: Trigger),
+		(name: "attack", kind: Trigger),
+	],
+	layers: [
+		(
+			name: "Base",
+			entry: "Locomotion",
+			states: [
+				(name: "Locomotion", motion: Blend1D(param: "speed", clips: [("Idle", 0.0), ("Walk", 2.0), ("Run", 5.5)])),
+				(name: "Jump", motion: Clip("Jump"), looping: false),
+				(name: "Attack", motion: Clip("Attack"), looping: false, speed: 1.2),
+				(name: "Death", motion: Clip("Death"), looping: false),
+			],
+			transitions: [
+				(from: "*", to: "Death", conditions: [IsTrue("dead")], duration: 0.15),
+				(from: "Death", to: "Locomotion", conditions: [IsFalse("dead")], duration: 0.4),
+				(from: "Locomotion", to: "Jump", conditions: [Trigger("jump"), IsTrue("grounded")], duration: 0.08),
+				(from: "Jump", to: "Locomotion", conditions: [IsTrue("grounded")], exit_time: Some(0.5), duration: 0.15),
+				(from: "Locomotion", to: "Attack", conditions: [Trigger("attack")], duration: 0.1),
+				(from: "Attack", to: "Locomotion", exit_time: Some(0.9), duration: 0.25),
+				(from: "Attack", to: "Jump", conditions: [Trigger("jump"), IsTrue("grounded")], duration: 0.08),
+			],
+		),
+		(
+			name: "UpperBody",
+			weight: 0.0,
+			mask: ["Gun"],
+			states: [(name: "Shoot", motion: Clip("Shoot"))],
+		),
+		(
+			name: "HeadBob",
+			weight: 0.0,
+			blend: Additive,
+			mask: ["Head"],
+			states: [(name: "Bob", motion: Clip("Idle"), speed: 2.5)],
+		),
+	],
+	events: [
+		(clip: "Walk", time: 0.2, name: "footstep"),
+		(clip: "Walk", time: 1.0, name: "footstep"),
+		(clip: "Run", time: 0.1, name: "footstep"),
+		(clip: "Run", time: 0.42, name: "footstep"),
+		(clip: "Attack", time: 0.7, name: "attack_hit"),
+		(clip: "Jump", time: 0.05, name: "jump_start"),
+	],
+)

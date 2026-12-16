@@ -1,0 +1,752 @@
+(
+	name: "Navigation Test",
+	settings: (
+		ambient_color: (0.05, 0.05, 0.06, 1.0),
+		post_process: (tonemapper: Aces, bloom_enabled: true, bloom_intensity: 0.05, ssao_enabled: true),
+		sky: (mode: Procedural, sun_elevation_deg: 48.0, sun_azimuth_deg: 135.0),
+		navigation: Some((agent_radius: 0.55, agent_height: 1.4, agent_max_climb: 0.4, agent_max_slope_deg: 30.0, source: Colliders)),
+	),
+	entities: [
+		(
+			name: "MainCamera",
+			transform: (translation: (0.0, 18.0, 24.0), rotation: (-0.3256, 0.0, 0.0, 0.9455)),
+			components: [
+				Camera(fov_deg: 65.0),
+				Script(path: "scripts/free_cam.qw"),
+				Script(path: "scripts/crowd_command.qw"),
+			],
+		),
+		(
+			name: "Sun",
+			components: [
+				DirectionalLight(color: (1.0, 0.95, 0.88), intensity: 2.5, direction: (0.45, -1.0, 0.35), cast_shadows: true),
+			],
+		),
+		(
+			name: "Ground",
+			transform: (translation: (0.0, -0.5, 0.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (20.0, 0.5, 20.0)), friction: 0.7),
+			],
+			children: [
+				(
+					name: "GroundMesh",
+					transform: (translation: (0.0, 0.5, 0.0), scale: (20.0, 1.0, 20.0)),
+					components: [
+						Mesh(asset: "models/floor.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "WallNorth",
+			transform: (translation: (0.0, 1.0, -20.25)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (20.5, 1.0, 0.25)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "WallNorthMesh",
+					transform: (scale: (41.0, 2.0, 0.5)),
+					components: [
+						Mesh(asset: "models/wall.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "WallSouth",
+			transform: (translation: (0.0, 1.0, 20.25)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (20.5, 1.0, 0.25)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "WallSouthMesh",
+					transform: (scale: (41.0, 2.0, 0.5)),
+					components: [
+						Mesh(asset: "models/wall.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "WallEast",
+			transform: (translation: (20.25, 1.0, 0.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.25, 1.0, 20.0)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "WallEastMesh",
+					transform: (scale: (0.5, 2.0, 40.0)),
+					components: [
+						Mesh(asset: "models/wall.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "WallWest",
+			transform: (translation: (-20.25, 1.0, 0.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.25, 1.0, 20.0)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "WallWestMesh",
+					transform: (scale: (0.5, 2.0, 40.0)),
+					components: [
+						Mesh(asset: "models/wall.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "MazeA",
+			transform: (translation: (-6.0, 1.0, 4.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.25, 1.0, 6.0)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "MazeAMesh",
+					transform: (scale: (0.5, 2.0, 12.0)),
+					components: [
+						Mesh(asset: "models/wall.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "MazeB",
+			transform: (translation: (2.0, 1.0, -2.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (6.0, 1.0, 0.25)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "MazeBMesh",
+					transform: (scale: (12.0, 2.0, 0.5)),
+					components: [
+						Mesh(asset: "models/wall.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "MazeC",
+			transform: (translation: (6.0, 1.0, 9.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.25, 1.0, 5.0)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "MazeCMesh",
+					transform: (scale: (0.5, 2.0, 10.0)),
+					components: [
+						Mesh(asset: "models/wall.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "MazeD",
+			transform: (translation: (-12.0, 1.0, 10.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (4.0, 1.0, 0.25)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "MazeDMesh",
+					transform: (scale: (8.0, 2.0, 0.5)),
+					components: [
+						Mesh(asset: "models/wall.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "MazeE",
+			transform: (translation: (12.0, 1.0, 4.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (4.0, 1.0, 0.25)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "MazeEMesh",
+					transform: (scale: (8.0, 2.0, 0.5)),
+					components: [
+						Mesh(asset: "models/wall.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "DividerLeft",
+			transform: (translation: (-11.25, 1.0, -6.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (9.75, 1.0, 0.25)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "DividerLeftMesh",
+					transform: (scale: (19.5, 2.0, 0.5)),
+					components: [
+						Mesh(asset: "models/wall.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "DividerRight",
+			transform: (translation: (10.75, 1.0, -6.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (9.25, 1.0, 0.25)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "DividerRightMesh",
+					transform: (scale: (18.5, 2.0, 0.5)),
+					components: [
+						Mesh(asset: "models/wall.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Door",
+			transform: (translation: (0.0, 1.0, -6.0)),
+			components: [
+				NavObstacle(shape: Box(half_extents: (1.5, 1.0, 0.3))),
+				Script(path: "scripts/door.qw"),
+			],
+			children: [
+				(
+					name: "DoorMesh",
+					transform: (scale: (3.0, 2.0, 0.5)),
+					components: [
+						Mesh(asset: "models/door.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Platform",
+			transform: (translation: (15.0, 0.75, -15.5)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (3.0, 0.75, 3.5)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "PlatformMesh",
+					transform: (scale: (6.0, 1.5, 7.0)),
+					components: [
+						Mesh(asset: "models/platform.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Ramp",
+			transform: (translation: (9.0, 0.65, -15.5), rotation: (0.0, 0.0, 0.1222, 0.9925)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (3.0923, 0.1, 1.5)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "RampMesh",
+					transform: (scale: (6.1847, 0.2, 3.0)),
+					components: [
+						Mesh(asset: "models/platform.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Ledge",
+			transform: (translation: (-15.0, 1.25, -14.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (3.5, 1.25, 4.0)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "LedgeMesh",
+					transform: (scale: (7.0, 2.5, 8.0)),
+					components: [
+						Mesh(asset: "models/ledge.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "JumpLink",
+			transform: (translation: (-11.8, 2.5, -14.0)),
+			components: [
+				NavLink(end: (2.6, -2.5, 0.0), radius: 0.6, bidirectional: true),
+			],
+			children: [
+				(
+					name: "JumpLinkStart",
+					components: [
+						Mesh(asset: "models/link_marker.masset.ron", cast_shadows: false),
+					],
+				),
+				(
+					name: "JumpLinkEnd",
+					transform: (translation: (2.6, -2.5, 0.0)),
+					components: [
+						Mesh(asset: "models/link_marker.masset.ron", cast_shadows: false),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_0",
+			transform: (translation: (-7.5, 0.0, 12.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_0_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_1",
+			transform: (translation: (-4.5, 0.0, 12.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_1_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_2",
+			transform: (translation: (-1.5, 0.0, 12.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_2_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_3",
+			transform: (translation: (1.5, 0.0, 12.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_3_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_4",
+			transform: (translation: (4.5, 0.0, 12.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_4_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_5",
+			transform: (translation: (7.5, 0.0, 12.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_5_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_6",
+			transform: (translation: (-7.5, 0.0, 14.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_6_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_7",
+			transform: (translation: (-4.5, 0.0, 14.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_7_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_8",
+			transform: (translation: (-1.5, 0.0, 14.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_8_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_9",
+			transform: (translation: (1.5, 0.0, 14.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_9_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_10",
+			transform: (translation: (4.5, 0.0, 14.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_10_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_11",
+			transform: (translation: (7.5, 0.0, 14.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_11_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_12",
+			transform: (translation: (-7.5, 0.0, 16.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_12_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_13",
+			transform: (translation: (-4.5, 0.0, 16.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_13_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_14",
+			transform: (translation: (-1.5, 0.0, 16.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_14_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_15",
+			transform: (translation: (1.5, 0.0, 16.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_15_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_16",
+			transform: (translation: (4.5, 0.0, 16.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_16_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_17",
+			transform: (translation: (7.5, 0.0, 16.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_17_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_18",
+			transform: (translation: (-7.5, 0.0, 18.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_18_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_19",
+			transform: (translation: (-4.5, 0.0, 18.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_19_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_20",
+			transform: (translation: (-1.5, 0.0, 18.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_20_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_21",
+			transform: (translation: (1.5, 0.0, 18.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_21_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_22",
+			transform: (translation: (4.5, 0.0, 18.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_22_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Agent_23",
+			transform: (translation: (7.5, 0.0, 18.0)),
+			components: [
+				NavAgent(radius: 0.55, height: 1.4, max_speed: 3.5, max_acceleration: 10.0),
+				Script(path: "scripts/agent.qw"),
+			],
+			children: [
+				(
+					name: "Agent_23_Model",
+					transform: (rotation: (0.0, 1.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/rusher.masset.ron"),
+						Animator(graph: "anims/agent.manimgraph.ron"),
+					],
+				),
+			],
+		),
+	],
+)

@@ -1,0 +1,87 @@
+use mochi::*;
+
+
+// Broadcasts crowd orders through script vars on the camera; every agent polls "cmd_seq".
+// T = go to crosshair, R = scatter, P = platform (ramp), L = ledge (off-mesh link), X = stop
+pub struct CrowdCommand {
+	pub seq: f32;
+	pub status_timer: f32;
+	pub last_ok: bool;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<CrowdCommand>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<CrowdCommand>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut CrowdCommand, entity: u64) {
+	this.^ = CrowdCommand{ seq: 0.0, status_timer: 0.0, last_ok: true };
+}
+
+fun broadcast(this: &mut CrowdCommand, cam: Entity, cmd: f32, target: Vec3) {
+	this.^.seq += 1.0;
+	cam.set_f32("tx", target.x);
+	cam.set_f32("ty", target.y);
+	cam.set_f32("tz", target.z);
+	cam.set_f32("cmd", cmd);
+	cam.set_f32("cmd_seq", this.^.seq);
+	this.^.status_timer = 2.0;
+}
+
+![C, export]
+pub fun on_start(this: &mut CrowdCommand, entity: u64) {
+	let cam = Entity::from_id(entity);
+	cam.set_f32("cmd", 0.0);
+	cam.set_f32("cmd_seq", 0.0);
+}
+
+![C, export]
+pub fun on_update(this: &mut CrowdCommand, entity: u64, dt: f32) {
+	let cam = Entity::from_id(entity);
+
+	if mochi_is_key_just_pressed(84) { // T
+		let origin = cam.pos();
+		let dir = cam.forward();
+		var hit = RaycastHit{ entity: 0, point: Vec3::zero(), normal: Vec3::zero(), distance: 0.0 };
+		var snapped = Vec3::zero();
+		this.^.last_ok = mochi_raycast(origin.&, dir.&, 300.0, 0xFFFFFFFF, hit.&mut) && nav_closest_point(hit.point, snapped.&mut);
+		if this.^.last_ok {
+			broadcast(this, cam, 1.0, snapped);
+		}
+	}
+	if mochi_is_key_just_pressed(82) { // R
+		broadcast(this, cam, 2.0, Vec3::zero());
+	}
+	if mochi_is_key_just_pressed(80) { // P
+		broadcast(this, cam, 1.0, Vec3{ x: 15.0, y: 1.5, z: -15.5 });
+	}
+	if mochi_is_key_just_pressed(76) { // L
+		broadcast(this, cam, 1.0, Vec3{ x: -16.0, y: 2.5, z: -14.0 });
+	}
+	if mochi_is_key_just_pressed(88) { // X
+		broadcast(this, cam, 3.0, Vec3::zero());
+	}
+	if this.^.status_timer > 0.0 {
+		this.^.status_timer -= dt;
+	}
+
+	let cx = hud_w() * 0.5;
+	let cy = hud_h() * 0.5;
+	hud_rect(cx - 8.0, cy - 1.0, 16.0, 2.0, 1.0, 1.0, 1.0, 0.8);
+	hud_rect(cx - 1.0, cy - 8.0, 2.0, 16.0, 1.0, 1.0, 1.0, 0.8);
+
+	hud_rect(12.0, 12.0, 470.0, 122.0, 0.0, 0.0, 0.0, 0.55);
+	hud_text_shadow(22.0, 22.0, 2.0, 1.0, 0.85, 0.3, 1.0, "NAVIGATION TEST");
+	hud_text(22.0, 50.0, 1.5, 0.9, 0.9, 0.9, 1.0, "T: go to crosshair   R: scatter   X: stop");
+	hud_text(22.0, 70.0, 1.5, 0.9, 0.9, 0.9, 1.0, "P: platform (ramp)   L: ledge (off-mesh link)");
+	hud_text(22.0, 90.0, 1.5, 0.9, 0.9, 0.9, 1.0, "O: freeze/resume the door obstacle");
+	if !nav_available() {
+		hud_text(22.0, 110.0, 1.5, 1.0, 0.3, 0.3, 1.0, "NO NAVMESH - run `mochi compile`");
+	} ef !this.^.last_ok {
+		hud_text(22.0, 110.0, 1.5, 1.0, 0.5, 0.2, 1.0, "Crosshair is not on the navmesh");
+	} ef this.^.status_timer > 0.0 {
+		hud_text(22.0, 110.0, 1.5, 0.4, 1.0, 0.5, 1.0, "Order sent");
+	}
+}

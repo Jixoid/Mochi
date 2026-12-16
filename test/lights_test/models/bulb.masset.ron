@@ -1,0 +1,13 @@
+RawAsset(
+	name: "Bulb",
+	source: Primitive(Sphere(radius: 0.12, segments: 12, rings: 8)),
+	materials: [
+		RawMaterial(
+			name: "BulbMaterial",
+			base_color: (1.0, 1.0, 1.0, 1.0),
+			roughness: 0.2,
+			metallic: 0.0,
+			emissive: (4.0, 4.0, 4.0),
+		),
+	],
+)

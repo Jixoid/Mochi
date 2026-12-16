@@ -1,0 +1,13 @@
+RawAsset(
+	name: "emitter_orbit",
+	source: Primitive(Sphere(radius: 0.4)),
+	materials: [
+		RawMaterial(
+			name: "emitter_orbitMaterial",
+			base_color: (0.1, 0.1, 0.1, 1.0),
+			roughness: 0.3,
+			metallic: 0.0,
+			emissive: (3.0, 1.5, 0.2),
+		),
+	],
+)

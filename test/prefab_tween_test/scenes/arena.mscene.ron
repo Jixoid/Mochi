@@ -1,0 +1,93 @@
+(
+	name: "Spawn Arena",
+	settings: (
+		ambient_color: (0.05, 0.05, 0.06, 1.0),
+		post_process: (tonemapper: Aces, bloom_enabled: true, bloom_intensity: 0.06, ssao_enabled: true),
+		sky: (mode: Procedural, sun_elevation_deg: 15.0, sun_azimuth_deg: 135.0),
+	),
+	entities: [
+		(
+			name: "MainCamera",
+			transform: (translation: (0.0, 6.0, 14.0)),
+			components: [
+				Camera(fov_deg: 65.0),
+				Script(path: "scripts/free_cam.qw"),
+				Script(path: "scripts/tween_control.qw"),
+			],
+		),
+		(
+			name: "Sun",
+			components: [
+				DirectionalLight(color: (1.0, 0.95, 0.88), intensity: 2.5, direction: (0.45, -1.0, 0.35), cast_shadows: true),
+			],
+		),
+		(
+			name: "Ground",
+			transform: (translation: (0.0, -0.5, 0.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (20.0, 0.5, 20.0)), friction: 0.7),
+			],
+			children: [
+				(
+					name: "GroundMesh",
+					transform: (translation: (0.0, 0.5, 0.0), scale: (20.0, 1.0, 20.0)),
+					components: [
+						Mesh(asset: "models/floor.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "ArenaWall0",
+			transform: (translation: (0.0, 0.5, -6.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (6.0, 0.5, 0.5)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "ArenaWall0Mesh",
+					transform: (scale: (12.0, 1.0, 1.0)),
+					components: [
+						Mesh(asset: "models/marker.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "ArenaWall1",
+			transform: (translation: (-6.0, 0.5, 0.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.5, 0.5, 6.0)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "ArenaWall1Mesh",
+					transform: (scale: (1.0, 1.0, 12.0)),
+					components: [
+						Mesh(asset: "models/marker.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "ArenaWall2",
+			transform: (translation: (6.0, 0.5, 0.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (0.5, 0.5, 6.0)), friction: 0.6),
+			],
+			children: [
+				(
+					name: "ArenaWall2Mesh",
+					transform: (scale: (1.0, 1.0, 12.0)),
+					components: [
+						Mesh(asset: "models/marker.masset.ron"),
+					],
+				),
+			],
+		),
+	],
+)

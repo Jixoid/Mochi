@@ -1,0 +1,179 @@
+(
+	name: "Audio Test",
+	settings: (
+		ambient_color: (0.03, 0.035, 0.05, 1.0),
+		post_process: (tonemapper: Aces, bloom_enabled: true, bloom_intensity: 0.08, ssao_enabled: true),
+		sky: (mode: Procedural, sun_elevation_deg: 8.0, sun_azimuth_deg: 220.0, sun_intensity: 6.0),
+	),
+	entities: [
+		(
+			name: "MainCamera",
+			transform: (translation: (0.0, 1.7, 12.0)),
+			components: [
+				Camera(fov_deg: 70.0),
+				AudioListener(),
+				Script(path: "scripts/free_cam.qw"),
+				Script(path: "scripts/audio_control.qw"),
+			],
+		),
+		(
+			name: "Sun",
+			components: [
+				DirectionalLight(color: (0.6, 0.7, 1.0), intensity: 0.6, direction: (0.45, -1.0, 0.35), cast_shadows: true),
+			],
+		),
+		(
+			name: "Ground",
+			transform: (translation: (0.0, -0.5, 0.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (30.0, 0.5, 30.0)), friction: 0.7),
+			],
+			children: [
+				(
+					name: "GroundMesh",
+					transform: (translation: (0.0, 0.5, 0.0), scale: (30.0, 1.0, 30.0)),
+					components: [
+						Mesh(asset: "models/floor.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "Ambience",
+			components: [
+				AudioSource(clip: "audio/room_tone.wav", bus: "Ambience", volume: 0.8, looping: true, autoplay: true, spatial: false, stream: true),
+			],
+		),
+		(
+			name: "PylonLinear",
+			transform: (translation: (-7.0711, 0.0, -7.0711)),
+			children: [
+				(
+					name: "PylonLinearBase",
+					transform: (translation: (0.0, 1.0, 0.0)),
+					components: [
+						Mesh(asset: "models/pylon.masset.ron"),
+					],
+				),
+				(
+					name: "SourceLinear",
+					transform: (translation: (0.0, 2.5, 0.0)),
+					components: [
+						Mesh(asset: "models/emitter_red.masset.ron", cast_shadows: false),
+						AudioSource(clip: "audio/coin_toss.wav", bus: "SFX", volume: 1.0, looping: true, autoplay: false, spatial: true, attenuation: Linear, min_distance: 1.5, max_distance: 18.0),
+					],
+				),
+				(
+					name: "LightLinear",
+					transform: (translation: (0.0, 2.5, 0.0)),
+					components: [
+						PointLight(color: (1.0, 0.9, 0.8), intensity: 0.0, radius: 6.0),
+					],
+				),
+			],
+		),
+		(
+			name: "PylonInverse",
+			transform: (translation: (7.0711, 0.0, -7.0711)),
+			children: [
+				(
+					name: "PylonInverseBase",
+					transform: (translation: (0.0, 1.0, 0.0)),
+					components: [
+						Mesh(asset: "models/pylon.masset.ron"),
+					],
+				),
+				(
+					name: "SourceInverse",
+					transform: (translation: (0.0, 2.5, 0.0)),
+					components: [
+						Mesh(asset: "models/emitter_green.masset.ron", cast_shadows: false),
+						AudioSource(clip: "audio/coin_toss.wav", bus: "SFX", volume: 1.0, looping: true, autoplay: false, spatial: true, attenuation: Inverse, min_distance: 1.5, max_distance: 18.0),
+					],
+				),
+				(
+					name: "LightInverse",
+					transform: (translation: (0.0, 2.5, 0.0)),
+					components: [
+						PointLight(color: (1.0, 0.9, 0.8), intensity: 0.0, radius: 6.0),
+					],
+				),
+			],
+		),
+		(
+			name: "PylonInverseSquare",
+			transform: (translation: (7.0711, 0.0, 7.0711)),
+			children: [
+				(
+					name: "PylonInverseSquareBase",
+					transform: (translation: (0.0, 1.0, 0.0)),
+					components: [
+						Mesh(asset: "models/pylon.masset.ron"),
+					],
+				),
+				(
+					name: "SourceInverseSquare",
+					transform: (translation: (0.0, 2.5, 0.0)),
+					components: [
+						Mesh(asset: "models/emitter_blue.masset.ron", cast_shadows: false),
+						AudioSource(clip: "audio/coin_toss.wav", bus: "SFX", volume: 1.0, looping: true, autoplay: false, spatial: true, attenuation: InverseSquare, min_distance: 1.5, max_distance: 18.0),
+					],
+				),
+				(
+					name: "LightInverseSquare",
+					transform: (translation: (0.0, 2.5, 0.0)),
+					components: [
+						PointLight(color: (1.0, 0.9, 0.8), intensity: 0.0, radius: 6.0),
+					],
+				),
+			],
+		),
+		(
+			name: "PylonNone",
+			transform: (translation: (-7.0711, 0.0, 7.0711)),
+			children: [
+				(
+					name: "PylonNoneBase",
+					transform: (translation: (0.0, 1.0, 0.0)),
+					components: [
+						Mesh(asset: "models/pylon.masset.ron"),
+					],
+				),
+				(
+					name: "SourceNone",
+					transform: (translation: (0.0, 2.5, 0.0)),
+					components: [
+						Mesh(asset: "models/emitter_white.masset.ron", cast_shadows: false),
+						AudioSource(clip: "audio/coin_toss.wav", bus: "SFX", volume: 1.0, looping: true, autoplay: false, spatial: true, attenuation: None, min_distance: 1.5, max_distance: 18.0),
+					],
+				),
+				(
+					name: "LightNone",
+					transform: (translation: (0.0, 2.5, 0.0)),
+					components: [
+						PointLight(color: (1.0, 0.9, 0.8), intensity: 0.0, radius: 6.0),
+					],
+				),
+			],
+		),
+		(
+			name: "OrbitPivot",
+			transform: (translation: (0.0, 1.5, 0.0)),
+			components: [
+				Script(path: "scripts/orbit.qw"),
+			],
+			children: [
+				(
+					name: "Orbiter",
+					transform: (translation: (7.0, 0.0, 0.0)),
+					components: [
+						Mesh(asset: "models/emitter_orbit.masset.ron", cast_shadows: false),
+						AudioSource(clip: "audio/whisper.wav", bus: "SFX", volume: 1.0, looping: true, autoplay: true, spatial: true, attenuation: Inverse, min_distance: 2.0, max_distance: 25.0, doppler: 1.0),
+						PointLight(color: (1.0, 0.6, 0.2), intensity: 4.0, radius: 5.0),
+					],
+				),
+			],
+		),
+	],
+)

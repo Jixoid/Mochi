@@ -1,0 +1,12 @@
+RawAsset(
+	name: "Floor",
+	source: Primitive(Plane(size: (2.0, 2.0), double_sided: true)),
+	materials: [
+		RawMaterial(
+			name: "FloorMaterial",
+			base_color: (0.2, 0.22, 0.25, 1.0),
+			roughness: 0.85,
+			metallic: 0.0,
+		),
+	],
+)

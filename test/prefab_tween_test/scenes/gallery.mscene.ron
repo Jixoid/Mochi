@@ -1,0 +1,273 @@
+(
+	name: "Tween Gallery",
+	settings: (
+		ambient_color: (0.05, 0.05, 0.06, 1.0),
+		post_process: (tonemapper: Aces, bloom_enabled: true, bloom_intensity: 0.06, ssao_enabled: true),
+		sky: (mode: Procedural, sun_elevation_deg: 40.0, sun_azimuth_deg: 135.0),
+	),
+	entities: [
+		(
+			name: "MainCamera",
+			transform: (translation: (0.0, 4.0, 14.0)),
+			components: [
+				Camera(fov_deg: 65.0),
+				Script(path: "scripts/free_cam.qw"),
+				Script(path: "scripts/tween_control.qw"),
+			],
+		),
+		(
+			name: "Sun",
+			components: [
+				DirectionalLight(color: (1.0, 0.95, 0.88), intensity: 2.5, direction: (0.45, -1.0, 0.35), cast_shadows: true),
+			],
+		),
+		(
+			name: "Ground",
+			transform: (translation: (0.0, -0.5, 0.0)),
+			components: [
+				RigidBody(body_type: Static, mass: 0.0),
+				Collider(shape: Box(half_extents: (20.0, 0.5, 20.0)), friction: 0.7),
+			],
+			children: [
+				(
+					name: "GroundMesh",
+					transform: (translation: (0.0, 0.5, 0.0), scale: (20.0, 1.0, 20.0)),
+					components: [
+						Mesh(asset: "models/floor.masset.ron"),
+					],
+				),
+			],
+		),
+		(
+			name: "EaseMarker_Linear",
+			transform: (translation: (-6.0, 0.05, -4.0), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarkerEnd_Linear",
+			transform: (translation: (2.0, 0.05, -4.0), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "Ease_Linear",
+			transform: (translation: (-6.0, 0.5, -4.0), scale: (0.6, 0.6, 0.6)),
+			components: [
+				Mesh(asset: "models/cube.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarker_InOutSine",
+			transform: (translation: (-6.0, 0.05, -2.8), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarkerEnd_InOutSine",
+			transform: (translation: (2.0, 0.05, -2.8), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "Ease_InOutSine",
+			transform: (translation: (-6.0, 0.5, -2.8), scale: (0.6, 0.6, 0.6)),
+			components: [
+				Mesh(asset: "models/cube.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarker_OutQuad",
+			transform: (translation: (-6.0, 0.05, -1.6), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarkerEnd_OutQuad",
+			transform: (translation: (2.0, 0.05, -1.6), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "Ease_OutQuad",
+			transform: (translation: (-6.0, 0.5, -1.6), scale: (0.6, 0.6, 0.6)),
+			components: [
+				Mesh(asset: "models/cube.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarker_InOutCubic",
+			transform: (translation: (-6.0, 0.05, -0.4), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarkerEnd_InOutCubic",
+			transform: (translation: (2.0, 0.05, -0.4), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "Ease_InOutCubic",
+			transform: (translation: (-6.0, 0.5, -0.4), scale: (0.6, 0.6, 0.6)),
+			components: [
+				Mesh(asset: "models/cube.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarker_OutExpo",
+			transform: (translation: (-6.0, 0.05, 0.8), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarkerEnd_OutExpo",
+			transform: (translation: (2.0, 0.05, 0.8), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "Ease_OutExpo",
+			transform: (translation: (-6.0, 0.5, 0.8), scale: (0.6, 0.6, 0.6)),
+			components: [
+				Mesh(asset: "models/cube.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarker_InOutCirc",
+			transform: (translation: (-6.0, 0.05, 2.0), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarkerEnd_InOutCirc",
+			transform: (translation: (2.0, 0.05, 2.0), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "Ease_InOutCirc",
+			transform: (translation: (-6.0, 0.5, 2.0), scale: (0.6, 0.6, 0.6)),
+			components: [
+				Mesh(asset: "models/cube.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarker_OutBack",
+			transform: (translation: (-6.0, 0.05, 3.2), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarkerEnd_OutBack",
+			transform: (translation: (2.0, 0.05, 3.2), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "Ease_OutBack",
+			transform: (translation: (-6.0, 0.5, 3.2), scale: (0.6, 0.6, 0.6)),
+			components: [
+				Mesh(asset: "models/cube.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarker_OutElastic",
+			transform: (translation: (-6.0, 0.05, 4.4), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarkerEnd_OutElastic",
+			transform: (translation: (2.0, 0.05, 4.4), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "Ease_OutElastic",
+			transform: (translation: (-6.0, 0.5, 4.4), scale: (0.6, 0.6, 0.6)),
+			components: [
+				Mesh(asset: "models/cube.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarker_OutBounce",
+			transform: (translation: (-6.0, 0.05, 5.6), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarkerEnd_OutBounce",
+			transform: (translation: (2.0, 0.05, 5.6), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "Ease_OutBounce",
+			transform: (translation: (-6.0, 0.5, 5.6), scale: (0.6, 0.6, 0.6)),
+			components: [
+				Mesh(asset: "models/cube.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarker_InOutBounce",
+			transform: (translation: (-6.0, 0.05, 6.8), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "EaseMarkerEnd_InOutBounce",
+			transform: (translation: (2.0, 0.05, 6.8), scale: (0.3, 0.1, 0.3)),
+			components: [
+				Mesh(asset: "models/marker.masset.ron"),
+			],
+		),
+		(
+			name: "Ease_InOutBounce",
+			transform: (translation: (-6.0, 0.5, 6.8), scale: (0.6, 0.6, 0.6)),
+			components: [
+				Mesh(asset: "models/cube.masset.ron"),
+			],
+		),
+		(
+			name: "ChainCube",
+			transform: (translation: (6.0, 0.5, 0.0)),
+			components: [
+				Mesh(asset: "models/cube.masset.ron"),
+			],
+		),
+		(
+			name: "ColorSphere",
+			transform: (translation: (6.0, 1.0, 4.0)),
+			components: [
+				Mesh(asset: "models/sphere.masset.ron"),
+			],
+		),
+		(
+			name: "TweenLight",
+			transform: (translation: (6.0, 2.5, 7.0)),
+			components: [
+				PointLight(color: (1.0, 0.2, 0.2), intensity: 8.0, radius: 6.0),
+			],
+		),
+	],
+)

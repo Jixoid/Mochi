@@ -1,0 +1,13 @@
+RawAsset(
+	name: "Platform",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "PlatformMaterial",
+			base_color: (0.15, 0.7, 0.75, 1.0),
+			roughness: 0.4,
+			metallic: 0.0,
+			emissive: (0.0, 0.15, 0.18),
+		),
+	],
+)

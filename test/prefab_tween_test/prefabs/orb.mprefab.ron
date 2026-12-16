@@ -1,0 +1,11 @@
+RawPrefab(
+	name: "Orb",
+	root: (
+		name: "Orb",
+		components: [Script(path: "scripts/orb.qw")],
+		children: [
+			(name: "OrbMesh", components: [Mesh(asset: "models/orb.masset.ron", cast_shadows: false)]),
+			(name: "OrbLight", components: [PointLight(color: (0.3, 0.8, 1.0), intensity: 3.0, radius: 4.0)]),
+		],
+	),
+)

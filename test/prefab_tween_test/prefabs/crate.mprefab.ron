@@ -1,0 +1,14 @@
+RawPrefab(
+	name: "Crate",
+	root: (
+		name: "Crate",
+		components: [
+			RigidBody(body_type: Dynamic, mass: 2.0),
+			Collider(shape: Box(half_extents: (0.4, 0.4, 0.4)), friction: 0.6, restitution: 0.2),
+		],
+		children: [
+			(name: "CrateMesh", transform: (scale: (0.8, 0.8, 0.8)), components: [Mesh(asset: "models/crate.masset.ron")]),
+			(name: "CrateLight", transform: (translation: (0.0, 0.6, 0.0)), components: [PointLight(color: (1.0, 0.6, 0.2), intensity: 1.5, radius: 3.0)]),
+		],
+	),
+)

@@ -1,0 +1,12 @@
+RawAsset(
+	name: "Weld",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "WeldMaterial",
+			base_color: (0.85, 0.25, 0.3, 1.0),
+			roughness: 0.4,
+			metallic: 0.2,
+		),
+	],
+)

@@ -1,0 +1,25 @@
+use mochi::*;
+
+
+// Sweeps the spot pivot +-35 degrees around its start yaw with a relative ping-pong rotation tween.
+pub struct Sweep {
+	pub id: u64;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<Sweep>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<Sweep>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut Sweep, entity: u64) {
+	this.^ = Sweep{ id: 0_u64 };
+}
+
+![C, export]
+pub fun on_start(this: &mut Sweep, entity: u64) {
+	let opts = TWEEN_RELATIVE() | TWEEN_PING_PONG();
+	let first = tween(entity, "rotation", 0.0, -35.0, 0.0, 0.0, 1.5, "InOutSine", 0.0, 1_u32, TWEEN_RELATIVE(), 0_u64);
+	this.^.id = tween(entity, "rotation", 0.0, 70.0, 0.0, 0.0, 3.0, "InOutSine", 0.0, 0_u32, opts, first);
+}

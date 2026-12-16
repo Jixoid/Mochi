@@ -1,0 +1,27 @@
+use mochi::*;
+
+
+// Spins the pivot so its child emitter circles the listener fast enough to hear doppler. K toggles fast/slow.
+pub struct Orbit {
+	pub fast: bool;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<Orbit>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<Orbit>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut Orbit, entity: u64) {
+	this.^ = Orbit{ fast: true };
+}
+
+![C, export]
+pub fun on_update(this: &mut Orbit, entity: u64, dt: f32) {
+	if mochi_is_key_just_pressed(75) { // K
+		this.^.fast = !this.^.fast;
+	}
+	let rate = if this.^.fast { 2.2 } else { 0.4 };
+	mochi_rotate(entity, 0.0, rate * dt, 0.0);
+}

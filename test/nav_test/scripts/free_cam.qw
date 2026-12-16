@@ -1,0 +1,137 @@
+use mochi::*;
+
+
+pub struct FreeCam {
+	pub speed: f32;
+	pub sensitivity: f32;
+	pub light_intensity: f32;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<FreeCam>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<FreeCam>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut FreeCam, entity: u64) {
+	this.^ = FreeCam{ speed: 5.5, sensitivity: 0.002, light_intensity: 16.0 };
+}
+
+![C, export]
+pub fun on_start(this: &mut FreeCam, entity: u64) {
+	mochi_set_aa_mode(9);
+	mochi_set_cursor_captured(true);
+}
+
+![C, export]
+pub fun on_update(this: &mut FreeCam, entity: u64, dt: f32) {
+	// Cursor Capture & Quit (Godot-style: Esc releases cursor or quits; Left-click recaptures)
+	if mochi_is_key_just_pressed(27) {
+		if mochi_is_cursor_captured() {
+			mochi_set_cursor_captured(false);
+		} else {
+			mochi_quit();
+		}
+	}
+	if !mochi_is_cursor_captured() && mochi_is_mouse_button_down(0) {
+		mochi_set_cursor_captured(true);
+	}
+
+	// Mouse Look (only when cursor is captured)
+	if mochi_is_cursor_captured() {
+		var dx = 0.0;
+		var dy = 0.0;
+		mochi_get_mouse_delta(dx.&mut, dy.&mut);
+
+		if dx != 0.0 || dy != 0.0 {
+			let sens = this.sensitivity;
+			mochi_camera_look(entity, -dy * sens, -dx * sens);
+		}
+	}
+
+	// Dynamic Speed Adjustment via Mouse Wheel (like Unreal Engine / Blender)
+	var base_speed = this.speed;
+	var wheel = mochi_get_mouse_wheel();
+	if wheel > 0.0 {
+		base_speed *= 1.25;
+		if base_speed > 50.0 {
+			base_speed = 50.0;
+		}
+		this.speed = base_speed;
+	}
+	if wheel < 0.0 {
+		base_speed *= 0.8;
+		if base_speed < 0.5 {
+			base_speed = 0.5;
+		}
+		this.speed = base_speed;
+	}
+
+	// Flight Movement (WASD + Space/C + Shift/Ctrl)
+	var speed = base_speed * dt;
+	if mochi_is_key_down(16) { // Shift - Sprint (Fast)
+		speed *= 3.0;
+	}
+	if mochi_is_key_down(17) { // Control - Precision Slow Mode
+		speed *= 0.35;
+	}
+
+	var forward = 0.0;
+	var right = 0.0;
+	var up = 0.0;
+
+	if mochi_is_key_down(87) { // 'W' - Forward
+		forward += speed;
+	}
+	if mochi_is_key_down(83) { // 'S' - Backward
+		forward -= speed;
+	}
+	if mochi_is_key_down(68) { // 'D' - Right
+		right += speed;
+	}
+	if mochi_is_key_down(65) { // 'A' - Left
+		right -= speed;
+	}
+	if mochi_is_key_down(32) || mochi_is_key_down(69) { // Space or 'E' - Up
+		up += speed;
+	}
+	if mochi_is_key_down(67) || mochi_is_key_down(81) { // 'C' or 'Q' - Down
+		up -= speed;
+	}
+
+	if forward != 0.0 || right != 0.0 || up != 0.0 {
+		mochi_move_relative(entity, forward, right, up);
+	}
+
+	// AA Mode Toggle (M or F4 key): Off (0) -> MSAA 2x (1) -> MSAA 4x (2) -> MSAA 8x (3) -> FXAA (4) -> SMAA 1x (5) -> SMAA T2x (6) -> SMAA S2x (7) -> SMAA 4x (8) -> TAA (9) -> FSR Native (10) -> FSR Quality (11) -> FSR Balanced (12) -> FSR Performance (13) -> FSR Ultra Perf (14) -> Off (0)
+	if mochi_is_key_just_pressed(77) || mochi_is_key_just_pressed(115) {
+		var next_mode = mochi_get_aa_mode() + 1;
+		if next_mode > 14 {
+			next_mode = 0;
+		}
+		mochi_set_aa_mode(next_mode);
+	}
+
+	// Camera Spot Light Toggle ('F' key - keycode 70)
+	if mochi_is_key_just_pressed(70) {
+		var intensity = mochi_get_spot_light_intensity(entity);
+		if intensity > 0.001 {
+			this.light_intensity = intensity;
+			mochi_set_spot_light_intensity(entity, 0.0);
+		} else {
+			mochi_set_spot_light_intensity(entity, this.light_intensity);
+		}
+	}
+
+	// Cursor Capture Toggle ('Tab' key - keycode 9)
+	if mochi_is_key_just_pressed(9) {
+		mochi_toggle_cursor_capture();
+	}
+
+	// FSR 3.1 Frame Generation Toggle ('G' key - keycode 71)
+	if mochi_is_key_just_pressed(71) {
+		var fg = mochi_is_frame_generation_enabled();
+		mochi_set_frame_generation(!fg);
+	}
+}

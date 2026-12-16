@@ -1,0 +1,19 @@
+AnimGraph(
+	parameters: [
+		(name: "speed", kind: Float(0.0)),
+		(name: "on_link", kind: Bool(false)),
+	],
+	layers: [
+		(
+			name: "Base",
+			states: [
+				(name: "Locomotion", motion: Blend1D(param: "speed", clips: [("Idle", 0.0), ("Walk", 1.2), ("Run", 3.5)])),
+				(name: "Jump", motion: Clip("Jump")),
+			],
+			transitions: [
+				(from: "Locomotion", to: "Jump", conditions: [IsTrue("on_link")], duration: 0.1, interruptible: true),
+				(from: "Jump", to: "Locomotion", conditions: [IsFalse("on_link")], duration: 0.15, interruptible: true),
+			],
+		),
+	],
+)

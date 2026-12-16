@@ -1,0 +1,74 @@
+use mochi::*;
+
+
+// 1/2/3 switch scene variants (AA baseline, motion blur, depth of field); M cycles AA in free_cam.
+// V starts / stops an automatic dolly down the corridor so the effects can be compared hands-free.
+pub struct PostFxControl {
+	pub dolly: bool;
+	pub dir: f32;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<PostFxControl>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<PostFxControl>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut PostFxControl, entity: u64) {
+	this.^ = PostFxControl{ dolly: false, dir: -1.0 };
+}
+
+fun load(path: &str) {
+	let r = unsafe { path.ptr().^.& };
+	mochi_load_scene(r, 0_u64);
+}
+
+fun aa_name(mode: i32) -> &str {
+	if mode == 0 { ret "Off"; }
+	if mode == 1 { ret "MSAA 2x"; }
+	if mode == 2 { ret "MSAA 4x"; }
+	if mode == 3 { ret "MSAA 8x"; }
+	if mode == 4 { ret "FXAA"; }
+	if mode == 5 { ret "SMAA 1x"; }
+	if mode == 6 { ret "SMAA T2x"; }
+	if mode == 7 { ret "SMAA S2x"; }
+	if mode == 8 { ret "SMAA 4x"; }
+	if mode == 9 { ret "TAA"; }
+	if mode == 10 { ret "FSR Native AA"; }
+	if mode == 11 { ret "FSR Quality"; }
+	if mode == 12 { ret "FSR Balanced"; }
+	if mode == 13 { ret "FSR Performance"; }
+	ret "FSR Ultra Performance";
+}
+
+![C, export]
+pub fun on_update(this: &mut PostFxControl, entity: u64, dt: f32) {
+	if mochi_is_key_just_pressed(49) { load("scenes/aa.mscene.ron"); }
+	if mochi_is_key_just_pressed(50) { load("scenes/motion_blur.mscene.ron"); }
+	if mochi_is_key_just_pressed(51) { load("scenes/dof.mscene.ron"); }
+	if mochi_is_key_just_pressed(86) { // V
+		this.^.dolly = !this.^.dolly;
+	}
+	if this.^.dolly {
+		let cam = Entity::from_id(entity);
+		var p = cam.pos();
+		p.z += this.^.dir * 6.0 * dt;
+		if p.z < -70.0 { this.^.dir = 1.0; }
+		if p.z > 4.0 { this.^.dir = -1.0; }
+		cam.set_pos(p);
+	}
+
+	hud_rect(12.0, 12.0, 600.0, 150.0, 0.0, 0.0, 0.0, 0.55);
+	hud_text_shadow(22.0, 22.0, 2.0, 1.0, 0.85, 0.3, 1.0, "POST FX TEST");
+	hud_text(22.0, 50.0, 1.4, 0.9, 0.9, 0.9, 1.0, "1: AA baseline  2: motion blur  3: depth of field");
+	hud_text(22.0, 68.0, 1.4, 0.9, 0.9, 0.9, 1.0, "M/F4: cycle AA  G: frame generation  V: auto dolly");
+	hud_text(22.0, 86.0, 1.4, 0.9, 0.9, 0.9, 1.0, "P: fan speed  (DoF focus = gold sphere at 10 m)");
+	hud_text(22.0, 112.0, 1.5, 0.6, 1.0, 0.6, 1.0, "AA:");
+	hud_text(80.0, 112.0, 1.5, 1.0, 1.0, 1.0, 1.0, aa_name(mochi_get_aa_mode()));
+	if mochi_is_frame_generation_enabled() {
+		hud_text(22.0, 134.0, 1.5, 0.4, 0.8, 1.0, 1.0, "Frame generation: ON");
+	} else {
+		hud_text(22.0, 134.0, 1.5, 0.6, 0.6, 0.6, 1.0, "Frame generation: off");
+	}
+}

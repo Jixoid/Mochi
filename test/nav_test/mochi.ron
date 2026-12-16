@@ -1,0 +1,13 @@
+ProjectConfig(
+	name: "Mochi Engine - Navigation Test",
+	version: "0.1.0",
+	window: WindowConfig(
+		title: "Mochi Engine - Navmesh, Crowd, Obstacles & Off-Mesh Links",
+		width: 1280,
+		height: 720,
+		vsync: true,
+	),
+	scene: SceneConfig(
+		start_scene: "scenes/main.mscene.ron",
+	),
+)

@@ -1,0 +1,13 @@
+RawAsset(
+	name: "LinkMarker",
+	source: Primitive(Cylinder(radius: 0.35, height: 0.05)),
+	materials: [
+		RawMaterial(
+			name: "LinkMarkerMaterial",
+			base_color: (0.1, 1.0, 0.4, 1.0),
+			roughness: 0.3,
+			metallic: 0.0,
+			emissive: (0.2, 2.0, 0.6),
+		),
+	],
+)

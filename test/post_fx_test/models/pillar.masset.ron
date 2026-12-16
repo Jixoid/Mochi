@@ -1,0 +1,12 @@
+RawAsset(
+	name: "Pillar",
+	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
+	materials: [
+		RawMaterial(
+			name: "PillarMaterial",
+			base_color: (0.85, 0.85, 0.88, 1.0),
+			roughness: 0.35,
+			metallic: 0.0,
+		),
+	],
+)

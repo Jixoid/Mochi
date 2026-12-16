@@ -232,6 +232,16 @@ fn workspace_test_scenes_and_assets_cook_and_roundtrip_cleanly() {
 		("test/physics_test", "scenes/physics_heavy_cubes.mscene.ron"),
 		("test/khronos_test", "scenes/main.mscene.ron"),
 		("test/skinning_test", "scenes/skinning_test.mscene.ron"),
+		("test/nav_test", "scenes/main.mscene.ron"),
+		("test/anim_graph_test", "scenes/main.mscene.ron"),
+		("test/audio_test", "scenes/main.mscene.ron"),
+		("test/lights_test", "scenes/main.mscene.ron"),
+		("test/post_fx_test", "scenes/aa.mscene.ron"),
+		("test/post_fx_test", "scenes/motion_blur.mscene.ron"),
+		("test/post_fx_test", "scenes/dof.mscene.ron"),
+		("test/prefab_tween_test", "scenes/gallery.mscene.ron"),
+		("test/prefab_tween_test", "scenes/arena.mscene.ron"),
+		("test/physics_joints_test", "scenes/main.mscene.ron"),
 	];
 
 	for (proj_rel, scene_rel) in scenes {
