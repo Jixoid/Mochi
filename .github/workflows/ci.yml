@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config cmake clang
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config cmake clang lld
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
@@ -24,10 +24,13 @@ jobs:
           gh release download -R Jixoid/QW --pattern '*x86_64-unknown-linux-gnu.tar.gz' -D "$RUNNER_TEMP/qw"
           tar -xzf "$RUNNER_TEMP"/qw/*.tar.gz -C "$RUNNER_TEMP/qw"
           QW_DIR="$(find "$RUNNER_TEMP/qw" -maxdepth 1 -mindepth 1 -type d | head -n 1)"
+          QW_LIBS="$QW_DIR/libs"
+          if [ ! -d "$QW_LIBS" ]; then QW_LIBS="$QW_DIR"; fi
           echo "$QW_DIR/bin" >> "$GITHUB_PATH"
-          echo "QW_CORE=$QW_DIR/core" >> "$GITHUB_ENV"
-          echo "QW_STD=$QW_DIR/std" >> "$GITHUB_ENV"
-          echo "QW_SYS=$QW_DIR/sys" >> "$GITHUB_ENV"
+          echo "QW_CORE=$QW_LIBS/core" >> "$GITHUB_ENV"
+          echo "QW_STD=$QW_LIBS/std" >> "$GITHUB_ENV"
+          echo "QW_SYS=$QW_LIBS/sys" >> "$GITHUB_ENV"
+          echo "QW_RTL=$QW_LIBS/rtl" >> "$GITHUB_ENV"
       - run: cargo self-test
 
   test-windows:
@@ -65,11 +68,13 @@ jobs:
           $zip = Get-ChildItem -Path $qwRoot -Filter "*.zip" | Select-Object -First 1
           Expand-Archive -Path $zip.FullName -DestinationPath $qwRoot -Force
           $qwDir = Get-ChildItem -Path $qwRoot -Directory | Select-Object -First 1
+          $qwLibs = if (Test-Path (Join-Path $qwDir.FullName 'libs')) { Join-Path $qwDir.FullName 'libs' } else { $qwDir.FullName }
           Copy-Item -Path (Join-Path $env:MSYS2_LOCATION "ucrt64\bin\*.dll") -Destination (Join-Path $qwDir.FullName "bin")
           & (Join-Path $qwDir.FullName "bin\qw-compiler.exe") --version
           if ($LASTEXITCODE -ne 0) { throw "qw-compiler.exe failed to start (exit $LASTEXITCODE)" }
           (Join-Path $qwDir.FullName "bin") | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          "QW_CORE=$(Join-Path $qwDir.FullName 'core')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "QW_STD=$(Join-Path $qwDir.FullName 'std')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "QW_SYS=$(Join-Path $qwDir.FullName 'sys')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "QW_CORE=$(Join-Path $qwLibs 'core')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "QW_STD=$(Join-Path $qwLibs 'std')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "QW_SYS=$(Join-Path $qwLibs 'sys')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "QW_RTL=$(Join-Path $qwLibs 'rtl')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - run: cargo self-test

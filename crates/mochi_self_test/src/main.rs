@@ -27,6 +27,7 @@ pub fn main() -> ExitCode {
 
 fn self_test() -> Result<(), ()> {
 	let total_start = Instant::now();
+	let qw_envs = detect_qw_env();
 
 	run_step(1, "Clippy (workspace, default features)", || {
 		cargo_cmd(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], &[])
@@ -40,11 +41,11 @@ fn self_test() -> Result<(), ()> {
 	})?;
 
 	run_step(3, "Tests (workspace, default features)", || {
-		cargo_cmd(&["test", "--workspace"], &[])
+		cargo_cmd(&["test", "--workspace"], &qw_envs)
 	})?;
 
 	run_step(4, "Tests (workspace, --all-features)", || {
-		cargo_cmd(&["test", "--workspace", "--all-features"], &[])
+		cargo_cmd(&["test", "--workspace", "--all-features"], &qw_envs)
 	})?;
 
 	run_step(5, "Android (arm64-v8a: mochi_studio, mochi_runtime)", check_android)?;
@@ -61,7 +62,7 @@ fn self_test() -> Result<(), ()> {
 
 	run_step(8, "Cargo Audit (security advisories)", || cargo_cmd(&["audit"], &[]))?;
 
-	run_step(9, "Shader Sync (res/shaders/: .qw -> .spv + .dxil)", check_shaders)?;
+	run_step(9, "Shader Sync (res/shaders/: .qw -> .spv + .dxil)", || check_shaders(&qw_envs))?;
 
 	run_step(10, "Docs Links (docs/, README*.md)", check_doc_links)?;
 
@@ -283,7 +284,48 @@ fn latest_android_platform_jar(platforms_dir: &Path) -> Option<PathBuf> {
 	best.map(|(_, jar)| jar)
 }
 
-fn check_shaders() -> Result<(), ()> {
+fn find_in_path(name: &str) -> Option<PathBuf> {
+	let path_var = env::var_os("PATH")?;
+	let bin = format!("{name}{}", env::consts::EXE_SUFFIX);
+	env::split_paths(&path_var)
+		.map(|dir| dir.join(&bin))
+		.find(|p| p.is_file())
+}
+
+fn detect_qw_env() -> Vec<(&'static str, String)> {
+	let mut roots: Vec<PathBuf> = Vec::new();
+	if let Some(qw_bin) = find_in_path("qw")
+		&& let Ok(real) = fs::canonicalize(qw_bin)
+	{
+		if let Some(r) = real.parent().and_then(|p| p.parent()) {
+			roots.push(r.to_path_buf());
+		}
+		if let Some(r) = real.parent().and_then(|p| p.parent()).and_then(|p| p.parent()) {
+			roots.push(r.to_path_buf());
+		}
+	}
+	#[cfg(unix)]
+	roots.push(PathBuf::from("/usr/lib/qwc"));
+
+	let mut envs = Vec::new();
+	for (key, name) in [("QW_CORE", "core"), ("QW_STD", "std"), ("QW_SYS", "sys"), ("QW_RTL", "rtl")] {
+		if let Some(val) = env::var_os(key)
+			&& Path::new(&val).is_dir()
+		{
+			continue;
+		}
+		let found = roots
+			.iter()
+			.flat_map(|r| [r.join("libs").join(name), r.join(name)])
+			.find(|d| d.is_dir());
+		if let Some(dir) = found {
+			envs.push((key, dir.to_string_lossy().into_owned()));
+		}
+	}
+	envs
+}
+
+fn check_shaders(qw_envs: &[(&'static str, String)]) -> Result<(), ()> {
 	let shader_dir = Path::new("res/shaders");
 	if !shader_dir.is_dir() {
 		eprintln!("shader directory not found: {}", shader_dir.display());
@@ -429,6 +471,7 @@ fn check_shaders() -> Result<(), ()> {
 			let spv_dir = tmp_root.join(format!("spv_{stem}"));
 			let spv_out = tmp_root.join(format!("{stem}.spv"));
 			match Command::new("qw")
+				.envs(qw_envs.iter().map(|(k, v)| (*k, v)))
 				.arg("compile")
 				.arg("--target")
 				.arg("spirv-unknown-vulkan")
@@ -460,6 +503,7 @@ fn check_shaders() -> Result<(), ()> {
 				let dxil_dir = tmp_root.join(format!("dxil_{stem}"));
 				let dxil_out = tmp_root.join(format!("{stem}.dxil"));
 				match Command::new("qw")
+					.envs(qw_envs.iter().map(|(k, v)| (*k, v)))
 					.arg("compile")
 					.arg("--target")
 					.arg("dxil-unknown-directx")
