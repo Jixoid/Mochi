@@ -16,7 +16,7 @@ use std::time::Instant;
 use owo_colors::OwoColorize;
 
 
-const TOTAL_STEPS: usize = 9;
+const TOTAL_STEPS: usize = 10;
 
 pub fn main() -> ExitCode {
 	match self_test() {
@@ -62,6 +62,8 @@ fn self_test() -> Result<(), ()> {
 	run_step(8, "Cargo Audit (security advisories)", || cargo_cmd(&["audit"], &[]))?;
 
 	run_step(9, "Shader Sync (res/shaders/: .qw -> .spv + .dxil)", check_shaders)?;
+
+	run_step(10, "Docs Links (docs/, README*.md)", check_doc_links)?;
 
 
 	let elapsed = total_start.elapsed().as_secs_f64();
@@ -501,4 +503,173 @@ fn check_shaders() -> Result<(), ()> {
 	}
 
 	if failed { Err(()) } else { Ok(()) }
+}
+
+
+fn check_doc_links() -> Result<(), ()> {
+	let docs_dir = Path::new("docs");
+	if !docs_dir.is_dir() {
+		eprintln!("docs directory not found: {}", docs_dir.display());
+		return Err(());
+	}
+
+	let mut files: Vec<PathBuf> = fs::read_dir(".")
+		.map_err(|e| eprintln!("failed to read the workspace root: {e}"))?
+		.flatten()
+		.map(|e| e.path())
+		.filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "md"))
+		.collect();
+	collect_markdown(docs_dir, &mut files)?;
+	files.sort();
+
+	let mut failed = false;
+	let mut checked = 0;
+	for file in &files {
+		let text = fs::read_to_string(file).map_err(|e| eprintln!("failed to read {}: {e}", file.display()))?;
+		for (line, target) in markdown_links(&text) {
+			checked += 1;
+			if let Err(msg) = check_link(file, &target) {
+				eprintln!("{}:{line}: {msg}", file.display());
+				failed = true;
+			}
+		}
+	}
+
+	println!("{:>12} {checked} links in {} files", "Checked".green().bold(), files.len());
+	if failed { Err(()) } else { Ok(()) }
+}
+
+fn collect_markdown(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), ()> {
+	let entries = fs::read_dir(dir).map_err(|e| eprintln!("failed to read {}: {e}", dir.display()))?;
+	for entry in entries.flatten() {
+		let path = entry.path();
+		if path.is_dir() {
+			collect_markdown(&path, out)?;
+		} else if path.extension().is_some_and(|e| e == "md") {
+			out.push(path);
+		}
+	}
+	Ok(())
+}
+
+/// Returns `(line number, target)` for every inline and reference-style link outside code.
+fn markdown_links(text: &str) -> Vec<(usize, String)> {
+	let mut links = Vec::new();
+	let mut in_fence = false;
+
+	for (idx, line) in text.lines().enumerate() {
+		let trimmed = line.trim_start();
+		if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+			in_fence = !in_fence;
+			continue;
+		}
+		if in_fence {
+			continue;
+		}
+
+		if trimmed.starts_with('[')
+			&& let Some(pos) = trimmed.find("]:")
+		{
+			let target = trimmed[pos + 2..].split_whitespace().next().unwrap_or_default();
+			links.push((idx + 1, target.trim_matches(['<', '>']).to_owned()));
+			continue;
+		}
+
+		let prose: String = line.split('`').step_by(2).collect::<Vec<_>>().join(" ");
+		let mut rest = prose.as_str();
+		while let Some(pos) = rest.find("](") {
+			rest = &rest[pos + 2..];
+			let target = if let Some(inner) = rest.strip_prefix('<') {
+				inner.split('>').next().unwrap_or_default()
+			} else {
+				let mut depth = 0usize;
+				let end = rest
+					.char_indices()
+					.find(|&(_, c)| match c {
+						'(' => {
+							depth += 1;
+							false
+						}
+						')' if depth == 0 => true,
+						')' => {
+							depth -= 1;
+							false
+						}
+						c => c.is_whitespace(),
+					})
+					.map_or(rest.len(), |(i, _)| i);
+				&rest[..end]
+			};
+			links.push((idx + 1, target.to_owned()));
+		}
+	}
+
+	links
+}
+
+fn check_link(file: &Path, target: &str) -> Result<(), String> {
+	if target.contains("://") || target.starts_with("mailto:") {
+		return Ok(());
+	}
+
+	let (path_part, anchor) = target.split_once('#').unwrap_or((target, ""));
+	let path_part = path_part.replace("%20", " ");
+	let resolved = if path_part.is_empty() {
+		file.to_path_buf()
+	} else if let Some(from_root) = path_part.strip_prefix('/') {
+		PathBuf::from(from_root)
+	} else {
+		file.parent().unwrap_or(Path::new(".")).join(&path_part)
+	};
+
+	if !resolved.exists() {
+		return Err(format!("broken link `{target}`: {} does not exist", resolved.display()));
+	}
+
+	if !anchor.is_empty() && resolved.extension().is_some_and(|e| e == "md") {
+		let text = fs::read_to_string(&resolved).map_err(|e| format!("failed to read {}: {e}", resolved.display()))?;
+		if !heading_anchors(&text).iter().any(|a| a == anchor) {
+			return Err(format!("broken link `{target}`: no heading `#{anchor}` in {}", resolved.display()));
+		}
+	}
+
+	Ok(())
+}
+
+/// GitHub-style heading anchors, with `-1`, `-2`, ... suffixes for repeated headings.
+fn heading_anchors(text: &str) -> Vec<String> {
+	let mut anchors: Vec<String> = Vec::new();
+	let mut in_fence = false;
+
+	for line in text.lines() {
+		let trimmed = line.trim_start();
+		if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+			in_fence = !in_fence;
+			continue;
+		}
+		let hashes = trimmed.chars().take_while(|&c| c == '#').count();
+		if in_fence || hashes == 0 || hashes > 6 || !trimmed[hashes..].starts_with(' ') {
+			continue;
+		}
+
+		let title = trimmed[hashes..].trim().trim_end_matches('#').trim();
+		let base: String = title
+			.to_lowercase()
+			.chars()
+			.filter_map(|c| match c {
+				' ' => Some('-'),
+				c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
+				_ => None,
+			})
+			.collect();
+		let mut anchor = base.clone();
+		let mut n = 0;
+		while anchors.contains(&anchor) {
+			n += 1;
+			anchor = format!("{base}-{n}");
+		}
+		anchors.push(anchor);
+	}
+
+	anchors
 }

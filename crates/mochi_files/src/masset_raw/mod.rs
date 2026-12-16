@@ -461,11 +461,7 @@ fn cook_shader(
 				"-o",
 				out_spv.to_str().unwrap_or(""),
 			];
-			let cmd_out = match std::process::Command::new("qw").args(args).output() {
-				Ok(o) => Ok(o),
-				Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::process::Command::new("qw.debug").args(args).output(),
-				Err(e) => Err(e),
-			};
+			let cmd_out = std::process::Command::new("qw").args(args).output();
 			let spv_res = match cmd_out {
 				Ok(o) if o.status.success() => fs::read(&out_spv).map_err(RawAssetError::Io),
 				Ok(o) => Err(RawAssetError::Shader(format!(
@@ -498,11 +494,7 @@ fn cook_shader(
 					"-o",
 					out_dxil.to_str().unwrap_or(""),
 				];
-				let dxil_out = match std::process::Command::new("qw").args(dxil_args).output() {
-					Ok(o) => Ok(o),
-					Err(e) if e.kind() == std::io::ErrorKind::NotFound => std::process::Command::new("qw.debug").args(dxil_args).output(),
-					Err(e) => Err(e),
-				};
+				let dxil_out = std::process::Command::new("qw").args(dxil_args).output();
 				match dxil_out {
 					Ok(o) if o.status.success() => {
 						let dxil = fs::read(&out_dxil).map_err(RawAssetError::Io)?;

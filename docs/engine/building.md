@@ -1,0 +1,103 @@
+# Building
+
+> **Stability:** Evolving
+
+## Toolchain
+
+Mochi builds on a pinned **nightly** Rust (edition 2024). The exact version is in
+[`rust-toolchain.toml`](../../rust-toolchain.toml); rustup installs it the first time you run `cargo` in the repository.
+Clippy and rustfmt come with it.
+
+## External tools
+
+| Tool | Needed for |
+|---|---|
+| `cmake` and a C++ compiler (`clang++` or `g++`) | The Jolt and PhysX backends, which a plain `cargo build` compiles |
+| ALSA headers (`libasound2-dev` on Debian/Ubuntu) and `pkg-config` | The `cpal` audio backend on Linux |
+| Vulkan driver | Running anything that renders |
+| [QW compiler](https://github.com/Jixoid/QW) | Compiling `.qw` scripts at runtime and rebuilding engine shaders |
+| `spirv-val`, `dxc` (optional) | Extra shader validation in `cargo self-test` and `res/shaders/compile.sh` |
+| `cargo-deny`, `cargo-audit` | `cargo self-test` |
+| `cargo-ndk` + Android SDK/NDK (optional) | Android checks and `mochi export` |
+| `cargo-xwin` (optional, non-Windows) | Full Windows cross-check |
+
+Setting up QW is described in [Getting started](../game/getting-started.md#setting-up-qw).
+
+## Commands
+
+```bash
+cargo build                         # whole workspace
+cargo build -p mochi_rendering      # one crate (faster for local changes)
+cargo run -p mochi_cli -- debug examples/physics_test
+cargo run -p mochi_studio
+cargo test -p mochi_math            # one crate's tests
+cargo self-test                     # the full pre-commit / CI gate
+```
+
+`cargo self-test` is an alias defined in [`.cargo/config.toml`](../../.cargo/config.toml). See
+[Self-test & CI](self-test-and-ci.md).
+
+## Backend features
+
+Engine crates only depend on the abstraction crates (`mochi_rhi`, `mochi_phi`, `mochi_ahi`). Concrete backends are
+pulled in by [`mochi_core`](../../crates/mochi_core/Cargo.toml) behind features:
+
+| Feature | Backend crate | Backend id |
+|---|---|---|
+| `rhi_vulkan` | `mochi_rhi_vulkan` | `vulkan` |
+| `rhi_directx` | `mochi_rhi_directx` (Windows only) | `directx` |
+| `phi_baryon` | `mochi_phi_baryon` (pure Rust) | `baryon` |
+| `phi_jolt` | `mochi_phi_jolt` | `jolt` |
+| `phi_physx` | `mochi_phi_physx` | `physx` |
+| `phi_dummy` | `mochi_phi_dummy` (no simulation) | `dummy` |
+| `ahi_cpal` | `mochi_ahi_cpal` | `cpal` |
+
+The root crate `mochi` ([`Cargo.toml`](../../Cargo.toml)) turns all of them on, and the CLI, Studio and runtime depend on
+it, so a normal build contains every backend.
+
+At startup a backend is chosen by id: a command-line flag (`--backend-rhi`, `--backend-phi`, `--backend-ahi`) wins over
+the `rhi`/`phi`/`ahi` fields in `mochi.ron`. An unknown id logs a warning and falls back to the first backend compiled
+in, in the order of the table above. The code is in
+[`crates/mochi_core/src/backends.rs`](../../crates/mochi_core/src/backends.rs).
+
+## Other features
+
+| Crate | Feature | What it adds |
+|---|---|---|
+| `mochi_files` | `raw` | The source-side formats (RON, glTF, images) used to cook assets |
+| `mochi_files` | `compress` | BC7/ASTC texture compression (implies `raw`) |
+| `mochi_cli`, `mochi_studio` | `compress` (default) | Pass-through to `mochi_files/compress` |
+
+The engine at runtime only needs the cooked binary formats, so `mochi_runtime` builds without `raw`.
+
+## Engine shaders
+
+Built-in shaders live in [`res/shaders/`](../../res/shaders) as QW sources (`<name>.<stage>.qw`, shared code in
+`lib/`). Their compiled SPIR-V (`.spv`) and DXIL (`.dxil`) are committed next to them and embedded into
+`mochi_rendering` with `include_bytes!`. After changing a shader, rebuild it:
+
+```bash
+res/shaders/compile.sh                     # every shader
+res/shaders/compile.sh ssao.comp           # one shader
+```
+
+`cargo self-test` fails when a `.qw` has no `.spv`/`.dxil`, when a compiled file has no source, or when a header is
+invalid.
+
+## Cross-compiling
+
+- **Android:** `rustup target add aarch64-linux-android`, install `cargo-ndk` and the Android SDK/NDK (`ANDROID_HOME`,
+  `ANDROID_NDK_HOME`). Games are exported with `mochi export`, which builds `mochi_runtime` as `libmochi_runtime.so`.
+- **Windows from Linux:** `rustup target add x86_64-pc-windows-msvc` and `cargo install cargo-xwin`. Without
+  `cargo-xwin`, self-test only checks `mochi_rhi_directx`.
+
+What self-test runs for each target is in [Self-test & CI](self-test-and-ci.md).
+
+## Packaging
+
+Platform installers and packaging scripts live in [`packaging/`](../../packaging):
+
+- **Windows installer:** [`packaging/windows/mochi.iss`](../../packaging/windows/mochi.iss) (Inno Setup 6; built
+  automatically in release CI or locally with `iscc packaging\windows\mochi.iss`).
+- **Arch Linux (AUR):** [`packaging/arch/mochi-bin/PKGBUILD`](../../packaging/arch/mochi-bin/PKGBUILD).
+- **Android Studio APK:** [`packaging/android/build_apk.sh`](../../packaging/android/build_apk.sh).

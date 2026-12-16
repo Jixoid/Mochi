@@ -19,7 +19,7 @@ const BG_RGB: [u8; 3] = [0xFF, 0xF8, 0xF4];
 
 fn main() {
 	let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR not set"));
-	let logo_path = manifest_dir.join("../../icon/logo.png");
+	let logo_path = manifest_dir.join("../../docs/media/logo.png");
 
 	println!("cargo:rerun-if-changed={}", logo_path.display());
 	println!("cargo:rerun-if-env-changed=MOCHI_ANDROID_RES_OUT");

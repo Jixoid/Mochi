@@ -53,7 +53,9 @@ jobs:
         run: |
           PKG_DIR="mochi-${RELEASE_TAG}-${{ matrix.target }}"
           mkdir -p "$PKG_DIR" dist
-          cp target/release/mochi-studio target/release/mochi LICENSE README.md README.tr.md "$PKG_DIR/"
+          cp target/release/mochi-studio target/release/mochi LICENSE README.md README.tr.md \
+            crates/mochi_studio/linux/org.qaos.mochi.studio.desktop \
+            packaging/linux/org.qaos.mochi.studio.png "$PKG_DIR/"
           tar -czf "dist/${PKG_DIR}.tar.gz" "$PKG_DIR"
 
       - name: Package Windows archive
@@ -64,6 +66,27 @@ jobs:
           New-Item -ItemType Directory -Force -Path $pkgDir, dist | Out-Null
           Copy-Item target/release/mochi-studio.exe, target/release/mochi.exe, LICENSE, README.md, README.tr.md $pkgDir/
           Compress-Archive -Path $pkgDir -DestinationPath "dist/$pkgDir.zip"
+
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $isccCmd = Get-Command iscc -ErrorAction SilentlyContinue
+          $iscc = if ($isccCmd) { $isccCmd.Source } else { "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          $appVersion = $env:RELEASE_TAG -replace '^v', ''
+          $outBase = "mochi-$env:RELEASE_TAG-${{ matrix.target }}-setup"
+          & $iscc `
+            "/DMyAppVersion=$appVersion" `
+            "/DSourceDir=$PWD\target\release" `
+            "/DRepoRoot=$PWD" `
+            "/DOutputDir=$PWD\dist" `
+            "/DOutputBaseFilename=$outBase" `
+            packaging\windows\mochi.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4
         with:

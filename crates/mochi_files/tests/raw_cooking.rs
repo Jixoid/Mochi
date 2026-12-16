@@ -228,20 +228,20 @@ fn workspace_test_scenes_and_assets_cook_and_roundtrip_cleanly() {
 		.to_path_buf();
 
 	let scenes = [
-		("test/physics_test", "scenes/physics_cubes.mscene.ron"),
-		("test/physics_test", "scenes/physics_heavy_cubes.mscene.ron"),
-		("test/khronos_test", "scenes/main.mscene.ron"),
-		("test/skinning_test", "scenes/skinning_test.mscene.ron"),
-		("test/nav_test", "scenes/main.mscene.ron"),
-		("test/anim_graph_test", "scenes/main.mscene.ron"),
-		("test/audio_test", "scenes/main.mscene.ron"),
-		("test/lights_test", "scenes/main.mscene.ron"),
-		("test/post_fx_test", "scenes/aa.mscene.ron"),
-		("test/post_fx_test", "scenes/motion_blur.mscene.ron"),
-		("test/post_fx_test", "scenes/dof.mscene.ron"),
-		("test/prefab_tween_test", "scenes/gallery.mscene.ron"),
-		("test/prefab_tween_test", "scenes/arena.mscene.ron"),
-		("test/physics_joints_test", "scenes/main.mscene.ron"),
+		("examples/physics_test", "scenes/physics_cubes.mscene.ron"),
+		("examples/physics_test", "scenes/physics_heavy_cubes.mscene.ron"),
+		("examples/khronos_test", "scenes/main.mscene.ron"),
+		("examples/skinning_test", "scenes/skinning_test.mscene.ron"),
+		("examples/nav_test", "scenes/main.mscene.ron"),
+		("examples/anim_graph_test", "scenes/main.mscene.ron"),
+		("examples/audio_test", "scenes/main.mscene.ron"),
+		("examples/lights_test", "scenes/main.mscene.ron"),
+		("examples/post_fx_test", "scenes/aa.mscene.ron"),
+		("examples/post_fx_test", "scenes/motion_blur.mscene.ron"),
+		("examples/post_fx_test", "scenes/dof.mscene.ron"),
+		("examples/prefab_tween_test", "scenes/gallery.mscene.ron"),
+		("examples/prefab_tween_test", "scenes/arena.mscene.ron"),
+		("examples/physics_joints_test", "scenes/main.mscene.ron"),
 	];
 
 	for (proj_rel, scene_rel) in scenes {
@@ -252,7 +252,7 @@ fn workspace_test_scenes_and_assets_cook_and_roundtrip_cleanly() {
 	}
 
 	// Smoke-cook a primitive and a GLB asset
-	let phys_proj = workspace_root.join("test/physics_test");
+	let phys_proj = workspace_root.join("examples/physics_test");
 	for asset_rel in ["models/cube.masset.ron", "models/duck.masset.ron"] {
 		let bytes = RawAsset::compile_file(&phys_proj, asset_rel).unwrap_or_else(|e| panic!("failed to compile {asset_rel}: {e}"));
 		let reader = MAssetReader::load(&bytes).unwrap();
@@ -983,7 +983,7 @@ fn nav_obstacle_and_link_cook_with_defaults() {
 #[test]
 fn gltf_forward_turns_the_model_to_negative_z() {
 	let tmp = TempDir::new("mochi_forward_cook");
-	let glb = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test/physics_test/models/duck.glb");
+	let glb = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/physics_test/models/duck.glb");
 	fs::copy(&glb, tmp.path().join("duck.glb")).unwrap();
 	let cook = |forward: &str| {
 		let rel = format!("duck_{forward}.masset.ron");

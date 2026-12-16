@@ -1,12 +1,13 @@
 [![CI](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Jixoid/QW)](https://github.com/Jixoid/QW/releases/latest)
 [![License](https://img.shields.io/github/license/Jixoid/Mochi)](LICENSE)
 ![Rust](https://img.shields.io/badge/rust-nightly-orange?logo=rust)
 
 A 3D game engine written in Rust. Mochi brings together a Vulkan-based renderer, a modular scene and asset pipeline, pluggable physics and spatial audio backends, QW scripting, and a visual editor (**Mochi Studio**) powered by Nimbus.
 
-Playable demos: [MochiDemos](https://github.com/Jixoid/MochiDemos)
-
 Other languages: [tr](README.tr.md)
+
+Playable demos: [MochiDemos](https://github.com/Jixoid/MochiDemos)
 
 ---
 
@@ -36,7 +37,9 @@ Other languages: [tr](README.tr.md)
 
 ## Getting Started
 
-> **Requirements:** Rust toolchain, Vulkan-capable GPU/driver, the **[QW compiler](https://github.com/Jixoid/QW)** (required to compile `.qw` project scripts and custom GPU shaders), and `cmake` + a C++ compiler (`clang++` or `g++`) when building with the default Jolt and PhysX backends.
+> **Requirements:** A Vulkan-capable GPU/driver (or DirectX 12 on Windows) and the **[QW compiler](https://github.com/Jixoid/QW/releases)** (required to compile `.qw` project scripts and custom GPU shaders).
+
+Download pre-built installers and archives from [Releases](https://github.com/Jixoid/Mochi/releases) (Windows setup `.exe`, portable `.zip`/`.tar.gz`, or Arch Linux AUR `mochi-bin`). To build from source instead, see [Building](docs/engine/building.md).
 
 Launch Mochi Studio:
 
@@ -65,25 +68,32 @@ mochi init my_project
 
 ---
 
+## Documentation
+
+Guides for game developers and engine developers live in [`docs/`](docs/README.md). Start with
+[Getting started](docs/game/getting-started.md) or the [Examples](docs/game/examples.md).
+
+---
+
 ## Visuals & Demos
 
 ### Engine & Editor
 
-![Mochi Studio](images/MochiStudioEditor.png)
+![Mochi Studio](docs/media/MochiStudioEditor.png)
 *Mochi Studio — 3D viewport, gizmos, hierarchy, and inspector.*
 
-![Mochi Studio Shader Builder](images/MochiStudioShader.png)
+![Mochi Studio Shader Builder](docs/media/MochiStudioShader.png)
 *Mochi Studio — node-based PurplePrint Shader Builder (`Object Surface` & `Post-Process` graphs compiled to SPIR-V via QW).*
 
-![Damaged Helmet](images/DamagedHelmet.png)
+![Damaged Helmet](docs/media/DamagedHelmet.png)
 *PBR rendering test.*
 
 ### Demo Games
 
-![Corridor Loop](images/CorridorLoop.png)
+![Corridor Loop](docs/media/CorridorLoop.png)
 *Corridor Loop — atmospheric first-person anomaly demo ([MochiDemos](https://github.com/Jixoid/MochiDemos)).*
 
-![Overdrive Arena](images/OverdriveArena.png)
+![Overdrive Arena](docs/media/OverdriveArena.png)
 *Overdrive Arena — fast-paced arena shooter demo with physics and HUD ([MochiDemos](https://github.com/Jixoid/MochiDemos)).*
 
 ---

@@ -1,0 +1,180 @@
+# Getting started
+
+> **Stability:** Evolving
+
+This page takes you from an empty machine to a running Mochi project.
+
+## Requirements
+
+- **A Vulkan-capable GPU and driver.** On Windows, the DirectX 12 backend is also available.
+- **The [QW compiler](https://github.com/Jixoid/QW).** Mochi scripts and custom shaders are written in QW. Mochi runs
+  the compiler as a separate program, so it must be on your `PATH`.
+
+### Setting up QW
+
+Download a pre-built release from [QW Releases](https://github.com/Jixoid/QW/releases):
+
+- **Windows:** Run the setup installer (`qw-<version>-x86_64-pc-windows-gnu-setup.exe`), which installs QW and adds `bin/`
+  to your `PATH`. A portable `.zip` archive is also available.
+- **Arch Linux (AUR):** Install `qw-bin` (or build from the `PKGBUILD` attached to a QW release).
+- **Other Linux / portable archive:** Extract the `.tar.gz` (or `.zip`) archive, put `bin/` on your `PATH`, and if
+  needed point `QW_CORE`, `QW_STD` and `QW_SYS` at `libs/core`, `libs/std` and `libs/sys` (see
+  [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) for an example).
+
+## Install Mochi
+
+Mochi comes with two programs:
+
+| Program | What it is |
+|---|---|
+| `mochi` | The command-line tool: create, compile, run, pack and export projects |
+| `mochi-studio` | The visual editor |
+
+Download a pre-built release from [Mochi Releases](https://github.com/Jixoid/Mochi/releases):
+
+- **Windows:** Run the setup installer (`mochi-<version>-x86_64-pc-windows-msvc-setup.exe`), which installs `mochi` and
+  `mochi-studio`, creates Start Menu shortcuts and optionally adds Mochi to your `PATH`. A portable `.zip` archive is
+  also available.
+- **Arch Linux (AUR):** Install `mochi-bin` (see [`packaging/arch/mochi-bin/PKGBUILD`](../../packaging/arch/mochi-bin/PKGBUILD)).
+- **Other Linux:** Extract the `.tar.gz` archive and put `mochi` and `mochi-studio` on your `PATH`.
+
+`mochi studio` starts the editor. It looks for `mochi-studio` next to the `mochi` binary first, then on your `PATH`.
+
+> Want to build from source instead (for example, to work on the engine)? See [Building](../engine/building.md).
+
+## Run an example
+
+The Mochi repository includes sample projects in [`examples/`](../../examples). Clone the repository and try one first:
+
+```bash
+mochi debug examples/physics_test
+```
+
+`mochi debug` compiles the project's sources into its `target/` folder, then opens the start scene. The first run takes
+longer: textures are compressed and scripts are compiled. Later runs only rebuild what changed.
+
+[Examples](examples.md) lists what each project shows.
+
+## Create a project
+
+```bash
+mochi init my_game
+mochi debug my_game
+```
+
+`mochi init` needs an empty (or new) folder. It creates:
+
+```
+my_game/
+  mochi.ron                project settings
+  scenes/main.mscene.ron   start scene: a camera and a directional light
+  scripts/main.qw          script attached to the camera
+  .gitignore               ignores target/ (skip git with --no-git)
+```
+
+### `mochi.ron`
+
+The project file. A minimal one looks like this:
+
+```ron
+ProjectConfig(
+	name: "my_game",
+	version: "0.1.0",
+	window: WindowConfig(
+		title: "my_game",
+		width: 1280,
+		height: 720,
+		vsync: true,
+	),
+	scene: SceneConfig(
+		start_scene: "scenes/main.mscene.ron",
+	),
+)
+```
+
+Optional fields set the audio bus layout and pick default backends (`rhi`, `phi`, `ahi`). All fields are defined in
+[`crates/mochi_core/src/config.rs`](../../crates/mochi_core/src/config.rs).
+
+### Scenes
+
+A scene is a list of entities. Each entity has a name, a transform and components:
+
+```ron
+(
+	name: "DirectionalLight",
+	transform: (
+		translation: (0.0, 10.0, 0.0),
+	),
+	components: [
+		DirectionalLight(
+			color: (1.0, 0.95, 0.9),
+			intensity: 1.0,
+			direction: (0.5, -1.0, 0.3),
+			cast_shadows: true,
+		),
+	],
+)
+```
+
+Paths inside scene files (models, scripts, audio) are relative to the project root. Every component and its fields are
+defined in [`crates/mochi_files/src/mscene_raw.rs`](../../crates/mochi_files/src/mscene_raw.rs). You can also edit
+scenes in Mochi Studio instead of by hand.
+
+### Scripts
+
+A script is a QW file attached to an entity with a `Script` component. It holds a state struct and exports functions
+that the engine calls:
+
+```qw
+use mochi::*;
+
+
+pub struct Spin {
+	pub speed: f32;
+}
+
+![C, export]
+pub fun mochi_size() -> usize { ret core::size_of::<Spin>(); }
+
+![C, export]
+pub fun mochi_align() -> usize { ret core::align_of::<Spin>(); }
+
+![C, export]
+pub fun mochi_init(this: &mut Spin, entity: u64) {
+	this.^ = Spin{ speed: 0.9 };
+}
+
+![C, export]
+pub fun on_update(this: &mut Spin, entity: u64, dt: f32) {
+	mochi_rotate(entity, 0.0, this.^.speed * dt, 0.0);
+}
+```
+
+`mochi_size`, `mochi_align` and `mochi_init` are required. The other hooks are optional: `on_start`, `on_update`,
+`on_fixed_update`, `on_destroy`, `on_collision_enter`/`on_collision_exit`, `on_trigger_enter`/`on_trigger_exit` and
+`mochi_fini`. The engine finds them by name in
+[`crates/mochi_script/src/qw.rs`](../../crates/mochi_script/src/qw.rs).
+
+Everything a script can call (`mochi_rotate`, input, physics, audio, HUD, ...) is declared in
+[`crates/mochi_script/src/mochi.qw`](../../crates/mochi_script/src/mochi.qw). The scripts in [`examples/`](../../examples)
+are the best place to see the API in use.
+
+## Everyday commands
+
+| Command | What it does |
+|---|---|
+| `mochi debug [path]` | Compile what changed, then run. `-s <scene>` picks another start scene, `--backend-phi jolt` another physics backend. |
+| `mochi compile [path]` | Compile into `target/` only. `-f` rebuilds everything, `--texture-format bc7\|astc\|none` picks texture compression. |
+| `mochi pack -o game.mpak [path]` | Compile and pack the project into one `.mpak` archive. |
+| `mochi run game.mpak` | Run a packed game. |
+| `mochi unpack game.mpak --tree` | List or extract the files in an archive. |
+| `mochi export -o game.apk [path]` | Build an Android APK. |
+| `mochi studio` | Open the editor. |
+
+Run `mochi <command> --help` for every flag.
+
+## Next steps
+
+- [Examples](examples.md): find the sample closest to what you want to build.
+- [Mochi Studio](../../README.md#visuals--demos): the README shows the editor.
+- [MochiDemos](https://github.com/Jixoid/MochiDemos): complete small games built with Mochi.

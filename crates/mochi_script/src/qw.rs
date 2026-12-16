@@ -263,7 +263,7 @@ pub fn ensure_engine_unit_for_target(target: Option<&str>) -> Result<PathBuf, St
 	if needs_compile {
 		fs::create_dir_all(&dep_dir).map_err(|e| format!("Failed to create {}: {e}", dep_dir.display()))?;
 
-		let mut cmd = Command::new("qw.debug");
+		let mut cmd = Command::new("qw");
 		cmd
 			.arg("compile")
 			.arg("--path")
@@ -277,7 +277,7 @@ pub fn ensure_engine_unit_for_target(target: Option<&str>) -> Result<PathBuf, St
 		}
 		let output = cmd
 			.output()
-			.map_err(|e| format!("Failed to execute qw.debug: {e}. Is qw.debug in PATH?"))?;
+			.map_err(|e| format!("Failed to execute qw: {e}. Is qw in PATH?"))?;
 
 		if !output.status.success() {
 			let stderr = String::from_utf8_lossy(&output.stderr);
@@ -297,7 +297,7 @@ pub fn compile_qw_script(source_path: &Path, output_so_path: &Path) -> Result<()
 pub fn compile_qw_script_for_target(source_path: &Path, output_so_path: &Path, target: Option<&str>) -> Result<(), String> {
 	let mochi_dep_dir = ensure_engine_unit_for_target(target)?;
 
-	let mut cmd = Command::new("qw.debug");
+	let mut cmd = Command::new("qw");
 	cmd
 		.arg("compile")
 		.arg("--path")
@@ -313,7 +313,7 @@ pub fn compile_qw_script_for_target(source_path: &Path, output_so_path: &Path, t
 	}
 	let output = cmd
 		.output()
-		.map_err(|e| format!("Failed to execute qw.debug: {e}. Is qw.debug in PATH?"))?;
+		.map_err(|e| format!("Failed to execute qw: {e}. Is qw in PATH?"))?;
 
 	if !output.status.success() {
 		let stderr = String::from_utf8_lossy(&output.stderr);
@@ -347,7 +347,7 @@ pub fn compile_qw_script_for_android(
 	));
 	fs::create_dir_all(&obj_dir).map_err(|e| format!("Failed to create {}: {e}", obj_dir.display()))?;
 
-	let compile_out = Command::new("qw.debug")
+	let compile_out = Command::new("qw")
 		.arg("compile")
 		.arg("--path")
 		.arg(source_path)
@@ -361,7 +361,7 @@ pub fn compile_qw_script_for_android(
 		.arg("--target")
 		.arg(target)
 		.output()
-		.map_err(|e| format!("Failed to execute qw.debug: {e}. Is qw.debug in PATH?"))?;
+		.map_err(|e| format!("Failed to execute qw: {e}. Is qw in PATH?"))?;
 
 	if !compile_out.status.success() {
 		let stderr = String::from_utf8_lossy(&compile_out.stderr);

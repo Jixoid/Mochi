@@ -1,12 +1,13 @@
 [![CI](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Jixoid/Mochi/actions/workflows/ci.yml)
+[![Sürüm](https://img.shields.io/github/v/release/Jixoid/QW)](https://github.com/Jixoid/QW/releases/latest)
 [![Lisans](https://img.shields.io/github/license/Jixoid/Mochi)](LICENSE)
 ![Rust](https://img.shields.io/badge/rust-nightly-orange?logo=rust)
 
 Rust ile geliştirilen bir 3D oyun motoru. Mochi; Vulkan tabanlı bir render katmanını, modüler sahne ve varlık hattını, değiştirilebilir fizik ve 3D ses arka uçlarını, QW script desteğini ve Nimbus ile geliştirilen görsel editörü (**Mochi Studio**) bir araya getirir.
 
-Oynanabilir demolar: [MochiDemos](https://github.com/Jixoid/MochiDemos)
-
 Diğer diller: [en](README.md)
+
+Oynanabilir demolar: [MochiDemos](https://github.com/Jixoid/MochiDemos)
 
 ---
 
@@ -36,7 +37,9 @@ Diğer diller: [en](README.md)
 
 ## Başlangıç
 
-> **Gereksinimler:** Rust araç zinciri, Vulkan destekli GPU/sürücü, **[QW derleyicisi](https://github.com/Jixoid/QW)** (`.qw` proje script'lerini ve özel GPU shader'larını derlemek için zorunludur) ve varsayılan Jolt/PhysX arka uçları için `cmake` + C++ derleyici (`clang++` veya `g++`).
+> **Gereksinimler:** Vulkan destekli GPU/sürücü (veya Windows'ta DirectX 12) ve **[QW derleyicisi](https://github.com/Jixoid/QW/releases)** (`.qw` proje script'lerini ve özel GPU shader'larını derlemek için zorunludur).
+
+Hazır kurulum dosyalarını ve arşivleri [Releases](https://github.com/Jixoid/Mochi/releases) sayfasından indirebilirsiniz (Windows kurulum `.exe`, taşınabilir `.zip`/`.tar.gz` veya Arch Linux AUR `mochi-bin`). Kaynaktan derlemek için [Building](docs/engine/building.md) sayfasına bakın.
 
 Mochi Studio'yu açmak için:
 
@@ -65,25 +68,32 @@ mochi init yeni_proje
 
 ---
 
+## Dokümantasyon
+
+Oyun geliştiricileri ve motor geliştiricileri için rehberler [`docs/`](docs/README.md) klasöründe (İngilizce).
+[Getting started](docs/game/getting-started.md) veya [Examples](docs/game/examples.md) sayfasıyla başlayabilirsiniz.
+
+---
+
 ## Görseller ve Demolar
 
 ### Motor ve Editör
 
-![Mochi Studio](images/MochiStudioEditor.png)
+![Mochi Studio](docs/media/MochiStudioEditor.png)
 *Mochi Studio — 3D viewport, gizmo'lar, hiyerarşi ve bileşen denetçisi.*
 
-![Mochi Studio Shader Builder](images/MochiStudioShader.png)
+![Mochi Studio Shader Builder](docs/media/MochiStudioShader.png)
 *Mochi Studio — düğüm tabanlı PurplePrint Shader Builder (QW ile SPIR-V'ye derlenen `Object Surface` ve `Post-Process` grafikleri).*
 
-![Damaged Helmet](images/DamagedHelmet.png)
+![Damaged Helmet](docs/media/DamagedHelmet.png)
 *PBR render testi.*
 
 ### Demo Oyunlar
 
-![Corridor Loop](images/CorridorLoop.png)
+![Corridor Loop](docs/media/CorridorLoop.png)
 *Corridor Loop — atmosferik birinci şahıs anomali demosu ([MochiDemos](https://github.com/Jixoid/MochiDemos)).*
 
-![Overdrive Arena](images/OverdriveArena.png)
+![Overdrive Arena](docs/media/OverdriveArena.png)
 *Overdrive Arena — fizik ve HUD destekli hızlı tempolu arena shooter demosu ([MochiDemos](https://github.com/Jixoid/MochiDemos)).*
 
 ---

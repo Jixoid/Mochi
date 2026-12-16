@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-ANDROID_DIR="$ROOT_DIR/crates/mochi_studio/android"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ANDROID_DIR="$ROOT_DIR/packaging/android"
 OUT_DIR="$ROOT_DIR/target/android-apk"
 JNI_DIR="$OUT_DIR/jniLibs"
 ABI="${1:-arm64-v8a}"

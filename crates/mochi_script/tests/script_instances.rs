@@ -92,7 +92,7 @@ pub fun on_destroy(this: &mut Despawner, entity: u64) {{
 }
 
 fn qw_available() -> bool {
-	Command::new("qw.debug").arg("--version").output().is_ok_and(|o| o.status.success())
+	Command::new("qw").arg("--version").output().is_ok_and(|o| o.status.success())
 }
 
 fn write_script(dir: &Path, name: &str, src: &str) -> String {
@@ -108,7 +108,7 @@ fn pos(scene: &Scene, e: hecs::Entity) -> Vec3<f32> {
 #[test]
 fn script_instances_have_per_entity_state_and_lifecycle() {
 	if !qw_available() {
-		eprintln!("skipped: `qw.debug` not found in PATH");
+		eprintln!("skipped: `qw` not found in PATH");
 		return;
 	}
 

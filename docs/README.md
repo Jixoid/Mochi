@@ -1,0 +1,38 @@
+# Mochi Documentation
+
+Mochi is a 3D game engine written in Rust. These docs are split by audience:
+
+- **[Making games](#making-games):** you build a project with the `mochi` CLI, Mochi Studio and QW scripts.
+- **[Working on the engine](#working-on-the-engine):** you change the Rust crates in this repository.
+
+Mochi is young and its APIs and file formats still change between versions. Pages say how much they can be trusted
+(see [Stability tags](#stability-tags)), and for details that change often they link to the source file that defines them
+instead of copying it.
+
+## Making games
+
+| Page | What it covers |
+|---|---|
+| [Getting started](game/getting-started.md) | Install the tools, create a project, run it |
+| [Examples](game/examples.md) | The sample projects in `examples/` and what each one demonstrates |
+
+## Working on the engine
+
+| Page | What it covers |
+|---|---|
+| [Building](engine/building.md) | Toolchain, external tools, cargo features, cross-compiling |
+| [Architecture](engine/architecture.md) | Crate layers, dependency rules, the frame loop |
+| [Self-test & CI](engine/self-test-and-ci.md) | What `cargo self-test` checks and how CI runs it |
+| [Writing docs](engine/writing-docs.md) | How these pages are organized and kept accurate |
+
+## Stability tags
+
+Every page starts with one of these tags:
+
+| Tag | Meaning |
+|---|---|
+| **Stable** | Unlikely to change. The page explains it fully. |
+| **Evolving** | The concepts hold, the details move. The page explains the ideas; exact fields and signatures are in the linked source. |
+| **Volatile** | Changes often. The page gives an overview and points to the source of truth. |
+
+When a page and the code disagree, the code wins. Please fix the page in the same change.
