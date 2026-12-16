@@ -10,7 +10,10 @@
 use crate::cluster::{CLUSTER_DIM_X, CLUSTER_DIM_Y, CLUSTER_DIM_Z, MAX_POINT_LIGHTS_PER_CLUSTER};
 use crate::shadow::MAX_SHADOW_CASTING_SPOT_LIGHTS;
 use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, TransferTime, UploadBufferBuilder};
-use mochi_scene::{CameraComponent, DirectionalLightComponent, FogSettings, PointLightComponent, Scene, SpotLightComponent, TransformComponent};
+use mochi_scene::{
+	CameraComponent, DirectionalLightComponent, FogSettings, GlobalTransformComponent, PointLightComponent, Scene, SpotLightComponent,
+	TransformComponent,
+};
 
 
 pub const MAX_DIRECTIONAL_LIGHTS: usize = 4;
@@ -288,7 +291,11 @@ impl SceneFrameBuffer {
 		self.point_lights_scratch.clear();
 		let mut point_shadow_light_indices = [u32::MAX; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS];
 		let mut pt_shadow_slot = 0usize;
-		for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &PointLightComponent)>().iter() {
+		for (_e, (t, g, light)) in scene
+			.world()
+			.query::<(&TransformComponent, Option<&GlobalTransformComponent>, &PointLightComponent)>()
+			.iter()
+		{
 			let light_idx = self.point_lights_scratch.len() as u32;
 			if light.cast_shadows
 				&& pt_shadow_slot < crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS
@@ -297,7 +304,7 @@ impl SceneFrameBuffer {
 				point_shadow_light_indices[pt_shadow_slot] = light_idx;
 				pt_shadow_slot += 1;
 			}
-			let pos = t.translation;
+			let (pos, _) = light_pose(t, g);
 			self.point_lights_scratch.push(PointLightGpuData {
 				position: [pos.x, pos.y, pos.z, light.radius],
 				color: [light.color.x, light.color.y, light.color.z, light.intensity],
@@ -335,9 +342,12 @@ impl SceneFrameBuffer {
 		// Query Dynamic Spot Lights (reusing scratch buffer)
 		self.spot_lights_scratch.clear();
 		let mut shadow_slot = 0;
-		for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &SpotLightComponent)>().iter() {
-			let pos = t.translation;
-			let dir = t.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
+		for (_e, (t, g, light)) in scene
+			.world()
+			.query::<(&TransformComponent, Option<&GlobalTransformComponent>, &SpotLightComponent)>()
+			.iter()
+		{
+			let (pos, dir) = light_pose(t, g);
 			let inner_cos = (light.inner_cone_angle_deg.to_radians() * 0.5).cos();
 			let outer_cos = (light.outer_cone_angle_deg.to_radians() * 0.5).cos();
 
@@ -469,5 +479,20 @@ impl SceneFrameBuffer {
 impl Default for SceneFrameBuffer {
 	fn default() -> Self {
 		Self::new()
+	}
+}
+
+
+/// World-space position and forward (-Z) of a light, following its parent hierarchy.
+pub(crate) fn light_pose(
+	local: &TransformComponent,
+	global: Option<&GlobalTransformComponent>,
+) -> (mochi_math::Vec3<f32>, mochi_math::Vec3<f32>) {
+	match global {
+		Some(g) => {
+			let r = &g.0.rows;
+			(g.translation(), mochi_math::Vec3::new(-r[0].z, -r[1].z, -r[2].z).normalize())
+		}
+		None => (local.translation, local.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0)),
 	}
 }

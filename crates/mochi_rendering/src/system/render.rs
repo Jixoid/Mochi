@@ -121,10 +121,13 @@ impl RenderingSystem {
 			}
 
 			let mut spot_slot = 0;
-			for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &SpotLightComponent)>().iter() {
+			for (_e, (t, g, light)) in scene
+				.world()
+				.query::<(&TransformComponent, Option<&GlobalTransformComponent>, &SpotLightComponent)>()
+				.iter()
+			{
 				if light.cast_shadows && spot_slot < MAX_SHADOW_CASTING_SPOT_LIGHTS {
-					let pos = t.translation;
-					let dir = t.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
+					let (pos, dir) = crate::frame::light_pose(t, g);
 					sm.ensure_spot_shadow_set(device, alloc, spot_slot).ok();
 					sm.update_spot_shadow(spot_slot, pos, dir, light.outer_cone_angle_deg, light.radius);
 					spot_shadow_view_proj[spot_slot] = sm.spot_shadow_view_proj(spot_slot);
@@ -135,9 +138,13 @@ impl RenderingSystem {
 			sm.active_spot_count = spot_slot;
 
 			let mut pt_slot = 0;
-			for (_e, (t, light)) in scene.world().query::<(&TransformComponent, &PointLightComponent)>().iter() {
+			for (_e, (t, g, light)) in scene
+				.world()
+				.query::<(&TransformComponent, Option<&GlobalTransformComponent>, &PointLightComponent)>()
+				.iter()
+			{
 				if light.cast_shadows && pt_slot < MAX_SHADOW_CASTING_POINT_LIGHTS {
-					let pos = t.translation;
+					let (pos, _) = crate::frame::light_pose(t, g);
 					sm.ensure_point_shadow_set(device, alloc, pt_slot).ok();
 					sm.update_point_shadow(pt_slot, pos, light.radius);
 					point_shadow_view_proj[pt_slot] = sm.point_shadow_view_projs(pt_slot);
