@@ -15,7 +15,7 @@
 
 ![C, export]
 pub fun mochi_abi_version() -> u32 {
-	ret 2;
+	ret 3;
 }
 
 
@@ -91,511 +91,865 @@ pub struct RaycastHit {
 }
 
 
-![C, import]
-pub fun mochi_get_position(entity: u64, out_pos: &mut Vec3);
+// Engine functions, called through the VMT the engine binds with `mochi_bind`.
+// The method order is the ABI: it must match `engine_vmt!` in `engine_vmt.rs`.
+iface MochiEngine {
+	fun get_position(&self, entity: u64, out_pos: &mut Vec3);
+	fun set_position(&self, entity: u64, in_pos: &Vec3);
+	fun rotate(&self, entity: u64, dx: f32, dy: f32, dz: f32);
+	fun move_relative(&self, entity: u64, forward: f32, right: f32, up: f32);
+	fun camera_look(&self, entity: u64, pitch: f32, yaw: f32);
+	fun get_scale(&self, entity: u64, out_scale: &mut Vec3);
+	fun set_scale(&self, entity: u64, in_scale: &Vec3);
+	fun is_key_down(&self, keycode: i32) -> bool;
+	fun is_key_just_pressed(&self, keycode: i32) -> bool;
+	fun is_mouse_button_down(&self, button: i32) -> bool;
+	fun get_mouse_delta(&self, out_dx: &mut f32, out_dy: &mut f32);
+	fun get_mouse_wheel(&self) -> f32;
+	fun get_time(&self) -> f32;
+	fun set_msaa(&self, samples: i32);
+	fun get_msaa(&self) -> i32;
+	fun set_aa_mode(&self, mode: i32);
+	fun get_aa_mode(&self) -> i32;
+	fun set_frame_generation(&self, enabled: bool);
+	fun is_frame_generation_enabled(&self) -> bool;
+	fun set_tonemapper(&self, mode: i32);
+	fun set_exposure(&self, exposure: f32);
+	fun set_bloom(&self, enabled: bool, threshold: f32, intensity: f32);
+	fun set_color_grading(&self, contrast: f32, saturation: f32, temperature: f32, tint: f32);
+	fun set_vignette(&self, intensity: f32, smoothness: f32);
+	fun set_sky_mode(&self, mode: i32);
+	fun set_ibl_intensity(&self, intensity: f32);
+	fun set_sky_rotation(&self, deg: f32);
+	fun set_sun_angles(&self, elevation_deg: f32, azimuth_deg: f32);
+	fun set_ssao(&self, enabled: bool, radius: f32, intensity: f32);
+	fun set_fog(&self, enabled: bool, density: f32, height_falloff: f32, base_height: f32);
+	fun set_fog_color(&self, r: f32, g: f32, b: f32);
+	fun set_auto_exposure(&self, enabled: bool, min_ev: f32, max_ev: f32);
+	fun spawn_prefab(&self, path: &u8, path_len: u64, px: f32, py: f32, pz: f32, rx: f32, ry: f32, rz: f32, rw: f32);
+	fun load_scene(&self, path: &u8, path_len: u64);
+	fun has_spot_light(&self, entity: u64) -> bool;
+	fun get_spot_light_intensity(&self, entity: u64) -> f32;
+	fun set_spot_light_intensity(&self, entity: u64, intensity: f32);
+	fun get_spot_light_radius(&self, entity: u64) -> f32;
+	fun set_spot_light_radius(&self, entity: u64, radius: f32);
+	fun get_spot_light_cone(&self, entity: u64, out_inner_deg: &mut f32, out_outer_deg: &mut f32);
+	fun set_spot_light_cone(&self, entity: u64, inner_deg: f32, outer_deg: f32);
+	fun has_point_light(&self, entity: u64) -> bool;
+	fun get_point_light_intensity(&self, entity: u64) -> f32;
+	fun set_point_light_intensity(&self, entity: u64, intensity: f32);
+	fun get_point_light_radius(&self, entity: u64) -> f32;
+	fun set_point_light_radius(&self, entity: u64, radius: f32);
+	fun set_point_light_color(&self, entity: u64, r: f32, g: f32, b: f32);
+	fun has_particle_emitter(&self, entity: u64) -> bool;
+	fun particle_play(&self, entity: u64);
+	fun particle_stop(&self, entity: u64, clear: bool);
+	fun particle_restart(&self, entity: u64);
+	fun particle_burst(&self, entity: u64, count: u32);
+	fun particle_is_playing(&self, entity: u64) -> bool;
+	fun particle_count(&self, entity: u64) -> u32;
+	fun particle_set_rate(&self, entity: u64, rate: f32);
+	fun particle_set_start_color(&self, entity: u64, r: f32, g: f32, b: f32, a: f32);
+	fun particle_set_end_color(&self, entity: u64, r: f32, g: f32, b: f32, a: f32);
+	fun particle_set_intensity(&self, entity: u64, intensity: f32);
+	fun find_entity_by_name(&self, name: &u8, name_len: u64) -> u64;
+	fun set_visible(&self, entity: u64, visible: bool);
+	fun play_sound(&self, path: &u8, path_len: u64, volume: f32);
+	fun play_sound_3d(&self, path: &u8, path_len: u64, pos: &Vec3, volume: f32);
+	fun play_sound_bus(&self, path: &u8, path_len: u64, bus: &u8, bus_len: u64, volume: f32);
+	fun play_music(&self, path: &u8, path_len: u64, bus: &u8, bus_len: u64, volume: f32, looping: bool);
+	fun stop_music(&self);
+	fun anim_set_float(&self, entity: u64, name: &u8, name_len: u64, value: f32) -> bool;
+	fun anim_set_int(&self, entity: u64, name: &u8, name_len: u64, value: i32) -> bool;
+	fun anim_set_bool(&self, entity: u64, name: &u8, name_len: u64, value: bool) -> bool;
+	fun anim_trigger(&self, entity: u64, name: &u8, name_len: u64) -> bool;
+	fun anim_get_param(&self, entity: u64, name: &u8, name_len: u64, fallback: f32) -> f32;
+	fun anim_in_state(&self, entity: u64, layer: u32, state: &u8, state_len: u64) -> bool;
+	fun anim_is_transitioning(&self, entity: u64, layer: u32) -> bool;
+	fun anim_set_layer_weight(&self, entity: u64, layer: u32, weight: f32) -> bool;
+	fun anim_layer_index(&self, entity: u64, name: &u8, name_len: u64) -> i32;
+	fun nav_available(&self) -> bool;
+	fun nav_find_path(&self, from: &Vec3, to: &Vec3) -> u32;
+	fun nav_path_point(&self, index: u32, out: &mut Vec3) -> bool;
+	fun nav_path_partial(&self) -> bool;
+	fun nav_closest_point(&self, pos: &Vec3, out: &mut Vec3) -> bool;
+	fun nav_raycast(&self, from: &Vec3, to: &Vec3, out_hit: &mut Vec3) -> bool;
+	fun nav_random_point(&self, seed: u32, out: &mut Vec3) -> bool;
+	fun has_nav_agent(&self, entity: u64) -> bool;
+	fun nav_agent_move_to(&self, entity: u64, target: &Vec3) -> bool;
+	fun nav_agent_stop(&self, entity: u64);
+	fun nav_agent_is_moving(&self, entity: u64) -> bool;
+	fun nav_agent_arrived(&self, entity: u64) -> bool;
+	fun nav_agent_unreachable(&self, entity: u64) -> bool;
+	fun nav_agent_velocity(&self, entity: u64, out: &mut Vec3) -> bool;
+	fun nav_agent_set_speed(&self, entity: u64, max_speed: f32);
+	fun nav_agent_on_link(&self, entity: u64) -> bool;
+	fun nav_invalidate_area(&self, min: &Vec3, max: &Vec3) -> bool;
+	fun tween(&self, entity: u64, name: &u8, name_len: u64, x: f32, y: f32, z: f32, w: f32, duration: f32, ease: &u8, ease_len: u64, delay: f32, loops: u32, options: u32, after_id: u64) -> u64;
+	fun tween_kill(&self, id: u64);
+	fun tween_kill_entity(&self, entity: u64);
+	fun tween_is_running(&self, id: u64) -> bool;
+	fun tween_set_paused(&self, id: u64, paused: bool);
+	fun has_audio_source(&self, entity: u64) -> bool;
+	fun audio_play(&self, entity: u64);
+	fun audio_stop(&self, entity: u64);
+	fun audio_pause(&self, entity: u64);
+	fun audio_resume(&self, entity: u64);
+	fun audio_is_playing(&self, entity: u64) -> bool;
+	fun audio_set_volume(&self, entity: u64, volume: f32);
+	fun audio_set_pitch(&self, entity: u64, pitch: f32);
+	fun audio_set_looping(&self, entity: u64, looping: bool);
+	fun audio_set_clip(&self, entity: u64, path: &u8, path_len: u64);
+	fun bus_set_volume_db(&self, bus: &u8, bus_len: u64, volume_db: f32);
+	fun bus_get_volume_db(&self, bus: &u8, bus_len: u64, fallback: f32) -> f32;
+	fun bus_set_mute(&self, bus: &u8, bus_len: u64, mute: bool);
+	fun bus_set_solo(&self, bus: &u8, bus_len: u64, solo: bool);
+	fun bus_set_effect_param(&self, bus: &u8, bus_len: u64, index: u32, param: &u8, param_len: u64, value: f32);
+	fun bus_set_effect_enabled(&self, bus: &u8, bus_len: u64, index: u32, enabled: bool);
+	fun set_cursor_captured(&self, captured: bool);
+	fun is_cursor_captured(&self) -> bool;
+	fun toggle_cursor_capture(&self);
+	fun quit(&self);
+	fun is_key_just_released(&self, keycode: i32) -> bool;
+	fun is_mouse_button_just_pressed(&self, button: i32) -> bool;
+	fun is_mouse_button_just_released(&self, button: i32) -> bool;
+	fun get_forward(&self, entity: u64, out_dir: &mut Vec3);
+	fun get_right(&self, entity: u64, out_dir: &mut Vec3);
+	fun get_up(&self, entity: u64, out_dir: &mut Vec3);
+	fun get_camera_fov(&self, entity: u64) -> f32;
+	fun set_camera_fov(&self, entity: u64, fov_deg: f32);
+	fun set_time_scale(&self, scale: f32);
+	fun get_time_scale(&self) -> f32;
+	fun trigger_hitstop(&self, seconds: f32);
+	fun is_hitstop_active(&self) -> bool;
+	fun raycast(&self, origin: &Vec3, direction: &Vec3, max_distance: f32, mask: u32, out_hit: &mut RaycastHit) -> bool;
+	fun raycast_ignore(&self, origin: &Vec3, direction: &Vec3, max_distance: f32, mask: u32, ignore_entity: u64, out_hit: &mut RaycastHit) -> bool;
+	fun sweep_sphere(&self, origin: &Vec3, radius: f32, direction: &Vec3, max_distance: f32, mask: u32, ignore_entity: u64, out_hit: &mut RaycastHit) -> bool;
+	fun sweep_capsule(&self, origin: &Vec3, radius: f32, height: f32, direction: &Vec3, max_distance: f32, mask: u32, ignore_entity: u64, out_hit: &mut RaycastHit) -> bool;
+	fun overlap_sphere(&self, center: &Vec3, radius: f32, mask: u32, out_entities: &mut u64, max_count: u64) -> u64;
+	fun apply_impulse(&self, entity: u64, impulse: &Vec3);
+	fun apply_force(&self, entity: u64, force: &Vec3);
+	fun set_velocity(&self, entity: u64, linear: &Vec3);
+	fun get_velocity(&self, entity: u64, out_linear: &mut Vec3);
+	fun set_body_position(&self, entity: u64, in_pos: &Vec3);
+	fun clone_entity(&self, source_entity: u64, in_pos: &Vec3) -> u64;
+	fun despawn_entity(&self, entity: u64) -> bool;
+	fun set_tag(&self, entity: u64, tag: &u8, tag_len: u64);
+	fun has_tag(&self, entity: u64, tag: &u8, tag_len: u64) -> bool;
+	fun set_f32(&self, entity: u64, key: &u8, key_len: u64, value: f32);
+	fun get_f32(&self, entity: u64, key: &u8, key_len: u64, default_val: f32) -> f32;
+	fun has_f32(&self, entity: u64, key: &u8, key_len: u64) -> bool;
+	fun hud_screen_width(&self) -> f32;
+	fun hud_screen_height(&self) -> f32;
+	fun hud_rect(&self, x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32);
+	fun hud_rect_outline(&self, x: f32, y: f32, w: f32, h: f32, thickness: f32, r: f32, g: f32, b: f32, a: f32);
+	fun hud_text(&self, x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text: &u8, text_len: u64);
+	fun hud_text_shadow(&self, x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text: &u8, text_len: u64);
+	fun hud_int(&self, x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, val: i32);
+	fun hud_label_int(&self, x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, label: &u8, label_len: u64, val: i32);
+	fun play_anim(&self, entity: u64, clip: &u8, clip_len: u64, looping: bool, speed: f32) -> bool;
+	fun anim_cross_fade(&self, entity: u64, clip: &u8, clip_len: u64, duration: f32, looping: bool, speed: f32) -> bool;
+	fun anim_add_event(&self, entity: u64, clip: &u8, clip_len: u64, time: f32, name: &u8, name_len: u64) -> bool;
+	fun anim_event_fired(&self, entity: u64, name: &u8, name_len: u64) -> bool;
+	fun anim_clear_events(&self, entity: u64);
+	fun anim_is_blending(&self, entity: u64) -> bool;
+	fun ik_set_look_at(&self, entity: u64, bone_idx: u32, tx: f32, ty: f32, tz: f32, max_angle_deg: f32, weight: f32) -> bool;
+	fun ik_set_two_bone(&self, entity: u64, root: u32, mid: u32, end: u32, tx: f32, ty: f32, tz: f32, px: f32, py: f32, pz: f32, weight: f32) -> bool;
+	fun ik_clear(&self, entity: u64) -> bool;
+	fun has_character_controller(&self, entity: u64) -> bool;
+	fun cc_move(&self, entity: u64, dx: f32, dy: f32, dz: f32) -> bool;
+	fun cc_is_grounded(&self, entity: u64) -> bool;
+	fun cc_get_ground_normal(&self, entity: u64, out_normal: &mut Vec3) -> bool;
+	fun look_at_xz(&self, entity: u64, target: &Vec3);
+}
 
-![C, import]
-pub fun mochi_set_position(entity: u64, in_pos: &Vec3);
+struct MochiHost {
+	api: &MochiEngine;
+}
 
-![C, import]
-pub fun mochi_rotate(entity: u64, dx: f32, dy: f32, dz: f32);
+var MOCHI_HOST: usize = 0;
 
-![C, import]
-pub fun mochi_move_relative(entity: u64, forward: f32, right: f32, up: f32);
+![C, export]
+pub fun mochi_bind(host: usize) {
+	MOCHI_HOST = host;
+}
 
-![C, import]
-pub fun mochi_camera_look(entity: u64, pitch: f32, yaw: f32);
+fun engine() -> &MochiEngine {
+	ret unsafe { (MOCHI_HOST as ^MochiHost).^.api };
+}
 
-![C, import]
-pub fun mochi_get_scale(entity: u64, out_scale: &mut Vec3);
+pub fun mochi_get_position(entity: u64, out_pos: &mut Vec3) {
+	engine().get_position(entity, out_pos);
+}
 
-![C, import]
-pub fun mochi_set_scale(entity: u64, in_scale: &Vec3);
+pub fun mochi_set_position(entity: u64, in_pos: &Vec3) {
+	engine().set_position(entity, in_pos);
+}
 
-![C, import]
-pub fun mochi_is_key_down(keycode: i32) -> bool;
+pub fun mochi_rotate(entity: u64, dx: f32, dy: f32, dz: f32) {
+	engine().rotate(entity, dx, dy, dz);
+}
 
-![C, import]
-pub fun mochi_is_key_just_pressed(keycode: i32) -> bool;
+pub fun mochi_move_relative(entity: u64, forward: f32, right: f32, up: f32) {
+	engine().move_relative(entity, forward, right, up);
+}
 
-![C, import]
-pub fun mochi_is_mouse_button_down(button: i32) -> bool;
+pub fun mochi_camera_look(entity: u64, pitch: f32, yaw: f32) {
+	engine().camera_look(entity, pitch, yaw);
+}
 
-![C, import]
-pub fun mochi_get_mouse_delta(out_dx: &mut f32, out_dy: &mut f32);
+pub fun mochi_get_scale(entity: u64, out_scale: &mut Vec3) {
+	engine().get_scale(entity, out_scale);
+}
 
-![C, import]
-pub fun mochi_get_mouse_wheel() -> f32;
+pub fun mochi_set_scale(entity: u64, in_scale: &Vec3) {
+	engine().set_scale(entity, in_scale);
+}
 
-![C, import]
-pub fun mochi_get_time() -> f32;
+pub fun mochi_is_key_down(keycode: i32) -> bool {
+	ret engine().is_key_down(keycode);
+}
 
-![C, import]
-pub fun mochi_set_msaa(samples: i32);
+pub fun mochi_is_key_just_pressed(keycode: i32) -> bool {
+	ret engine().is_key_just_pressed(keycode);
+}
 
-![C, import]
-pub fun mochi_get_msaa() -> i32;
+pub fun mochi_is_mouse_button_down(button: i32) -> bool {
+	ret engine().is_mouse_button_down(button);
+}
 
-![C, import]
-pub fun mochi_set_aa_mode(mode: i32);
+pub fun mochi_get_mouse_delta(out_dx: &mut f32, out_dy: &mut f32) {
+	engine().get_mouse_delta(out_dx, out_dy);
+}
 
-![C, import]
-pub fun mochi_get_aa_mode() -> i32;
+pub fun mochi_get_mouse_wheel() -> f32 {
+	ret engine().get_mouse_wheel();
+}
 
-![C, import]
-pub fun mochi_set_frame_generation(enabled: bool);
+pub fun mochi_get_time() -> f32 {
+	ret engine().get_time();
+}
 
-![C, import]
-pub fun mochi_is_frame_generation_enabled() -> bool;
+pub fun mochi_set_msaa(samples: i32) {
+	engine().set_msaa(samples);
+}
 
-![C, import]
-pub fun mochi_set_tonemapper(mode: i32);
+pub fun mochi_get_msaa() -> i32 {
+	ret engine().get_msaa();
+}
 
-![C, import]
-pub fun mochi_set_exposure(exposure: f32);
+pub fun mochi_set_aa_mode(mode: i32) {
+	engine().set_aa_mode(mode);
+}
 
-![C, import]
-pub fun mochi_set_bloom(enabled: bool, threshold: f32, intensity: f32);
+pub fun mochi_get_aa_mode() -> i32 {
+	ret engine().get_aa_mode();
+}
 
-![C, import]
-pub fun mochi_set_color_grading(contrast: f32, saturation: f32, temperature: f32, tint: f32);
+pub fun mochi_set_frame_generation(enabled: bool) {
+	engine().set_frame_generation(enabled);
+}
 
-![C, import]
-pub fun mochi_set_vignette(intensity: f32, smoothness: f32);
+pub fun mochi_is_frame_generation_enabled() -> bool {
+	ret engine().is_frame_generation_enabled();
+}
 
-![C, import]
-pub fun mochi_set_sky_mode(mode: i32);
+pub fun mochi_set_tonemapper(mode: i32) {
+	engine().set_tonemapper(mode);
+}
 
-![C, import]
-pub fun mochi_set_ibl_intensity(intensity: f32);
+pub fun mochi_set_exposure(exposure: f32) {
+	engine().set_exposure(exposure);
+}
 
-![C, import]
-pub fun mochi_set_sky_rotation(deg: f32);
+pub fun mochi_set_bloom(enabled: bool, threshold: f32, intensity: f32) {
+	engine().set_bloom(enabled, threshold, intensity);
+}
 
-![C, import]
-pub fun mochi_set_sun_angles(elevation_deg: f32, azimuth_deg: f32);
+pub fun mochi_set_color_grading(contrast: f32, saturation: f32, temperature: f32, tint: f32) {
+	engine().set_color_grading(contrast, saturation, temperature, tint);
+}
 
-![C, import]
-pub fun mochi_set_ssao(enabled: bool, radius: f32, intensity: f32);
+pub fun mochi_set_vignette(intensity: f32, smoothness: f32) {
+	engine().set_vignette(intensity, smoothness);
+}
 
-![C, import]
-pub fun mochi_set_fog(enabled: bool, density: f32, height_falloff: f32, base_height: f32);
+pub fun mochi_set_sky_mode(mode: i32) {
+	engine().set_sky_mode(mode);
+}
 
-![C, import]
-pub fun mochi_set_fog_color(r: f32, g: f32, b: f32);
+pub fun mochi_set_ibl_intensity(intensity: f32) {
+	engine().set_ibl_intensity(intensity);
+}
 
-![C, import]
-pub fun mochi_set_auto_exposure(enabled: bool, min_ev: f32, max_ev: f32);
+pub fun mochi_set_sky_rotation(deg: f32) {
+	engine().set_sky_rotation(deg);
+}
 
-![C, import]
-pub fun mochi_spawn_prefab(path: &u8, path_len: u64, px: f32, py: f32, pz: f32, rx: f32, ry: f32, rz: f32, rw: f32);
+pub fun mochi_set_sun_angles(elevation_deg: f32, azimuth_deg: f32) {
+	engine().set_sun_angles(elevation_deg, azimuth_deg);
+}
 
-![C, import]
-pub fun mochi_load_scene(path: &u8, path_len: u64);
+pub fun mochi_set_ssao(enabled: bool, radius: f32, intensity: f32) {
+	engine().set_ssao(enabled, radius, intensity);
+}
 
-![C, import]
-pub fun mochi_has_spot_light(entity: u64) -> bool;
+pub fun mochi_set_fog(enabled: bool, density: f32, height_falloff: f32, base_height: f32) {
+	engine().set_fog(enabled, density, height_falloff, base_height);
+}
 
-![C, import]
-pub fun mochi_get_spot_light_intensity(entity: u64) -> f32;
+pub fun mochi_set_fog_color(r: f32, g: f32, b: f32) {
+	engine().set_fog_color(r, g, b);
+}
 
-![C, import]
-pub fun mochi_set_spot_light_intensity(entity: u64, intensity: f32);
+pub fun mochi_set_auto_exposure(enabled: bool, min_ev: f32, max_ev: f32) {
+	engine().set_auto_exposure(enabled, min_ev, max_ev);
+}
 
-![C, import]
-pub fun mochi_get_spot_light_radius(entity: u64) -> f32;
+pub fun mochi_spawn_prefab(path: &u8, path_len: u64, px: f32, py: f32, pz: f32, rx: f32, ry: f32, rz: f32, rw: f32) {
+	engine().spawn_prefab(path, path_len, px, py, pz, rx, ry, rz, rw);
+}
 
-![C, import]
-pub fun mochi_set_spot_light_radius(entity: u64, radius: f32);
+pub fun mochi_load_scene(path: &u8, path_len: u64) {
+	engine().load_scene(path, path_len);
+}
 
-![C, import]
-pub fun mochi_get_spot_light_cone(entity: u64, out_inner_deg: &mut f32, out_outer_deg: &mut f32);
+pub fun mochi_has_spot_light(entity: u64) -> bool {
+	ret engine().has_spot_light(entity);
+}
 
-![C, import]
-pub fun mochi_set_spot_light_cone(entity: u64, inner_deg: f32, outer_deg: f32);
+pub fun mochi_get_spot_light_intensity(entity: u64) -> f32 {
+	ret engine().get_spot_light_intensity(entity);
+}
 
-![C, import]
-pub fun mochi_has_point_light(entity: u64) -> bool;
+pub fun mochi_set_spot_light_intensity(entity: u64, intensity: f32) {
+	engine().set_spot_light_intensity(entity, intensity);
+}
 
-![C, import]
-pub fun mochi_get_point_light_intensity(entity: u64) -> f32;
+pub fun mochi_get_spot_light_radius(entity: u64) -> f32 {
+	ret engine().get_spot_light_radius(entity);
+}
 
-![C, import]
-pub fun mochi_set_point_light_intensity(entity: u64, intensity: f32);
+pub fun mochi_set_spot_light_radius(entity: u64, radius: f32) {
+	engine().set_spot_light_radius(entity, radius);
+}
 
-![C, import]
-pub fun mochi_get_point_light_radius(entity: u64) -> f32;
+pub fun mochi_get_spot_light_cone(entity: u64, out_inner_deg: &mut f32, out_outer_deg: &mut f32) {
+	engine().get_spot_light_cone(entity, out_inner_deg, out_outer_deg);
+}
 
-![C, import]
-pub fun mochi_set_point_light_radius(entity: u64, radius: f32);
+pub fun mochi_set_spot_light_cone(entity: u64, inner_deg: f32, outer_deg: f32) {
+	engine().set_spot_light_cone(entity, inner_deg, outer_deg);
+}
 
-![C, import]
-pub fun mochi_set_point_light_color(entity: u64, r: f32, g: f32, b: f32);
+pub fun mochi_has_point_light(entity: u64) -> bool {
+	ret engine().has_point_light(entity);
+}
+
+pub fun mochi_get_point_light_intensity(entity: u64) -> f32 {
+	ret engine().get_point_light_intensity(entity);
+}
+
+pub fun mochi_set_point_light_intensity(entity: u64, intensity: f32) {
+	engine().set_point_light_intensity(entity, intensity);
+}
+
+pub fun mochi_get_point_light_radius(entity: u64) -> f32 {
+	ret engine().get_point_light_radius(entity);
+}
+
+pub fun mochi_set_point_light_radius(entity: u64, radius: f32) {
+	engine().set_point_light_radius(entity, radius);
+}
+
+pub fun mochi_set_point_light_color(entity: u64, r: f32, g: f32, b: f32) {
+	engine().set_point_light_color(entity, r, g, b);
+}
 
 // Particle Emitter
-![C, import]
-pub fun mochi_has_particle_emitter(entity: u64) -> bool;
-
-![C, import]
-pub fun mochi_particle_play(entity: u64);
-
-![C, import]
-pub fun mochi_particle_stop(entity: u64, clear: bool);
-
-![C, import]
-pub fun mochi_particle_restart(entity: u64);
-
-![C, import]
-pub fun mochi_particle_burst(entity: u64, count: u32);
-
-![C, import]
-pub fun mochi_particle_is_playing(entity: u64) -> bool;
-
-![C, import]
-pub fun mochi_particle_count(entity: u64) -> u32;
-
-![C, import]
-pub fun mochi_particle_set_rate(entity: u64, rate: f32);
-
-![C, import]
-pub fun mochi_particle_set_start_color(entity: u64, r: f32, g: f32, b: f32, a: f32);
-
-![C, import]
-pub fun mochi_particle_set_end_color(entity: u64, r: f32, g: f32, b: f32, a: f32);
-
-![C, import]
-pub fun mochi_particle_set_intensity(entity: u64, intensity: f32);
-
-![C, import]
-pub fun mochi_find_entity_by_name(name: &u8, name_len: u64) -> u64;
-
-![C, import]
-pub fun mochi_set_visible(entity: u64, visible: bool);
-
-![C, import]
-pub fun mochi_play_sound(path: &u8, path_len: u64, volume: f32);
-
-![C, import]
-pub fun mochi_play_sound_3d(path: &u8, path_len: u64, pos: &Vec3, volume: f32);
-
-![C, import]
-pub fun mochi_play_sound_bus(path: &u8, path_len: u64, bus: &u8, bus_len: u64, volume: f32);
-
-![C, import]
-pub fun mochi_play_music(path: &u8, path_len: u64, bus: &u8, bus_len: u64, volume: f32, looping: bool);
-
-![C, import]
-pub fun mochi_stop_music();
-
-![C, import]
-pub fun mochi_anim_set_float(entity: u64, name: &u8, name_len: u64, value: f32) -> bool;
-
-![C, import]
-pub fun mochi_anim_set_int(entity: u64, name: &u8, name_len: u64, value: i32) -> bool;
-
-![C, import]
-pub fun mochi_anim_set_bool(entity: u64, name: &u8, name_len: u64, value: bool) -> bool;
-
-![C, import]
-pub fun mochi_anim_trigger(entity: u64, name: &u8, name_len: u64) -> bool;
-
-![C, import]
-pub fun mochi_anim_get_param(entity: u64, name: &u8, name_len: u64, fallback: f32) -> f32;
-
-![C, import]
-pub fun mochi_anim_in_state(entity: u64, layer: u32, state: &u8, state_len: u64) -> bool;
-
-![C, import]
-pub fun mochi_anim_is_transitioning(entity: u64, layer: u32) -> bool;
-
-![C, import]
-pub fun mochi_anim_set_layer_weight(entity: u64, layer: u32, weight: f32) -> bool;
-
-![C, import]
-pub fun mochi_anim_layer_index(entity: u64, name: &u8, name_len: u64) -> i32;
-
-![C, import]
-pub fun mochi_nav_available() -> bool;
-
-![C, import]
-pub fun mochi_nav_find_path(from: &Vec3, to: &Vec3) -> u32;
-
-![C, import]
-pub fun mochi_nav_path_point(index: u32, out: &mut Vec3) -> bool;
-
-![C, import]
-pub fun mochi_nav_path_partial() -> bool;
-
-![C, import]
-pub fun mochi_nav_closest_point(pos: &Vec3, out: &mut Vec3) -> bool;
-
-![C, import]
-pub fun mochi_nav_raycast(from: &Vec3, to: &Vec3, out_hit: &mut Vec3) -> bool;
-
-![C, import]
-pub fun mochi_nav_random_point(seed: u32, out: &mut Vec3) -> bool;
-
-![C, import]
-pub fun mochi_has_nav_agent(entity: u64) -> bool;
-
-![C, import]
-pub fun mochi_nav_agent_move_to(entity: u64, target: &Vec3) -> bool;
-
-![C, import]
-pub fun mochi_nav_agent_stop(entity: u64);
-
-![C, import]
-pub fun mochi_nav_agent_is_moving(entity: u64) -> bool;
-
-![C, import]
-pub fun mochi_nav_agent_arrived(entity: u64) -> bool;
-
-![C, import]
-pub fun mochi_nav_agent_unreachable(entity: u64) -> bool;
-
-![C, import]
-pub fun mochi_nav_agent_velocity(entity: u64, out: &mut Vec3) -> bool;
-
-![C, import]
-pub fun mochi_nav_agent_set_speed(entity: u64, max_speed: f32);
-
-![C, import]
-pub fun mochi_nav_agent_on_link(entity: u64) -> bool;
-
-![C, import]
-pub fun mochi_nav_invalidate_area(min: &Vec3, max: &Vec3) -> bool;
-
-![C, import]
-pub fun mochi_tween(entity: u64, name: &u8, name_len: u64, x: f32, y: f32, z: f32, w: f32, duration: f32, ease: &u8, ease_len: u64, delay: f32, loops: u32, options: u32, after_id: u64) -> u64;
-
-![C, import]
-pub fun mochi_tween_kill(id: u64);
-
-![C, import]
-pub fun mochi_tween_kill_entity(entity: u64);
-
-![C, import]
-pub fun mochi_tween_is_running(id: u64) -> bool;
-
-![C, import]
-pub fun mochi_tween_set_paused(id: u64, paused: bool);
-
-![C, import]
-pub fun mochi_has_audio_source(entity: u64) -> bool;
-
-![C, import]
-pub fun mochi_audio_play(entity: u64);
-
-![C, import]
-pub fun mochi_audio_stop(entity: u64);
-
-![C, import]
-pub fun mochi_audio_pause(entity: u64);
-
-![C, import]
-pub fun mochi_audio_resume(entity: u64);
-
-![C, import]
-pub fun mochi_audio_is_playing(entity: u64) -> bool;
-
-![C, import]
-pub fun mochi_audio_set_volume(entity: u64, volume: f32);
-
-![C, import]
-pub fun mochi_audio_set_pitch(entity: u64, pitch: f32);
-
-![C, import]
-pub fun mochi_audio_set_looping(entity: u64, looping: bool);
-
-![C, import]
-pub fun mochi_audio_set_clip(entity: u64, path: &u8, path_len: u64);
-
-![C, import]
-pub fun mochi_bus_set_volume_db(bus: &u8, bus_len: u64, volume_db: f32);
-
-![C, import]
-pub fun mochi_bus_get_volume_db(bus: &u8, bus_len: u64, fallback: f32) -> f32;
-
-![C, import]
-pub fun mochi_bus_set_mute(bus: &u8, bus_len: u64, mute: bool);
-
-![C, import]
-pub fun mochi_bus_set_solo(bus: &u8, bus_len: u64, solo: bool);
-
-![C, import]
-pub fun mochi_bus_set_effect_param(bus: &u8, bus_len: u64, index: u32, param: &u8, param_len: u64, value: f32);
-
-![C, import]
-pub fun mochi_bus_set_effect_enabled(bus: &u8, bus_len: u64, index: u32, enabled: bool);
-
-![C, import]
-pub fun mochi_set_cursor_captured(captured: bool);
-
-![C, import]
-pub fun mochi_is_cursor_captured() -> bool;
-
-![C, import]
-pub fun mochi_toggle_cursor_capture();
-
-![C, import]
-pub fun mochi_quit();
-
-![C, import]
-pub fun mochi_is_key_just_released(keycode: i32) -> bool;
-
-![C, import]
-pub fun mochi_is_mouse_button_just_pressed(button: i32) -> bool;
-
-![C, import]
-pub fun mochi_is_mouse_button_just_released(button: i32) -> bool;
-
-![C, import]
-pub fun mochi_get_forward(entity: u64, out_dir: &mut Vec3);
-
-![C, import]
-pub fun mochi_get_right(entity: u64, out_dir: &mut Vec3);
-
-![C, import]
-pub fun mochi_get_up(entity: u64, out_dir: &mut Vec3);
-
-![C, import]
-pub fun mochi_get_camera_fov(entity: u64) -> f32;
-
-![C, import]
-pub fun mochi_set_camera_fov(entity: u64, fov_deg: f32);
-
-![C, import]
-pub fun mochi_set_time_scale(scale: f32);
-
-![C, import]
-pub fun mochi_get_time_scale() -> f32;
-
-![C, import]
-pub fun mochi_trigger_hitstop(seconds: f32);
-
-![C, import]
-pub fun mochi_is_hitstop_active() -> bool;
-
-![C, import]
-pub fun mochi_raycast(origin: &Vec3, direction: &Vec3, max_distance: f32, mask: u32, out_hit: &mut RaycastHit) -> bool;
-
-![C, import]
-pub fun mochi_raycast_ignore(origin: &Vec3, direction: &Vec3, max_distance: f32, mask: u32, ignore_entity: u64, out_hit: &mut RaycastHit) -> bool;
-
-![C, import]
-pub fun mochi_sweep_sphere(origin: &Vec3, radius: f32, direction: &Vec3, max_distance: f32, mask: u32, ignore_entity: u64, out_hit: &mut RaycastHit) -> bool;
-
-![C, import]
-pub fun mochi_sweep_capsule(origin: &Vec3, radius: f32, height: f32, direction: &Vec3, max_distance: f32, mask: u32, ignore_entity: u64, out_hit: &mut RaycastHit) -> bool;
-
-![C, import]
-pub fun mochi_overlap_sphere(center: &Vec3, radius: f32, mask: u32, out_entities: &mut u64, max_count: u64) -> u64;
-
-![C, import]
-pub fun mochi_apply_impulse(entity: u64, impulse: &Vec3);
-
-![C, import]
-pub fun mochi_apply_force(entity: u64, force: &Vec3);
-
-![C, import]
-pub fun mochi_set_velocity(entity: u64, linear: &Vec3);
-
-![C, import]
-pub fun mochi_get_velocity(entity: u64, out_linear: &mut Vec3);
-
-![C, import]
-pub fun mochi_set_body_position(entity: u64, in_pos: &Vec3);
-
-![C, import]
-pub fun mochi_clone_entity(source_entity: u64, in_pos: &Vec3) -> u64;
-
-![C, import]
-pub fun mochi_despawn_entity(entity: u64) -> bool;
-
-![C, import]
-pub fun mochi_set_tag(entity: u64, tag: &u8, tag_len: u64);
-
-![C, import]
-pub fun mochi_has_tag(entity: u64, tag: &u8, tag_len: u64) -> bool;
-
-![C, import]
-pub fun mochi_set_f32(entity: u64, key: &u8, key_len: u64, value: f32);
-
-![C, import]
-pub fun mochi_get_f32(entity: u64, key: &u8, key_len: u64, default_val: f32) -> f32;
-
-![C, import]
-pub fun mochi_has_f32(entity: u64, key: &u8, key_len: u64) -> bool;
+pub fun mochi_has_particle_emitter(entity: u64) -> bool {
+	ret engine().has_particle_emitter(entity);
+}
+
+pub fun mochi_particle_play(entity: u64) {
+	engine().particle_play(entity);
+}
+
+pub fun mochi_particle_stop(entity: u64, clear: bool) {
+	engine().particle_stop(entity, clear);
+}
+
+pub fun mochi_particle_restart(entity: u64) {
+	engine().particle_restart(entity);
+}
+
+pub fun mochi_particle_burst(entity: u64, count: u32) {
+	engine().particle_burst(entity, count);
+}
+
+pub fun mochi_particle_is_playing(entity: u64) -> bool {
+	ret engine().particle_is_playing(entity);
+}
+
+pub fun mochi_particle_count(entity: u64) -> u32 {
+	ret engine().particle_count(entity);
+}
+
+pub fun mochi_particle_set_rate(entity: u64, rate: f32) {
+	engine().particle_set_rate(entity, rate);
+}
+
+pub fun mochi_particle_set_start_color(entity: u64, r: f32, g: f32, b: f32, a: f32) {
+	engine().particle_set_start_color(entity, r, g, b, a);
+}
+
+pub fun mochi_particle_set_end_color(entity: u64, r: f32, g: f32, b: f32, a: f32) {
+	engine().particle_set_end_color(entity, r, g, b, a);
+}
+
+pub fun mochi_particle_set_intensity(entity: u64, intensity: f32) {
+	engine().particle_set_intensity(entity, intensity);
+}
+
+pub fun mochi_find_entity_by_name(name: &u8, name_len: u64) -> u64 {
+	ret engine().find_entity_by_name(name, name_len);
+}
+
+pub fun mochi_set_visible(entity: u64, visible: bool) {
+	engine().set_visible(entity, visible);
+}
+
+pub fun mochi_play_sound(path: &u8, path_len: u64, volume: f32) {
+	engine().play_sound(path, path_len, volume);
+}
+
+pub fun mochi_play_sound_3d(path: &u8, path_len: u64, pos: &Vec3, volume: f32) {
+	engine().play_sound_3d(path, path_len, pos, volume);
+}
+
+pub fun mochi_play_sound_bus(path: &u8, path_len: u64, bus: &u8, bus_len: u64, volume: f32) {
+	engine().play_sound_bus(path, path_len, bus, bus_len, volume);
+}
+
+pub fun mochi_play_music(path: &u8, path_len: u64, bus: &u8, bus_len: u64, volume: f32, looping: bool) {
+	engine().play_music(path, path_len, bus, bus_len, volume, looping);
+}
+
+pub fun mochi_stop_music() {
+	engine().stop_music();
+}
+
+pub fun mochi_anim_set_float(entity: u64, name: &u8, name_len: u64, value: f32) -> bool {
+	ret engine().anim_set_float(entity, name, name_len, value);
+}
+
+pub fun mochi_anim_set_int(entity: u64, name: &u8, name_len: u64, value: i32) -> bool {
+	ret engine().anim_set_int(entity, name, name_len, value);
+}
+
+pub fun mochi_anim_set_bool(entity: u64, name: &u8, name_len: u64, value: bool) -> bool {
+	ret engine().anim_set_bool(entity, name, name_len, value);
+}
+
+pub fun mochi_anim_trigger(entity: u64, name: &u8, name_len: u64) -> bool {
+	ret engine().anim_trigger(entity, name, name_len);
+}
+
+pub fun mochi_anim_get_param(entity: u64, name: &u8, name_len: u64, fallback: f32) -> f32 {
+	ret engine().anim_get_param(entity, name, name_len, fallback);
+}
+
+pub fun mochi_anim_in_state(entity: u64, layer: u32, state: &u8, state_len: u64) -> bool {
+	ret engine().anim_in_state(entity, layer, state, state_len);
+}
+
+pub fun mochi_anim_is_transitioning(entity: u64, layer: u32) -> bool {
+	ret engine().anim_is_transitioning(entity, layer);
+}
+
+pub fun mochi_anim_set_layer_weight(entity: u64, layer: u32, weight: f32) -> bool {
+	ret engine().anim_set_layer_weight(entity, layer, weight);
+}
+
+pub fun mochi_anim_layer_index(entity: u64, name: &u8, name_len: u64) -> i32 {
+	ret engine().anim_layer_index(entity, name, name_len);
+}
+
+pub fun mochi_nav_available() -> bool {
+	ret engine().nav_available();
+}
+
+pub fun mochi_nav_find_path(from: &Vec3, to: &Vec3) -> u32 {
+	ret engine().nav_find_path(from, to);
+}
+
+pub fun mochi_nav_path_point(index: u32, out: &mut Vec3) -> bool {
+	ret engine().nav_path_point(index, out);
+}
+
+pub fun mochi_nav_path_partial() -> bool {
+	ret engine().nav_path_partial();
+}
+
+pub fun mochi_nav_closest_point(pos: &Vec3, out: &mut Vec3) -> bool {
+	ret engine().nav_closest_point(pos, out);
+}
+
+pub fun mochi_nav_raycast(from: &Vec3, to: &Vec3, out_hit: &mut Vec3) -> bool {
+	ret engine().nav_raycast(from, to, out_hit);
+}
+
+pub fun mochi_nav_random_point(seed: u32, out: &mut Vec3) -> bool {
+	ret engine().nav_random_point(seed, out);
+}
+
+pub fun mochi_has_nav_agent(entity: u64) -> bool {
+	ret engine().has_nav_agent(entity);
+}
+
+pub fun mochi_nav_agent_move_to(entity: u64, target: &Vec3) -> bool {
+	ret engine().nav_agent_move_to(entity, target);
+}
+
+pub fun mochi_nav_agent_stop(entity: u64) {
+	engine().nav_agent_stop(entity);
+}
+
+pub fun mochi_nav_agent_is_moving(entity: u64) -> bool {
+	ret engine().nav_agent_is_moving(entity);
+}
+
+pub fun mochi_nav_agent_arrived(entity: u64) -> bool {
+	ret engine().nav_agent_arrived(entity);
+}
+
+pub fun mochi_nav_agent_unreachable(entity: u64) -> bool {
+	ret engine().nav_agent_unreachable(entity);
+}
+
+pub fun mochi_nav_agent_velocity(entity: u64, out: &mut Vec3) -> bool {
+	ret engine().nav_agent_velocity(entity, out);
+}
+
+pub fun mochi_nav_agent_set_speed(entity: u64, max_speed: f32) {
+	engine().nav_agent_set_speed(entity, max_speed);
+}
+
+pub fun mochi_nav_agent_on_link(entity: u64) -> bool {
+	ret engine().nav_agent_on_link(entity);
+}
+
+pub fun mochi_nav_invalidate_area(min: &Vec3, max: &Vec3) -> bool {
+	ret engine().nav_invalidate_area(min, max);
+}
+
+pub fun mochi_tween(entity: u64, name: &u8, name_len: u64, x: f32, y: f32, z: f32, w: f32, duration: f32, ease: &u8, ease_len: u64, delay: f32, loops: u32, options: u32, after_id: u64) -> u64 {
+	ret engine().tween(entity, name, name_len, x, y, z, w, duration, ease, ease_len, delay, loops, options, after_id);
+}
+
+pub fun mochi_tween_kill(id: u64) {
+	engine().tween_kill(id);
+}
+
+pub fun mochi_tween_kill_entity(entity: u64) {
+	engine().tween_kill_entity(entity);
+}
+
+pub fun mochi_tween_is_running(id: u64) -> bool {
+	ret engine().tween_is_running(id);
+}
+
+pub fun mochi_tween_set_paused(id: u64, paused: bool) {
+	engine().tween_set_paused(id, paused);
+}
+
+pub fun mochi_has_audio_source(entity: u64) -> bool {
+	ret engine().has_audio_source(entity);
+}
+
+pub fun mochi_audio_play(entity: u64) {
+	engine().audio_play(entity);
+}
+
+pub fun mochi_audio_stop(entity: u64) {
+	engine().audio_stop(entity);
+}
+
+pub fun mochi_audio_pause(entity: u64) {
+	engine().audio_pause(entity);
+}
+
+pub fun mochi_audio_resume(entity: u64) {
+	engine().audio_resume(entity);
+}
+
+pub fun mochi_audio_is_playing(entity: u64) -> bool {
+	ret engine().audio_is_playing(entity);
+}
+
+pub fun mochi_audio_set_volume(entity: u64, volume: f32) {
+	engine().audio_set_volume(entity, volume);
+}
+
+pub fun mochi_audio_set_pitch(entity: u64, pitch: f32) {
+	engine().audio_set_pitch(entity, pitch);
+}
+
+pub fun mochi_audio_set_looping(entity: u64, looping: bool) {
+	engine().audio_set_looping(entity, looping);
+}
+
+pub fun mochi_audio_set_clip(entity: u64, path: &u8, path_len: u64) {
+	engine().audio_set_clip(entity, path, path_len);
+}
+
+pub fun mochi_bus_set_volume_db(bus: &u8, bus_len: u64, volume_db: f32) {
+	engine().bus_set_volume_db(bus, bus_len, volume_db);
+}
+
+pub fun mochi_bus_get_volume_db(bus: &u8, bus_len: u64, fallback: f32) -> f32 {
+	ret engine().bus_get_volume_db(bus, bus_len, fallback);
+}
+
+pub fun mochi_bus_set_mute(bus: &u8, bus_len: u64, mute: bool) {
+	engine().bus_set_mute(bus, bus_len, mute);
+}
+
+pub fun mochi_bus_set_solo(bus: &u8, bus_len: u64, solo: bool) {
+	engine().bus_set_solo(bus, bus_len, solo);
+}
+
+pub fun mochi_bus_set_effect_param(bus: &u8, bus_len: u64, index: u32, param: &u8, param_len: u64, value: f32) {
+	engine().bus_set_effect_param(bus, bus_len, index, param, param_len, value);
+}
+
+pub fun mochi_bus_set_effect_enabled(bus: &u8, bus_len: u64, index: u32, enabled: bool) {
+	engine().bus_set_effect_enabled(bus, bus_len, index, enabled);
+}
+
+pub fun mochi_set_cursor_captured(captured: bool) {
+	engine().set_cursor_captured(captured);
+}
+
+pub fun mochi_is_cursor_captured() -> bool {
+	ret engine().is_cursor_captured();
+}
+
+pub fun mochi_toggle_cursor_capture() {
+	engine().toggle_cursor_capture();
+}
+
+pub fun mochi_quit() {
+	engine().quit();
+}
+
+pub fun mochi_is_key_just_released(keycode: i32) -> bool {
+	ret engine().is_key_just_released(keycode);
+}
+
+pub fun mochi_is_mouse_button_just_pressed(button: i32) -> bool {
+	ret engine().is_mouse_button_just_pressed(button);
+}
+
+pub fun mochi_is_mouse_button_just_released(button: i32) -> bool {
+	ret engine().is_mouse_button_just_released(button);
+}
+
+pub fun mochi_get_forward(entity: u64, out_dir: &mut Vec3) {
+	engine().get_forward(entity, out_dir);
+}
+
+pub fun mochi_get_right(entity: u64, out_dir: &mut Vec3) {
+	engine().get_right(entity, out_dir);
+}
+
+pub fun mochi_get_up(entity: u64, out_dir: &mut Vec3) {
+	engine().get_up(entity, out_dir);
+}
+
+pub fun mochi_get_camera_fov(entity: u64) -> f32 {
+	ret engine().get_camera_fov(entity);
+}
+
+pub fun mochi_set_camera_fov(entity: u64, fov_deg: f32) {
+	engine().set_camera_fov(entity, fov_deg);
+}
+
+pub fun mochi_set_time_scale(scale: f32) {
+	engine().set_time_scale(scale);
+}
+
+pub fun mochi_get_time_scale() -> f32 {
+	ret engine().get_time_scale();
+}
+
+pub fun mochi_trigger_hitstop(seconds: f32) {
+	engine().trigger_hitstop(seconds);
+}
+
+pub fun mochi_is_hitstop_active() -> bool {
+	ret engine().is_hitstop_active();
+}
+
+pub fun mochi_raycast(origin: &Vec3, direction: &Vec3, max_distance: f32, mask: u32, out_hit: &mut RaycastHit) -> bool {
+	ret engine().raycast(origin, direction, max_distance, mask, out_hit);
+}
+
+pub fun mochi_raycast_ignore(origin: &Vec3, direction: &Vec3, max_distance: f32, mask: u32, ignore_entity: u64, out_hit: &mut RaycastHit) -> bool {
+	ret engine().raycast_ignore(origin, direction, max_distance, mask, ignore_entity, out_hit);
+}
+
+pub fun mochi_sweep_sphere(origin: &Vec3, radius: f32, direction: &Vec3, max_distance: f32, mask: u32, ignore_entity: u64, out_hit: &mut RaycastHit) -> bool {
+	ret engine().sweep_sphere(origin, radius, direction, max_distance, mask, ignore_entity, out_hit);
+}
+
+pub fun mochi_sweep_capsule(origin: &Vec3, radius: f32, height: f32, direction: &Vec3, max_distance: f32, mask: u32, ignore_entity: u64, out_hit: &mut RaycastHit) -> bool {
+	ret engine().sweep_capsule(origin, radius, height, direction, max_distance, mask, ignore_entity, out_hit);
+}
+
+pub fun mochi_overlap_sphere(center: &Vec3, radius: f32, mask: u32, out_entities: &mut u64, max_count: u64) -> u64 {
+	ret engine().overlap_sphere(center, radius, mask, out_entities, max_count);
+}
+
+pub fun mochi_apply_impulse(entity: u64, impulse: &Vec3) {
+	engine().apply_impulse(entity, impulse);
+}
+
+pub fun mochi_apply_force(entity: u64, force: &Vec3) {
+	engine().apply_force(entity, force);
+}
+
+pub fun mochi_set_velocity(entity: u64, linear: &Vec3) {
+	engine().set_velocity(entity, linear);
+}
+
+pub fun mochi_get_velocity(entity: u64, out_linear: &mut Vec3) {
+	engine().get_velocity(entity, out_linear);
+}
+
+pub fun mochi_set_body_position(entity: u64, in_pos: &Vec3) {
+	engine().set_body_position(entity, in_pos);
+}
+
+pub fun mochi_clone_entity(source_entity: u64, in_pos: &Vec3) -> u64 {
+	ret engine().clone_entity(source_entity, in_pos);
+}
+
+pub fun mochi_despawn_entity(entity: u64) -> bool {
+	ret engine().despawn_entity(entity);
+}
+
+pub fun mochi_set_tag(entity: u64, tag: &u8, tag_len: u64) {
+	engine().set_tag(entity, tag, tag_len);
+}
+
+pub fun mochi_has_tag(entity: u64, tag: &u8, tag_len: u64) -> bool {
+	ret engine().has_tag(entity, tag, tag_len);
+}
+
+pub fun mochi_set_f32(entity: u64, key: &u8, key_len: u64, value: f32) {
+	engine().set_f32(entity, key, key_len, value);
+}
+
+pub fun mochi_get_f32(entity: u64, key: &u8, key_len: u64, default_val: f32) -> f32 {
+	ret engine().get_f32(entity, key, key_len, default_val);
+}
+
+pub fun mochi_has_f32(entity: u64, key: &u8, key_len: u64) -> bool {
+	ret engine().has_f32(entity, key, key_len);
+}
 
 // 2D HUD Overlay API
-![C, import]
-pub fun mochi_hud_screen_width() -> f32;
+pub fun mochi_hud_screen_width() -> f32 {
+	ret engine().hud_screen_width();
+}
 
-![C, import]
-pub fun mochi_hud_screen_height() -> f32;
+pub fun mochi_hud_screen_height() -> f32 {
+	ret engine().hud_screen_height();
+}
 
-![C, import]
-pub fun mochi_hud_rect(x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32);
+pub fun mochi_hud_rect(x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32) {
+	engine().hud_rect(x, y, w, h, r, g, b, a);
+}
 
-![C, import]
-pub fun mochi_hud_rect_outline(x: f32, y: f32, w: f32, h: f32, thickness: f32, r: f32, g: f32, b: f32, a: f32);
+pub fun mochi_hud_rect_outline(x: f32, y: f32, w: f32, h: f32, thickness: f32, r: f32, g: f32, b: f32, a: f32) {
+	engine().hud_rect_outline(x, y, w, h, thickness, r, g, b, a);
+}
 
-![C, import]
-pub fun mochi_hud_text(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text: &u8, text_len: u64);
+pub fun mochi_hud_text(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text: &u8, text_len: u64) {
+	engine().hud_text(x, y, scale, r, g, b, a, text, text_len);
+}
 
-![C, import]
-pub fun mochi_hud_text_shadow(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text: &u8, text_len: u64);
+pub fun mochi_hud_text_shadow(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text: &u8, text_len: u64) {
+	engine().hud_text_shadow(x, y, scale, r, g, b, a, text, text_len);
+}
 
-![C, import]
-pub fun mochi_hud_int(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, val: i32);
+pub fun mochi_hud_int(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, val: i32) {
+	engine().hud_int(x, y, scale, r, g, b, a, val);
+}
 
-![C, import]
-pub fun mochi_hud_label_int(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, label: &u8, label_len: u64, val: i32);
+pub fun mochi_hud_label_int(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, label: &u8, label_len: u64, val: i32) {
+	engine().hud_label_int(x, y, scale, r, g, b, a, label, label_len, val);
+}
 
 // Skeletal Animation & Orientation
-![C, import]
-pub fun mochi_play_anim(entity: u64, clip: &u8, clip_len: u64, looping: bool, speed: f32) -> bool;
+pub fun mochi_play_anim(entity: u64, clip: &u8, clip_len: u64, looping: bool, speed: f32) -> bool {
+	ret engine().play_anim(entity, clip, clip_len, looping, speed);
+}
 
-![C, import]
-pub fun mochi_anim_cross_fade(entity: u64, clip: &u8, clip_len: u64, duration: f32, looping: bool, speed: f32) -> bool;
+pub fun mochi_anim_cross_fade(entity: u64, clip: &u8, clip_len: u64, duration: f32, looping: bool, speed: f32) -> bool {
+	ret engine().anim_cross_fade(entity, clip, clip_len, duration, looping, speed);
+}
 
-![C, import]
-pub fun mochi_anim_add_event(entity: u64, clip: &u8, clip_len: u64, time: f32, name: &u8, name_len: u64) -> bool;
+pub fun mochi_anim_add_event(entity: u64, clip: &u8, clip_len: u64, time: f32, name: &u8, name_len: u64) -> bool {
+	ret engine().anim_add_event(entity, clip, clip_len, time, name, name_len);
+}
 
-![C, import]
-pub fun mochi_anim_event_fired(entity: u64, name: &u8, name_len: u64) -> bool;
+pub fun mochi_anim_event_fired(entity: u64, name: &u8, name_len: u64) -> bool {
+	ret engine().anim_event_fired(entity, name, name_len);
+}
 
-![C, import]
-pub fun mochi_anim_clear_events(entity: u64);
+pub fun mochi_anim_clear_events(entity: u64) {
+	engine().anim_clear_events(entity);
+}
 
-![C, import]
-pub fun mochi_anim_is_blending(entity: u64) -> bool;
+pub fun mochi_anim_is_blending(entity: u64) -> bool {
+	ret engine().anim_is_blending(entity);
+}
 
-![C, import]
-pub fun mochi_ik_set_look_at(entity: u64, bone_idx: u32, tx: f32, ty: f32, tz: f32, max_angle_deg: f32, weight: f32) -> bool;
+pub fun mochi_ik_set_look_at(entity: u64, bone_idx: u32, tx: f32, ty: f32, tz: f32, max_angle_deg: f32, weight: f32) -> bool {
+	ret engine().ik_set_look_at(entity, bone_idx, tx, ty, tz, max_angle_deg, weight);
+}
 
-![C, import]
-pub fun mochi_ik_set_two_bone(entity: u64, root: u32, mid: u32, end: u32, tx: f32, ty: f32, tz: f32, px: f32, py: f32, pz: f32, weight: f32) -> bool;
+pub fun mochi_ik_set_two_bone(entity: u64, root: u32, mid: u32, end: u32, tx: f32, ty: f32, tz: f32, px: f32, py: f32, pz: f32, weight: f32) -> bool {
+	ret engine().ik_set_two_bone(entity, root, mid, end, tx, ty, tz, px, py, pz, weight);
+}
 
-![C, import]
-pub fun mochi_ik_clear(entity: u64) -> bool;
+pub fun mochi_ik_clear(entity: u64) -> bool {
+	ret engine().ik_clear(entity);
+}
 
 // Character Controller
-![C, import]
-pub fun mochi_has_character_controller(entity: u64) -> bool;
+pub fun mochi_has_character_controller(entity: u64) -> bool {
+	ret engine().has_character_controller(entity);
+}
 
-![C, import]
-pub fun mochi_cc_move(entity: u64, dx: f32, dy: f32, dz: f32) -> bool;
+pub fun mochi_cc_move(entity: u64, dx: f32, dy: f32, dz: f32) -> bool {
+	ret engine().cc_move(entity, dx, dy, dz);
+}
 
-![C, import]
-pub fun mochi_cc_is_grounded(entity: u64) -> bool;
+pub fun mochi_cc_is_grounded(entity: u64) -> bool {
+	ret engine().cc_is_grounded(entity);
+}
 
-![C, import]
-pub fun mochi_cc_get_ground_normal(entity: u64, out_normal: &mut Vec3) -> bool;
+pub fun mochi_cc_get_ground_normal(entity: u64, out_normal: &mut Vec3) -> bool {
+	ret engine().cc_get_ground_normal(entity, out_normal);
+}
 
 // Yaws the entity so its forward (-Z) points at `target` on the XZ plane.
-![C, import]
-pub fun mochi_look_at_xz(entity: u64, target: &Vec3);
+pub fun mochi_look_at_xz(entity: u64, target: &Vec3) {
+	engine().look_at_xz(entity, target);
+}
 
 
 // High-Level Ergonomic Wrappers (Entity / Input / Physics)

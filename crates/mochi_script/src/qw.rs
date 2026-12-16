@@ -19,9 +19,10 @@ use mochi_except::*;
 
 static REVISION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-pub const SCRIPT_ABI_VERSION: u32 = 2;
+pub const SCRIPT_ABI_VERSION: u32 = 3;
 
 type AbiVersionFn = unsafe extern "C" fn() -> u32;
+type BindFn = unsafe extern "C" fn(usize);
 type LayoutFn = unsafe extern "C" fn() -> usize;
 type HookFn = unsafe extern "C" fn(*mut u8, u64);
 type TickFn = unsafe extern "C" fn(*mut u8, u64, f32);
@@ -72,6 +73,10 @@ impl ScriptModule {
 				));
 			}
 		}
+
+		let bind =
+			unsafe { lib.get::<BindFn>(b"mochi_bind") }.map_err(|_| format!("script '{name}' is missing required export `mochi_bind`"))?;
+		unsafe { bind(&crate::engine_vmt::ENGINE_HOST as *const _ as usize) };
 
 		let required_layout = |sym: &[u8]| -> Result<usize, String> {
 			let f = unsafe { lib.get::<LayoutFn>(sym) }.map_err(|_| {

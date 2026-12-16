@@ -37,7 +37,7 @@ Oynanabilir demolar: [MochiDemos](https://github.com/Jixoid/MochiDemos)
 
 ## Başlangıç
 
-> **Gereksinimler:** Vulkan destekli GPU/sürücü (veya Windows'ta DirectX 12) ve **[QW derleyicisi](https://github.com/Jixoid/QW/releases)** (`.qw` proje script'lerini ve özel GPU shader'larını derlemek için zorunludur).
+> **Gereksinimler:** Vulkan destekli GPU/sürücü (veya Windows'ta DirectX 12) ve `PATH` üzerinde LLVM'in `ld.lld`'si ile birlikte **[QW derleyicisi](https://github.com/Jixoid/QW/releases)** (`.qw` proje script'lerini ve özel GPU shader'larını derlemek için zorunludur).
 
 Hazır kurulum dosyalarını ve arşivleri [Releases](https://github.com/Jixoid/Mochi/releases) sayfasından indirebilirsiniz (Windows kurulum `.exe`, taşınabilir `.zip`/`.tar.gz` veya Arch Linux AUR `mochi-bin`). Kaynaktan derlemek için [Building](docs/engine/building.md) sayfasına bakın.
 

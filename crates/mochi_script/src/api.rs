@@ -132,7 +132,6 @@ fn with_transform<F: FnOnce(&TransformComponent)>(entity_id: u64, f: F) {
 }
 
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_position(entity_id: u64, out_pos: *mut CVec3) {
 	if out_pos.is_null() {
 		return;
@@ -144,7 +143,6 @@ pub extern "C" fn mochi_get_position(entity_id: u64, out_pos: *mut CVec3) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_position(entity_id: u64, in_pos: *const CVec3) {
 	if in_pos.is_null() {
 		return;
@@ -155,7 +153,6 @@ pub extern "C" fn mochi_set_position(entity_id: u64, in_pos: *const CVec3) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_rotate(entity_id: u64, dx: f32, dy: f32, dz: f32) {
 	with_transform_mut(entity_id, |t| {
 		let rx = mochi_math::Quat::from_axis_angle(mochi_math::Vec3::new(1.0, 0.0, 0.0), mochi_math::Rad::new(dx));
@@ -166,7 +163,6 @@ pub extern "C" fn mochi_rotate(entity_id: u64, dx: f32, dy: f32, dz: f32) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_move_relative(entity_id: u64, forward_delta: f32, right_delta: f32, up_delta: f32) {
 	with_transform_mut(entity_id, |t| {
 		let forward = t.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
@@ -176,7 +172,6 @@ pub extern "C" fn mochi_move_relative(entity_id: u64, forward_delta: f32, right_
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_camera_look(entity_id: u64, pitch_delta: f32, yaw_delta: f32) {
 	with_transform_mut(entity_id, |t| {
 		let yaw_rot = mochi_math::Quat::from_axis_angle(mochi_math::Vec3::new(0.0, 1.0, 0.0), mochi_math::Rad::new(yaw_delta));
@@ -187,7 +182,6 @@ pub extern "C" fn mochi_camera_look(entity_id: u64, pitch_delta: f32, yaw_delta:
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_scale(entity_id: u64, out_scale: *mut CVec3) {
 	if out_scale.is_null() {
 		return;
@@ -199,7 +193,6 @@ pub extern "C" fn mochi_get_scale(entity_id: u64, out_scale: *mut CVec3) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_scale(entity_id: u64, in_scale: *const CVec3) {
 	if in_scale.is_null() {
 		return;
@@ -210,7 +203,6 @@ pub extern "C" fn mochi_set_scale(entity_id: u64, in_scale: *const CVec3) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_is_key_down(keycode: i32) -> bool {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
@@ -222,7 +214,6 @@ pub extern "C" fn mochi_is_key_down(keycode: i32) -> bool {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_is_key_just_pressed(keycode: i32) -> bool {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
@@ -234,7 +225,6 @@ pub extern "C" fn mochi_is_key_just_pressed(keycode: i32) -> bool {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_is_key_just_released(keycode: i32) -> bool {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
@@ -246,7 +236,6 @@ pub extern "C" fn mochi_is_key_just_released(keycode: i32) -> bool {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_is_mouse_button_down(button: i32) -> bool {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
@@ -258,7 +247,6 @@ pub extern "C" fn mochi_is_mouse_button_down(button: i32) -> bool {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_is_mouse_button_just_pressed(button: i32) -> bool {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
@@ -270,7 +258,6 @@ pub extern "C" fn mochi_is_mouse_button_just_pressed(button: i32) -> bool {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_is_mouse_button_just_released(button: i32) -> bool {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
@@ -282,7 +269,6 @@ pub extern "C" fn mochi_is_mouse_button_just_released(button: i32) -> bool {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_mouse_delta(out_dx: *mut f32, out_dy: *mut f32) {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
@@ -302,7 +288,6 @@ pub extern "C" fn mochi_get_mouse_delta(out_dx: *mut f32, out_dy: *mut f32) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_mouse_wheel() -> f32 {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
@@ -314,7 +299,6 @@ pub extern "C" fn mochi_get_mouse_wheel() -> f32 {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_time() -> f32 {
 	CURRENT_CONTEXT.with(|ctx| ctx.borrow().as_ref().map(|c| c.time).unwrap_or(0.0))
 }
@@ -335,18 +319,15 @@ pub fn set_hitstop_active(active: bool) {
 	HITSTOP_ACTIVE.store(active, std::sync::atomic::Ordering::Relaxed);
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_time_scale(scale: f32) {
 	let clamped = if scale.is_finite() { scale.clamp(0.0, 4.0) } else { 1.0 };
 	TIME_SCALE_BITS.store(clamped.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_time_scale() -> f32 {
 	current_time_scale()
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_trigger_hitstop(seconds: f32) {
 	if !seconds.is_finite() || seconds <= 0.0 {
 		return;
@@ -366,12 +347,10 @@ pub extern "C" fn mochi_trigger_hitstop(seconds: f32) {
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_is_hitstop_active() -> bool {
 	HITSTOP_ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_forward(entity_id: u64, out_dir: *mut CVec3) {
 	if out_dir.is_null() {
 		return;
@@ -384,7 +363,6 @@ pub extern "C" fn mochi_get_forward(entity_id: u64, out_dir: *mut CVec3) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_right(entity_id: u64, out_dir: *mut CVec3) {
 	if out_dir.is_null() {
 		return;
@@ -397,7 +375,6 @@ pub extern "C" fn mochi_get_right(entity_id: u64, out_dir: *mut CVec3) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_up(entity_id: u64, out_dir: *mut CVec3) {
 	if out_dir.is_null() {
 		return;
@@ -410,7 +387,6 @@ pub extern "C" fn mochi_get_up(entity_id: u64, out_dir: *mut CVec3) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_camera_fov(entity_id: u64) -> f32 {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return 60.0;
@@ -426,7 +402,6 @@ pub extern "C" fn mochi_get_camera_fov(entity_id: u64) -> f32 {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_camera_fov(entity_id: u64, fov_deg: f32) {
 	if !fov_deg.is_finite() {
 		return;
@@ -456,12 +431,10 @@ pub fn set_current_msaa(samples: MsaaSamples) {
 	CURRENT_MSAA.store(samples.count(), std::sync::atomic::Ordering::Relaxed);
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_msaa(samples: i32) {
 	REQUESTED_MSAA.store((samples.max(1)) as u32, std::sync::atomic::Ordering::Relaxed);
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_msaa() -> i32 {
 	CURRENT_MSAA.load(std::sync::atomic::Ordering::Relaxed) as i32
 }
@@ -478,12 +451,10 @@ pub fn set_current_aa_mode(mode: AntiAliasingMode) {
 	CURRENT_AA_MODE.store(mode.to_i32(), std::sync::atomic::Ordering::Relaxed);
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_aa_mode(mode: i32) {
 	REQUESTED_AA_MODE.store(mode, std::sync::atomic::Ordering::Relaxed);
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_aa_mode() -> i32 {
 	CURRENT_AA_MODE.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -500,12 +471,10 @@ pub fn set_current_frame_gen(enabled: bool) {
 	CURRENT_FRAME_GEN.store(enabled, std::sync::atomic::Ordering::Relaxed);
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_frame_generation(enabled: bool) {
 	REQUESTED_FRAME_GEN.store(if enabled { 1 } else { 0 }, std::sync::atomic::Ordering::Relaxed);
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_is_frame_generation_enabled() -> bool {
 	CURRENT_FRAME_GEN.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -562,7 +531,6 @@ pub fn take_requested_post_process() -> Vec<PostProcessRequest> {
 	std::mem::take(&mut *guard)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_tonemapper(mode: i32) {
 	REQUESTED_POST_PROCESS
 		.lock()
@@ -570,7 +538,6 @@ pub extern "C" fn mochi_set_tonemapper(mode: i32) {
 		.push(PostProcessRequest::Tonemapper(mochi_scene::Tonemapper::from_i32(mode)));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_exposure(exposure: f32) {
 	REQUESTED_POST_PROCESS
 		.lock()
@@ -578,7 +545,6 @@ pub extern "C" fn mochi_set_exposure(exposure: f32) {
 		.push(PostProcessRequest::Exposure(exposure.max(0.0)));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_bloom(enabled: bool, threshold: f32, intensity: f32) {
 	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::Bloom {
 		enabled,
@@ -587,7 +553,6 @@ pub extern "C" fn mochi_set_bloom(enabled: bool, threshold: f32, intensity: f32)
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_color_grading(contrast: f32, saturation: f32, temperature: f32, tint: f32) {
 	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::ColorGrading {
 		contrast: contrast.max(0.0),
@@ -597,7 +562,6 @@ pub extern "C" fn mochi_set_color_grading(contrast: f32, saturation: f32, temper
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_vignette(intensity: f32, smoothness: f32) {
 	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::Vignette {
 		intensity: intensity.clamp(0.0, 1.0),
@@ -605,7 +569,6 @@ pub extern "C" fn mochi_set_vignette(intensity: f32, smoothness: f32) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_sky_mode(mode: i32) {
 	REQUESTED_POST_PROCESS
 		.lock()
@@ -613,7 +576,6 @@ pub extern "C" fn mochi_set_sky_mode(mode: i32) {
 		.push(PostProcessRequest::SkyMode(mochi_scene::SkyMode::from_i32(mode)));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_ibl_intensity(intensity: f32) {
 	REQUESTED_POST_PROCESS
 		.lock()
@@ -621,12 +583,10 @@ pub extern "C" fn mochi_set_ibl_intensity(intensity: f32) {
 		.push(PostProcessRequest::IblIntensity(intensity.max(0.0)));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_sky_rotation(deg: f32) {
 	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::SkyRotation(deg));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_sun_angles(elevation_deg: f32, azimuth_deg: f32) {
 	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::SunAngles {
 		elevation_deg,
@@ -634,7 +594,6 @@ pub extern "C" fn mochi_set_sun_angles(elevation_deg: f32, azimuth_deg: f32) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_ssao(enabled: bool, radius: f32, intensity: f32) {
 	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::Ssao {
 		enabled,
@@ -643,7 +602,6 @@ pub extern "C" fn mochi_set_ssao(enabled: bool, radius: f32, intensity: f32) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_fog(enabled: bool, density: f32, height_falloff: f32, base_height: f32) {
 	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::Fog {
 		enabled,
@@ -653,7 +611,6 @@ pub extern "C" fn mochi_set_fog(enabled: bool, density: f32, height_falloff: f32
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_fog_color(r: f32, g: f32, b: f32) {
 	REQUESTED_POST_PROCESS
 		.lock()
@@ -661,7 +618,6 @@ pub extern "C" fn mochi_set_fog_color(r: f32, g: f32, b: f32) {
 		.push(PostProcessRequest::FogColor([r.max(0.0), g.max(0.0), b.max(0.0)]));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_auto_exposure(enabled: bool, min_ev: f32, max_ev: f32) {
 	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::AutoExposure {
 		enabled,
@@ -687,7 +643,6 @@ pub fn take_requested_scene_ops() -> Vec<SceneRequest> {
 	std::mem::take(&mut *guard)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_spawn_prefab(
 	path_ptr: *const u8,
 	path_len: usize,
@@ -708,7 +663,6 @@ pub extern "C" fn mochi_spawn_prefab(
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_load_scene(path_ptr: *const u8, path_len: usize) {
 	if let Some(path) = decode_c_str(path_ptr, path_len) {
 		REQUESTED_SCENE_OPS.lock().unwrap().push(SceneRequest::LoadScene(path));
@@ -727,17 +681,14 @@ pub fn set_current_cursor_captured(captured: bool) {
 	CURRENT_CURSOR_CAPTURE.store(captured, std::sync::atomic::Ordering::Relaxed);
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_cursor_captured(captured: bool) {
 	REQUESTED_CURSOR_CAPTURE.store(if captured { 1 } else { 0 }, std::sync::atomic::Ordering::Relaxed);
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_is_cursor_captured() -> bool {
 	CURRENT_CURSOR_CAPTURE.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_toggle_cursor_capture() {
 	let current = CURRENT_CURSOR_CAPTURE.load(std::sync::atomic::Ordering::Relaxed);
 	REQUESTED_CURSOR_CAPTURE.store(if !current { 1 } else { 0 }, std::sync::atomic::Ordering::Relaxed);
@@ -749,14 +700,12 @@ pub fn take_requested_exit() -> bool {
 	REQUESTED_EXIT.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_quit() {
 	REQUESTED_EXIT.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 // Spot Light Component API
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_has_spot_light(entity_id: u64) -> bool {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
@@ -772,7 +721,6 @@ pub extern "C" fn mochi_has_spot_light(entity_id: u64) -> bool {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_spot_light_intensity(entity_id: u64) -> f32 {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
@@ -789,7 +737,6 @@ pub extern "C" fn mochi_get_spot_light_intensity(entity_id: u64) -> f32 {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_spot_light_intensity(entity_id: u64, intensity: f32) {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
@@ -805,7 +752,6 @@ pub extern "C" fn mochi_set_spot_light_intensity(entity_id: u64, intensity: f32)
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_spot_light_radius(entity_id: u64) -> f32 {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
@@ -822,7 +768,6 @@ pub extern "C" fn mochi_get_spot_light_radius(entity_id: u64) -> f32 {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_spot_light_radius(entity_id: u64, radius: f32) {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
@@ -838,7 +783,6 @@ pub extern "C" fn mochi_set_spot_light_radius(entity_id: u64, radius: f32) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_spot_light_cone(entity_id: u64, out_inner_deg: *mut f32, out_outer_deg: *mut f32) {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
@@ -859,7 +803,6 @@ pub extern "C" fn mochi_get_spot_light_cone(entity_id: u64, out_inner_deg: *mut 
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_spot_light_cone(entity_id: u64, inner_deg: f32, outer_deg: f32) {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
@@ -878,7 +821,6 @@ pub extern "C" fn mochi_set_spot_light_cone(entity_id: u64, inner_deg: f32, oute
 
 // Point Light Component API
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_has_point_light(entity_id: u64) -> bool {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
@@ -894,7 +836,6 @@ pub extern "C" fn mochi_has_point_light(entity_id: u64) -> bool {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_point_light_intensity(entity_id: u64) -> f32 {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
@@ -911,7 +852,6 @@ pub extern "C" fn mochi_get_point_light_intensity(entity_id: u64) -> f32 {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_point_light_intensity(entity_id: u64, intensity: f32) {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
@@ -927,7 +867,6 @@ pub extern "C" fn mochi_set_point_light_intensity(entity_id: u64, intensity: f32
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_point_light_radius(entity_id: u64) -> f32 {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
@@ -944,7 +883,6 @@ pub extern "C" fn mochi_get_point_light_radius(entity_id: u64) -> f32 {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_point_light_radius(entity_id: u64, radius: f32) {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
@@ -980,61 +918,50 @@ fn with_particle_emitter<R>(entity_id: u64, default: R, f: impl FnOnce(&mut Part
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_has_particle_emitter(entity_id: u64) -> bool {
 	with_particle_emitter(entity_id, false, |_| true)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_particle_play(entity_id: u64) {
 	with_particle_emitter(entity_id, (), |e| e.play());
 }
 
 /// Stops emission; with `clear`, live particles are removed immediately.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_particle_stop(entity_id: u64, clear: bool) {
 	with_particle_emitter(entity_id, (), |e| e.stop(clear));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_particle_restart(entity_id: u64) {
 	with_particle_emitter(entity_id, (), |e| e.restart());
 }
 
 /// Emits `count` particles on the next update, even when the emitter is stopped.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_particle_burst(entity_id: u64, count: u32) {
 	with_particle_emitter(entity_id, (), |e| e.burst(count));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_particle_is_playing(entity_id: u64) -> bool {
 	with_particle_emitter(entity_id, false, |e| e.is_playing())
 }
 
 /// Number of live particles.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_particle_count(entity_id: u64) -> u32 {
 	with_particle_emitter(entity_id, 0, |e| e.particles().len() as u32)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_particle_set_rate(entity_id: u64, rate: f32) {
 	with_particle_emitter(entity_id, (), |e| e.settings.spawn_rate = rate.max(0.0));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_particle_set_start_color(entity_id: u64, r: f32, g: f32, b: f32, a: f32) {
 	with_particle_emitter(entity_id, (), |e| e.settings.start_color = [r, g, b, a]);
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_particle_set_end_color(entity_id: u64, r: f32, g: f32, b: f32, a: f32) {
 	with_particle_emitter(entity_id, (), |e| e.settings.end_color = [r, g, b, a]);
 }
 
 /// HDR multiplier applied to particle RGB (values > 1 feed Bloom).
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_particle_set_intensity(entity_id: u64, intensity: f32) {
 	with_particle_emitter(entity_id, (), |e| e.settings.intensity = intensity.max(0.0));
 }
@@ -1042,7 +969,6 @@ pub extern "C" fn mochi_particle_set_intensity(entity_id: u64, intensity: f32) {
 
 // Physics C-ABI
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_raycast(
 	origin: *const CVec3,
 	direction: *const CVec3,
@@ -1101,7 +1027,6 @@ pub extern "C" fn mochi_raycast(
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_apply_impulse(entity_id: u64, impulse: *const CVec3) {
 	if impulse.is_null() {
 		return;
@@ -1123,7 +1048,6 @@ pub extern "C" fn mochi_apply_impulse(entity_id: u64, impulse: *const CVec3) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_apply_force(entity_id: u64, force: *const CVec3) {
 	if force.is_null() {
 		return;
@@ -1145,7 +1069,6 @@ pub extern "C" fn mochi_apply_force(entity_id: u64, force: *const CVec3) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_velocity(entity_id: u64, linear: *const CVec3) {
 	if linear.is_null() {
 		return;
@@ -1168,7 +1091,6 @@ pub extern "C" fn mochi_set_velocity(entity_id: u64, linear: *const CVec3) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_velocity(entity_id: u64, out_linear: *mut CVec3) {
 	if out_linear.is_null() {
 		return;
@@ -1219,7 +1141,6 @@ fn body_handle_for_entity(world: &hecs::World, entity_id: u64) -> Option<BodyHan
 	rb.handle.is_valid().then_some(rb.handle)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_raycast_ignore(
 	origin: *const CVec3,
 	direction: *const CVec3,
@@ -1272,7 +1193,6 @@ pub extern "C" fn mochi_raycast_ignore(
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_sweep_sphere(
 	origin: *const CVec3,
 	radius: f32,
@@ -1326,7 +1246,6 @@ pub extern "C" fn mochi_sweep_sphere(
 	})
 }
 
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub extern "C" fn mochi_sweep_capsule(
 	origin: *const CVec3,
@@ -1384,7 +1303,6 @@ pub extern "C" fn mochi_sweep_capsule(
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_overlap_sphere(center: *const CVec3, radius: f32, mask: u32, out_entities: *mut u64, max_count: usize) -> usize {
 	if center.is_null() || out_entities.is_null() || max_count == 0 {
 		return 0;
@@ -1415,7 +1333,6 @@ pub extern "C" fn mochi_overlap_sphere(center: *const CVec3, radius: f32, mask: 
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_body_position(entity_id: u64, in_pos: *const CVec3) {
 	if in_pos.is_null() {
 		return;
@@ -1481,7 +1398,6 @@ fn decode_c_str(ptr: *const u8, len: usize) -> Option<String> {
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_find_entity_by_name(name_ptr: *const u8, name_len: usize) -> u64 {
 	let Some(target) = decode_c_str(name_ptr, name_len) else {
 		return 0;
@@ -1501,7 +1417,6 @@ pub extern "C" fn mochi_find_entity_by_name(name_ptr: *const u8, name_len: usize
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_visible(entity_id: u64, visible: bool) {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return;
@@ -1516,7 +1431,6 @@ pub extern "C" fn mochi_set_visible(entity_id: u64, visible: bool) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_point_light_color(entity_id: u64, r: f32, g: f32, b: f32) {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return;
@@ -1531,7 +1445,6 @@ pub extern "C" fn mochi_set_point_light_color(entity_id: u64, r: f32, g: f32, b:
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3) -> u64 {
 	let Some(src_entity) = hecs::Entity::from_bits(source_entity_id) else {
 		return 0;
@@ -1705,7 +1618,6 @@ pub(crate) fn take_pending_despawns() -> Vec<hecs::Entity> {
 
 /// Queues `entity` (and its descendants) for removal at the end of the current script phase.
 /// Returns `false` if the entity does not exist. `on_destroy` runs before removal.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_despawn_entity(entity_id: u64) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
@@ -1763,7 +1675,6 @@ fn with_anim_players(entity_id: u64, mut f: impl FnMut(&mut AnimationPlayerCompo
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_play_anim(entity_id: u64, clip_ptr: *const u8, clip_len: usize, looping: bool, speed: f32) -> bool {
 	let Some(clip) = decode_c_str(clip_ptr, clip_len) else {
 		return false;
@@ -1771,7 +1682,6 @@ pub extern "C" fn mochi_play_anim(entity_id: u64, clip_ptr: *const u8, clip_len:
 	with_anim_players(entity_id, |anim| anim.play(&clip, looping, speed))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_cross_fade(
 	entity_id: u64,
 	clip_ptr: *const u8,
@@ -1787,7 +1697,6 @@ pub extern "C" fn mochi_anim_cross_fade(
 	with_anim_players(entity_id, |anim| anim.cross_fade(&clip, duration, looping, speed))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_add_event(
 	entity_id: u64,
 	clip_ptr: *const u8,
@@ -1805,7 +1714,6 @@ pub extern "C" fn mochi_anim_add_event(
 	with_anim_players(entity_id, |anim| anim.add_event(&clip, time, name.clone()))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_event_fired(entity_id: u64, name_ptr: *const u8, name_len: usize) -> bool {
 	let Some(name) = decode_c_str(name_ptr, name_len) else {
 		return false;
@@ -1835,7 +1743,6 @@ fn with_animators(entity_id: u64, mut f: impl FnMut(&mut AnimatorComponent) -> b
 }
 
 /// Sets a Float parameter on the entity's animators (and its children's). False if none has it.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_set_float(entity_id: u64, name_ptr: *const u8, name_len: usize, value: f32) -> bool {
 	let Some(name) = decode_c_str(name_ptr, name_len) else {
 		return false;
@@ -1843,7 +1750,6 @@ pub extern "C" fn mochi_anim_set_float(entity_id: u64, name_ptr: *const u8, name
 	with_animators(entity_id, |a| a.set_float(&name, value))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_set_int(entity_id: u64, name_ptr: *const u8, name_len: usize, value: i32) -> bool {
 	let Some(name) = decode_c_str(name_ptr, name_len) else {
 		return false;
@@ -1851,7 +1757,6 @@ pub extern "C" fn mochi_anim_set_int(entity_id: u64, name_ptr: *const u8, name_l
 	with_animators(entity_id, |a| a.set_int(&name, value))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_set_bool(entity_id: u64, name_ptr: *const u8, name_len: usize, value: bool) -> bool {
 	let Some(name) = decode_c_str(name_ptr, name_len) else {
 		return false;
@@ -1860,7 +1765,6 @@ pub extern "C" fn mochi_anim_set_bool(entity_id: u64, name_ptr: *const u8, name_
 }
 
 /// Arms a Trigger parameter; it stays armed until a transition uses it.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_trigger(entity_id: u64, name_ptr: *const u8, name_len: usize) -> bool {
 	let Some(name) = decode_c_str(name_ptr, name_len) else {
 		return false;
@@ -1869,7 +1773,6 @@ pub extern "C" fn mochi_anim_trigger(entity_id: u64, name_ptr: *const u8, name_l
 }
 
 /// Any parameter as a number (bools/triggers as 0 or 1), or `fallback`.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_get_param(entity_id: u64, name_ptr: *const u8, name_len: usize, fallback: f32) -> f32 {
 	let Some(name) = decode_c_str(name_ptr, name_len) else {
 		return fallback;
@@ -1884,7 +1787,6 @@ pub extern "C" fn mochi_anim_get_param(entity_id: u64, name_ptr: *const u8, name
 	out.unwrap_or(fallback)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_in_state(entity_id: u64, layer: u32, state_ptr: *const u8, state_len: usize) -> bool {
 	let Some(state) = decode_c_str(state_ptr, state_len) else {
 		return false;
@@ -1892,18 +1794,15 @@ pub extern "C" fn mochi_anim_in_state(entity_id: u64, layer: u32, state_ptr: *co
 	with_animators(entity_id, |a| a.is_in_state(layer as usize, &state))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_is_transitioning(entity_id: u64, layer: u32) -> bool {
 	with_animators(entity_id, |a| a.is_transitioning(layer as usize))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_set_layer_weight(entity_id: u64, layer: u32, weight: f32) -> bool {
 	with_animators(entity_id, |a| a.set_layer_weight(layer as usize, weight))
 }
 
 /// Index of a named layer, or -1.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_layer_index(entity_id: u64, name_ptr: *const u8, name_len: usize) -> i32 {
 	let Some(name) = decode_c_str(name_ptr, name_len) else {
 		return -1;
@@ -1920,7 +1819,6 @@ pub extern "C" fn mochi_anim_layer_index(entity_id: u64, name_ptr: *const u8, na
 	out
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_clear_events(entity_id: u64) {
 	with_anim_players(entity_id, |anim| {
 		anim.events.clear();
@@ -1928,7 +1826,6 @@ pub extern "C" fn mochi_anim_clear_events(entity_id: u64) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_anim_is_blending(entity_id: u64) -> bool {
 	with_anim_players(entity_id, |anim| anim.is_blending())
 }
@@ -1968,7 +1865,6 @@ fn with_ik_target_entities(entity_id: u64, mut f: impl FnMut(&mut IkComponent)) 
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_ik_set_look_at(
 	entity_id: u64,
 	bone_idx: u32,
@@ -1988,7 +1884,6 @@ pub extern "C" fn mochi_ik_set_look_at(
 	with_ik_target_entities(entity_id, |ik| ik.set_look_at(constraint.clone()))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_ik_set_two_bone(
 	entity_id: u64,
 	root: u32,
@@ -2013,12 +1908,10 @@ pub extern "C" fn mochi_ik_set_two_bone(
 	with_ik_target_entities(entity_id, |ik| ik.set_two_bone(constraint.clone()))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_ik_clear(entity_id: u64) -> bool {
 	with_ik_target_entities(entity_id, IkComponent::clear)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_has_character_controller(entity_id: u64) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
@@ -2031,7 +1924,6 @@ pub extern "C" fn mochi_has_character_controller(entity_id: u64) -> bool {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_cc_move(entity_id: u64, dx: f32, dy: f32, dz: f32) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
@@ -2068,7 +1960,6 @@ pub extern "C" fn mochi_cc_move(entity_id: u64, dx: f32, dy: f32, dz: f32) -> bo
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_cc_is_grounded(entity_id: u64) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
@@ -2081,7 +1972,6 @@ pub extern "C" fn mochi_cc_is_grounded(entity_id: u64) -> bool {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_cc_get_ground_normal(entity_id: u64, out_normal: *mut CVec3) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
@@ -2106,7 +1996,6 @@ pub extern "C" fn mochi_cc_get_ground_normal(entity_id: u64, out_normal: *mut CV
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_look_at_xz(entity_id: u64, target: *const CVec3) {
 	if target.is_null() {
 		return;
@@ -2145,7 +2034,6 @@ pub extern "C" fn mochi_look_at_xz(entity_id: u64, target: *const CVec3) {
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_tag(entity_id: u64, tag_ptr: *const u8, tag_len: usize) {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return;
@@ -2163,7 +2051,6 @@ pub extern "C" fn mochi_set_tag(entity_id: u64, tag_ptr: *const u8, tag_len: usi
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_has_tag(entity_id: u64, tag_ptr: *const u8, tag_len: usize) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
@@ -2181,7 +2068,6 @@ pub extern "C" fn mochi_has_tag(entity_id: u64, tag_ptr: *const u8, tag_len: usi
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_set_f32(entity_id: u64, key_ptr: *const u8, key_len: usize, value: f32) {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return;
@@ -2210,7 +2096,6 @@ pub extern "C" fn mochi_set_f32(entity_id: u64, key_ptr: *const u8, key_len: usi
 	});
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_get_f32(entity_id: u64, key_ptr: *const u8, key_len: usize, default_val: f32) -> f32 {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return default_val;
@@ -2232,7 +2117,6 @@ pub extern "C" fn mochi_get_f32(entity_id: u64, key_ptr: *const u8, key_len: usi
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_has_f32(entity_id: u64, key_ptr: *const u8, key_len: usize) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
@@ -2250,7 +2134,6 @@ pub extern "C" fn mochi_has_f32(entity_id: u64, key_ptr: *const u8, key_len: usi
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_play_sound(path_ptr: *const u8, path_len: usize, volume: f32) {
 	let Some(path) = decode_c_str(path_ptr, path_len) else {
 		return;
@@ -2270,7 +2153,6 @@ pub extern "C" fn mochi_play_sound(path_ptr: *const u8, path_len: usize, volume:
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_play_sound_3d(path_ptr: *const u8, path_len: usize, pos: *const CVec3, volume: f32) {
 	let Some(path) = decode_c_str(path_ptr, path_len) else {
 		return;
@@ -2292,7 +2174,6 @@ pub extern "C" fn mochi_play_sound_3d(path_ptr: *const u8, path_len: usize, pos:
 }
 
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_play_sound_bus(path_ptr: *const u8, path_len: usize, bus_ptr: *const u8, bus_len: usize, volume: f32) {
 	let (Some(path), Some(bus)) = (decode_c_str(path_ptr, path_len), decode_c_str(bus_ptr, bus_len)) else {
 		return;
@@ -2320,7 +2201,6 @@ pub fn take_requested_music_stop() -> bool {
 }
 
 /// Streams a (typically long) file on `bus`. An empty bus name means `Music`.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_play_music(path_ptr: *const u8, path_len: usize, bus_ptr: *const u8, bus_len: usize, volume: f32, looping: bool) {
 	let Some(path) = decode_c_str(path_ptr, path_len) else {
 		return;
@@ -2342,7 +2222,6 @@ pub extern "C" fn mochi_play_music(path_ptr: *const u8, path_len: usize, bus_ptr
 }
 
 /// Stops everything started with `mochi_play_music`.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_stop_music() {
 	REQUESTED_MUSIC_STOP.store(true, std::sync::atomic::Ordering::Release);
 }
@@ -2365,33 +2244,27 @@ fn with_audio_source<R>(entity_id: u64, default: R, f: impl FnOnce(&mut AudioSou
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_has_audio_source(entity_id: u64) -> bool {
 	with_audio_source(entity_id, false, |_| true)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_audio_play(entity_id: u64) {
 	with_audio_source(entity_id, (), |a| a.play());
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_audio_stop(entity_id: u64) {
 	with_audio_source(entity_id, (), |a| a.stop());
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_audio_pause(entity_id: u64) {
 	with_audio_source(entity_id, (), |a| a.pause());
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_audio_resume(entity_id: u64) {
 	with_audio_source(entity_id, (), |a| a.resume());
 }
 
 /// True while audible or about to start (a pending play request counts).
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_audio_is_playing(entity_id: u64) -> bool {
 	with_audio_source(entity_id, false, |a| match a.request {
 		Some(mochi_scene::AudioRequest::Play | mochi_scene::AudioRequest::Resume) => true,
@@ -2400,23 +2273,19 @@ pub extern "C" fn mochi_audio_is_playing(entity_id: u64) -> bool {
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_audio_set_volume(entity_id: u64, volume: f32) {
 	with_audio_source(entity_id, (), |a| a.volume = volume.clamp(0.0, 4.0));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_audio_set_pitch(entity_id: u64, pitch: f32) {
 	with_audio_source(entity_id, (), |a| a.pitch = pitch.clamp(0.05, 8.0));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_audio_set_looping(entity_id: u64, looping: bool) {
 	with_audio_source(entity_id, (), |a| a.looping = looping);
 }
 
 /// Changes the clip; takes effect on the next play.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_audio_set_clip(entity_id: u64, path_ptr: *const u8, path_len: usize) {
 	let Some(path) = decode_c_str(path_ptr, path_len) else {
 		return;
@@ -2453,7 +2322,6 @@ fn push_bus_request(req: AudioBusRequest) {
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_bus_set_volume_db(bus_ptr: *const u8, bus_len: usize, volume_db: f32) {
 	if let Some(bus) = decode_c_str(bus_ptr, bus_len) {
 		if let Ok(mut v) = BUS_VOLUMES.lock()
@@ -2466,7 +2334,6 @@ pub extern "C" fn mochi_bus_set_volume_db(bus_ptr: *const u8, bus_len: usize, vo
 }
 
 /// Current bus volume in dB, or `fallback` for unknown buses.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_bus_get_volume_db(bus_ptr: *const u8, bus_len: usize, fallback: f32) -> f32 {
 	let Some(bus) = decode_c_str(bus_ptr, bus_len) else {
 		return fallback;
@@ -2478,14 +2345,12 @@ pub extern "C" fn mochi_bus_get_volume_db(bus_ptr: *const u8, bus_len: usize, fa
 		.unwrap_or(fallback)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_bus_set_mute(bus_ptr: *const u8, bus_len: usize, mute: bool) {
 	if let Some(bus) = decode_c_str(bus_ptr, bus_len) {
 		push_bus_request(AudioBusRequest::SetMute(bus, mute));
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_bus_set_solo(bus_ptr: *const u8, bus_len: usize, solo: bool) {
 	if let Some(bus) = decode_c_str(bus_ptr, bus_len) {
 		push_bus_request(AudioBusRequest::SetSolo(bus, solo));
@@ -2493,7 +2358,6 @@ pub extern "C" fn mochi_bus_set_solo(bus_ptr: *const u8, bus_len: usize, solo: b
 }
 
 /// Sets an effect parameter by name (e.g. `"mix"`, `"cutoff_hz"`, `"band2.gain_db"`; a filter's `"kind"` takes its index).
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_bus_set_effect_param(
 	bus_ptr: *const u8,
 	bus_len: usize,
@@ -2512,7 +2376,6 @@ pub extern "C" fn mochi_bus_set_effect_param(
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_bus_set_effect_enabled(bus_ptr: *const u8, bus_len: usize, index: u32, enabled: bool) {
 	if let Some(bus) = decode_c_str(bus_ptr, bus_len) {
 		push_bus_request(AudioBusRequest::SetEffectEnabled {
@@ -2563,7 +2426,6 @@ pub const TWEEN_PING_PONG: u32 = 2;
 /// Builds and schedules a tween; `after` != 0 chains it behind that tween. Returns its id, or 0 on bad input.
 /// `loops`: 1 = play once, 0 = forever, n = n cycles. Rotation values are euler degrees (pitch, yaw, roll).
 #[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_tween(
 	entity_id: u64,
 	prop_ptr: *const u8,
@@ -2619,24 +2481,20 @@ pub extern "C" fn mochi_tween(
 	with_tweens(0, |t| if after != 0 { t.then(after, tween) } else { t.add(tween) })
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_tween_kill(id: u64) {
 	with_tweens((), |t| t.kill(id));
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_tween_kill_entity(entity_id: u64) {
 	if let Some(entity) = hecs::Entity::from_bits(entity_id) {
 		with_tweens((), |t| t.kill_entity(entity));
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_tween_is_running(id: u64) -> bool {
 	with_tweens(false, |t| t.is_running(id))
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_tween_set_paused(id: u64, paused: bool) {
 	with_tweens((), |t| t.set_paused(id, paused));
 }
@@ -2671,13 +2529,11 @@ fn write_cvec(out: *mut CVec3, v: mochi_math::Vec3<f32>) {
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_available() -> bool {
 	with_navmesh(false, |_| true)
 }
 
 /// Finds a path and keeps it for `mochi_nav_path_point`. Returns the corner count, or 0 if there is no path.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_find_path(from: *const CVec3, to: *const CVec3) -> u32 {
 	let (Some(from), Some(to)) = (read_cvec(from), read_cvec(to)) else {
 		return 0;
@@ -2691,7 +2547,6 @@ pub extern "C" fn mochi_nav_find_path(from: *const CVec3, to: *const CVec3) -> u
 }
 
 /// Corner `index` of the last found path.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_path_point(index: u32, out: *mut CVec3) -> bool {
 	LAST_NAV_PATH.with(|p| match p.borrow().0.get(index as usize) {
 		Some(&v) => {
@@ -2703,12 +2558,10 @@ pub extern "C" fn mochi_nav_path_point(index: u32, out: *mut CVec3) -> bool {
 }
 
 /// Whether the last path stops short because the goal was unreachable.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_path_partial() -> bool {
 	LAST_NAV_PATH.with(|p| p.borrow().1)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_closest_point(pos: *const CVec3, out: *mut CVec3) -> bool {
 	let Some(pos) = read_cvec(pos) else {
 		return false;
@@ -2717,7 +2570,6 @@ pub extern "C" fn mochi_nav_closest_point(pos: *const CVec3, out: *mut CVec3) ->
 }
 
 /// True if the navmesh edge blocks the straight walk from `from` to `to`; the hit point goes to `out_hit`.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_raycast(from: *const CVec3, to: *const CVec3, out_hit: *mut CVec3) -> bool {
 	let (Some(from), Some(to)) = (read_cvec(from), read_cvec(to)) else {
 		return false;
@@ -2727,7 +2579,6 @@ pub extern "C" fn mochi_nav_raycast(from: *const CVec3, to: *const CVec3, out_hi
 		.is_some()
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_random_point(seed: u32, out: *mut CVec3) -> bool {
 	with_navmesh(None, |n| n.random_point(seed)).map(|p| write_cvec(out, p)).is_some()
 }
@@ -2750,13 +2601,11 @@ fn with_nav_agent<R>(entity_id: u64, default: R, f: impl FnOnce(&mut NavAgentCom
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_has_nav_agent(entity_id: u64) -> bool {
 	with_nav_agent(entity_id, false, |_| true)
 }
 
 /// Sends the agent to `target` (applied on the next navigation update).
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_agent_move_to(entity_id: u64, target: *const CVec3) -> bool {
 	let Some(target) = read_cvec(target) else {
 		return false;
@@ -2767,29 +2616,24 @@ pub extern "C" fn mochi_nav_agent_move_to(entity_id: u64, target: *const CVec3) 
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_agent_stop(entity_id: u64) {
 	with_nav_agent(entity_id, (), |a| a.stop());
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_agent_is_moving(entity_id: u64) -> bool {
 	with_nav_agent(entity_id, false, |a| a.is_moving())
 }
 
 /// True once the agent reached its last target (until it is given a new one).
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_agent_arrived(entity_id: u64) -> bool {
 	with_nav_agent(entity_id, false, |a| a.arrived && a.request.is_none())
 }
 
 /// True if the last target was off the navmesh or had no path.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_agent_unreachable(entity_id: u64) -> bool {
 	with_nav_agent(entity_id, false, |a| a.unreachable)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_agent_velocity(entity_id: u64, out: *mut CVec3) -> bool {
 	with_nav_agent(entity_id, false, |a| {
 		write_cvec(out, a.velocity);
@@ -2798,13 +2642,11 @@ pub extern "C" fn mochi_nav_agent_velocity(entity_id: u64, out: *mut CVec3) -> b
 }
 
 /// True while the agent crosses an off-mesh link (jump, ladder).
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_agent_on_link(entity_id: u64) -> bool {
 	with_nav_agent(entity_id, false, |a| a.on_link)
 }
 
 /// Queues the navmesh tiles over the box for rebuilding (needs a rebuildable navmesh). False without one.
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_invalidate_area(min: *const CVec3, max: *const CVec3) -> bool {
 	let (Some(min), Some(max)) = (read_cvec(min), read_cvec(max)) else {
 		return false;
@@ -2815,7 +2657,6 @@ pub extern "C" fn mochi_nav_invalidate_area(min: *const CVec3, max: *const CVec3
 	})
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_nav_agent_set_speed(entity_id: u64, max_speed: f32) {
 	with_nav_agent(entity_id, (), |a| a.max_speed = max_speed.max(0.0));
 }
@@ -2840,31 +2681,26 @@ pub fn take_pending_hud() -> mochi_rendering::HudDraw {
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_hud_screen_width() -> f32 {
 	HUD_SCREEN_SIZE.lock().map(|s| s.0).unwrap_or(1280.0)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_hud_screen_height() -> f32 {
 	HUD_SCREEN_SIZE.lock().map(|s| s.1).unwrap_or(720.0)
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_hud_rect(x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32) {
 	if let Ok(mut hud) = PENDING_HUD.lock() {
 		hud.rect(x, y, w, h, [r, g, b, a]);
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_hud_rect_outline(x: f32, y: f32, w: f32, h: f32, thickness: f32, r: f32, g: f32, b: f32, a: f32) {
 	if let Ok(mut hud) = PENDING_HUD.lock() {
 		hud.rect_outline(x, y, w, h, thickness, [r, g, b, a]);
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_hud_text(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text_ptr: *const u8, text_len: usize) {
 	let Some(text) = decode_c_str(text_ptr, text_len) else {
 		return;
@@ -2874,7 +2710,6 @@ pub extern "C" fn mochi_hud_text(x: f32, y: f32, scale: f32, r: f32, g: f32, b: 
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_hud_text_shadow(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text_ptr: *const u8, text_len: usize) {
 	let Some(text) = decode_c_str(text_ptr, text_len) else {
 		return;
@@ -2884,7 +2719,6 @@ pub extern "C" fn mochi_hud_text_shadow(x: f32, y: f32, scale: f32, r: f32, g: f
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_hud_int(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, val: i32) {
 	let s = val.to_string();
 	if let Ok(mut hud) = PENDING_HUD.lock() {
@@ -2892,7 +2726,6 @@ pub extern "C" fn mochi_hud_int(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f
 	}
 }
 
-#[unsafe(no_mangle)]
 pub extern "C" fn mochi_hud_label_int(
 	x: f32,
 	y: f32,

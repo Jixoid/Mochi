@@ -15,7 +15,7 @@ Clippy and rustfmt come with it.
 | `cmake` and a C++ compiler (`clang++` or `g++`) | The Jolt and PhysX backends, which a plain `cargo build` compiles |
 | ALSA headers (`libasound2-dev` on Debian/Ubuntu) and `pkg-config` | The `cpal` audio backend on Linux |
 | Vulkan driver | Running anything that renders |
-| [QW compiler](https://github.com/Jixoid/QW) | Compiling `.qw` scripts at runtime and rebuilding engine shaders |
+| [QW compiler](https://github.com/Jixoid/QW) and LLVM's `ld.lld` | Compiling `.qw` scripts at runtime and rebuilding engine shaders |
 | `spirv-val`, `dxc` (optional) | Extra shader validation in `cargo self-test` and `res/shaders/compile.sh` |
 | `cargo-deny`, `cargo-audit` | `cargo self-test` |
 | `cargo-ndk` + Android SDK/NDK (optional) | Android checks and `mochi export` |

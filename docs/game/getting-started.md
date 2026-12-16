@@ -9,6 +9,8 @@ This page takes you from an empty machine to a running Mochi project.
 - **A Vulkan-capable GPU and driver.** On Windows, the DirectX 12 backend is also available.
 - **The [QW compiler](https://github.com/Jixoid/QW).** Mochi scripts and custom shaders are written in QW. Mochi runs
   the compiler as a separate program, so it must be on your `PATH`.
+- **LLVM's `ld.lld`.** QW runs it to link each script into a shared library (`.so`, or `.dll` on Windows), so it must
+  be on your `PATH` as well.
 
 ### Setting up QW
 
@@ -20,6 +22,10 @@ Download a pre-built release from [QW Releases](https://github.com/Jixoid/QW/rel
 - **Other Linux / portable archive:** Extract the `.tar.gz` (or `.zip`) archive, put `bin/` on your `PATH`, and if
   needed point `QW_CORE`, `QW_STD` and `QW_SYS` at `libs/core`, `libs/std` and `libs/sys` (see
   [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) for an example).
+
+The QW releases do not include `ld.lld`. On Linux, install your distribution's `lld` package. On Windows, install
+[LLVM](https://github.com/llvm/llvm-project/releases) and put its `bin/` on your `PATH`, or install
+`mingw-w64-ucrt-x86_64-lld` in MSYS2.
 
 ## Install Mochi
 

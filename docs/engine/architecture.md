@@ -99,14 +99,14 @@ of its state struct, allocates one state per entity, and calls the exported hook
 `on_fixed_update`, collision and trigger hooks, ...). See
 [`crates/mochi_script/src/qw.rs`](../../crates/mochi_script/src/qw.rs).
 
-In the other direction, scripts call `extern "C"` functions that the engine exports (declared in
-[`mochi.qw`](../../crates/mochi_script/src/mochi.qw), implemented in
-[`api.rs`](../../crates/mochi_script/src/api.rs)). While a hook runs, the scene, physics and input are reachable through a
+In the other direction, scripts call the engine through the `MochiEngine` iface in
+[`mochi.qw`](../../crates/mochi_script/src/mochi.qw). After loading a script, the engine passes a static VMT for it
+to the script's `mochi_bind` export ([`engine_vmt.rs`](../../crates/mochi_script/src/engine_vmt.rs)); each VMT entry
+forwards to a function in [`api.rs`](../../crates/mochi_script/src/api.rs). The script library therefore imports no
+symbols from the host, which a Windows DLL could not do, and the same library works under the CLI, Studio, tests and
+exported games. The method order of the iface is the ABI: it must match `engine_vmt!`, which a unit test checks. While a hook runs, the scene, physics and input are reachable through a
 thread-local script context. Calls that affect engine systems outside the scene (post-processing, scene loading,
 prefab spawning, audio, AA mode, ...) are queued as requests; the frame loop drains the queues after the scripts run.
-
-On Linux the host binaries are linked with `-rdynamic` ([`.cargo/config.toml`](../../.cargo/config.toml)) so scripts can
-find these functions.
 
 ## The frame
 

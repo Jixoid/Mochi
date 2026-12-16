@@ -37,7 +37,7 @@ Playable demos: [MochiDemos](https://github.com/Jixoid/MochiDemos)
 
 ## Getting Started
 
-> **Requirements:** A Vulkan-capable GPU/driver (or DirectX 12 on Windows) and the **[QW compiler](https://github.com/Jixoid/QW/releases)** (required to compile `.qw` project scripts and custom GPU shaders).
+> **Requirements:** A Vulkan-capable GPU/driver (or DirectX 12 on Windows) and the **[QW compiler](https://github.com/Jixoid/QW/releases)** with LLVM's `ld.lld` on `PATH` (required to compile `.qw` project scripts and custom GPU shaders).
 
 Download pre-built installers and archives from [Releases](https://github.com/Jixoid/Mochi/releases) (Windows setup `.exe`, portable `.zip`/`.tar.gz`, or Arch Linux AUR `mochi-bin`). To build from source instead, see [Building](docs/engine/building.md).
 

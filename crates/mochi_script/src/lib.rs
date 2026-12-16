@@ -8,6 +8,7 @@
 
 
 pub mod api;
+mod engine_vmt;
 mod instance;
 pub mod qw;
 
