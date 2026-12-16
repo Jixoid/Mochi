@@ -128,12 +128,27 @@ fn scene_colliders_are_gathered_in_world_space() {
 			record("Floor", Some(0), 0.0, vec![collider([10.0, 0.1, 10.0], false), body(BodyType::Static)]),
 			record("Crate", None, 0.0, vec![collider([1.0, 1.0, 1.0], false), body(BodyType::Dynamic)]),
 			record("Zone", None, 0.0, vec![collider([50.0, 1.0, 50.0], true)]),
+			record("CrateBox", Some(2), 0.0, vec![collider([1.0, 1.0, 1.0], false)]),
+			record(
+				"Agent",
+				None,
+				0.0,
+				vec![Component::NavAgent(Default::default()), collider([0.5, 1.0, 0.5], false)],
+			),
+			record("Player", None, 0.0, vec![Component::CharacterController(Default::default())]),
+			record("PlayerBox", Some(6), 0.0, vec![collider([0.5, 1.0, 0.5], false)]),
+			record(
+				"Door",
+				None,
+				0.0,
+				vec![Component::NavObstacle(Default::default()), collider([1.0, 1.0, 0.2], false)],
+			),
 		],
 		..Default::default()
 	};
 
 	let geometry = gather_scene_geometry(&scene, NavGeometrySource::Both, |_| None);
-	assert_eq!(geometry.triangles.len(), 12, "only the static, non-trigger floor box");
+	assert_eq!(geometry.triangles.len(), 12, "only the static, non-trigger floor box; moving bodies, agents, players, obstacles and their children are skipped");
 	let xs: Vec<f32> = geometry.vertices.iter().map(|v| v[0]).collect();
 	assert!(xs.iter().all(|x| (90.0..=110.0).contains(x)), "floor follows its parent's offset: {xs:?}");
 	assert!(gather_scene_geometry(&scene, NavGeometrySource::Meshes, |_| None).is_empty());

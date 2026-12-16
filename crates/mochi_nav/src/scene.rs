@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use mochi_except::*;
 use mochi_files::masset::{IndexFormat, MAssetReader};
 use mochi_files::mnav::{NavGeometrySource, NavLink};
-use mochi_files::mscene::{BodyType, ColliderShape, Component, EntityRecord, MSceneData};
+use mochi_files::mscene::{BodyType, ColliderShape, Component, MSceneData};
 use mochi_math::{Mat4x4, Quat, Transform, Vec3, Vec4};
 use crate::{NavGeometry, box_corners};
 
@@ -31,8 +31,9 @@ pub fn gather_scene_geometry(
 		NavGeometrySource::Both => (true, true),
 	};
 
+	let mut moving = vec![None; scene.entities.len()];
 	for (i, record) in scene.entities.iter().enumerate() {
-		if !is_static(record) {
+		if is_moving(scene, i, &mut moving, 0) {
 			continue;
 		}
 		let m = world_matrix(scene, i, &mut world, 0);
@@ -94,11 +95,28 @@ pub fn scene_has_obstacles(scene: &MSceneData) -> bool {
 		.any(|c| matches!(c, Component::NavObstacle(_)))
 }
 
-fn is_static(record: &EntityRecord) -> bool {
-	record.components.iter().all(|c| match c {
-		Component::RigidBody { body_type, .. } => *body_type == BodyType::Static,
-		_ => true,
-	})
+/// Whether the entity moves at runtime, so its geometry must stay out of the bake. Applies to the whole subtree:
+/// the mesh child of a dynamic body or an agent moves with it. Obstacles are carved at runtime instead of baked.
+fn is_moving(scene: &MSceneData, i: usize, cache: &mut [Option<bool>], depth: usize) -> bool {
+	if let Some(m) = cache[i] {
+		return m;
+	}
+	let record = &scene.entities[i];
+	let moving = record.components.iter().any(moves_entity)
+		|| match record.parent {
+			Some(p) if (p as usize) < scene.entities.len() && depth < scene.entities.len() => is_moving(scene, p as usize, cache, depth + 1),
+			_ => false,
+		};
+	cache[i] = Some(moving);
+	moving
+}
+
+fn moves_entity(c: &Component) -> bool {
+	match c {
+		Component::RigidBody { body_type, .. } => *body_type != BodyType::Static,
+		Component::CharacterController(_) | Component::NavAgent(_) | Component::NavObstacle(_) => true,
+		_ => false,
+	}
 }
 
 fn world_matrix(scene: &MSceneData, i: usize, cache: &mut [Option<Mat4x4<f32>>], depth: usize) -> Mat4x4<f32> {
