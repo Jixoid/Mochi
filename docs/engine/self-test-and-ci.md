@@ -16,12 +16,10 @@ The stages run in order and stop at the first failure.
 | 2 | Clippy, `--all-features` | `-D warnings`, all targets |
 | 3 | Tests, default features | `cargo test --workspace` |
 | 4 | Tests, `--all-features` | |
-| 5 | Android check | `mochi_studio` and `mochi_runtime` for `arm64-v8a`. Skipped without the target, `cargo-ndk` or the SDK/NDK. |
-| 6 | Windows check | `mochi_cli`, `mochi_studio`, `mochi_runtime`. Uses `cargo-xwin` off Windows; without it only `mochi_rhi_directx` is checked. Skipped without the target. |
-| 7 | `cargo deny` | Licenses and banned crates ([`deny.toml`](../../deny.toml)) |
-| 8 | `cargo audit` | Security advisories |
-| 9 | Shader sync | Every `res/shaders/*.qw` has a valid `.spv` and `.dxil`, and no compiled file is orphaned. If `spirv-val`, `qw` or `dxc` are installed, they are used for deeper checks. |
-| 10 | Docs links | Relative links in `docs/**/*.md` and the root `*.md` files point to existing files and headings. See [Writing docs](writing-docs.md#link-check). |
+| 5 | `cargo deny` | Licenses and banned crates ([`deny.toml`](../../deny.toml)) |
+| 6 | `cargo audit` | Security advisories |
+| 7 | Shader sync | Every `res/shaders/*.qw` has a valid `.spv` and `.dxil`, and no compiled file is orphaned. If `spirv-val`, `qw` or `dxc` are installed, they are used for deeper checks. |
+| 8 | Docs links | Relative links in `docs/**/*.md` and the root `*.md` files point to existing files and headings. See [Writing docs](writing-docs.md#link-check). |
 
 Stages that need missing tools print `Skipped` and pass, so a minimal machine can still run self-test. CI has the tools
 for the stages that matter on each platform.

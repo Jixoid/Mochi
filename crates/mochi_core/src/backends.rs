@@ -51,11 +51,6 @@ pub fn available_phi_backends() -> Vec<BackendInfo<dyn PhiDeviceBuilder>> {
 			id: "physx",
 			builder: Box::new(mochi_phi_physx::PhysXBackend {}),
 		},
-		#[cfg(feature = "phi_dummy")]
-		BackendInfo {
-			id: "dummy",
-			builder: Box::new(mochi_phi_dummy::DummyBackend {}),
-		},
 	]
 }
 

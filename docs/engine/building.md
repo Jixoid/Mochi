@@ -18,8 +18,7 @@ Clippy and rustfmt come with it.
 | [QW compiler](https://github.com/Jixoid/QW) and LLVM's `ld.lld` | Compiling `.qw` scripts at runtime and rebuilding engine shaders |
 | `spirv-val`, `dxc` (optional) | Extra shader validation in `cargo self-test` and `res/shaders/compile.sh` |
 | `cargo-deny`, `cargo-audit` | `cargo self-test` |
-| `cargo-ndk` + Android SDK/NDK (optional) | Android checks and `mochi export` |
-| `cargo-xwin` (optional, non-Windows) | Full Windows cross-check |
+| `cargo-ndk` + Android SDK/NDK (optional) | `mochi export` for Android |
 
 Setting up QW is described in [Getting started](../game/getting-started.md#setting-up-qw).
 
@@ -49,7 +48,6 @@ pulled in by [`mochi_core`](../../crates/mochi_core/Cargo.toml) behind features:
 | `phi_baryon` | `mochi_phi_baryon` (pure Rust) | `baryon` |
 | `phi_jolt` | `mochi_phi_jolt` | `jolt` |
 | `phi_physx` | `mochi_phi_physx` | `physx` |
-| `phi_dummy` | `mochi_phi_dummy` (no simulation) | `dummy` |
 | `ahi_cpal` | `mochi_ahi_cpal` | `cpal` |
 
 The root crate `mochi` ([`Cargo.toml`](../../Cargo.toml)) turns all of them on, and the CLI, Studio and runtime depend on
@@ -88,10 +86,7 @@ invalid.
 
 - **Android:** `rustup target add aarch64-linux-android`, install `cargo-ndk` and the Android SDK/NDK (`ANDROID_HOME`,
   `ANDROID_NDK_HOME`). Games are exported with `mochi export`, which builds `mochi_runtime` as `libmochi_runtime.so`.
-- **Windows from Linux:** `rustup target add x86_64-pc-windows-msvc` and `cargo install cargo-xwin`. Without
-  `cargo-xwin`, self-test only checks `mochi_rhi_directx`.
-
-What self-test runs for each target is in [Self-test & CI](self-test-and-ci.md).
+- **Windows:** build natively on Windows; CI covers it (see [Self-test & CI](self-test-and-ci.md)).
 
 ## Packaging
 

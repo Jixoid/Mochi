@@ -19,7 +19,7 @@ Mochi is a Cargo workspace. Every crate lives in [`crates/`](../../crates); the 
                             |
  Abstraction   mochi_rhi            mochi_phi              mochi_ahi
  Backends      _vulkan, _directx    _baryon, _jolt,        _cpal
-                                    _physx, _dummy
+                                    _physx
                             |
  Foundation           mochi_except   mochi_math
 ```
@@ -46,7 +46,7 @@ Lower layers never depend on higher ones. Run `cargo tree -p <crate> -e normal` 
 | `mochi_rhi` | Rendering hardware interface: device, resources, pipelines, command recording |
 | `mochi_rhi_vulkan`, `mochi_rhi_directx` | RHI backends (ash + gpu-allocator; DirectX 12 on Windows) |
 | `mochi_phi` | Physics interface: world, bodies, colliders, joints, ray casts |
-| `mochi_phi_baryon`, `_jolt`, `_physx`, `_dummy` | Physics backends; Baryon is the pure-Rust default |
+| `mochi_phi_baryon`, `_jolt`, `_physx` | Physics backends; Baryon is the pure-Rust default |
 | `mochi_ahi` | Audio hardware interface: output device and stream |
 | `mochi_ahi_cpal` | Audio backend on `cpal` |
 | `mochi_files` | File formats: cooked binaries and, behind `raw`, their RON/glTF sources; texture compression behind `compress` |

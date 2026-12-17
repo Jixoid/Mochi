@@ -1788,7 +1788,6 @@ dependencies = [
  "mochi_math",
  "mochi_phi",
  "mochi_phi_baryon",
- "mochi_phi_dummy",
  "mochi_phi_jolt",
  "mochi_phi_physx",
  "mochi_rendering",
@@ -1883,14 +1882,6 @@ name = "mochi_phi_baryon"
 version = "0.7.0"
 dependencies = [
  "baryon",
- "mochi_math",
- "mochi_phi",
-]
-
-[[package]]
-name = "mochi_phi_dummy"
-version = "0.7.0"
-dependencies = [
  "mochi_math",
  "mochi_phi",
 ]

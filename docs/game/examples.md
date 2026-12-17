@@ -39,7 +39,7 @@ The physics examples are a good way to compare backends:
 mochi debug examples/physics_joints_test --backend-phi jolt
 ```
 
-Available backends are `baryon` (default), `jolt`, `physx` and `dummy` (no simulation).
+Available backends are `baryon` (default), `jolt` and `physx`.
 
 ## More
 
