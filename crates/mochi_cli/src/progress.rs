@@ -19,7 +19,7 @@ const BAR_WIDTH: usize = 25;
 
 
 /// Cargo-style build output: a `Compiling` line per job plus a live `Building [===>  ] n/m: ...` bar on terminals
-pub struct Progress {
+pub(crate) struct Progress {
 	state: Mutex<State>,
 	tty: bool,
 	width: usize,
@@ -34,7 +34,7 @@ struct State {
 }
 
 impl Progress {
-	pub fn new(total: usize) -> Self {
+	pub(crate) fn new(total: usize) -> Self {
 		let width = std::env::var("COLUMNS").ok().and_then(|c| c.parse().ok()).unwrap_or(80);
 		Self {
 			state: Mutex::new(State {
@@ -49,11 +49,11 @@ impl Progress {
 		}
 	}
 
-	pub fn start(&self, name: &str) {
+	pub(crate) fn start(&self, name: &str) {
 		self.start_as("Compiling", name);
 	}
 
-	pub fn start_as(&self, verb: &str, name: &str) {
+	pub(crate) fn start_as(&self, verb: &str, name: &str) {
 		let mut st = self.state.lock().unwrap();
 		self.clear(&mut st);
 		eprintln!("{:>12} {name}", verb.green().bold());
@@ -61,13 +61,13 @@ impl Progress {
 		self.draw(&mut st);
 	}
 
-	pub fn finish(&self, name: &str) {
+	pub(crate) fn finish(&self, name: &str) {
 		let mut st = self.state.lock().unwrap();
 		Self::retire(&mut st, name);
 		self.draw(&mut st);
 	}
 
-	pub fn fail(&self, name: &str, err: impl Display) {
+	pub(crate) fn fail(&self, name: &str, err: impl Display) {
 		let mut st = self.state.lock().unwrap();
 		self.clear(&mut st);
 		eprintln!("{}{} {err}", "error".red().bold(), ":".bright_black());
@@ -77,15 +77,15 @@ impl Progress {
 	}
 
 	/// Adds work discovered after the bar was created.
-	pub fn extend(&self, n: usize) {
+	pub(crate) fn extend(&self, n: usize) {
 		self.state.lock().unwrap().total += n;
 	}
 
-	pub fn errors(&self) -> usize {
+	pub(crate) fn errors(&self) -> usize {
 		self.state.lock().unwrap().errors
 	}
 
-	pub fn clear_bar(&self) {
+	pub(crate) fn clear_bar(&self) {
 		let mut st = self.state.lock().unwrap();
 		self.clear(&mut st);
 	}
@@ -139,7 +139,7 @@ fn truncate(s: &str, max: usize) -> String {
 }
 
 /// `0.42s`, `12.34s`, `1m 05s`, like cargo's `Finished` line.
-pub fn format_elapsed(d: Duration) -> String {
+pub(crate) fn format_elapsed(d: Duration) -> String {
 	let secs = d.as_secs();
 	if secs >= 60 {
 		format!("{}m {:02}s", secs / 60, secs % 60)

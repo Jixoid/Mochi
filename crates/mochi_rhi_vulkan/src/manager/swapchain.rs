@@ -24,7 +24,7 @@ use crate::{VkFence, VkSemaphore};
 const MAX_FRAMES_IN_FLIGHT: usize = 2;
 
 
-pub struct VkSurface {
+pub(crate) struct VkSurface {
 	device: Arc<DeviceInner>,
 	handle: vk::SurfaceKHR,
 }
@@ -33,11 +33,11 @@ unsafe impl Send for VkSurface {}
 unsafe impl Sync for VkSurface {}
 
 impl VkSurface {
-	pub fn new(device: Arc<DeviceInner>, handle: vk::SurfaceKHR) -> Self {
+	pub(crate) fn new(device: Arc<DeviceInner>, handle: vk::SurfaceKHR) -> Self {
 		Self { device, handle }
 	}
 
-	pub fn vk_handle(&self) -> vk::SurfaceKHR {
+	pub(crate) fn vk_handle(&self) -> vk::SurfaceKHR {
 		self.handle
 	}
 }
@@ -60,7 +60,7 @@ impl Surface for VkSurface {
 }
 
 
-pub struct SwapchainInner {
+pub(crate) struct SwapchainInner {
 	device: ash::Device,
 	swapchain_loader: ash::khr::swapchain::Device,
 	surface_loader: ash::khr::surface::Instance,
@@ -141,7 +141,7 @@ impl Drop for SwapchainInner {
 	}
 }
 
-pub struct VkSwapchain {
+pub(crate) struct VkSwapchain {
 	inner: Arc<Mutex<SwapchainInner>>,
 	targets: Vec<VkRenderTarget>,
 	render_finished_semaphores: Vec<VkSemaphore>,
@@ -155,7 +155,7 @@ unsafe impl Sync for VkSwapchain {}
 
 impl VkSwapchain {
 	#[allow(clippy::too_many_arguments)]
-	pub fn new(
+	pub(crate) fn new(
 		instance: &ash::Instance,
 		device: &ash::Device,
 		surface_loader: ash::khr::surface::Instance,

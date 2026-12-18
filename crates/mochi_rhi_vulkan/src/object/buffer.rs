@@ -15,7 +15,7 @@ use gpu_allocator::vulkan::{Allocation, Allocator};
 use mochi_rhi::{Buffer, RhiError, RhiResult};
 
 
-pub struct BufferInner {
+pub(crate) struct BufferInner {
 	device: ash::Device,
 	allocator: Option<Arc<Mutex<Allocator>>>,
 	handle: vk::Buffer,
@@ -42,7 +42,7 @@ impl Drop for BufferInner {
 	}
 }
 
-pub struct VkBuffer {
+pub(crate) struct VkBuffer {
 	inner: Arc<Mutex<BufferInner>>,
 }
 
@@ -50,7 +50,7 @@ unsafe impl Send for VkBuffer {}
 unsafe impl Sync for VkBuffer {}
 
 impl VkBuffer {
-	pub fn new(
+	pub(crate) fn new(
 		device: &ash::Device,
 		allocator: Arc<Mutex<Allocator>>,
 		handle: vk::Buffer,
@@ -70,7 +70,7 @@ impl VkBuffer {
 		}
 	}
 
-	pub fn handle(&self) -> vk::Buffer {
+	pub(crate) fn handle(&self) -> vk::Buffer {
 		self.inner.lock().unwrap().handle
 	}
 }

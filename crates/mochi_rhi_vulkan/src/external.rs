@@ -8,7 +8,7 @@
 
 
 use ash::vk;
-pub use mochi_rhi::ExternalMemoryHandle;
+pub(crate) use mochi_rhi::ExternalMemoryHandle;
 use mochi_rhi::{
 	CommandManager, ExportableTarget, Format, Image2, ImportedTexture, LoadOp, MsaaSamples, RenderTarget, RhiError, RhiResult, StoreOp, View2,
 };
@@ -22,7 +22,7 @@ use crate::{VkImage2, VkView2};
 use crate::{VkColorAttachment, VkDepthAttachment, VkRenderTarget};
 
 
-pub const EXTERNAL_SHARED_IMAGE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
+pub(crate) const EXTERNAL_SHARED_IMAGE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
 	vk::ImageUsageFlags::COLOR_ATTACHMENT.as_raw() | vk::ImageUsageFlags::SAMPLED.as_raw() | vk::ImageUsageFlags::TRANSFER_DST.as_raw(),
 );
 
@@ -39,7 +39,7 @@ const fn platform_handle_type() -> vk::ExternalMemoryHandleTypeFlags {
 }
 
 
-pub struct ImportedExternalTexture {
+pub(crate) struct ImportedExternalTexture {
 	device: ash::Device,
 	image: vk::Image,
 	memory: vk::DeviceMemory,
@@ -55,7 +55,7 @@ unsafe impl Sync for ImportedExternalTexture {}
 
 impl ImportedExternalTexture {
 	#[cfg(any(unix, windows))]
-	pub fn import(
+	pub(crate) fn import(
 		vk_device: &VkDevice,
 		handle: ExternalMemoryHandle,
 		allocation_size: u64,
@@ -195,7 +195,7 @@ impl ImportedExternalTexture {
 		})
 	}
 
-	pub fn transition_to_shader_read(&self, cmd_manager: &dyn CommandManager) -> RhiResult<()> {
+	pub(crate) fn transition_to_shader_read(&self, cmd_manager: &dyn CommandManager) -> RhiResult<()> {
 		let cmd = cmd_manager.allocate_graphics_command()?;
 		let cmd_handle = (*cmd)
 			.as_any()
@@ -281,7 +281,7 @@ impl Drop for ImportedExternalTexture {
 }
 
 
-pub struct ExportableImage {
+pub(crate) struct ExportableImage {
 	instance: ash::Instance,
 	device: ash::Device,
 	image: vk::Image,
@@ -298,7 +298,7 @@ unsafe impl Sync for ExportableImage {}
 
 impl ExportableImage {
 	#[cfg(any(unix, windows))]
-	pub fn new(vk_device: &VkDevice, width: u32, height: u32, format: Format) -> RhiResult<Self> {
+	pub(crate) fn new(vk_device: &VkDevice, width: u32, height: u32, format: Format) -> RhiResult<Self> {
 		let vk_dev = vk_device.device();
 		let vk_format = to_vk_format(format);
 		let width = width.max(1);
@@ -396,7 +396,7 @@ impl ExportableImage {
 		})
 	}
 
-	pub fn as_render_target(&self, depth_image: vk::Image, depth_view: vk::ImageView, depth_format: Format) -> VkRenderTarget {
+	pub(crate) fn as_render_target(&self, depth_image: vk::Image, depth_view: vk::ImageView, depth_format: Format) -> VkRenderTarget {
 		VkRenderTarget {
 			color: vec![VkColorAttachment {
 				image: self.image,

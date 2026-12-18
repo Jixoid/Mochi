@@ -13,7 +13,7 @@ use mochi_rhi::{
 	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder,
 	ShaderBuilder, ShaderStage, StoreOp, VT, View2Builder, View2Type,
 };
-use mochi_scene::{DirectionalLightComponent, Scene, SkyMode, SkySettings, TransformComponent};
+use mochi_scene::{DirectionalLightComponent, Scene, SkyMode, SkySettings, LocalTransform};
 
 use crate::HDR_COLOR_FORMAT;
 
@@ -428,7 +428,7 @@ impl EnvironmentManager {
 		if sky.sync_with_directional_light
 			&& let Some((_e, (t, dl))) = scene
 				.world()
-				.query::<(&TransformComponent, &DirectionalLightComponent)>()
+				.query::<(&LocalTransform, &DirectionalLightComponent)>()
 				.iter()
 				.next()
 		{

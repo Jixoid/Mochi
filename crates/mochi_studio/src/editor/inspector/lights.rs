@@ -16,7 +16,7 @@ use super::super::state::EditorState;
 use super::fields::{insert_float_field, insert_remove_component_button, insert_section, insert_switch_field, insert_vec3_field};
 
 
-pub fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEntity, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+pub(super) fn build_lights_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEntity, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	if let Some((color, intensity, direction, cast_shadows)) = entity.components.iter().find_map(|c| match *c {
 		RawComponent::DirectionalLight {
 			color,

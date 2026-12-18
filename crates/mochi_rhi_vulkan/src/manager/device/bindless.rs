@@ -18,7 +18,7 @@ const MAX_BINDLESS_CUBEMAPS: u32 = 256;
 const MAX_BINDLESS_SAMPLERS: u32 = 2048;
 
 
-pub struct VkBindlessHeap {
+pub(crate) struct VkBindlessHeap {
 	pub layout: vk::DescriptorSetLayout,
 	pub pool: vk::DescriptorPool,
 	pub set: vk::DescriptorSet,

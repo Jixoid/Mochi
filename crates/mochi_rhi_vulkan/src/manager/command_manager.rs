@@ -16,7 +16,7 @@ use crate::command::VkCommand;
 use crate::manager::DeviceCompat;
 
 
-pub struct CommandManagerInner {
+pub(crate) struct CommandManagerInner {
 	device: ash::Device,
 	command_pool: vk::CommandPool,
 	queue: vk::Queue,
@@ -39,7 +39,7 @@ impl Drop for CommandManagerInner {
 }
 
 #[derive(Clone)]
-pub struct VkCommandManager {
+pub(crate) struct VkCommandManager {
 	inner: Arc<CommandManagerInner>,
 }
 
@@ -47,7 +47,7 @@ unsafe impl Send for VkCommandManager {}
 unsafe impl Sync for VkCommandManager {}
 
 impl VkCommandManager {
-	pub fn new(device: &ash::Device, queue_family: u32, queue: vk::Queue, compat: Arc<DeviceCompat>) -> RhiResult<Self> {
+	pub(crate) fn new(device: &ash::Device, queue_family: u32, queue: vk::Queue, compat: Arc<DeviceCompat>) -> RhiResult<Self> {
 		let pool_info = vk::CommandPoolCreateInfo::default()
 			.flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER)
 			.queue_family_index(queue_family);

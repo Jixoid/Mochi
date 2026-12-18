@@ -6,3 +6,6 @@ license.workspace = true
 
 [dependencies]
 mochi_except = { path = "../mochi_except" }
+
+[lints]
+workspace = true

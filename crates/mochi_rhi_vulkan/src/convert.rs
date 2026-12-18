@@ -17,7 +17,7 @@ use mochi_rhi::{
 
 
 #[inline]
-pub fn to_vk_format(f: Format) -> vk::Format {
+pub(crate) fn to_vk_format(f: Format) -> vk::Format {
 	match f {
 		Format::Undefined => vk::Format::UNDEFINED,
 
@@ -122,7 +122,7 @@ pub fn to_vk_format(f: Format) -> vk::Format {
 }
 
 #[inline]
-pub fn from_vk_format(f: vk::Format) -> Format {
+pub(crate) fn from_vk_format(f: vk::Format) -> Format {
 	match f {
 		vk::Format::UNDEFINED => Format::Undefined,
 
@@ -229,7 +229,7 @@ pub fn from_vk_format(f: vk::Format) -> Format {
 }
 
 #[inline]
-pub fn to_vk_buffer_usage(u: BufferUsage) -> vk::BufferUsageFlags {
+pub(crate) fn to_vk_buffer_usage(u: BufferUsage) -> vk::BufferUsageFlags {
 	let mut out = vk::BufferUsageFlags::empty();
 	if u.contains(BufferUsage::TransferSrc) {
 		out |= vk::BufferUsageFlags::TRANSFER_SRC;
@@ -268,7 +268,7 @@ pub fn to_vk_buffer_usage(u: BufferUsage) -> vk::BufferUsageFlags {
 }
 
 #[inline]
-pub fn to_vk_image_usage(u: ImageUsage) -> vk::ImageUsageFlags {
+pub(crate) fn to_vk_image_usage(u: ImageUsage) -> vk::ImageUsageFlags {
 	let mut out = vk::ImageUsageFlags::empty();
 	if u.contains(ImageUsage::TransferSrc) {
 		out |= vk::ImageUsageFlags::TRANSFER_SRC;
@@ -328,7 +328,7 @@ pub fn to_vk_image_usage(u: ImageUsage) -> vk::ImageUsageFlags {
 }
 
 #[inline]
-pub fn to_vk_image_tiling(t: ImageTiling) -> vk::ImageTiling {
+pub(crate) fn to_vk_image_tiling(t: ImageTiling) -> vk::ImageTiling {
 	match t {
 		ImageTiling::Optimal => vk::ImageTiling::OPTIMAL,
 		ImageTiling::Linear => vk::ImageTiling::LINEAR,
@@ -336,7 +336,7 @@ pub fn to_vk_image_tiling(t: ImageTiling) -> vk::ImageTiling {
 }
 
 #[inline]
-pub fn to_vk_address_mode(m: SamplerAddressMode) -> vk::SamplerAddressMode {
+pub(crate) fn to_vk_address_mode(m: SamplerAddressMode) -> vk::SamplerAddressMode {
 	match m {
 		SamplerAddressMode::Repeat => vk::SamplerAddressMode::REPEAT,
 		SamplerAddressMode::MirroredRepeat => vk::SamplerAddressMode::MIRRORED_REPEAT,
@@ -347,7 +347,7 @@ pub fn to_vk_address_mode(m: SamplerAddressMode) -> vk::SamplerAddressMode {
 }
 
 #[inline]
-pub fn to_vk_filter(f: SamplerFilter) -> vk::Filter {
+pub(crate) fn to_vk_filter(f: SamplerFilter) -> vk::Filter {
 	match f {
 		SamplerFilter::Nearest => vk::Filter::NEAREST,
 		SamplerFilter::Linear => vk::Filter::LINEAR,
@@ -356,7 +356,7 @@ pub fn to_vk_filter(f: SamplerFilter) -> vk::Filter {
 }
 
 #[inline]
-pub fn to_vk_shader_stage(s: ShaderStage) -> vk::ShaderStageFlags {
+pub(crate) fn to_vk_shader_stage(s: ShaderStage) -> vk::ShaderStageFlags {
 	let mut out = vk::ShaderStageFlags::empty();
 	if s.contains(ShaderStage::Vertex) {
 		out |= vk::ShaderStageFlags::VERTEX;
@@ -395,7 +395,7 @@ pub fn to_vk_shader_stage(s: ShaderStage) -> vk::ShaderStageFlags {
 }
 
 #[inline]
-pub fn to_vk_polygon_mode(m: PolygonMode) -> vk::PolygonMode {
+pub(crate) fn to_vk_polygon_mode(m: PolygonMode) -> vk::PolygonMode {
 	match m {
 		PolygonMode::Fill => vk::PolygonMode::FILL,
 		PolygonMode::Line => vk::PolygonMode::LINE,
@@ -404,7 +404,7 @@ pub fn to_vk_polygon_mode(m: PolygonMode) -> vk::PolygonMode {
 }
 
 #[inline]
-pub fn to_vk_primitive_topology(t: PrimitiveTopology) -> vk::PrimitiveTopology {
+pub(crate) fn to_vk_primitive_topology(t: PrimitiveTopology) -> vk::PrimitiveTopology {
 	match t {
 		PrimitiveTopology::PointList => vk::PrimitiveTopology::POINT_LIST,
 		PrimitiveTopology::LineList => vk::PrimitiveTopology::LINE_LIST,
@@ -417,7 +417,7 @@ pub fn to_vk_primitive_topology(t: PrimitiveTopology) -> vk::PrimitiveTopology {
 }
 
 #[inline]
-pub fn to_vk_cull_mode(c: CullMode) -> vk::CullModeFlags {
+pub(crate) fn to_vk_cull_mode(c: CullMode) -> vk::CullModeFlags {
 	match c {
 		CullMode::None => vk::CullModeFlags::NONE,
 		CullMode::Front => vk::CullModeFlags::FRONT,
@@ -426,7 +426,7 @@ pub fn to_vk_cull_mode(c: CullMode) -> vk::CullModeFlags {
 }
 
 #[inline]
-pub fn to_vk_index_type(it: IndexType) -> vk::IndexType {
+pub(crate) fn to_vk_index_type(it: IndexType) -> vk::IndexType {
 	match it {
 		IndexType::Uint16 => vk::IndexType::UINT16,
 		IndexType::Uint32 => vk::IndexType::UINT32,
@@ -434,7 +434,7 @@ pub fn to_vk_index_type(it: IndexType) -> vk::IndexType {
 }
 
 #[inline]
-pub fn to_vk_sample_count(samples: MsaaSamples) -> vk::SampleCountFlags {
+pub(crate) fn to_vk_sample_count(samples: MsaaSamples) -> vk::SampleCountFlags {
 	match samples {
 		MsaaSamples::X2 => vk::SampleCountFlags::TYPE_2,
 		MsaaSamples::X4 => vk::SampleCountFlags::TYPE_4,
@@ -444,7 +444,7 @@ pub fn to_vk_sample_count(samples: MsaaSamples) -> vk::SampleCountFlags {
 }
 
 #[inline]
-pub fn to_vk_load_op(op: LoadOp) -> vk::AttachmentLoadOp {
+pub(crate) fn to_vk_load_op(op: LoadOp) -> vk::AttachmentLoadOp {
 	match op {
 		LoadOp::Load => vk::AttachmentLoadOp::LOAD,
 		LoadOp::Clear => vk::AttachmentLoadOp::CLEAR,
@@ -453,7 +453,7 @@ pub fn to_vk_load_op(op: LoadOp) -> vk::AttachmentLoadOp {
 }
 
 #[inline]
-pub fn to_vk_store_op(op: StoreOp) -> vk::AttachmentStoreOp {
+pub(crate) fn to_vk_store_op(op: StoreOp) -> vk::AttachmentStoreOp {
 	match op {
 		StoreOp::Store => vk::AttachmentStoreOp::STORE,
 		StoreOp::DontCare => vk::AttachmentStoreOp::DONT_CARE,
@@ -461,7 +461,7 @@ pub fn to_vk_store_op(op: StoreOp) -> vk::AttachmentStoreOp {
 }
 
 #[inline]
-pub fn to_vk_compare_op(op: CompareOp) -> vk::CompareOp {
+pub(crate) fn to_vk_compare_op(op: CompareOp) -> vk::CompareOp {
 	match op {
 		CompareOp::Never => vk::CompareOp::NEVER,
 		CompareOp::Less => vk::CompareOp::LESS,
@@ -475,7 +475,7 @@ pub fn to_vk_compare_op(op: CompareOp) -> vk::CompareOp {
 }
 
 #[inline]
-pub fn to_vk_front_face(face: FrontFace) -> vk::FrontFace {
+pub(crate) fn to_vk_front_face(face: FrontFace) -> vk::FrontFace {
 	match face {
 		FrontFace::CounterClockwise => vk::FrontFace::COUNTER_CLOCKWISE,
 		FrontFace::Clockwise => vk::FrontFace::CLOCKWISE,
@@ -483,7 +483,7 @@ pub fn to_vk_front_face(face: FrontFace) -> vk::FrontFace {
 }
 
 #[inline]
-pub fn to_vk_blend_factor(f: BlendFactor) -> vk::BlendFactor {
+pub(crate) fn to_vk_blend_factor(f: BlendFactor) -> vk::BlendFactor {
 	match f {
 		BlendFactor::Zero => vk::BlendFactor::ZERO,
 		BlendFactor::One => vk::BlendFactor::ONE,
@@ -497,7 +497,7 @@ pub fn to_vk_blend_factor(f: BlendFactor) -> vk::BlendFactor {
 }
 
 #[inline]
-pub fn to_vk_blend_op(op: BlendOp) -> vk::BlendOp {
+pub(crate) fn to_vk_blend_op(op: BlendOp) -> vk::BlendOp {
 	match op {
 		BlendOp::Add => vk::BlendOp::ADD,
 		BlendOp::Subtract => vk::BlendOp::SUBTRACT,
@@ -508,7 +508,7 @@ pub fn to_vk_blend_op(op: BlendOp) -> vk::BlendOp {
 }
 
 #[inline]
-pub fn to_vk_color_write_mask(mask: ColorWriteMask) -> vk::ColorComponentFlags {
+pub(crate) fn to_vk_color_write_mask(mask: ColorWriteMask) -> vk::ColorComponentFlags {
 	let mut flags = vk::ColorComponentFlags::empty();
 	if mask.contains(ColorWriteMask::R) {
 		flags |= vk::ColorComponentFlags::R;
@@ -526,7 +526,7 @@ pub fn to_vk_color_write_mask(mask: ColorWriteMask) -> vk::ColorComponentFlags {
 }
 
 #[inline]
-pub fn to_vk_stencil_op(op: StencilOp) -> vk::StencilOp {
+pub(crate) fn to_vk_stencil_op(op: StencilOp) -> vk::StencilOp {
 	match op {
 		StencilOp::Keep => vk::StencilOp::KEEP,
 		StencilOp::Zero => vk::StencilOp::ZERO,
@@ -540,7 +540,7 @@ pub fn to_vk_stencil_op(op: StencilOp) -> vk::StencilOp {
 }
 
 #[inline]
-pub fn to_vk_stencil_op_state(state: StencilOpState) -> vk::StencilOpState {
+pub(crate) fn to_vk_stencil_op_state(state: StencilOpState) -> vk::StencilOpState {
 	vk::StencilOpState::default()
 		.fail_op(to_vk_stencil_op(state.fail_op))
 		.pass_op(to_vk_stencil_op(state.pass_op))
@@ -552,7 +552,7 @@ pub fn to_vk_stencil_op_state(state: StencilOpState) -> vk::StencilOpState {
 }
 
 #[inline]
-pub fn to_vk_image_create_flags(flags: ImageCreateFlags) -> vk::ImageCreateFlags {
+pub(crate) fn to_vk_image_create_flags(flags: ImageCreateFlags) -> vk::ImageCreateFlags {
 	let mut res = vk::ImageCreateFlags::empty();
 	if flags.contains(ImageCreateFlags::CubeCompatible) {
 		res |= vk::ImageCreateFlags::CUBE_COMPATIBLE;
@@ -564,7 +564,7 @@ pub fn to_vk_image_create_flags(flags: ImageCreateFlags) -> vk::ImageCreateFlags
 }
 
 #[inline]
-pub fn to_vk_image_aspect(aspect: ImageAspect) -> vk::ImageAspectFlags {
+pub(crate) fn to_vk_image_aspect(aspect: ImageAspect) -> vk::ImageAspectFlags {
 	let mut res = vk::ImageAspectFlags::empty();
 	if aspect.contains(ImageAspect::Color) {
 		res |= vk::ImageAspectFlags::COLOR;
@@ -579,7 +579,7 @@ pub fn to_vk_image_aspect(aspect: ImageAspect) -> vk::ImageAspectFlags {
 }
 
 #[inline]
-pub fn to_vk_view2_type(vt: View2Type) -> vk::ImageViewType {
+pub(crate) fn to_vk_view2_type(vt: View2Type) -> vk::ImageViewType {
 	match vt {
 		View2Type::D2 => vk::ImageViewType::TYPE_2D,
 		View2Type::D2Array => vk::ImageViewType::TYPE_2D_ARRAY,
@@ -589,7 +589,7 @@ pub fn to_vk_view2_type(vt: View2Type) -> vk::ImageViewType {
 }
 
 #[inline]
-pub fn to_vk_mipmap_mode(mode: SamplerMipmapMode) -> vk::SamplerMipmapMode {
+pub(crate) fn to_vk_mipmap_mode(mode: SamplerMipmapMode) -> vk::SamplerMipmapMode {
 	match mode {
 		SamplerMipmapMode::Nearest => vk::SamplerMipmapMode::NEAREST,
 		SamplerMipmapMode::Linear => vk::SamplerMipmapMode::LINEAR,
@@ -597,7 +597,7 @@ pub fn to_vk_mipmap_mode(mode: SamplerMipmapMode) -> vk::SamplerMipmapMode {
 }
 
 #[inline]
-pub fn to_vk_border_color(color: BorderColor) -> vk::BorderColor {
+pub(crate) fn to_vk_border_color(color: BorderColor) -> vk::BorderColor {
 	match color {
 		BorderColor::FloatTransparentBlack => vk::BorderColor::FLOAT_TRANSPARENT_BLACK,
 		BorderColor::FloatOpaqueBlack => vk::BorderColor::FLOAT_OPAQUE_BLACK,
@@ -609,7 +609,7 @@ pub fn to_vk_border_color(color: BorderColor) -> vk::BorderColor {
 }
 
 #[inline]
-pub fn to_vk_pipeline_stage(stage: PipelineStage) -> vk::PipelineStageFlags2 {
+pub(crate) fn to_vk_pipeline_stage(stage: PipelineStage) -> vk::PipelineStageFlags2 {
 	let mut res = vk::PipelineStageFlags2::empty();
 	if stage.contains(PipelineStage::TopOfPipe) {
 		res |= vk::PipelineStageFlags2::TOP_OF_PIPE;
@@ -654,7 +654,7 @@ pub fn to_vk_pipeline_stage(stage: PipelineStage) -> vk::PipelineStageFlags2 {
 }
 
 #[inline]
-pub fn to_vk_pipeline_stage1(stage: PipelineStage) -> vk::PipelineStageFlags {
+pub(crate) fn to_vk_pipeline_stage1(stage: PipelineStage) -> vk::PipelineStageFlags {
 	let mut res = vk::PipelineStageFlags::empty();
 	if stage.contains(PipelineStage::TopOfPipe) {
 		res |= vk::PipelineStageFlags::TOP_OF_PIPE;
@@ -699,7 +699,7 @@ pub fn to_vk_pipeline_stage1(stage: PipelineStage) -> vk::PipelineStageFlags {
 }
 
 #[inline]
-pub fn to_vk_access_flags(access: AccessFlags) -> vk::AccessFlags2 {
+pub(crate) fn to_vk_access_flags(access: AccessFlags) -> vk::AccessFlags2 {
 	let mut res = vk::AccessFlags2::empty();
 	if access.contains(AccessFlags::IndirectCommandRead) {
 		res |= vk::AccessFlags2::INDIRECT_COMMAND_READ;
@@ -747,7 +747,7 @@ pub fn to_vk_access_flags(access: AccessFlags) -> vk::AccessFlags2 {
 }
 
 #[inline]
-pub fn to_vk_image_layout(layout: ImageLayout) -> vk::ImageLayout {
+pub(crate) fn to_vk_image_layout(layout: ImageLayout) -> vk::ImageLayout {
 	match layout {
 		ImageLayout::Undefined => vk::ImageLayout::UNDEFINED,
 		ImageLayout::General => vk::ImageLayout::GENERAL,

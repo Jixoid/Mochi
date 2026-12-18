@@ -10,7 +10,7 @@
 use mochi_material::PassKind;
 use mochi_math::{AABB, Mat4x4, Quat, Rad, Transform, Vec3};
 use mochi_rendering::{DrawClass, Frustum, RenderQueue};
-use mochi_scene::TransformComponent;
+use mochi_scene::LocalTransform;
 
 
 #[test]
@@ -65,16 +65,16 @@ fn frustum_handles_rotated_scaled_aabbs_and_non_identity_camera_views() {
 	let unit = AABB::new(Vec3::new(-0.5, -0.5, -0.5), Vec3::new(0.5, 0.5, 0.5));
 
 	// Object at origin (directly at camera look-at target) must be visible
-	let at_origin = TransformComponent(Transform::IDENTITY).to_array();
+	let at_origin = LocalTransform(Transform::IDENTITY).to_array();
 	assert!(frustum.intersects_transformed_aabb(&unit, &at_origin));
 
 	// Object behind camera at (20, 10, 20) must be culled
-	let behind_cam = TransformComponent(Transform::from_translation(Vec3::new(20.0, 10.0, 20.0))).to_array();
+	let behind_cam = LocalTransform(Transform::from_translation(Vec3::new(20.0, 10.0, 20.0))).to_array();
 	assert!(!frustum.intersects_transformed_aabb(&unit, &behind_cam));
 
 	// Long rotated bar whose center is outside the frustum at (-30, 0, 0),
 	// but scaled 80x along X so one end reaches into the origin -> MUST NOT be culled!
-	let long_bar = TransformComponent(Transform::new(
+	let long_bar = LocalTransform(Transform::new(
 		Vec3::new(-30.0, 0.0, 0.0),
 		Quat::from_rotation_y(Rad::new(0.25)),
 		Vec3::new(80.0, 1.0, 1.0),

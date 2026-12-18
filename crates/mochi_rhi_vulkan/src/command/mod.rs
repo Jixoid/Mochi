@@ -10,5 +10,5 @@
 mod barrier;
 mod cmd;
 
-pub use barrier::*;
-pub use cmd::*;
+pub(crate) use barrier::*;
+pub(crate) use cmd::*;

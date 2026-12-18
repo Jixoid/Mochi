@@ -13,8 +13,8 @@ mod instance;
 mod physical;
 mod rhi_impl;
 
-pub use bindless::VkBindlessHeap;
-pub use features::DeviceCompat;
+pub(crate) use bindless::VkBindlessHeap;
+pub(crate) use features::DeviceCompat;
 pub use rhi_impl::VkDeviceBuilder;
 
 use std::ffi::CStr;
@@ -28,7 +28,7 @@ use mochi_rhi::{Allocator, CommandManager, DeviceOptions, Queue, QueueGroup, Rhi
 use crate::{VkAllocator, VkCommandManager, VkPipelineManager, VkSampler2, VkSurface, VkSwapchain, VkUploader, VkView2};
 
 
-pub struct DeviceInner {
+pub(crate) struct DeviceInner {
 	pub(super) entry: ash::Entry,
 	pub(super) surface_loader: Option<ash::khr::surface::Instance>,
 	pub(super) debug_utils_loader: Option<ash::ext::debug_utils::Instance>,
@@ -51,27 +51,27 @@ unsafe impl Send for DeviceInner {}
 unsafe impl Sync for DeviceInner {}
 
 impl DeviceInner {
-	pub fn device(&self) -> &ash::Device {
+	pub(crate) fn device(&self) -> &ash::Device {
 		self.device.as_ref().expect("VkDevice logical device already destroyed")
 	}
 
-	pub fn instance(&self) -> &ash::Instance {
+	pub(crate) fn instance(&self) -> &ash::Instance {
 		self.instance.as_ref().expect("VkDevice instance already destroyed")
 	}
 
-	pub fn surface_loader(&self) -> &ash::khr::surface::Instance {
+	pub(crate) fn surface_loader(&self) -> &ash::khr::surface::Instance {
 		self.surface_loader.as_ref().expect("VkDevice surface loader already destroyed")
 	}
 
-	pub fn allocator(&self) -> &Arc<Mutex<GpuAllocator>> {
+	pub(crate) fn allocator(&self) -> &Arc<Mutex<GpuAllocator>> {
 		self.allocator.as_ref().expect("VkDevice allocator already destroyed")
 	}
 
-	pub fn bindless_layout(&self) -> Option<vk::DescriptorSetLayout> {
+	pub(crate) fn bindless_layout(&self) -> Option<vk::DescriptorSetLayout> {
 		self.bindless_heap.as_ref().map(|h| h.layout)
 	}
 
-	pub fn bindless_set(&self) -> Option<vk::DescriptorSet> {
+	pub(crate) fn bindless_set(&self) -> Option<vk::DescriptorSet> {
 		self.bindless_heap.as_ref().map(|h| h.set)
 	}
 }
@@ -104,7 +104,7 @@ impl Drop for DeviceInner {
 
 
 #[derive(Clone)]
-pub struct VkDevice {
+pub(crate) struct VkDevice {
 	pub(super) inner: Arc<DeviceInner>,
 }
 
@@ -112,7 +112,7 @@ unsafe impl Send for VkDevice {}
 unsafe impl Sync for VkDevice {}
 
 impl VkDevice {
-	pub fn new(app_name: &str, major: u16, minor: u16, patch: u16, options: DeviceOptions) -> RhiResult<Self> {
+	pub(crate) fn new(app_name: &str, major: u16, minor: u16, patch: u16, options: DeviceOptions) -> RhiResult<Self> {
 		let inst = instance::create_instance(app_name, major, minor, patch, options.validation)?;
 		let sel = physical::pick_physical_device(&inst.instance)?;
 		let (device, queue, compat) =
@@ -169,23 +169,23 @@ impl VkDevice {
 		Ok(Self { inner: Arc::new(inner) })
 	}
 
-	pub fn device(&self) -> &ash::Device {
+	pub(crate) fn device(&self) -> &ash::Device {
 		self.inner.device()
 	}
 
-	pub fn instance(&self) -> &ash::Instance {
+	pub(crate) fn instance(&self) -> &ash::Instance {
 		self.inner.instance()
 	}
 
-	pub fn physical_device(&self) -> vk::PhysicalDevice {
+	pub(crate) fn physical_device(&self) -> vk::PhysicalDevice {
 		self.inner.physical_device
 	}
 
-	pub fn create_allocator(&self) -> VkAllocator {
+	pub(crate) fn create_allocator(&self) -> VkAllocator {
 		VkAllocator::new(self.inner.device(), self.inner.allocator().clone(), self.inner.compat.clone())
 	}
 
-	pub fn create_pipeline_manager(&self) -> VkPipelineManager {
+	pub(crate) fn create_pipeline_manager(&self) -> VkPipelineManager {
 		VkPipelineManager::new(
 			self.inner.device(),
 			self.inner.compat.clone(),
@@ -194,7 +194,7 @@ impl VkDevice {
 		)
 	}
 
-	pub fn create_command_manager(&self) -> RhiResult<VkCommandManager> {
+	pub(crate) fn create_command_manager(&self) -> RhiResult<VkCommandManager> {
 		VkCommandManager::new(
 			self.inner.device(),
 			self.inner.queue_family,
@@ -203,11 +203,11 @@ impl VkDevice {
 		)
 	}
 
-	pub fn create_uploader(&self, allocator: Arc<dyn Allocator>, command_manager: Arc<dyn CommandManager>) -> VkUploader {
+	pub(crate) fn create_uploader(&self, allocator: Arc<dyn Allocator>, command_manager: Arc<dyn CommandManager>) -> VkUploader {
 		VkUploader::new(self.inner.device(), self.inner.compat.clone(), allocator, command_manager)
 	}
 
-	pub fn create_swapchain(&self, surface: &dyn Surface, width: u32, height: u32, vsync: bool) -> RhiResult<VkSwapchain> {
+	pub(crate) fn create_swapchain(&self, surface: &dyn Surface, width: u32, height: u32, vsync: bool) -> RhiResult<VkSwapchain> {
 		let vk_surface = surface
 			.as_any()
 			.downcast_ref::<VkSurface>()
@@ -228,15 +228,15 @@ impl VkDevice {
 		)
 	}
 
-	pub fn write_texture_descriptor(&self, view: &VkView2) -> u32 {
+	pub(crate) fn write_texture_descriptor(&self, view: &VkView2) -> u32 {
 		self.write_raw_texture_descriptor(view.handle())
 	}
 
-	pub fn update_texture_descriptor(&self, id: u32, view: &VkView2) {
+	pub(crate) fn update_texture_descriptor(&self, id: u32, view: &VkView2) {
 		self.update_raw_texture_descriptor(id, view.handle());
 	}
 
-	pub fn write_raw_texture_descriptor(&self, view: vk::ImageView) -> u32 {
+	pub(crate) fn write_raw_texture_descriptor(&self, view: vk::ImageView) -> u32 {
 		if let Some(heap) = &self.inner.bindless_heap {
 			heap.write_raw(self.inner.device(), view)
 		} else {
@@ -244,13 +244,13 @@ impl VkDevice {
 		}
 	}
 
-	pub fn update_raw_texture_descriptor(&self, id: u32, view: vk::ImageView) {
+	pub(crate) fn update_raw_texture_descriptor(&self, id: u32, view: vk::ImageView) {
 		if let Some(heap) = &self.inner.bindless_heap {
 			heap.update_raw(self.inner.device(), id, view);
 		}
 	}
 
-	pub fn write_cubemap_descriptor(&self, view: &VkView2) -> u32 {
+	pub(crate) fn write_cubemap_descriptor(&self, view: &VkView2) -> u32 {
 		if let Some(heap) = &self.inner.bindless_heap {
 			heap.write_cubemap_raw(self.inner.device(), view.handle())
 		} else {
@@ -258,13 +258,13 @@ impl VkDevice {
 		}
 	}
 
-	pub fn update_cubemap_descriptor(&self, id: u32, view: &VkView2) {
+	pub(crate) fn update_cubemap_descriptor(&self, id: u32, view: &VkView2) {
 		if let Some(heap) = &self.inner.bindless_heap {
 			heap.update_cubemap_raw(self.inner.device(), id, view.handle());
 		}
 	}
 
-	pub fn write_sampler_descriptor(&self, sampler: &VkSampler2) -> u32 {
+	pub(crate) fn write_sampler_descriptor(&self, sampler: &VkSampler2) -> u32 {
 		if let Some(heap) = &self.inner.bindless_heap {
 			heap.write_sampler_raw(self.inner.device(), sampler.handle())
 		} else {
@@ -272,7 +272,7 @@ impl VkDevice {
 		}
 	}
 
-	pub fn update_sampler_descriptor(&self, id: u32, sampler: &VkSampler2) {
+	pub(crate) fn update_sampler_descriptor(&self, id: u32, sampler: &VkSampler2) {
 		if let Some(heap) = &self.inner.bindless_heap {
 			heap.update_sampler_raw(self.inner.device(), id, sampler.handle());
 		}

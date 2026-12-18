@@ -13,7 +13,7 @@ use ash::vk;
 use mochi_rhi::Sampler2;
 
 
-pub struct Sampler2Inner {
+pub(crate) struct Sampler2Inner {
 	device: ash::Device,
 	handle: vk::Sampler,
 }
@@ -33,7 +33,7 @@ impl Drop for Sampler2Inner {
 }
 
 #[derive(Clone)]
-pub struct VkSampler2 {
+pub(crate) struct VkSampler2 {
 	inner: Arc<Sampler2Inner>,
 }
 
@@ -41,7 +41,7 @@ unsafe impl Send for VkSampler2 {}
 unsafe impl Sync for VkSampler2 {}
 
 impl VkSampler2 {
-	pub fn new(device: &ash::Device, handle: vk::Sampler) -> Self {
+	pub(crate) fn new(device: &ash::Device, handle: vk::Sampler) -> Self {
 		Self {
 			inner: Arc::new(Sampler2Inner {
 				device: device.clone(),
@@ -50,7 +50,7 @@ impl VkSampler2 {
 		}
 	}
 
-	pub fn handle(&self) -> vk::Sampler {
+	pub(crate) fn handle(&self) -> vk::Sampler {
 		self.inner.handle
 	}
 }

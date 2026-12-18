@@ -16,7 +16,7 @@ use super::super::state::EditorState;
 use super::fields::{insert_file_drop_field, insert_remove_component_button, insert_section, insert_switch_field};
 
 
-pub fn build_mesh_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntity, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+pub(super) fn build_mesh_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntity, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let Some((asset, is_visible, cast_shadows, material_override)) = entity.components.iter().find_map(|c| match c {
 		RawComponent::Mesh {
 			asset,

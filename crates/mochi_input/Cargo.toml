@@ -6,3 +6,6 @@ license.workspace = true
 
 [dependencies]
 winit = "0.30"
+
+[lints]
+workspace = true

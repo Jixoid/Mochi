@@ -26,7 +26,7 @@ use crate::object::{VkBuffer, VkImage2, VkSampler2, VkView2};
 
 
 #[derive(Clone)]
-pub struct VkAllocator {
+pub(crate) struct VkAllocator {
 	device: ash::Device,
 	allocator: Arc<Mutex<GpuAllocator>>,
 	compat: Arc<DeviceCompat>,
@@ -36,7 +36,7 @@ unsafe impl Send for VkAllocator {}
 unsafe impl Sync for VkAllocator {}
 
 impl VkAllocator {
-	pub fn new(device: &ash::Device, allocator: Arc<Mutex<GpuAllocator>>, compat: Arc<DeviceCompat>) -> Self {
+	pub(crate) fn new(device: &ash::Device, allocator: Arc<Mutex<GpuAllocator>>, compat: Arc<DeviceCompat>) -> Self {
 		Self {
 			device: device.clone(),
 			allocator,

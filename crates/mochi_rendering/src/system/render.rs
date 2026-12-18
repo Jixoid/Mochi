@@ -89,7 +89,7 @@ impl RenderingSystem {
 		let fg_prev_idx = self.fg_prev_idx;
 
 		let (cam_transform, camera) = scene.active_camera().map(|(_e, t, c)| (t, c)).unwrap_or_else(|| {
-			let default_t = TransformComponent(mochi_math::Transform::from_translation(mochi_math::Vec3::new(0.0, 1.0, 3.0)));
+			let default_t = LocalTransform(mochi_math::Transform::from_translation(mochi_math::Vec3::new(0.0, 1.0, 3.0)));
 			(default_t, CameraComponent::default())
 		});
 
@@ -106,7 +106,7 @@ impl RenderingSystem {
 		if let Some(sm) = &mut self.shadow_manager {
 			for (light_idx, (_e, (t, light))) in scene
 				.world()
-				.query::<(&TransformComponent, &DirectionalLightComponent)>()
+				.query::<(&LocalTransform, &DirectionalLightComponent)>()
 				.iter()
 				.take(MAX_DIRECTIONAL_LIGHTS)
 				.enumerate()
@@ -123,7 +123,7 @@ impl RenderingSystem {
 			let mut spot_slot = 0;
 			for (_e, (t, g, light)) in scene
 				.world()
-				.query::<(&TransformComponent, Option<&GlobalTransformComponent>, &SpotLightComponent)>()
+				.query::<(&LocalTransform, Option<&WorldTransform>, &SpotLightComponent)>()
 				.iter()
 			{
 				if light.cast_shadows && spot_slot < MAX_SHADOW_CASTING_SPOT_LIGHTS {
@@ -140,7 +140,7 @@ impl RenderingSystem {
 			let mut pt_slot = 0;
 			for (_e, (t, g, light)) in scene
 				.world()
-				.query::<(&TransformComponent, Option<&GlobalTransformComponent>, &PointLightComponent)>()
+				.query::<(&LocalTransform, Option<&WorldTransform>, &PointLightComponent)>()
 				.iter()
 			{
 				if light.cast_shadows && pt_slot < MAX_SHADOW_CASTING_POINT_LIGHTS {

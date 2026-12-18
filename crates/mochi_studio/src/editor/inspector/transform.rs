@@ -19,7 +19,7 @@ use super::fields::{euler_deg_to_quat, insert_section, insert_vec3_field, quat_t
 use super::rebuild_inspector;
 
 
-pub fn build_transform_section(
+pub(super) fn build_transform_section(
 	tree: &mut UiTree,
 	parent: ObjectID,
 	entity: &RawEntity,

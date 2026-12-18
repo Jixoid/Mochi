@@ -24,7 +24,7 @@ use crate::pipeline::{VkPipelineLayout, VkShader};
 use crate::render_pass_cache::RenderPassKey;
 
 
-pub struct PipelineGraphicsInner {
+pub(crate) struct PipelineGraphicsInner {
 	device: ash::Device,
 	handle: vk::Pipeline,
 	layout: VkPipelineLayout,
@@ -46,7 +46,7 @@ impl Drop for PipelineGraphicsInner {
 }
 
 #[derive(Clone)]
-pub struct VkPipelineGraphics {
+pub(crate) struct VkPipelineGraphics {
 	inner: Arc<PipelineGraphicsInner>,
 }
 
@@ -54,7 +54,7 @@ unsafe impl Send for VkPipelineGraphics {}
 unsafe impl Sync for VkPipelineGraphics {}
 
 impl VkPipelineGraphics {
-	pub fn create(
+	pub(crate) fn create(
 		device: &ash::Device,
 		compat: &DeviceCompat,
 		descriptor_set: Option<vk::DescriptorSet>,
@@ -244,15 +244,15 @@ impl VkPipelineGraphics {
 		})
 	}
 
-	pub fn handle(&self) -> vk::Pipeline {
+	pub(crate) fn handle(&self) -> vk::Pipeline {
 		self.inner.handle
 	}
 
-	pub fn layout(&self) -> vk::PipelineLayout {
+	pub(crate) fn layout(&self) -> vk::PipelineLayout {
 		self.inner.layout.handle()
 	}
 
-	pub fn descriptor_set(&self) -> Option<vk::DescriptorSet> {
+	pub(crate) fn descriptor_set(&self) -> Option<vk::DescriptorSet> {
 		self.inner.descriptor_set
 	}
 }

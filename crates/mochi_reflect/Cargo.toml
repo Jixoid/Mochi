@@ -1,0 +1,12 @@
+[package]
+name = "mochi_reflect"
+edition = "2024"
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+mochi_reflect_derive = { path = "../mochi_reflect_derive" }
+mochi_math = { path = "../mochi_math" }
+
+[lints]
+workspace = true

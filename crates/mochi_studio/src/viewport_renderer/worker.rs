@@ -366,7 +366,7 @@ pub(super) fn mochi_render_thread_main(
 				RenderCommand::UpdateTransform { index, transform } => {
 					// Extra submeshes are identity children of the first entity and follow it.
 					if let Some(&entity) = ctx.entity_map.get(index).and_then(|v| v.first()) {
-						if let Ok(mut tc) = ctx.engine.scene.world_mut().get::<&mut TransformComponent>(entity) {
+						if let Ok(mut tc) = ctx.engine.scene.world_mut().get::<&mut LocalTransform>(entity) {
 							tc.0 = raw_to_transform(&transform);
 						}
 						needs_render = true;
@@ -497,7 +497,7 @@ pub(super) fn mochi_render_thread_main(
 					}
 				}
 				RenderCommand::AddEntity { transform } => {
-					let entity = ctx.engine.scene.spawn((TransformComponent(raw_to_transform(&transform)),));
+					let entity = ctx.engine.scene.spawn((LocalTransform(raw_to_transform(&transform)),));
 					ctx.entity_map.push(vec![entity]);
 					needs_render = true;
 				}
@@ -656,7 +656,7 @@ pub(super) fn mochi_render_thread_main(
 		};
 		let rotation = Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), yaw) * Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), pitch);
 		let position = Vec3::new(target[0], target[1], target[2]) + rotation * Vec3::new(0.0, 0.0, distance.max(0.5));
-		let cam_transform = TransformComponent(Transform {
+		let cam_transform = LocalTransform(Transform {
 			translation: position,
 			rotation,
 			scale: Vec3::ONE,
@@ -787,7 +787,7 @@ fn raw_to_transform(t: &RawTransform) -> Transform<f32> {
 fn snapshot_scene_transforms(scene: &Scene) -> Vec<(Entity, Transform<f32>)> {
 	scene
 		.world()
-		.query::<&TransformComponent>()
+		.query::<&LocalTransform>()
 		.iter()
 		.map(|(entity, tc)| (entity, tc.0))
 		.collect()
@@ -796,7 +796,7 @@ fn snapshot_scene_transforms(scene: &Scene) -> Vec<(Entity, Transform<f32>)> {
 
 fn restore_scene_transforms(scene: &mut Scene, snapshot: &[(Entity, Transform<f32>)]) {
 	for &(entity, tf) in snapshot {
-		if let Ok(mut tc) = scene.world_mut().get::<&mut TransformComponent>(entity) {
+		if let Ok(mut tc) = scene.world_mut().get::<&mut LocalTransform>(entity) {
 			tc.0 = tf;
 		}
 	}

@@ -23,7 +23,7 @@ const ADD_EFFECT_PLACEHOLDER: &str = "+ Add Effect…";
 
 
 /// Bus layout editor for Project Settings; edits `draft.audio` and rebuilds itself on structural changes.
-pub fn build_audio_bus_section(tree: &mut UiTree, body: ObjectID, draft: &Arc<Mutex<ProjectConfig>>, tasks: &TaskQueue) {
+pub(super) fn build_audio_bus_section(tree: &mut UiTree, body: ObjectID, draft: &Arc<Mutex<ProjectConfig>>, tasks: &TaskQueue) {
 	{
 		let mut cfg = draft.lock().unwrap();
 		cfg.audio.buses = cfg.audio.resolve().buses;

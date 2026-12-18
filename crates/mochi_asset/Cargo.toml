@@ -14,3 +14,6 @@ mochi_script = { path = "../mochi_script" }
 mochi_rhi = { path = "../mochi_rhi" }
 mochi_math = { path = "../mochi_math" }
 mochi_except = { path = "../mochi_except" }
+
+[lints]
+workspace = true

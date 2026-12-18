@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 hecs = "0.10"
+mochi_ecs = { path = "../mochi_ecs" }
 mochi_material = { path = "../mochi_material" }
 mochi_rhi = { path = "../mochi_rhi" }
 mochi_audio = { path = "../mochi_audio" }
@@ -17,3 +18,6 @@ mochi_nav = { path = "../mochi_nav" }
 
 [dev-dependencies]
 ron = "0.8"
+
+[lints]
+workspace = true

@@ -8,3 +8,6 @@ license.workspace = true
 cpal = "0.18"
 mochi_ahi = { path = "../mochi_ahi" }
 mochi_except = { path = "../mochi_except" }
+
+[lints]
+workspace = true

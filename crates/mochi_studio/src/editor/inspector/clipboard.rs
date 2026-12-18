@@ -24,7 +24,7 @@ use super::rebuild_inspector;
 
 /// Replaces components of the same kind and appends the rest. Scripts stack (an entity may run several),
 /// so only an identical script path is skipped. Returns how many components were applied
-pub fn paste_components(target: &mut RawEntity, comps: &[RawComponent]) -> usize {
+pub(super) fn paste_components(target: &mut RawEntity, comps: &[RawComponent]) -> usize {
 	let mut applied = 0;
 	for comp in comps {
 		if let RawComponent::Script { path, .. } = comp {
@@ -47,7 +47,7 @@ pub fn paste_components(target: &mut RawEntity, comps: &[RawComponent]) -> usize
 	applied
 }
 
-pub fn build_clipboard_row(tree: &mut UiTree, parent: ObjectID, idx: usize, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+pub(super) fn build_clipboard_row(tree: &mut UiTree, parent: ObjectID, idx: usize, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let (own_count, clip_count) = {
 		let guard = state.lock().unwrap();
 		let own = guard.scene.entities.get(idx).map_or(0, |e| e.components.len());

@@ -8,7 +8,6 @@
 
 
 use std::collections::HashMap;
-use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 use mochi_material::MaterialInstance;
 use crate::mesh::Mesh;
@@ -16,92 +15,10 @@ use mochi_math::{Mat3x4, Mat4x4, Transform, Vec3, Vec4};
 pub use mochi_phi::{BodyDef, BodyHandle, BodyType, ColliderDef, ColliderHandle, ColliderShape, JointHandle, PhysicsMaterial, SpringJointDef};
 
 
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub struct TransformComponent(pub Transform<f32>);
-
-impl Default for TransformComponent {
-	fn default() -> Self {
-		Self(Transform::IDENTITY)
-	}
-}
-
-impl Deref for TransformComponent {
-	type Target = Transform<f32>;
-
-	fn deref(&self) -> &Self::Target {
-		&self.0
-	}
-}
-
-impl DerefMut for TransformComponent {
-	fn deref_mut(&mut self) -> &mut Self::Target {
-		&mut self.0
-	}
-}
-
-impl TransformComponent {
-	pub fn new(translation: Vec3<f32>) -> Self {
-		let mut t = Transform::IDENTITY;
-		t.translation = translation;
-		Self(t)
-	}
-
-	pub fn matrix(&self) -> Mat4x4<f32> {
-		self.0.to_mat4()
-	}
-
-	pub fn to_array(&self) -> [f32; 16] {
-		self.0.to_mat4().to_array()
-	}
-}
-
-/// World-space transform computed from the entity's local [`TransformComponent`]
-/// and its ancestor hierarchy via [`crate::Scene::propagate_transforms`].
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub struct GlobalTransformComponent(pub Mat4x4<f32>);
-
-impl Default for GlobalTransformComponent {
-	fn default() -> Self {
-		Self(Mat4x4::IDENTITY)
-	}
-}
-
-impl GlobalTransformComponent {
-	pub fn from_transform(t: &Transform<f32>) -> Self {
-		Self(t.to_mat4())
-	}
-
-	pub fn matrix(&self) -> Mat4x4<f32> {
-		self.0
-	}
-
-	pub fn to_array(&self) -> [f32; 16] {
-		self.0.to_array()
-	}
-
-	pub fn translation(&self) -> Vec3<f32> {
-		Vec3::new(self.0.rows[0].w, self.0.rows[1].w, self.0.rows[2].w)
-	}
-}
-
 /// Extra submesh of a multi-submesh model, spawned as a child of the entity that owns the model.
 /// It carries only rendering/skinning state; the owner holds every other component.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct SubmeshPart;
-
-/// Links an entity to its parent in the scene hierarchy.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Parent(pub hecs::Entity);
-
-/// Ordered list of child entities owned by a parent in the scene hierarchy.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Children(pub Vec<hecs::Entity>);
-
-impl Children {
-	pub fn as_slice(&self) -> &[hecs::Entity] {
-		&self.0
-	}
-}
 
 #[derive(Copy, Clone, Debug)]
 pub struct CameraComponent {
@@ -354,24 +271,6 @@ impl ColliderComponent {
 			def,
 			handle: ColliderHandle::INVALID,
 		}
-	}
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct NameComponent(pub String);
-
-impl NameComponent {
-	pub fn new(name: impl Into<String>) -> Self {
-		Self(name.into())
-	}
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub struct TagComponent(pub String);
-
-impl TagComponent {
-	pub fn new(tag: impl Into<String>) -> Self {
-		Self(tag.into())
 	}
 }
 

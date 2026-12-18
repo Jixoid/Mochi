@@ -14,8 +14,8 @@ use mochi_audio::{AudioClip, AudioSystem, MASTER_BUS, StreamSource, VoiceHandle,
 use mochi_except::*;
 use mochi_math::Vec3;
 use mochi_scene::{
-	AudioListenerComponent, AudioRequest, AudioSourceComponent, CameraComponent, Entity, GlobalTransformComponent, Scene,
-	TransformComponent,
+	AudioListenerComponent, AudioRequest, AudioSourceComponent, CameraComponent, Entity, WorldTransform, Scene,
+	LocalTransform,
 };
 use mochi_script::api::AudioBusRequest;
 use crate::config::ProjectConfig;
@@ -119,7 +119,7 @@ struct ListenerPose {
 	velocity: Vec3<f32>,
 }
 
-fn world_position(global: Option<&GlobalTransformComponent>, local: Option<&TransformComponent>) -> Option<Vec3<f32>> {
+fn world_position(global: Option<&WorldTransform>, local: Option<&LocalTransform>) -> Option<Vec3<f32>> {
 	global.map(|g| g.translation()).or_else(|| local.map(|t| t.translation))
 }
 
@@ -153,7 +153,7 @@ fn doppler_factor(source_pos: Vec3<f32>, source_vel: Vec3<f32>, listener: &Liste
 impl AudioSync {
 	fn listener_pose(&mut self, scene: &Scene, dt: f32) -> Option<ListenerPose> {
 		let world = scene.world();
-		let from_global = |g: &GlobalTransformComponent| {
+		let from_global = |g: &WorldTransform| {
 			let m = g.matrix();
 			let forward = Vec3::new(-m.rows[0].z, -m.rows[1].z, -m.rows[2].z).normalize();
 			let up = Vec3::new(m.rows[0].y, m.rows[1].y, m.rows[2].y).normalize();
@@ -161,13 +161,13 @@ impl AudioSync {
 		};
 
 		let mut pose = world
-			.query::<(&AudioListenerComponent, &GlobalTransformComponent)>()
+			.query::<(&AudioListenerComponent, &WorldTransform)>()
 			.iter()
 			.find(|(_, (l, _))| l.active)
 			.map(|(_, (_, g))| from_global(g));
 		if pose.is_none() {
 			pose = world
-				.query::<(&CameraComponent, &GlobalTransformComponent)>()
+				.query::<(&CameraComponent, &WorldTransform)>()
 				.iter()
 				.find(|(_, (c, _))| c.is_active)
 				.map(|(_, (_, g))| from_global(g));
@@ -202,7 +202,7 @@ impl AudioSync {
 		let mut live = HashMap::with_capacity(self.scene_voices.len());
 		let world = scene.world_mut();
 		for (entity, (source, global, local)) in world
-			.query::<(&mut AudioSourceComponent, Option<&GlobalTransformComponent>, Option<&TransformComponent>)>()
+			.query::<(&mut AudioSourceComponent, Option<&WorldTransform>, Option<&LocalTransform>)>()
 			.iter()
 		{
 			let position = world_position(global, local).unwrap_or(Vec3::ZERO);
@@ -420,9 +420,9 @@ mod tests {
 		}
 	}
 
-	fn source(clip: &str, looping: bool, autoplay: bool) -> (TransformComponent, AudioSourceComponent) {
+	fn source(clip: &str, looping: bool, autoplay: bool) -> (LocalTransform, AudioSourceComponent) {
 		(
-			TransformComponent::default(),
+			LocalTransform::default(),
 			AudioSourceComponent {
 				looping,
 				autoplay,
@@ -490,7 +490,7 @@ mod tests {
 		let h = rig.source(e).voice.unwrap();
 		assert_eq!(rig.audio.voice_params(h).unwrap().bus, 0);
 
-		rig.scene.world().get::<&mut TransformComponent>(e).unwrap().translation = Vec3::new(3.0, 0.0, 0.0);
+		rig.scene.world().get::<&mut LocalTransform>(e).unwrap().translation = Vec3::new(3.0, 0.0, 0.0);
 		rig.frame();
 		assert_eq!(rig.audio.voice_params(h).unwrap().position, Vec3::new(3.0, 0.0, 0.0));
 	}
@@ -501,14 +501,14 @@ mod tests {
 		let listener_pos = Vec3::new(0.0, 5.0, 0.0);
 		rig.scene.world_mut().spawn((
 			AudioListenerComponent::default(),
-			GlobalTransformComponent::from_transform(&mochi_math::Transform {
+			WorldTransform::from_transform(&mochi_math::Transform {
 				translation: listener_pos,
 				..Default::default()
 			}),
 		));
 		rig.scene.world_mut().spawn((
 			CameraComponent::default(),
-			GlobalTransformComponent::default(),
+			WorldTransform::default(),
 		));
 		let pose = rig.sync.listener_pose(&rig.scene, 1.0 / 60.0).unwrap();
 		assert_eq!(pose.position, listener_pos);

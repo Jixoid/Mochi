@@ -13,8 +13,8 @@ mod query;
 mod sampler;
 mod view;
 
-pub use buffer::*;
-pub use image::*;
-pub use query::*;
-pub use view::*;
-pub use sampler::*;
+pub(crate) use buffer::*;
+pub(crate) use image::*;
+pub(crate) use query::*;
+pub(crate) use view::*;
+pub(crate) use sampler::*;

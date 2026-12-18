@@ -14,7 +14,7 @@ use mochi_input::Input;
 use mochi_math::Vec3;
 use mochi_phi::{PhysicsConfig, PhysicsWorld};
 use mochi_phi_baryon::BaryonBackend;
-use mochi_scene::{NameComponent, Scene, TransformComponent};
+use mochi_scene::{Name, Scene, LocalTransform};
 use mochi_script::{ScriptComponent, ScriptSlot, ScriptSystem};
 
 
@@ -102,7 +102,7 @@ fn write_script(dir: &Path, name: &str, src: &str) -> String {
 }
 
 fn pos(scene: &Scene, e: hecs::Entity) -> Vec3<f32> {
-	scene.world().get::<&TransformComponent>(e).unwrap().0.translation
+	scene.world().get::<&LocalTransform>(e).unwrap().0.translation
 }
 
 #[test]
@@ -130,21 +130,21 @@ fn script_instances_have_per_entity_state_and_lifecycle() {
 
 	let a = scene
 		.world_mut()
-		.spawn((TransformComponent::default(), ScriptComponent::new(counter.clone())));
+		.spawn((LocalTransform::default(), ScriptComponent::new(counter.clone())));
 	let b = scene
 		.world_mut()
-		.spawn((TransformComponent::default(), ScriptComponent::new(counter.clone())));
+		.spawn((LocalTransform::default(), ScriptComponent::new(counter.clone())));
 	let probe = scene
 		.world_mut()
-		.spawn((TransformComponent::default(), NameComponent::new("probe")));
+		.spawn((LocalTransform::default(), Name::new("probe")));
 	let doomed = scene.world_mut().spawn((
-		TransformComponent::default(),
+		LocalTransform::default(),
 		ScriptComponent {
 			slots: vec![ScriptSlot::new(counter.clone()), ScriptSlot::new(despawner.clone())],
 		},
 	));
 	let inactive = scene.world_mut().spawn((
-		TransformComponent::default(),
+		LocalTransform::default(),
 		ScriptComponent {
 			slots: vec![ScriptSlot {
 				path: counter.clone(),

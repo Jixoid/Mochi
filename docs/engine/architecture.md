@@ -21,6 +21,8 @@ Mochi is a Cargo workspace. Every crate lives in [`crates/`](../../crates); the 
  Backends      _vulkan, _directx    _baryon, _jolt,        _cpal
                                     _physx
                             |
+ ECS                 mochi_ecs  mochi_reflect (+ _derive)
+                            |
  Foundation           mochi_except   mochi_math
 ```
 
@@ -36,6 +38,13 @@ Lower layers never depend on higher ones. Run `cargo tree -p <crate> -e normal` 
 3. **`mochi_math` has no external math library.** Vectors, matrices, quaternions and transforms are Mochi's own types.
 4. **Logging goes through `mochi_except`** (`mochi_log!`, `mochi_warn!`, `mochi_error!`, `mochi_panic!`, ...), not
    `println!`. Only CLI and self-test output print directly.
+5. **A crate's API is what its `lib.rs` exports.** Keep modules private (`mod x;`) and re-export the public types by
+   name (`pub use x::{A, B};`); everything else is `pub(crate)` or private. The workspace enables `unreachable_pub`
+   ([`Cargo.toml`](../../Cargo.toml)), and every crate inherits it with `[lints] workspace = true`. Plain data
+   (components, settings, descriptors) may have `pub` fields; types that guard state (systems, managers, GPU
+   resources) keep their fields private and expose methods.
+6. **Components belong to the crate of the feature they serve,** not to a shared scene crate, and are declared with
+   `#[derive(Component)]` (see [Entities and components](#entities-and-components)).
 
 ## Crates
 
@@ -43,6 +52,8 @@ Lower layers never depend on higher ones. Run `cargo tree -p <crate> -e normal` 
 |---|---|
 | `mochi_except` | Logging, errors, panic handling |
 | `mochi_math` | Vector, matrix, quaternion and transform types |
+| `mochi_reflect`, `mochi_reflect_derive` | Runtime reflection: `Reflect`, `TypeInfo`, `Value`, `#[derive(Reflect)]` |
+| `mochi_ecs` | `Component` trait, `#[derive(Component)]`, `ComponentRegistry`, transforms, hierarchy, `Name`/`Tag`, `EntityId` (on `hecs`) |
 | `mochi_rhi` | Rendering hardware interface: device, resources, pipelines, command recording |
 | `mochi_rhi_vulkan`, `mochi_rhi_directx` | RHI backends (ash + gpu-allocator; DirectX 12 on Windows) |
 | `mochi_phi` | Physics interface: world, bodies, colliders, joints, ray casts |
@@ -66,6 +77,48 @@ Lower layers never depend on higher ones. Run `cargo tree -p <crate> -e normal` 
 | `mochi_nimbus` | Editor widgets on top of the Nimbus UI library |
 | `mochi_plugin` | Loading native plugins |
 | `mochi_self_test` | The `cargo self-test` gate |
+
+## Entities and components
+
+The world is a [`hecs`](https://docs.rs/hecs) world; [`mochi_ecs`](../../crates/mochi_ecs/src/lib.rs) adds what the
+engine needs on top of it.
+
+**Components.** A component that scenes store and the editor shows derives `Component`:
+
+```rust
+#[derive(Component, Clone, Debug, Default)]
+#[component(name = "Health")] // stable name in scene files; defaults to the type name
+pub struct Health {
+	/// Shown as the field's tooltip in Studio.
+	#[reflect(range(0.0, 1000.0))]
+	pub max: f32,
+	#[reflect(skip)] // runtime state: not saved, not shown
+	pub regen_timer: f32,
+}
+```
+
+The derive also implements `Reflect` ([`mochi_reflect`](../../crates/mochi_reflect/src/lib.rs)): the type describes
+its fields (`TypeInfo`, with editor hints from `#[reflect(...)]`: `range`, `step`, `label`, `color`, `hidden`, `skip`)
+and converts to and from a dynamic `Value`. A struct value may name only some fields, so a single field can be changed
+by path (`set_path(&mut c, "material.friction", v)`); fields a value does not know are ignored. The supported field
+types are in [`impls.rs`](../../crates/mochi_reflect/src/impls.rs); nested structs and unit enums derive `Reflect`.
+
+Each crate registers its components in a `ComponentRegistry` from a `register(&mut ComponentRegistry)` function
+(see `mochi_ecs::register`). The registry reads, applies, inserts and removes components by name on any entity,
+without knowing their types; this is what Studio's inspector and the scene format are built on. Backend handles and
+other runtime-only state are not components: keep them in plain structs the owning system inserts.
+
+**Transforms.** An entity has two transforms:
+
+- `LocalTransform` (saved as `Transform`) is its translation, rotation and scale relative to its parent, or to the
+  world when it has no parent. Scenes store it; scripts, physics sync and the editor write it.
+- `WorldTransform` is the resulting world matrix: the local transform multiplied by every ancestor's.
+  `propagate_transforms` recomputes it each frame, so rendering, audio and physics read one matrix instead of walking
+  the hierarchy. It is derived data: it is never saved, and writes to it are lost on the next propagation.
+
+**Hierarchy.** `Parent` and `Children` are kept in sync by `set_parent`, `remove_parent` and `despawn_recursive`; they
+cannot be built by hand. **`EntityId`** is a stable 64-bit id that survives save and load, unlike `hecs::Entity`, for
+references between entities in files.
 
 ## From project files to a running game
 

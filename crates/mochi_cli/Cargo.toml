@@ -19,3 +19,6 @@ mochi_files = { path = "../mochi_files", features = ["raw"] }
 mochi_nav = { path = "../mochi_nav" }
 owo-colors = "4.4.2"
 ron = "0.12.3"
+
+[lints]
+workspace = true

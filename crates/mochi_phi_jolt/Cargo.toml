@@ -11,3 +11,6 @@ oxijolt = "1.6"
 
 [dev-dependencies]
 mochi_phi_baryon = { path = "../mochi_phi_baryon" }
+
+[lints]
+workspace = true

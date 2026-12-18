@@ -8,3 +8,6 @@ license.workspace = true
 winit = "0.30"
 mochi_rhi = { path = "../mochi_rhi" }
 mochi_except = { path = "../mochi_except" }
+
+[lints]
+workspace = true

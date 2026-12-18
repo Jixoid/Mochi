@@ -15,7 +15,7 @@ use mochi_phi::{BodyDef, ColliderDef, ColliderShape, PhysicsConfig, PhysicsWorld
 use mochi_phi_baryon::BaryonBackend;
 use mochi_scene::{
 	CameraComponent, CharacterControllerComponent, ColliderComponent, ParticleEmitterComponent, ParticleEmitterSettings, RigidBodyComponent,
-	Scene, TransformComponent,
+	Scene, LocalTransform,
 };
 use mochi_script::ScriptSystem;
 use mochi_script::api::{
@@ -106,7 +106,7 @@ fn script_physics_queries_camera_and_clone_despawn() {
 	let player_col_def = ColliderDef::new(ColliderShape::capsule(0.4, 1.0));
 	let player_col = physics.add_collider(player_handle, &player_col_def).unwrap();
 	let player = scene.world_mut().spawn((
-		TransformComponent::new(Vec3::new(0.0, 1.0, 0.0)),
+		LocalTransform::new(Vec3::new(0.0, 1.0, 0.0)),
 		CameraComponent::default(),
 		RigidBodyComponent {
 			def: player_def,
@@ -124,7 +124,7 @@ fn script_physics_queries_camera_and_clone_despawn() {
 	let wall_col_def = ColliderDef::new(ColliderShape::box_shape(2.0, 2.0, 0.5));
 	let wall_col = physics.add_collider(wall_handle, &wall_col_def).unwrap();
 	let wall = scene.world_mut().spawn((
-		TransformComponent::new(Vec3::new(0.0, 1.0, -5.0)),
+		LocalTransform::new(Vec3::new(0.0, 1.0, -5.0)),
 		RigidBodyComponent {
 			def: wall_def,
 			handle: wall_handle,
@@ -206,7 +206,7 @@ fn script_particle_emitter_controls() {
 	let input = Input::new();
 
 	let emitter = scene.world_mut().spawn((
-		TransformComponent::default(),
+		LocalTransform::default(),
 		ParticleEmitterComponent::new(ParticleEmitterSettings {
 			autoplay: false,
 			spawn_rate: 0.0,
@@ -215,7 +215,7 @@ fn script_particle_emitter_controls() {
 			..Default::default()
 		}),
 	));
-	let plain = scene.world_mut().spawn((TransformComponent::default(),));
+	let plain = scene.world_mut().spawn((LocalTransform::default(),));
 	let id = emitter.to_bits().get();
 	let plain_id = plain.to_bits().get();
 
@@ -316,7 +316,7 @@ fn spawn_static_box(scene: &mut Scene, physics: &mut PhysicsWorld, center: Vec3<
 	let col_def = ColliderDef::new(ColliderShape::box_shape(half.x, half.y, half.z));
 	let col = physics.add_collider(handle, &col_def).unwrap();
 	scene.world_mut().spawn((
-		TransformComponent::new(center),
+		LocalTransform::new(center),
 		RigidBodyComponent { def, handle },
 		ColliderComponent { def: col_def, handle: col },
 	));
@@ -356,7 +356,7 @@ fn character_controller_lands_slides_along_walls_and_climbs_steps() {
 	spawn_static_box(&mut scene, &mut physics, Vec3::new(-4.0, 0.0, 3.0), Vec3::new(2.0, 0.1, 1.5), steep);
 
 	let player = scene.world_mut().spawn((
-		TransformComponent::new(Vec3::new(0.0, 1.5, 0.0)),
+		LocalTransform::new(Vec3::new(0.0, 1.5, 0.0)),
 		CharacterControllerComponent::new(1.8, 0.35, 45.0, 0.35, 0.02),
 	));
 	let id = player.to_bits().get();
@@ -427,13 +427,13 @@ fn script_audio_source_controls_and_bus_requests() {
 	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
 	let input = Input::new();
 	let source = scene.world_mut().spawn((
-		TransformComponent::default(),
+		LocalTransform::default(),
 		AudioSourceComponent {
 			autoplay: false,
 			..AudioSourceComponent::new("audio/hum.ogg")
 		},
 	));
-	let plain = scene.world_mut().spawn((TransformComponent::default(),));
+	let plain = scene.world_mut().spawn((LocalTransform::default(),));
 	let id = source.to_bits().get();
 	let plain_id = plain.to_bits().get();
 
@@ -527,7 +527,7 @@ fn script_tweens_schedule_chain_and_kill() {
 	let mut scene = Scene::new();
 	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
 	let input = Input::new();
-	let e = scene.world_mut().spawn((TransformComponent::default(),));
+	let e = scene.world_mut().spawn((LocalTransform::default(),));
 	let id = e.to_bits().get();
 	let s = |v: &'static str| (v.as_ptr(), v.len());
 
@@ -555,7 +555,7 @@ fn script_tweens_schedule_chain_and_kill() {
 		scene.update_tweens(0.01);
 	}
 	{
-		let tf = scene.world().get::<&TransformComponent>(e).unwrap();
+		let tf = scene.world().get::<&LocalTransform>(e).unwrap();
 		assert_eq!(tf.translation.x, 2.0);
 	}
 	{
@@ -564,9 +564,9 @@ fn script_tweens_schedule_chain_and_kill() {
 		assert!(mochi_tween_is_running(chained), "rotation starts after the move");
 		mochi_tween_set_paused(chained, true);
 	}
-	let before = scene.world().get::<&TransformComponent>(e).unwrap().rotation;
+	let before = scene.world().get::<&LocalTransform>(e).unwrap().rotation;
 	scene.update_tweens(0.25);
-	assert_eq!(scene.world().get::<&TransformComponent>(e).unwrap().rotation, before, "paused tween holds");
+	assert_eq!(scene.world().get::<&LocalTransform>(e).unwrap().rotation, before, "paused tween holds");
 
 	{
 		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
@@ -590,7 +590,7 @@ fn script_animator_parameters_states_and_layers() {
 		AnimTransitionDesc,
 	};
 	use mochi_math::{Mat4x4, Quat};
-	use mochi_scene::{AnimGraph, AnimatorComponent, Parent, RigNode, RigSkin, SkeletonComponent, SkeletonRig};
+	use mochi_scene::{AnimGraph, AnimatorComponent, RigNode, RigSkin, SkeletonComponent, SkeletonRig};
 	use mochi_script::api::{
 		mochi_anim_get_param, mochi_anim_in_state, mochi_anim_is_transitioning, mochi_anim_layer_index, mochi_anim_set_bool,
 		mochi_anim_set_float, mochi_anim_set_int, mochi_anim_set_layer_weight, mochi_anim_trigger,
@@ -661,14 +661,14 @@ fn script_animator_parameters_states_and_layers() {
 	let mut scene = Scene::new();
 	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
 	let input = Input::new();
-	let root = scene.world_mut().spawn((TransformComponent::default(),));
+	let root = scene.world_mut().spawn((LocalTransform::default(),));
 	// The skinned mesh lives on a child, as glTF imports usually do.
 	let mesh = scene.world_mut().spawn((
-		TransformComponent::default(),
-		Parent(root),
+		LocalTransform::default(),
 		SkeletonComponent::new(1),
 		AnimatorComponent::new(Arc::clone(&graph), Arc::clone(&rig), 0),
 	));
+	scene.set_parent(mesh, root);
 	let (id, mesh_id) = (root.to_bits().get(), mesh.to_bits().get());
 	let s = |v: &'static str| (v.as_ptr(), v.len());
 
@@ -771,8 +771,8 @@ fn script_nav_agent_moves_to_target() {
 	scene.set_navmesh(Some(NavMesh::from_data(&bake(&floor, &NavSettings::default()).unwrap()).unwrap()));
 	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
 	let input = Input::new();
-	let agent = scene.world_mut().spawn((TransformComponent::default(), NavAgentComponent::default()));
-	let plain = scene.world_mut().spawn((TransformComponent::default(),));
+	let agent = scene.world_mut().spawn((LocalTransform::default(), NavAgentComponent::default()));
+	let plain = scene.world_mut().spawn((LocalTransform::default(),));
 	let (id, plain_id) = (agent.to_bits().get(), plain.to_bits().get());
 	let goal = CVec3 { x: 5.0, y: 0.0, z: 0.0 };
 
@@ -810,6 +810,6 @@ fn script_nav_agent_moves_to_target() {
 		assert!(mochi_nav_agent_unreachable(id));
 		mochi_nav_agent_stop(id);
 	}
-	let x = scene.world().get::<&TransformComponent>(agent).unwrap().translation.x;
+	let x = scene.world().get::<&LocalTransform>(agent).unwrap().translation.x;
 	assert!((x - 5.0).abs() < 0.5, "ended at the goal, x = {x}");
 }

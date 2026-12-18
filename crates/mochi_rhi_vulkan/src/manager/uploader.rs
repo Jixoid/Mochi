@@ -21,7 +21,7 @@ use crate::object::{VkBuffer, VkImage2};
 
 
 #[derive(Clone)]
-pub struct VkUploader {
+pub(crate) struct VkUploader {
 	device: ash::Device,
 	compat: Arc<DeviceCompat>,
 	allocator: Arc<dyn Allocator>,
@@ -32,7 +32,7 @@ unsafe impl Send for VkUploader {}
 unsafe impl Sync for VkUploader {}
 
 impl VkUploader {
-	pub fn new(
+	pub(crate) fn new(
 		device: &ash::Device,
 		compat: Arc<DeviceCompat>,
 		allocator: Arc<dyn Allocator>,

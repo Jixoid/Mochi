@@ -7,3 +7,6 @@ license.workspace = true
 [dependencies]
 bitflags = "2.13.2"
 libloading = "0.8"
+
+[lints]
+workspace = true

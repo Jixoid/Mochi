@@ -19,8 +19,8 @@ use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
 use mochi_scene::{
 	AnimationPlayerComponent, AnimatorComponent, AudioSourceComponent, NavAgentComponent, CameraComponent, CharacterControllerComponent, Children, ColliderComponent, IkComponent,
 	LookAtIkConstraint, MeshRendererComponent, TwoBoneIkConstraint,
-	NameComponent, Parent, ParticleEmitterComponent, PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent,
-	SpotLightComponent, SubmeshPart, TagComponent, TransformComponent,
+	Name, Parent, ParticleEmitterComponent, PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent,
+	SpotLightComponent, SubmeshPart, Tag, LocalTransform,
 };
 use mochi_rhi::MsaaSamples;
 use mochi_rendering::AntiAliasingMode;
@@ -101,7 +101,7 @@ impl Drop for ContextGuard {
 }
 
 
-fn with_transform_mut<F: FnOnce(&mut TransformComponent)>(entity_id: u64, f: F) {
+fn with_transform_mut<F: FnOnce(&mut LocalTransform)>(entity_id: u64, f: F) {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
 		None => return,
@@ -109,14 +109,14 @@ fn with_transform_mut<F: FnOnce(&mut TransformComponent)>(entity_id: u64, f: F) 
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
-			if let Ok(mut transform) = world.get::<&mut TransformComponent>(entity) {
+			if let Ok(mut transform) = world.get::<&mut LocalTransform>(entity) {
 				f(&mut transform);
 			}
 		}
 	});
 }
 
-fn with_transform<F: FnOnce(&TransformComponent)>(entity_id: u64, f: F) {
+fn with_transform<F: FnOnce(&LocalTransform)>(entity_id: u64, f: F) {
 	let entity = match hecs::Entity::from_bits(entity_id) {
 		Some(e) => e,
 		None => return,
@@ -124,7 +124,7 @@ fn with_transform<F: FnOnce(&TransformComponent)>(entity_id: u64, f: F) {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &*ctx.world.as_ptr() };
-			if let Ok(transform) = world.get::<&TransformComponent>(entity) {
+			if let Ok(transform) = world.get::<&LocalTransform>(entity) {
 				f(&transform);
 			}
 		}
@@ -1345,7 +1345,7 @@ pub extern "C" fn mochi_set_body_position(entity_id: u64, in_pos: *const CVec3) 
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
-			let rot = if let Ok(mut tf) = world.get::<&mut TransformComponent>(entity) {
+			let rot = if let Ok(mut tf) = world.get::<&mut LocalTransform>(entity) {
 				tf.translation = new_pos;
 				tf.rotation
 			} else {
@@ -1408,7 +1408,7 @@ pub extern "C" fn mochi_find_entity_by_name(name_ptr: *const u8, name_len: usize
 			return 0;
 		};
 		let world = unsafe { &*ctx.world.as_ptr() };
-		for (entity, name) in world.query::<&NameComponent>().iter() {
+		for (entity, name) in world.query::<&Name>().iter() {
 			if name.0 == target {
 				return entity.to_bits().get();
 			}
@@ -1459,7 +1459,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			return 0;
 		}
 
-		let mut tf = world.get::<&TransformComponent>(src_entity).map(|t| *t).unwrap_or_default();
+		let mut tf = world.get::<&LocalTransform>(src_entity).map(|t| *t).unwrap_or_default();
 		if !in_pos.is_null() {
 			let p = unsafe { *in_pos };
 			tf.translation = mochi_math::Vec3::new(p.x, p.y, p.z);
@@ -1488,7 +1488,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		let audio_source = world.get::<&AudioSourceComponent>(src_entity).ok().map(|a| a.fresh_copy());
 		let nav_agent = world.get::<&NavAgentComponent>(src_entity).ok().map(|a| a.fresh_copy());
 		let script_comp = world.get::<&ScriptComponent>(src_entity).ok().map(|s| (*s).clone());
-		let tag_comp = world.get::<&TagComponent>(src_entity).ok().map(|t| (*t).clone());
+		let tag_comp = world.get::<&Tag>(src_entity).ok().map(|t| (*t).clone());
 		let vars_comp = world.get::<&ScriptVarsComponent>(src_entity).ok().map(|v| (*v).clone());
 		let skel_joints = world.get::<&SkeletonComponent>(src_entity).ok().map(|s| s.joint_matrices.len());
 		let anim_comp = world.get::<&AnimationPlayerComponent>(src_entity).ok().map(|a| (*a).clone());
@@ -1561,11 +1561,10 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		let child_entities: Vec<hecs::Entity> = world
 			.query::<&Parent>()
 			.iter()
-			.filter_map(|(e, p)| if p.0 == src_entity { Some(e) } else { None })
+			.filter_map(|(e, p)| (p.get() == src_entity).then_some(e))
 			.collect();
-		let mut new_children = Vec::with_capacity(child_entities.len());
 		for child in child_entities {
-			let c_tf = world.get::<&TransformComponent>(child).map(|t| *t).unwrap_or_default();
+			let c_tf = world.get::<&LocalTransform>(child).map(|t| *t).unwrap_or_default();
 			let c_mesh = world.get::<&MeshRendererComponent>(child).ok().map(|m| MeshRendererComponent {
 				mesh: std::sync::Arc::clone(&m.mesh),
 				material: std::sync::Arc::clone(&m.material),
@@ -1577,7 +1576,8 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			let c_anim = world.get::<&AnimationPlayerComponent>(child).ok().map(|a| (*a).clone());
 			let c_animator = world.get::<&AnimatorComponent>(child).ok().map(|a| (*a).clone());
 			let is_part = world.get::<&SubmeshPart>(child).is_ok();
-			let new_child = world.spawn((c_tf, Parent(new_entity)));
+			let new_child = world.spawn((c_tf,));
+			mochi_ecs::set_parent(world, new_child, new_entity);
 			if is_part {
 				let _ = world.insert_one(new_child, SubmeshPart);
 			}
@@ -1596,10 +1596,6 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 				}
 				let _ = world.insert_one(new_child, skel);
 			}
-			new_children.push(new_child);
-		}
-		if !new_children.is_empty() {
-			let _ = world.insert_one(new_entity, Children(new_children));
 		}
 
 		new_entity.to_bits().get()
@@ -1641,9 +1637,8 @@ pub extern "C" fn mochi_despawn_entity(entity_id: u64) -> bool {
 
 /// The entity, its direct children, and the submesh parts of those children: everything that animates as one model.
 fn anim_targets(world: &hecs::World, entity: hecs::Entity) -> Vec<hecs::Entity> {
-	// Children are found through `Parent`: cloned entities do not maintain a `Children` list.
 	let children_of = |parent: hecs::Entity| -> Vec<hecs::Entity> {
-		world.query::<&Parent>().iter().filter_map(|(e, p)| (p.0 == parent).then_some(e)).collect()
+		world.get::<&Children>(parent).map(|c| c.as_slice().to_vec()).unwrap_or_default()
 	};
 	let mut targets = vec![entity];
 	for child in children_of(entity) {
@@ -1845,7 +1840,7 @@ fn with_ik_target_entities(entity_id: u64, mut f: impl FnMut(&mut IkComponent)) 
 			targets.push(entity);
 		}
 		for (child, parent) in world.query::<&Parent>().iter() {
-			if parent.0 == entity && world.get::<&AnimationPlayerComponent>(child).is_ok() {
+			if parent.get() == entity && world.get::<&AnimationPlayerComponent>(child).is_ok() {
 				targets.push(child);
 			}
 		}
@@ -1940,7 +1935,7 @@ pub extern "C" fn mochi_cc_move(entity_id: u64, dx: f32, dy: f32, dz: f32) -> bo
 		let physics = unsafe { &mut *ctx.physics.as_ptr() };
 
 		let own_body = body_handle_for_entity(world, entity_id);
-		let Ok((transform, cc)) = world.query_one_mut::<(&mut TransformComponent, &mut CharacterControllerComponent)>(entity) else {
+		let Ok((transform, cc)) = world.query_one_mut::<(&mut LocalTransform, &mut CharacterControllerComponent)>(entity) else {
 			return false;
 		};
 		let start = transform.translation;
@@ -2011,7 +2006,7 @@ pub extern "C" fn mochi_look_at_xz(entity_id: u64, target: *const CVec3) {
 		};
 		let world = unsafe { &mut *ctx.world.as_ptr() };
 		let mut new_rot = None;
-		if let Ok(mut tf) = world.get::<&mut TransformComponent>(entity) {
+		if let Ok(mut tf) = world.get::<&mut LocalTransform>(entity) {
 			let dx = tgt.x - tf.translation.x;
 			let dz = tgt.z - tf.translation.z;
 			if dx * dx + dz * dz > 1e-4 {
@@ -2045,7 +2040,7 @@ pub extern "C" fn mochi_set_tag(entity_id: u64, tag_ptr: *const u8, tag_len: usi
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
 			if world.contains(entity) {
-				let _ = world.insert_one(entity, TagComponent::new(tag));
+				let _ = world.insert_one(entity, Tag::new(tag));
 			}
 		}
 	});
@@ -2064,7 +2059,7 @@ pub extern "C" fn mochi_has_tag(entity_id: u64, tag_ptr: *const u8, tag_len: usi
 			return false;
 		};
 		let world = unsafe { &*ctx.world.as_ptr() };
-		world.get::<&TagComponent>(entity).map(|t| t.0 == target).unwrap_or(false)
+		world.get::<&Tag>(entity).map(|t| t.0 == target).unwrap_or(false)
 	})
 }
 

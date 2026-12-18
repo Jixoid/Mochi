@@ -12,7 +12,7 @@ use ash::vk;
 use mochi_rhi::{QueryPool, RhiError, RhiResult};
 
 
-pub struct VkQueryPool {
+pub(crate) struct VkQueryPool {
 	device: ash::Device,
 	handle: vk::QueryPool,
 	count: u32,
@@ -23,7 +23,7 @@ unsafe impl Send for VkQueryPool {}
 unsafe impl Sync for VkQueryPool {}
 
 impl VkQueryPool {
-	pub fn new(device: &ash::Device, count: u32, timestamp_period_ns: f32) -> RhiResult<Self> {
+	pub(crate) fn new(device: &ash::Device, count: u32, timestamp_period_ns: f32) -> RhiResult<Self> {
 		let info = vk::QueryPoolCreateInfo::default()
 			.query_type(vk::QueryType::TIMESTAMP)
 			.query_count(count.max(1));
@@ -42,7 +42,7 @@ impl VkQueryPool {
 		})
 	}
 
-	pub fn handle(&self) -> vk::QueryPool {
+	pub(crate) fn handle(&self) -> vk::QueryPool {
 		self.handle
 	}
 }

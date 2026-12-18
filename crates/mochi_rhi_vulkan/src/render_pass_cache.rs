@@ -18,7 +18,7 @@ use crate::VkRenderTarget;
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RenderPassKey {
+pub(crate) struct RenderPassKey {
 	pub color_format: vk::Format,
 	pub depth_format: vk::Format,
 	pub samples: vk::SampleCountFlags,
@@ -28,7 +28,7 @@ pub struct RenderPassKey {
 }
 
 impl RenderPassKey {
-	pub fn for_pipeline(color_format: vk::Format, depth_format: vk::Format, samples: vk::SampleCountFlags) -> Self {
+	pub(crate) fn for_pipeline(color_format: vk::Format, depth_format: vk::Format, samples: vk::SampleCountFlags) -> Self {
 		Self {
 			color_format,
 			depth_format,
@@ -39,7 +39,7 @@ impl RenderPassKey {
 		}
 	}
 
-	pub fn for_target(target: &VkRenderTarget, clear: bool) -> Self {
+	pub(crate) fn for_target(target: &VkRenderTarget, clear: bool) -> Self {
 		let is_depth_only = target.color.is_empty();
 		let color_format = target
 			.color
@@ -66,7 +66,7 @@ impl RenderPassKey {
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct FramebufferKey {
+pub(crate) struct FramebufferKey {
 	pub render_pass: vk::RenderPass,
 	pub color_view: vk::ImageView,
 	pub resolve_view: vk::ImageView,
@@ -83,16 +83,16 @@ struct RenderPassCacheInner {
 }
 
 #[derive(Default)]
-pub struct RenderPassCache {
+pub(crate) struct RenderPassCache {
 	inner: Mutex<RenderPassCacheInner>,
 }
 
 impl RenderPassCache {
-	pub fn new() -> Self {
+	pub(crate) fn new() -> Self {
 		Self::default()
 	}
 
-	pub fn get_or_create_render_pass(&self, device: &ash::Device, key: RenderPassKey) -> RhiResult<vk::RenderPass> {
+	pub(crate) fn get_or_create_render_pass(&self, device: &ash::Device, key: RenderPassKey) -> RhiResult<vk::RenderPass> {
 		let mut guard = self.inner.lock().unwrap();
 		if let Some(&rp) = guard.render_passes.get(&key) {
 			return Ok(rp);
@@ -208,7 +208,7 @@ impl RenderPassCache {
 		Ok(rp)
 	}
 
-	pub fn get_or_create_framebuffer(&self, device: &ash::Device, key: FramebufferKey) -> RhiResult<vk::Framebuffer> {
+	pub(crate) fn get_or_create_framebuffer(&self, device: &ash::Device, key: FramebufferKey) -> RhiResult<vk::Framebuffer> {
 		let mut guard = self.inner.lock().unwrap();
 		if let Some(&fb) = guard.framebuffers.get(&key) {
 			return Ok(fb);
@@ -242,7 +242,7 @@ impl RenderPassCache {
 		Ok(fb)
 	}
 
-	pub fn clear_framebuffers(&self, device: &ash::Device) {
+	pub(crate) fn clear_framebuffers(&self, device: &ash::Device) {
 		let mut guard = self.inner.lock().unwrap();
 		for (_, fb) in guard.framebuffers.drain() {
 			unsafe {
@@ -251,7 +251,7 @@ impl RenderPassCache {
 		}
 	}
 
-	pub fn destroy_all(&self, device: &ash::Device) {
+	pub(crate) fn destroy_all(&self, device: &ash::Device) {
 		let mut guard = self.inner.lock().unwrap();
 		for (_, fb) in guard.framebuffers.drain() {
 			unsafe {

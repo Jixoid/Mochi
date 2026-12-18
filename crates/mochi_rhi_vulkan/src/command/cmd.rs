@@ -28,7 +28,7 @@ use crate::{FramebufferKey, RenderPassKey};
 use crate::VkRenderTarget;
 
 
-pub struct VkCommand {
+pub(crate) struct VkCommand {
 	device: ash::Device,
 	handle: vk::CommandBuffer,
 	state: CommandState,
@@ -40,7 +40,7 @@ unsafe impl Send for VkCommand {}
 unsafe impl Sync for VkCommand {}
 
 impl VkCommand {
-	pub fn new(device: &ash::Device, handle: vk::CommandBuffer, compat: Arc<DeviceCompat>) -> Self {
+	pub(crate) fn new(device: &ash::Device, handle: vk::CommandBuffer, compat: Arc<DeviceCompat>) -> Self {
 		Self {
 			device: device.clone(),
 			handle,
@@ -50,7 +50,7 @@ impl VkCommand {
 		}
 	}
 
-	pub fn handle(&self) -> vk::CommandBuffer {
+	pub(crate) fn handle(&self) -> vk::CommandBuffer {
 		self.handle
 	}
 

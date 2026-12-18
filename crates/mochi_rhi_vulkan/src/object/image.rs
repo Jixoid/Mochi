@@ -14,7 +14,7 @@ use gpu_allocator::vulkan::{Allocation, Allocator};
 use mochi_rhi::{Format, Image2, MsaaSamples};
 
 
-pub struct Image2Inner {
+pub(crate) struct Image2Inner {
 	device: ash::Device,
 	allocator: Option<Arc<Mutex<Allocator>>>,
 	handle: vk::Image,
@@ -46,7 +46,7 @@ impl Drop for Image2Inner {
 }
 
 #[derive(Clone)]
-pub struct VkImage2 {
+pub(crate) struct VkImage2 {
 	inner: Arc<Mutex<Image2Inner>>,
 }
 
@@ -55,7 +55,7 @@ unsafe impl Sync for VkImage2 {}
 
 impl VkImage2 {
 	#[allow(clippy::too_many_arguments)]
-	pub fn new(
+	pub(crate) fn new(
 		device: &ash::Device,
 		allocator: Arc<Mutex<Allocator>>,
 		handle: vk::Image,
@@ -83,11 +83,11 @@ impl VkImage2 {
 		}
 	}
 
-	pub fn handle(&self) -> vk::Image {
+	pub(crate) fn handle(&self) -> vk::Image {
 		self.inner.lock().unwrap().handle
 	}
 
-	pub fn format(&self) -> Format {
+	pub(crate) fn format(&self) -> Format {
 		self.inner.lock().unwrap().format
 	}
 }

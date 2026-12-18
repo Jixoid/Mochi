@@ -12,3 +12,6 @@ physx-sys = "0.11.5"
 [dev-dependencies]
 mochi_phi_baryon = { path = "../mochi_phi_baryon" }
 mochi_phi_jolt = { path = "../mochi_phi_jolt" }
+
+[lints]
+workspace = true

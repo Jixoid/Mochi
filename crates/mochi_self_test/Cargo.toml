@@ -6,3 +6,6 @@ license.workspace = true
 
 [dependencies]
 owo-colors = "4.4.2"
+
+[lints]
+workspace = true

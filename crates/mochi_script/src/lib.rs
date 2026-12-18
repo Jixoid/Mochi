@@ -419,6 +419,6 @@ fn collect_subtree(world: &hecs::World, root: Entity, out: &mut Vec<Entity>) {
 	let mut stack = vec![root];
 	while let Some(e) = stack.pop() {
 		out.push(e);
-		stack.extend(world.query::<&Parent>().iter().filter_map(|(child, p)| (p.0 == e).then_some(child)));
+		stack.extend(world.query::<&Parent>().iter().filter_map(|(child, p)| (p.get() == e).then_some(child)));
 	}
 }

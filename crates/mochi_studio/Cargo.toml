@@ -47,3 +47,6 @@ label = "Mochi Studio"
 [[package.metadata.android.uses_feature]]
 name = "android.hardware.vulkan.version"
 required = true
+
+[lints]
+workspace = true

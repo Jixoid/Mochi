@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use mochi_material::{BlendMode, MaterialInstance, MaterialStorage, PassKind};
 use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, TransferTime, UploadBufferBuilder};
-use mochi_scene::{GlobalTransformComponent, Mesh, MeshRendererComponent, Scene, SkeletonComponent, TransformComponent};
+use mochi_scene::{WorldTransform, Mesh, MeshRendererComponent, Scene, SkeletonComponent, LocalTransform};
 pub use mochi_math::Frustum;
 use mochi_math::Vec3;
 
@@ -264,8 +264,8 @@ impl RenderQueue {
 		for (_entity, (transform, global_tf, renderer, skeleton)) in scene
 			.world()
 			.query::<(
-				&TransformComponent,
-				Option<&GlobalTransformComponent>,
+				&LocalTransform,
+				Option<&WorldTransform>,
 				&MeshRendererComponent,
 				Option<&SkeletonComponent>,
 			)>()
@@ -446,23 +446,23 @@ mod tests {
 		let unit_box = AABB::new(Vec3::new(-0.5, -0.5, -0.5), Vec3::new(0.5, 0.5, 0.5));
 
 		// Directly in front of camera at z = -5
-		let inside = TransformComponent(Transform::from_translation(Vec3::new(0.0, 0.0, -5.0))).to_array();
+		let inside = LocalTransform(Transform::from_translation(Vec3::new(0.0, 0.0, -5.0))).to_array();
 		assert!(frustum.intersects_transformed_aabb(&unit_box, &inside));
 
 		// Behind camera at z = +5
-		let behind = TransformComponent(Transform::from_translation(Vec3::new(0.0, 0.0, 5.0))).to_array();
+		let behind = LocalTransform(Transform::from_translation(Vec3::new(0.0, 0.0, 5.0))).to_array();
 		assert!(!frustum.intersects_transformed_aabb(&unit_box, &behind));
 
 		// Beyond far plane at z = -150
-		let too_far = TransformComponent(Transform::from_translation(Vec3::new(0.0, 0.0, -150.0))).to_array();
+		let too_far = LocalTransform(Transform::from_translation(Vec3::new(0.0, 0.0, -150.0))).to_array();
 		assert!(!frustum.intersects_transformed_aabb(&unit_box, &too_far));
 
 		// Far to the right of frustum at x = +50, z = -5
-		let far_right = TransformComponent(Transform::from_translation(Vec3::new(50.0, 0.0, -5.0))).to_array();
+		let far_right = LocalTransform(Transform::from_translation(Vec3::new(50.0, 0.0, -5.0))).to_array();
 		assert!(!frustum.intersects_transformed_aabb(&unit_box, &far_right));
 
 		// Far above frustum at y = +50, z = -5
-		let far_up = TransformComponent(Transform::from_translation(Vec3::new(0.0, 50.0, -5.0))).to_array();
+		let far_up = LocalTransform(Transform::from_translation(Vec3::new(0.0, 50.0, -5.0))).to_array();
 		assert!(!frustum.intersects_transformed_aabb(&unit_box, &far_up));
 	}
 }

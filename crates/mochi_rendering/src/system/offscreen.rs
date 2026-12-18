@@ -18,7 +18,7 @@ impl RenderingSystem {
 		width: u32,
 		height: u32,
 		scene: &Scene,
-		cam_transform: &TransformComponent,
+		cam_transform: &LocalTransform,
 		camera: &CameraComponent,
 		time: f32,
 		delta_time: f32,
@@ -43,7 +43,7 @@ impl RenderingSystem {
 		if let Some(sm) = &mut self.shadow_manager {
 			for (light_idx, (_e, (t, light))) in scene
 				.world()
-				.query::<(&TransformComponent, &DirectionalLightComponent)>()
+				.query::<(&LocalTransform, &DirectionalLightComponent)>()
 				.iter()
 				.take(MAX_DIRECTIONAL_LIGHTS)
 				.enumerate()
@@ -60,7 +60,7 @@ impl RenderingSystem {
 			let mut spot_slot = 0;
 			for (_e, (t, g, light)) in scene
 				.world()
-				.query::<(&TransformComponent, Option<&GlobalTransformComponent>, &SpotLightComponent)>()
+				.query::<(&LocalTransform, Option<&WorldTransform>, &SpotLightComponent)>()
 				.iter()
 			{
 				if light.cast_shadows && spot_slot < MAX_SHADOW_CASTING_SPOT_LIGHTS {
@@ -77,7 +77,7 @@ impl RenderingSystem {
 			let mut pt_slot = 0;
 			for (_e, (t, g, light)) in scene
 				.world()
-				.query::<(&TransformComponent, Option<&GlobalTransformComponent>, &PointLightComponent)>()
+				.query::<(&LocalTransform, Option<&WorldTransform>, &PointLightComponent)>()
 				.iter()
 			{
 				if light.cast_shadows && pt_slot < MAX_SHADOW_CASTING_POINT_LIGHTS {

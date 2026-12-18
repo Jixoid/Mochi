@@ -7,6 +7,8 @@
 // Copyright Kadir Aydın
 
 #![cfg(target_os = "windows")]
+// Not checked on Linux, so `cargo fix` cannot clean it up from here; revisit on Windows.
+#![allow(unreachable_pub)]
 
 
 mod command;

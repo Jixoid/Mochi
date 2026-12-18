@@ -26,7 +26,7 @@ pub use mesh::*;
 pub use navigation::{NavAgentComponent, NavAgentRequest, NavLinkComponent, NavObstacleComponent};
 pub use particles::*;
 pub use tween::*;
-pub use hecs::Entity;
+pub use mochi_ecs::{Children, Entity, LocalTransform, Name, Parent, Tag, WorldTransform};
 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -401,12 +401,12 @@ impl Scene {
 	pub fn update_particles(&mut self, dt: f32) {
 		for (_entity, (emitter, global, local)) in self.world.query_mut::<(
 			&mut ParticleEmitterComponent,
-			Option<&GlobalTransformComponent>,
-			Option<&TransformComponent>,
+			Option<&WorldTransform>,
+			Option<&LocalTransform>,
 		)>() {
 			let matrix = global
-				.map(GlobalTransformComponent::matrix)
-				.or_else(|| local.map(TransformComponent::matrix))
+				.map(WorldTransform::matrix)
+				.or_else(|| local.map(LocalTransform::matrix))
 				.unwrap_or(mochi_math::Mat4x4::IDENTITY);
 			emitter.update(dt, matrix);
 		}
@@ -426,109 +426,33 @@ impl Scene {
 
 	pub fn despawn(&mut self, entity: Entity) -> Result<(), hecs::NoSuchEntity> {
 		self.remove_parent(entity);
-		if let Ok(children) = self.world.get::<&Children>(entity).map(|c| c.0.clone()) {
+		if let Ok(children) = self.world.get::<&Children>(entity).map(|c| c.as_slice().to_vec()) {
 			for child in children {
 				if self.world.get::<&SubmeshPart>(child).is_ok() {
 					let _ = self.world.despawn(child);
 				} else {
-					let _ = self.world.remove_one::<Parent>(child);
+					mochi_ecs::remove_parent(&mut self.world, child);
 				}
 			}
 		}
 		self.world.despawn(entity)
 	}
 
-	/// Reparents `child` under `parent`, maintaining both [`Parent`] and [`Children`] components.
-	/// Returns `false` if `child == parent`, either entity does not exist, or reparenting would create a cycle.
+	/// Reparents `child` under `parent`; see [`mochi_ecs::set_parent`].
 	pub fn set_parent(&mut self, child: Entity, parent: Entity) -> bool {
-		if child == parent || !self.world.contains(child) || !self.world.contains(parent) {
-			return false;
-		}
-
-		// Prevent cycles: walk up from `parent` to verify `child` is not an ancestor.
-		let mut cursor = Some(parent);
-		while let Some(e) = cursor {
-			if e == child {
-				return false;
-			}
-			cursor = self.world.get::<&Parent>(e).ok().map(|p| p.0);
-		}
-
-		// Detach from previous parent if any.
-		self.remove_parent(child);
-
-		let _ = self.world.insert_one(child, Parent(parent));
-		if let Ok(mut children) = self.world.get::<&mut Children>(parent) {
-			if !children.0.contains(&child) {
-				children.0.push(child);
-			}
-		} else {
-			let _ = self.world.insert_one(parent, Children(vec![child]));
-		}
-		true
+		mochi_ecs::set_parent(&mut self.world, child, parent)
 	}
 
-	/// Detaches `child` from its current [`Parent`] (if any), making it a root entity.
 	pub fn remove_parent(&mut self, child: Entity) {
-		let old_parent = self.world.get::<&Parent>(child).ok().map(|p| p.0);
-		if let Some(p) = old_parent {
-			let _ = self.world.remove_one::<Parent>(child);
-			if let Ok(mut children) = self.world.get::<&mut Children>(p) {
-				children.0.retain(|&c| c != child);
-			}
-		}
+		mochi_ecs::remove_parent(&mut self.world, child);
 	}
 
-	/// Propagates local [`TransformComponent`]s down the [`Parent`]/[`Children`] hierarchy
-	/// into [`GlobalTransformComponent`] for all entities with a [`TransformComponent`].
 	pub fn propagate_transforms(&mut self) {
-		use std::collections::HashSet;
-
-		// Collect root entities (those with TransformComponent and no Parent, or whose Parent is missing).
-		let mut roots: Vec<(Entity, mochi_math::Mat4x4<f32>)> = Vec::new();
-		for (entity, (tf, parent)) in self.world.query::<(&TransformComponent, Option<&Parent>)>().iter() {
-			let is_root = match parent {
-				None => true,
-				Some(p) => !self.world.contains(p.0),
-			};
-			if is_root {
-				roots.push((entity, tf.matrix()));
-			}
-		}
-
-		let mut updates: Vec<(Entity, GlobalTransformComponent)> = Vec::with_capacity(roots.len());
-		let mut stack: Vec<(Entity, mochi_math::Mat4x4<f32>)> = roots;
-		let mut visited: HashSet<Entity> = HashSet::new();
-
-		while let Some((entity, global_mat)) = stack.pop() {
-			if !visited.insert(entity) {
-				continue;
-			}
-			updates.push((entity, GlobalTransformComponent(global_mat)));
-
-			if let Ok(children) = self.world.get::<&Children>(entity) {
-				for &child in &children.0 {
-					let local_mat = self
-						.world
-						.get::<&TransformComponent>(child)
-						.map(|t| t.matrix())
-						.unwrap_or(mochi_math::Mat4x4::IDENTITY);
-					stack.push((child, global_mat * local_mat));
-				}
-			}
-		}
-
-		for (entity, global_tf) in updates {
-			if let Ok(mut existing) = self.world.get::<&mut GlobalTransformComponent>(entity) {
-				*existing = global_tf;
-			} else {
-				let _ = self.world.insert_one(entity, global_tf);
-			}
-		}
+		mochi_ecs::propagate_transforms(&mut self.world);
 	}
 
-	pub fn active_camera(&self) -> Option<(Entity, TransformComponent, CameraComponent)> {
-		for (entity, (transform, camera)) in self.world.query::<(&TransformComponent, &CameraComponent)>().iter() {
+	pub fn active_camera(&self) -> Option<(Entity, LocalTransform, CameraComponent)> {
+		for (entity, (transform, camera)) in self.world.query::<(&LocalTransform, &CameraComponent)>().iter() {
 			if camera.is_active {
 				return Some((entity, *transform, *camera));
 			}
@@ -540,50 +464,5 @@ impl Scene {
 impl Default for Scene {
 	fn default() -> Self {
 		Self::new()
-	}
-}
-
-#[cfg(test)]
-mod hierarchy_tests {
-	use super::*;
-	use mochi_math::{Quat, Rad, Transform, Vec3};
-
-	#[test]
-	fn propagate_transforms_computes_world_matrices_and_rejects_cycles() {
-		let mut scene = Scene::new();
-		let root = scene.spawn((TransformComponent(Transform::new(
-			Vec3::new(10.0, 0.0, 0.0),
-			Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), Rad::new(std::f32::consts::FRAC_PI_2)),
-			Vec3::new(1.0, 1.0, 1.0),
-		)),));
-		let child = scene.spawn((TransformComponent::new(Vec3::new(0.0, 0.0, -5.0)),));
-		let grandchild = scene.spawn((TransformComponent::new(Vec3::new(0.0, 2.0, 0.0)),));
-
-		assert!(scene.set_parent(child, root));
-		assert!(scene.set_parent(grandchild, child));
-		// Self-parenting and cycle must be rejected
-		assert!(!scene.set_parent(root, root));
-		assert!(!scene.set_parent(root, grandchild));
-
-		scene.propagate_transforms();
-
-		// Rotating (0, 0, -5) by +90 deg around Y gives (-5, 0, 0), plus root (10, 0, 0) = (5, 0, 0)
-		let child_pos = scene.world().get::<&GlobalTransformComponent>(child).unwrap().translation();
-		assert!(
-			(child_pos.x - 5.0).abs() < 1e-4 && child_pos.y.abs() < 1e-4 && child_pos.z.abs() < 1e-4,
-			"got {child_pos:?}"
-		);
-
-		let grand_pos = scene.world().get::<&GlobalTransformComponent>(grandchild).unwrap().translation();
-		assert!(
-			(grand_pos.x - 5.0).abs() < 1e-4 && (grand_pos.y - 2.0).abs() < 1e-4 && grand_pos.z.abs() < 1e-4,
-			"got {grand_pos:?}"
-		);
-
-		// Detaching child makes it a root again
-		scene.remove_parent(child);
-		scene.propagate_transforms();
-		let detached_pos = scene.world().get::<&GlobalTransformComponent>(child).unwrap().translation();
-		assert!((detached_pos.z - (-5.0)).abs() < 1e-4 && detached_pos.x.abs() < 1e-4);
 	}
 }

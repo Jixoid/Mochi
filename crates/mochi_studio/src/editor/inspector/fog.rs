@@ -91,7 +91,7 @@ fn insert_fog_switch<F>(
 	tree.set_anchor(sw, Some(Anchor::TopFill));
 }
 
-pub fn build_scene_fog_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+pub(super) fn build_scene_fog_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let fog = state.lock().unwrap().scene.settings.fog;
 	let sec = insert_section(tree, parent, "Height Fog", false);
 

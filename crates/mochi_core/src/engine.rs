@@ -376,7 +376,7 @@ impl Engine {
 		for (_entity, (transform, rb)) in self
 			.scene
 			.world_mut()
-			.query_mut::<(&mochi_scene::TransformComponent, &mut mochi_scene::RigidBodyComponent)>()
+			.query_mut::<(&mochi_scene::LocalTransform, &mut mochi_scene::RigidBodyComponent)>()
 		{
 			if rb.handle.is_valid() {
 				continue;
@@ -408,7 +408,7 @@ impl Engine {
 		for (_entity, (name, rb)) in self
 			.scene
 			.world()
-			.query::<(&mochi_scene::NameComponent, &mochi_scene::RigidBodyComponent)>()
+			.query::<(&mochi_scene::Name, &mochi_scene::RigidBodyComponent)>()
 			.iter()
 		{
 			if rb.handle.is_valid() {
@@ -639,7 +639,7 @@ impl Engine {
 			for (_entity, (transform, rb)) in self
 				.scene
 				.world_mut()
-				.query_mut::<(&mut mochi_scene::TransformComponent, &mochi_scene::RigidBodyComponent)>()
+				.query_mut::<(&mut mochi_scene::LocalTransform, &mochi_scene::RigidBodyComponent)>()
 			{
 				if rb.handle.is_valid()
 					&& rb.def.body_type == mochi_phi::BodyType::Dynamic
@@ -673,7 +673,7 @@ impl Engine {
 				let (move_right, move_forward) = self.input.touch_move_axis();
 				let (look_dx, look_dy) = self.input.touch_look_delta();
 				if (move_right.abs() > 1e-4 || move_forward.abs() > 1e-4 || look_dx.abs() > 1e-4 || look_dy.abs() > 1e-4)
-					&& let Ok(mut tf) = self.scene.world_mut().get::<&mut mochi_scene::TransformComponent>(cam_entity)
+					&& let Ok(mut tf) = self.scene.world_mut().get::<&mut mochi_scene::LocalTransform>(cam_entity)
 				{
 					if look_dx.abs() > 1e-4 || look_dy.abs() > 1e-4 {
 						let sensitivity = 0.0045_f32;
@@ -919,7 +919,7 @@ impl Engine {
 		target: &dyn rhi::RenderTarget,
 		width: u32,
 		height: u32,
-		camera_override: Option<(&mochi_scene::TransformComponent, &mochi_scene::CameraComponent)>,
+		camera_override: Option<(&mochi_scene::LocalTransform, &mochi_scene::CameraComponent)>,
 		time: f32,
 		dt: f32,
 	) -> bool {

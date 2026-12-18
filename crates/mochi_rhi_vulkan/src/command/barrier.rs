@@ -12,7 +12,7 @@ use ash::vk;
 use crate::manager::DeviceCompat;
 
 
-pub fn stage2_to_stage1(s: vk::PipelineStageFlags2) -> vk::PipelineStageFlags {
+pub(crate) fn stage2_to_stage1(s: vk::PipelineStageFlags2) -> vk::PipelineStageFlags {
 	let mut out = vk::PipelineStageFlags::empty();
 	if s.contains(vk::PipelineStageFlags2::TOP_OF_PIPE) {
 		out |= vk::PipelineStageFlags::TOP_OF_PIPE;
@@ -59,7 +59,7 @@ pub fn stage2_to_stage1(s: vk::PipelineStageFlags2) -> vk::PipelineStageFlags {
 	out
 }
 
-pub fn access2_to_access1(a: vk::AccessFlags2) -> vk::AccessFlags {
+pub(crate) fn access2_to_access1(a: vk::AccessFlags2) -> vk::AccessFlags {
 	let mut out = vk::AccessFlags::empty();
 	if a.contains(vk::AccessFlags2::SHADER_READ) {
 		out |= vk::AccessFlags::SHADER_READ;
@@ -94,7 +94,7 @@ pub fn access2_to_access1(a: vk::AccessFlags2) -> vk::AccessFlags {
 	out
 }
 
-pub fn cmd_barriers(
+pub(crate) fn cmd_barriers(
 	device: &ash::Device,
 	cmd: vk::CommandBuffer,
 	compat: &DeviceCompat,

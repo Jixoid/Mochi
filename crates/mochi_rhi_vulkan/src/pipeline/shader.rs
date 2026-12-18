@@ -13,7 +13,7 @@ use ash::vk;
 use mochi_rhi::{Shader, ShaderStage};
 
 
-pub struct ShaderInner {
+pub(crate) struct ShaderInner {
 	device: ash::Device,
 	handle: vk::ShaderModule,
 	stage: ShaderStage,
@@ -35,7 +35,7 @@ impl Drop for ShaderInner {
 }
 
 #[derive(Clone)]
-pub struct VkShader {
+pub(crate) struct VkShader {
 	inner: Arc<ShaderInner>,
 }
 
@@ -43,7 +43,7 @@ unsafe impl Send for VkShader {}
 unsafe impl Sync for VkShader {}
 
 impl VkShader {
-	pub fn new(device: &ash::Device, handle: vk::ShaderModule, stage: ShaderStage, entry: &str) -> Self {
+	pub(crate) fn new(device: &ash::Device, handle: vk::ShaderModule, stage: ShaderStage, entry: &str) -> Self {
 		Self {
 			inner: Arc::new(ShaderInner {
 				device: device.clone(),
@@ -54,15 +54,15 @@ impl VkShader {
 		}
 	}
 
-	pub fn handle(&self) -> vk::ShaderModule {
+	pub(crate) fn handle(&self) -> vk::ShaderModule {
 		self.inner.handle
 	}
 
-	pub fn stage(&self) -> ShaderStage {
+	pub(crate) fn stage(&self) -> ShaderStage {
 		self.inner.stage
 	}
 
-	pub fn entry(&self) -> &str {
+	pub(crate) fn entry(&self) -> &str {
 		&self.inner.entry
 	}
 }

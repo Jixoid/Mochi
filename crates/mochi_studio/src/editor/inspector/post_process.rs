@@ -70,7 +70,7 @@ fn insert_pp_float<F>(
 	tree.set_anchor(spin, Some(Anchor::TopFill));
 }
 
-pub fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+pub(super) fn build_scene_post_process_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let pp = state.lock().unwrap().scene.settings.post_process.clone();
 	let sec = insert_section(tree, parent, "HDR & Tonemapping", true);
 
@@ -595,7 +595,7 @@ fn insert_sky_float<F>(
 	tree.set_anchor(spin, Some(Anchor::TopFill));
 }
 
-pub fn build_scene_sky_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+pub(super) fn build_scene_sky_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let sky = state.lock().unwrap().scene.settings.sky.clone();
 	let sec = insert_section(tree, parent, "Sky & IBL", true);
 

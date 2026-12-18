@@ -49,7 +49,7 @@ pub(crate) struct HubState {
 }
 
 impl HubState {
-	pub fn new(cwd: PathBuf, on_open_scene: Arc<dyn Fn(PathBuf) + Send + Sync>) -> Self {
+	pub(crate) fn new(cwd: PathBuf, on_open_scene: Arc<dyn Fn(PathBuf) + Send + Sync>) -> Self {
 		let registry_path = RecentProjectsRegistry::default_file_path(&cwd);
 		Self {
 			ids: None,

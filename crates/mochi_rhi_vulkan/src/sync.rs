@@ -11,7 +11,7 @@ use std::sync::Arc;
 use ash::vk;
 
 
-pub struct SemaphoreInner {
+pub(crate) struct SemaphoreInner {
 	device: ash::Device,
 	handle: vk::Semaphore,
 }
@@ -31,7 +31,7 @@ impl Drop for SemaphoreInner {
 }
 
 #[derive(Clone)]
-pub struct VkSemaphore {
+pub(crate) struct VkSemaphore {
 	inner: Arc<SemaphoreInner>,
 }
 
@@ -39,7 +39,7 @@ unsafe impl Send for VkSemaphore {}
 unsafe impl Sync for VkSemaphore {}
 
 impl VkSemaphore {
-	pub fn new(device: &ash::Device, handle: vk::Semaphore) -> Self {
+	pub(crate) fn new(device: &ash::Device, handle: vk::Semaphore) -> Self {
 		Self {
 			inner: Arc::new(SemaphoreInner {
 				device: device.clone(),
@@ -48,13 +48,13 @@ impl VkSemaphore {
 		}
 	}
 
-	pub fn handle(&self) -> vk::Semaphore {
+	pub(crate) fn handle(&self) -> vk::Semaphore {
 		self.inner.handle
 	}
 }
 
 
-pub struct FenceInner {
+pub(crate) struct FenceInner {
 	device: ash::Device,
 	handle: vk::Fence,
 }
@@ -74,7 +74,7 @@ impl Drop for FenceInner {
 }
 
 #[derive(Clone)]
-pub struct VkFence {
+pub(crate) struct VkFence {
 	inner: Arc<FenceInner>,
 }
 
@@ -82,7 +82,7 @@ unsafe impl Send for VkFence {}
 unsafe impl Sync for VkFence {}
 
 impl VkFence {
-	pub fn new(device: &ash::Device, handle: vk::Fence) -> Self {
+	pub(crate) fn new(device: &ash::Device, handle: vk::Fence) -> Self {
 		Self {
 			inner: Arc::new(FenceInner {
 				device: device.clone(),
@@ -91,7 +91,7 @@ impl VkFence {
 		}
 	}
 
-	pub fn handle(&self) -> vk::Fence {
+	pub(crate) fn handle(&self) -> vk::Fence {
 		self.inner.handle
 	}
 }

@@ -12,7 +12,7 @@ use hecs::{Entity, World};
 use mochi_math::{Quat, Rad, Vec3};
 use mochi_nav::{AgentId, AgentParams, NavMesh, Obstacle, ObstacleId, ObstacleShape};
 use mochi_phi::PhysicsWorld;
-use crate::{CharacterControllerComponent, GlobalTransformComponent, RigidBodyComponent, TransformComponent};
+use crate::{CharacterControllerComponent, WorldTransform, RigidBodyComponent, LocalTransform};
 
 
 /// Movement further than this between frames, not caused by navigation, counts as a teleport.
@@ -221,7 +221,7 @@ impl NavAgents {
 	fn sync_obstacles(&mut self, world: &mut World, nav: &mut NavMesh) {
 		let mut seen = HashMap::with_capacity(self.obstacles.len());
 		for (entity, (obstacle, tf, global)) in
-			world.query_mut::<(&mut NavObstacleComponent, &TransformComponent, Option<&GlobalTransformComponent>)>()
+			world.query_mut::<(&mut NavObstacleComponent, &LocalTransform, Option<&WorldTransform>)>()
 		{
 			let position = global.map_or(tf.translation, |g| g.translation());
 			let yaw = yaw_of(tf.rotation);
@@ -265,7 +265,7 @@ impl NavAgents {
 		self.sync_obstacles(world, nav);
 		let mut seen = HashSet::with_capacity(self.agents.len());
 
-		for (entity, (agent, tf)) in world.query_mut::<(&mut NavAgentComponent, &TransformComponent)>() {
+		for (entity, (agent, tf)) in world.query_mut::<(&mut NavAgentComponent, &LocalTransform)>() {
 			seen.insert(entity);
 			let position = tf.translation;
 			let params = agent.params();
@@ -334,7 +334,7 @@ impl NavAgents {
 		self.agents.clear();
 		for (entity, (agent, tf, cc, rb)) in world.query_mut::<(
 			&mut NavAgentComponent,
-			&mut TransformComponent,
+			&mut LocalTransform,
 			Option<&mut CharacterControllerComponent>,
 			Option<&RigidBodyComponent>,
 		)>() {
@@ -411,7 +411,7 @@ mod tests {
 	}
 
 	fn spawn_agent(scene: &mut Scene, at: Vec3<f32>) -> Entity {
-		let tf = TransformComponent(mochi_math::Transform {
+		let tf = LocalTransform(mochi_math::Transform {
 			translation: at,
 			..mochi_math::Transform::IDENTITY
 		});
@@ -425,7 +425,7 @@ mod tests {
 	}
 
 	fn pos(scene: &Scene, e: Entity) -> Vec3<f32> {
-		scene.world().get::<&TransformComponent>(e).unwrap().translation
+		scene.world().get::<&LocalTransform>(e).unwrap().translation
 	}
 
 	#[test]
@@ -438,7 +438,7 @@ mod tests {
 			let a = scene.world().get::<&NavAgentComponent>(e).unwrap();
 			assert!(a.is_moving() && !a.arrived && a.velocity.length() > 1.0);
 		}
-		let r = scene.world().get::<&TransformComponent>(e).unwrap().rotation;
+		let r = scene.world().get::<&LocalTransform>(e).unwrap().rotation;
 		assert!((r.dot(Quat::IDENTITY)).abs() < 0.999, "agent turned towards its path");
 
 		run(&mut scene, 25.0);
@@ -483,7 +483,7 @@ mod tests {
 		assert!((pos(&scene, e) - stopped_at).length() < 0.1, "stopped agents stay put");
 
 		// Moved by "a script": the crowd follows instead of pulling it back.
-		scene.world().get::<&mut TransformComponent>(e).unwrap().translation = Vec3::new(2.0, 0.0, 6.0);
+		scene.world().get::<&mut LocalTransform>(e).unwrap().translation = Vec3::new(2.0, 0.0, 6.0);
 		run(&mut scene, 0.2);
 		assert!((pos(&scene, e) - Vec3::new(2.0, 0.0, 6.0)).length() < 0.3);
 
@@ -510,7 +510,7 @@ mod tests {
 		let mut scene = Scene::new();
 		scene.set_navmesh(Some(NavMesh::from_data(&bake(&g, &settings).unwrap()).unwrap()));
 
-		let plug_tf = TransformComponent(mochi_math::Transform {
+		let plug_tf = LocalTransform(mochi_math::Transform {
 			translation: Vec3::new(8.0, 1.0, 0.0),
 			..mochi_math::Transform::IDENTITY
 		});
@@ -533,11 +533,11 @@ mod tests {
 		assert_eq!(scene.navmesh().unwrap().pending_tile_rebuilds(), 0);
 		assert!(blocked(&mut scene));
 
-		scene.world().get::<&mut TransformComponent>(plug).unwrap().translation = Vec3::new(8.0, 1.0, 6.0);
+		scene.world().get::<&mut LocalTransform>(plug).unwrap().translation = Vec3::new(8.0, 1.0, 6.0);
 		run(&mut scene, 0.2);
 		assert!(!blocked(&mut scene), "moving the plug reopens the gap");
 
-		scene.world().get::<&mut TransformComponent>(plug).unwrap().translation = Vec3::new(8.0, 1.0, 0.0);
+		scene.world().get::<&mut LocalTransform>(plug).unwrap().translation = Vec3::new(8.0, 1.0, 0.0);
 		run(&mut scene, 0.2);
 		assert!(blocked(&mut scene));
 		scene.world_mut().despawn(plug).unwrap();

@@ -29,9 +29,9 @@ use mochi_scene::{
 	AnimChannelPath, AnimGraph, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayerComponent, AnimatorComponent,
 	Attenuation, AudioListenerComponent,
 	AudioSourceComponent, BodyDef, CameraComponent,
-	CharacterControllerComponent, ColliderComponent, ColliderDef, DirectionalLightComponent, Mesh, MeshRendererComponent, NameComponent,
+	CharacterControllerComponent, ColliderComponent, ColliderDef, DirectionalLightComponent, Mesh, MeshRendererComponent, Name,
 	PhysicsMaterial, ParticleEmitterComponent, ParticleEmitterSettings, PointLightComponent, RigNode, RigSkin, RigidBodyComponent, Scene,
-	SkeletonComponent, SkeletonRig, SpotLightComponent, JointComponent, JointsComponent, SubmeshPart, TransformComponent, Vertex,
+	SkeletonComponent, SkeletonRig, SpotLightComponent, JointComponent, JointsComponent, SubmeshPart, LocalTransform, Vertex,
 	mat3x4_to_mat4x4,
 };
 use mochi_script::{ScriptComponent, ScriptSlot};
@@ -659,7 +659,7 @@ impl AssetManager {
 
 		// Entity'leri sahneye spawn et
 		for (rec_idx, entity_rec) in entities.iter().enumerate() {
-			let mut transform = TransformComponent(Transform {
+			let mut transform = LocalTransform(Transform {
 				translation: Vec3::new(
 					entity_rec.transform.translation[0],
 					entity_rec.transform.translation[1],
@@ -708,7 +708,7 @@ impl AssetManager {
 						renderer.cast_shadows = cast_shadows;
 
 						// Only the first submesh carries the record's transform; the others are identity children of it.
-						let transform = if sub_idx == 0 { transform } else { TransformComponent::default() };
+						let transform = if sub_idx == 0 { transform } else { LocalTransform::default() };
 						let entity = if let (Some(rig), Some(skin_idx)) = (&model.rig, model.submesh_skins.get(sub_idx).copied().flatten()) {
 							let jc = rig.skins.get(skin_idx).map(|s| s.joint_node_indices.len()).unwrap_or(0);
 							let mut skel = SkeletonComponent::new(jc);
@@ -751,7 +751,7 @@ impl AssetManager {
 					continue;
 				}
 				if !entity_rec.name.is_empty() {
-					let _ = scene.world_mut().insert_one(entity, NameComponent::new(entity_rec.name.clone()));
+					let _ = scene.world_mut().insert_one(entity, Name::new(entity_rec.name.clone()));
 				}
 
 				let mut joints = Vec::new();

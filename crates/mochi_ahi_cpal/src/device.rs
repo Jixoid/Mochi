@@ -17,7 +17,7 @@ use mochi_except::{mochi_error, mochi_log, mochi_warn};
 
 const PREALLOC_AUDIO_SAMPLES: usize = 8192;
 
-pub struct CpalDevice {
+pub(crate) struct CpalDevice {
 	device: Option<cpal::Device>,
 	stream: Option<Stream>,
 	callback: Arc<Mutex<Option<AudioCallback>>>,
@@ -30,7 +30,7 @@ unsafe impl Send for CpalDevice {}
 unsafe impl Sync for CpalDevice {}
 
 impl CpalDevice {
-	pub fn new(app_name: &str, _major: u16, _minor: u16, _patch: u16) -> AhiResult<Self> {
+	pub(crate) fn new(app_name: &str, _major: u16, _minor: u16, _patch: u16) -> AhiResult<Self> {
 		let host = cpal::default_host();
 		let device = host.default_output_device();
 

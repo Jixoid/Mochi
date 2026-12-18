@@ -18,7 +18,7 @@ use super::physical::PhysicalSelection;
 
 
 #[derive(Debug, Clone, Copy)]
-pub struct DeviceCapabilities {
+pub(crate) struct DeviceCapabilities {
 	pub api_version: u32,
 	pub has_dynamic_rendering_core: bool,
 	pub has_dynamic_rendering_khr: bool,
@@ -35,16 +35,16 @@ pub struct DeviceCapabilities {
 }
 
 impl DeviceCapabilities {
-	pub fn use_dynamic_rendering(&self) -> bool {
+	pub(crate) fn use_dynamic_rendering(&self) -> bool {
 		self.has_dynamic_rendering_core || self.has_dynamic_rendering_khr
 	}
 
-	pub fn use_synchronization2(&self) -> bool {
+	pub(crate) fn use_synchronization2(&self) -> bool {
 		self.has_synchronization2_core || self.has_synchronization2_khr
 	}
 }
 
-pub struct DeviceCompat {
+pub(crate) struct DeviceCompat {
 	pub caps: DeviceCapabilities,
 	pub dynamic_rendering_khr: Option<ash::khr::dynamic_rendering::Device>,
 	pub synchronization2_khr: Option<ash::khr::synchronization2::Device>,

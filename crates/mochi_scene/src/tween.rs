@@ -12,7 +12,7 @@ use hecs::{Entity, World};
 use mochi_math::{Ease, Quat, Vec3, Vec4};
 use crate::{
 	CameraComponent, DirectionalLightComponent, MeshRendererComponent, PointLightComponent, ScriptVarsComponent, SpotLightComponent,
-	TransformComponent,
+	LocalTransform,
 };
 
 
@@ -351,9 +351,9 @@ fn interpolate(property: &TweenProperty, a: TweenValue, b: TweenValue, k: f32) -
 fn read(world: &World, e: Entity, property: &TweenProperty) -> Option<TweenValue> {
 	let material = || world.get::<&MeshRendererComponent>(e).ok().map(|m| m.material.properties());
 	Some(match property {
-		TweenProperty::Position => vec3_value(world.get::<&TransformComponent>(e).ok()?.translation),
-		TweenProperty::Rotation => quat_value(world.get::<&TransformComponent>(e).ok()?.rotation),
-		TweenProperty::Scale => vec3_value(world.get::<&TransformComponent>(e).ok()?.scale),
+		TweenProperty::Position => vec3_value(world.get::<&LocalTransform>(e).ok()?.translation),
+		TweenProperty::Rotation => quat_value(world.get::<&LocalTransform>(e).ok()?.rotation),
+		TweenProperty::Scale => vec3_value(world.get::<&LocalTransform>(e).ok()?.scale),
 		TweenProperty::LightColor => vec3_value(light_color(world, e)?),
 		TweenProperty::LightIntensity => [light_intensity(world, e)?, 0.0, 0.0, 0.0],
 		TweenProperty::LightRadius => {
@@ -402,7 +402,7 @@ fn write(world: &mut World, e: Entity, property: &TweenProperty, v: TweenValue) 
 	let v3 = Vec3::new(v[0], v[1], v[2]);
 	match property {
 		TweenProperty::Position | TweenProperty::Rotation | TweenProperty::Scale => {
-			let Ok(mut tf) = world.get::<&mut TransformComponent>(e) else {
+			let Ok(mut tf) = world.get::<&mut LocalTransform>(e) else {
 				return false;
 			};
 			match property {
@@ -482,11 +482,11 @@ mod tests {
 	use super::*;
 
 	fn spawn(world: &mut World) -> Entity {
-		world.spawn((TransformComponent::default(),))
+		world.spawn((LocalTransform::default(),))
 	}
 
 	fn pos(world: &World, e: Entity) -> Vec3<f32> {
-		world.get::<&TransformComponent>(e).unwrap().translation
+		world.get::<&LocalTransform>(e).unwrap().translation
 	}
 
 	fn run(sys: &mut TweenSystem, world: &mut World, seconds: f32) {
@@ -516,7 +516,7 @@ mod tests {
 	fn delay_relative_and_explicit_from() {
 		let mut world = World::new();
 		let e = spawn(&mut world);
-		world.get::<&mut TransformComponent>(e).unwrap().translation = Vec3::new(1.0, 2.0, 3.0);
+		world.get::<&mut LocalTransform>(e).unwrap().translation = Vec3::new(1.0, 2.0, 3.0);
 		let mut sys = TweenSystem::default();
 		sys.add(Tween::new(e, TweenProperty::Position, [0.0, 5.0, 0.0, 0.0], 0.5).delay(0.5).relative());
 
@@ -527,7 +527,7 @@ mod tests {
 
 		sys.add(Tween::new(e, TweenProperty::Scale, [2.0, 2.0, 2.0, 0.0], 0.1).from([0.0, 0.0, 0.0, 0.0]));
 		sys.update(&mut world, 0.05);
-		let s = world.get::<&TransformComponent>(e).unwrap().scale;
+		let s = world.get::<&LocalTransform>(e).unwrap().scale;
 		assert!((s.x - 1.0).abs() < 1e-4);
 	}
 
@@ -573,7 +573,7 @@ mod tests {
 	fn rotation_slerps_and_lights_and_vars_animate() {
 		let mut world = World::new();
 		let e = world.spawn((
-			TransformComponent::default(),
+			LocalTransform::default(),
 			PointLightComponent::default(),
 			ScriptVarsComponent::new(),
 		));
@@ -584,7 +584,7 @@ mod tests {
 		sys.add(Tween::new(e, TweenProperty::ScriptVar("hp".into()), [100.0, 0.0, 0.0, 0.0], 1.0).from([0.0; 4]));
 		run(&mut sys, &mut world, 0.5);
 
-		let r = world.get::<&TransformComponent>(e).unwrap().rotation;
+		let r = world.get::<&LocalTransform>(e).unwrap().rotation;
 		let eighth = Quat::from_axis_angle(Vec3::UP, mochi_math::Rad::new(std::f32::consts::FRAC_PI_4));
 		assert!(r.dot(eighth).abs() > 0.999, "slerp midpoint of a quarter turn is 45 degrees, got {r:?}");
 		assert!((world.get::<&PointLightComponent>(e).unwrap().intensity - 3.0).abs() < 0.05);

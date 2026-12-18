@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use std::any::TypeId;
+use std::collections::HashMap;
+use std::fmt;
+
+use hecs::{Entity, World};
+use mochi_except::mochi_panic;
+use mochi_reflect::{Reflect, ReflectError, TypeInfo, Value};
+
+
+/// Data that can be stored in scene files, edited in Studio and reached from prefab overrides.
+///
+/// Derive it with `#[derive(Component)]`, which also derives `Reflect`. Runtime-only state (backend handles, caches,
+/// derived data such as [`crate::WorldTransform`]) is not a `Component`: keep it in a separate plain struct, or mark
+/// the field `#[reflect(skip)]`.
+pub trait Component: Reflect + Default + Send + Sync + 'static {
+	/// Stable name used in scene files. Renaming it breaks existing scenes.
+	const NAME: &'static str;
+}
+
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ComponentError {
+	NoSuchEntity,
+	Missing(&'static str),
+	Reflect(ReflectError),
+}
+
+impl fmt::Display for ComponentError {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		match self {
+			Self::NoSuchEntity => write!(f, "entity does not exist"),
+			Self::Missing(name) => write!(f, "entity has no {name} component"),
+			Self::Reflect(e) => write!(f, "{e}"),
+		}
+	}
+}
+
+impl std::error::Error for ComponentError {}
+
+impl From<ReflectError> for ComponentError {
+	fn from(e: ReflectError) -> Self {
+		Self::Reflect(e)
+	}
+}
+
+
+/// Type-erased access to one registered component type.
+pub struct ComponentInfo {
+	name: &'static str,
+	type_id: TypeId,
+	type_info: fn() -> TypeInfo,
+	has: fn(&World, Entity) -> bool,
+	get: fn(&World, Entity) -> Option<Value>,
+	apply: fn(&World, Entity, &Value) -> Result<(), ComponentError>,
+	insert: fn(&mut World, Entity, &Value) -> Result<(), ComponentError>,
+	remove: fn(&mut World, Entity) -> bool,
+}
+
+impl ComponentInfo {
+	fn of<T: Component>() -> Self {
+		Self {
+			name: T::NAME,
+			type_id: TypeId::of::<T>(),
+			type_info: T::type_info,
+			has: |world, entity| world.satisfies::<&T>(entity).unwrap_or(false),
+			get: |world, entity| world.get::<&T>(entity).ok().map(|c| c.to_value()),
+			apply: |world, entity, value| {
+				let mut c = world.get::<&mut T>(entity).map_err(|e| match e {
+					hecs::ComponentError::NoSuchEntity => ComponentError::NoSuchEntity,
+					hecs::ComponentError::MissingComponent(_) => ComponentError::Missing(T::NAME),
+				})?;
+				Ok(c.apply(value)?)
+			},
+			insert: |world, entity, value| {
+				let mut c = T::default();
+				c.apply(value)?;
+				world.insert_one(entity, c).map_err(|_| ComponentError::NoSuchEntity)
+			},
+			remove: |world, entity| world.remove_one::<T>(entity).is_ok(),
+		}
+	}
+
+	pub fn name(&self) -> &'static str {
+		self.name
+	}
+
+	pub fn type_id(&self) -> TypeId {
+		self.type_id
+	}
+
+	pub fn type_info(&self) -> TypeInfo {
+		(self.type_info)()
+	}
+
+	pub fn has(&self, world: &World, entity: Entity) -> bool {
+		(self.has)(world, entity)
+	}
+
+	pub fn get(&self, world: &World, entity: Entity) -> Option<Value> {
+		(self.get)(world, entity)
+	}
+
+	/// Applies a (possibly partial) value to the entity's existing component.
+	pub fn apply(&self, world: &World, entity: Entity, value: &Value) -> Result<(), ComponentError> {
+		(self.apply)(world, entity, value)
+	}
+
+	/// Inserts the component built from its default plus `value`, replacing an existing one.
+	pub fn insert(&self, world: &mut World, entity: Entity, value: &Value) -> Result<(), ComponentError> {
+		(self.insert)(world, entity, value)
+	}
+
+	pub fn insert_default(&self, world: &mut World, entity: Entity) -> Result<(), ComponentError> {
+		(self.insert)(world, entity, &Value::Struct(Vec::new()))
+	}
+
+	pub fn remove(&self, world: &mut World, entity: Entity) -> bool {
+		(self.remove)(world, entity)
+	}
+}
+
+impl fmt::Debug for ComponentInfo {
+	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+		f.debug_struct("ComponentInfo").field("name", &self.name).finish_non_exhaustive()
+	}
+}
+
+
+/// Every component type the engine knows by name, in registration order.
+#[derive(Debug, Default)]
+pub struct ComponentRegistry {
+	entries: Vec<ComponentInfo>,
+	by_name: HashMap<&'static str, usize>,
+	by_type: HashMap<TypeId, usize>,
+}
+
+impl ComponentRegistry {
+	pub fn new() -> Self {
+		Self::default()
+	}
+
+	/// Registering the same type twice is a no-op; two types with the same name is a bug and panics.
+	pub fn register<T: Component>(&mut self) {
+		let type_id = TypeId::of::<T>();
+		if self.by_type.contains_key(&type_id) {
+			return;
+		}
+		if self.by_name.contains_key(T::NAME) {
+			mochi_panic!("Two component types are registered as `{}`", T::NAME);
+		}
+		let index = self.entries.len();
+		self.entries.push(ComponentInfo::of::<T>());
+		self.by_name.insert(T::NAME, index);
+		self.by_type.insert(type_id, index);
+	}
+
+	pub fn get(&self, name: &str) -> Option<&ComponentInfo> {
+		self.by_name.get(name).map(|&i| &self.entries[i])
+	}
+
+	pub fn get_type<T: Component>(&self) -> Option<&ComponentInfo> {
+		self.by_type.get(&TypeId::of::<T>()).map(|&i| &self.entries[i])
+	}
+
+	pub fn iter(&self) -> impl Iterator<Item = &ComponentInfo> {
+		self.entries.iter()
+	}
+
+	/// The registered components present on `entity`, in registration order.
+	pub fn of_entity<'a>(&'a self, world: &'a World, entity: Entity) -> impl Iterator<Item = &'a ComponentInfo> {
+		self.entries.iter().filter(move |info| info.has(world, entity))
+	}
+}

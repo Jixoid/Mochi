@@ -16,7 +16,7 @@ use super::super::state::EditorState;
 use super::fields::{insert_float_field, insert_remove_component_button, insert_section, insert_switch_field, insert_vec4_field};
 
 
-pub fn build_camera_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntity, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+pub(super) fn build_camera_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntity, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let Some((fov_deg, near, far, is_active, clear_color)) = entity.components.iter().find_map(|c| match *c {
 		RawComponent::Camera {
 			fov_deg,

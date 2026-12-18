@@ -16,7 +16,7 @@ use mochi_rhi::{PipelineCompute, PipelineComputeBuilder, RhiError, RhiResult};
 use crate::pipeline::{VkPipelineLayout, VkShader};
 
 
-pub struct PipelineComputeInner {
+pub(crate) struct PipelineComputeInner {
 	device: ash::Device,
 	handle: vk::Pipeline,
 	layout: VkPipelineLayout,
@@ -38,7 +38,7 @@ impl Drop for PipelineComputeInner {
 }
 
 #[derive(Clone)]
-pub struct VkPipelineCompute {
+pub(crate) struct VkPipelineCompute {
 	inner: Arc<PipelineComputeInner>,
 }
 
@@ -46,7 +46,7 @@ unsafe impl Send for VkPipelineCompute {}
 unsafe impl Sync for VkPipelineCompute {}
 
 impl VkPipelineCompute {
-	pub fn create(device: &ash::Device, descriptor_set: Option<vk::DescriptorSet>, desc: PipelineComputeBuilder<'_>) -> RhiResult<Self> {
+	pub(crate) fn create(device: &ash::Device, descriptor_set: Option<vk::DescriptorSet>, desc: PipelineComputeBuilder<'_>) -> RhiResult<Self> {
 		let layout = desc
 			.layout
 			.as_any()
@@ -84,15 +84,15 @@ impl VkPipelineCompute {
 		})
 	}
 
-	pub fn handle(&self) -> vk::Pipeline {
+	pub(crate) fn handle(&self) -> vk::Pipeline {
 		self.inner.handle
 	}
 
-	pub fn layout(&self) -> vk::PipelineLayout {
+	pub(crate) fn layout(&self) -> vk::PipelineLayout {
 		self.inner.layout.handle()
 	}
 
-	pub fn descriptor_set(&self) -> Option<vk::DescriptorSet> {
+	pub(crate) fn descriptor_set(&self) -> Option<vk::DescriptorSet> {
 		self.inner.descriptor_set
 	}
 }

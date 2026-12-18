@@ -20,7 +20,7 @@ use super::fields::{
 };
 
 
-pub fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEntity, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+pub(super) fn build_physics_sections(tree: &mut UiTree, parent: ObjectID, entity: &RawEntity, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	if let Some((body_type, mass, linear_damping, angular_damping, gravity_scale, use_ccd)) =
 		entity.components.iter().find_map(|c| match *c {
 			RawComponent::RigidBody {

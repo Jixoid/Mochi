@@ -12,6 +12,8 @@ pub use mochi_ahi as ahi;
 pub use mochi_phi as phi;
 
 pub use mochi_math as math;
+pub use mochi_reflect as reflect;
+pub use mochi_ecs as ecs;
 pub use mochi_core as core;
 pub use mochi_except as except;
 

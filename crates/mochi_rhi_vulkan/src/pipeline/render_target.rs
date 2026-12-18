@@ -15,7 +15,7 @@ use crate::object::{VkImage2, VkView2};
 
 
 #[derive(Clone, Copy)]
-pub struct VkColorAttachment {
+pub(crate) struct VkColorAttachment {
 	pub image: vk::Image,
 	pub view: vk::ImageView,
 	pub format: Format,
@@ -28,7 +28,7 @@ pub struct VkColorAttachment {
 }
 
 #[derive(Clone, Copy)]
-pub struct VkDepthAttachment {
+pub(crate) struct VkDepthAttachment {
 	pub image: vk::Image,
 	pub view: vk::ImageView,
 	pub format: Format,
@@ -43,7 +43,7 @@ pub struct VkDepthAttachment {
 
 
 #[derive(Clone)]
-pub struct VkRenderTarget {
+pub(crate) struct VkRenderTarget {
 	pub extent: vk::Extent2D,
 	pub samples: MsaaSamples,
 	pub color: Vec<VkColorAttachment>,
@@ -55,7 +55,7 @@ unsafe impl Send for VkRenderTarget {}
 unsafe impl Sync for VkRenderTarget {}
 
 impl VkRenderTarget {
-	pub fn new_from_builder(desc: RenderTargetBuilder<'_>) -> Self {
+	pub(crate) fn new_from_builder(desc: RenderTargetBuilder<'_>) -> Self {
 		let img_handle = |img: &dyn Image2| img.as_any().downcast_ref::<VkImage2>().expect("RHI: expected VkImage2").handle();
 
 		fn view_obj(view: &dyn View2) -> &VkView2 {

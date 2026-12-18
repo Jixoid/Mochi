@@ -13,12 +13,18 @@ members = [
   "crates/*"
 ]
 
+# Crates opt in with `[lints] workspace = true`.
+[workspace.lints.rust]
+unreachable_pub = "warn"
+
 [dependencies]
 mochi_rhi = { path = "crates/mochi_rhi" }
 mochi_ahi = { path = "crates/mochi_ahi" }
 mochi_phi = { path = "crates/mochi_phi" }
 
 mochi_math = { path = "crates/mochi_math" }
+mochi_reflect = { path = "crates/mochi_reflect" }
+mochi_ecs = { path = "crates/mochi_ecs" }
 mochi_core = { path = "crates/mochi_core", features = ["rhi_vulkan", "rhi_directx", "phi_baryon", "phi_jolt", "phi_physx", "ahi_cpal"] }
 mochi_except = { path = "crates/mochi_except" }
 
@@ -33,3 +39,6 @@ mochi_material = { path = "crates/mochi_material" }
 
 [patch.crates-io]
 winit = { git = "https://github.com/Jixoid/winit", branch = "nimbus-csd" }
+
+[lints]
+workspace = true

@@ -20,7 +20,7 @@ use crate::pipeline::{VkPipelineCompute, VkPipelineGraphics, VkPipelineLayout, V
 
 
 #[derive(Clone)]
-pub struct VkPipelineManager {
+pub(crate) struct VkPipelineManager {
 	device: ash::Device,
 	compat: Arc<DeviceCompat>,
 	bindless_layout: Option<vk::DescriptorSetLayout>,
@@ -31,7 +31,7 @@ unsafe impl Send for VkPipelineManager {}
 unsafe impl Sync for VkPipelineManager {}
 
 impl VkPipelineManager {
-	pub fn new(
+	pub(crate) fn new(
 		device: &ash::Device,
 		compat: Arc<DeviceCompat>,
 		bindless_layout: Option<vk::DescriptorSetLayout>,

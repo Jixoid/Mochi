@@ -15,7 +15,7 @@ use mochi_rhi::{PipelineLayout, PushConstantSlot, RhiError, RhiResult};
 use crate::convert::to_vk_shader_stage;
 
 
-pub struct PipelineLayoutInner {
+pub(crate) struct PipelineLayoutInner {
 	device: ash::Device,
 	handle: vk::PipelineLayout,
 }
@@ -35,7 +35,7 @@ impl Drop for PipelineLayoutInner {
 }
 
 #[derive(Clone)]
-pub struct VkPipelineLayout {
+pub(crate) struct VkPipelineLayout {
 	inner: Arc<PipelineLayoutInner>,
 }
 
@@ -43,7 +43,7 @@ unsafe impl Send for VkPipelineLayout {}
 unsafe impl Sync for VkPipelineLayout {}
 
 impl VkPipelineLayout {
-	pub fn new(device: &ash::Device, handle: vk::PipelineLayout) -> Self {
+	pub(crate) fn new(device: &ash::Device, handle: vk::PipelineLayout) -> Self {
 		Self {
 			inner: Arc::new(PipelineLayoutInner {
 				device: device.clone(),
@@ -52,7 +52,7 @@ impl VkPipelineLayout {
 		}
 	}
 
-	pub fn create(device: &ash::Device, set_layout: Option<vk::DescriptorSetLayout>, slots: &[PushConstantSlot]) -> RhiResult<Self> {
+	pub(crate) fn create(device: &ash::Device, set_layout: Option<vk::DescriptorSetLayout>, slots: &[PushConstantSlot]) -> RhiResult<Self> {
 		let mut ranges = Vec::with_capacity(slots.len());
 		let mut offset: u32 = 0;
 
@@ -93,7 +93,7 @@ impl VkPipelineLayout {
 		Ok(Self::new(device, handle))
 	}
 
-	pub fn handle(&self) -> vk::PipelineLayout {
+	pub(crate) fn handle(&self) -> vk::PipelineLayout {
 		self.inner.handle
 	}
 }

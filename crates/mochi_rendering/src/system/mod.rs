@@ -36,8 +36,8 @@ use mochi_rhi::{
 	ShaderStage, StoreOp, VT, View2Builder,
 };
 use mochi_scene::{
-	CameraComponent, DirectionalLightComponent, GlobalTransformComponent, PointLightComponent, Scene, SkeletonComponent, SpotLightComponent,
-	TransformComponent,
+	CameraComponent, DirectionalLightComponent, WorldTransform, PointLightComponent, Scene, SkeletonComponent, SpotLightComponent,
+	LocalTransform,
 };
 mod offscreen;
 mod render;

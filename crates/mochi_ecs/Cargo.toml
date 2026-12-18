@@ -1,0 +1,15 @@
+[package]
+name = "mochi_ecs"
+edition = "2024"
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+hecs = "0.10"
+mochi_reflect_derive = { path = "../mochi_reflect_derive" }
+mochi_reflect = { path = "../mochi_reflect" }
+mochi_math = { path = "../mochi_math" }
+mochi_except = { path = "../mochi_except" }
+
+[lints]
+workspace = true

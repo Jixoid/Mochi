@@ -26,7 +26,7 @@ fn nth_script(e: &mut RawEntity, n: usize) -> Option<(&mut String, &mut bool)> {
 		.nth(n)
 }
 
-pub fn build_script_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntity, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+pub(super) fn build_script_section(tree: &mut UiTree, parent: ObjectID, entity: &RawEntity, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let scripts: Vec<(String, bool)> = entity
 		.components
 		.iter()

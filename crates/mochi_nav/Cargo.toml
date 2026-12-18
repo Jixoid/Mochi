@@ -11,3 +11,6 @@ mochi_files = { path = "../mochi_files" }
 
 [build-dependencies]
 cc = "1"
+
+[lints]
+workspace = true

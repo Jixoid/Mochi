@@ -14,9 +14,9 @@ mod pipeline_manager;
 mod swapchain;
 mod uploader;
 
-pub use allocator::*;
-pub use command_manager::*;
+pub(crate) use allocator::*;
+pub(crate) use command_manager::*;
 pub use device::*;
-pub use pipeline_manager::*;
-pub use swapchain::*;
-pub use uploader::*;
+pub(crate) use pipeline_manager::*;
+pub(crate) use swapchain::*;
+pub(crate) use uploader::*;
