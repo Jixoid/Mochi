@@ -11,10 +11,10 @@ use std::sync::Mutex;
 
 use mochi_input::Input;
 use mochi_math::Vec3;
-use mochi_phi::{BodyDef, ColliderDef, ColliderShape, PhysicsConfig, PhysicsWorld};
+use mochi_phi::{PhysicsConfig, PhysicsWorld};
 use mochi_phi_baryon::BaryonBackend;
 use mochi_rendering::{Camera, ParticleEmitter, ParticleEmitterSettings};
-use mochi_physics::{CharacterControllerComponent, ColliderComponent, RigidBodyComponent};
+use mochi_physics::{BodyKind, BoxCollider, CapsuleCollider, CharacterController, Physics, RigidBody};
 use mochi_ecs::{Scene, LocalTransform};
 use mochi_script::ScriptSystem;
 use mochi_script::api::{
@@ -96,43 +96,30 @@ fn script_play_sound_3d_and_time_hitstop() {
 #[test]
 fn script_physics_queries_camera_and_clone_despawn() {
 	let mut scene = Scene::new();
-	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
 	let input = Input::new();
 
-	// Spawn player entity with capsule body + camera
-	let player_def = BodyDef::kinematic().with_position(Vec3::new(0.0, 1.0, 0.0));
-	let player_handle = physics.create_body(&player_def).unwrap();
-	let player_col_def = ColliderDef::new(ColliderShape::capsule(0.4, 1.0));
-	let player_col = physics.add_collider(player_handle, &player_col_def).unwrap();
 	let player = scene.world_mut().spawn((
 		LocalTransform::new(Vec3::new(0.0, 1.0, 0.0)),
 		Camera::default(),
-		RigidBodyComponent {
-			def: player_def,
-			handle: player_handle,
-		},
-		ColliderComponent {
-			def: player_col_def,
-			handle: player_col,
+		RigidBody::new(BodyKind::Kinematic),
+		CapsuleCollider {
+			radius: 0.4,
+			height: 1.0,
+			..Default::default()
 		},
 	));
 
-	// Spawn wall entity behind player along -Z (forward)
-	let wall_def = BodyDef::static_body().with_position(Vec3::new(0.0, 1.0, -5.0));
-	let wall_handle = physics.create_body(&wall_def).unwrap();
-	let wall_col_def = ColliderDef::new(ColliderShape::box_shape(2.0, 2.0, 0.5));
-	let wall_col = physics.add_collider(wall_handle, &wall_col_def).unwrap();
+	// Wall behind the player along -Z (forward)
 	let wall = scene.world_mut().spawn((
 		LocalTransform::new(Vec3::new(0.0, 1.0, -5.0)),
-		RigidBodyComponent {
-			def: wall_def,
-			handle: wall_handle,
-		},
-		ColliderComponent {
-			def: wall_col_def,
-			handle: wall_col,
+		RigidBody::new(BodyKind::Static),
+		BoxCollider {
+			half_extents: Vec3::new(2.0, 2.0, 0.5),
+			..Default::default()
 		},
 	));
+	physics.sync(scene.world());
 
 	let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 1.0);
 
@@ -201,7 +188,7 @@ fn script_physics_queries_camera_and_clone_despawn() {
 #[test]
 fn script_particle_emitter_controls() {
 	let mut scene = Scene::new();
-	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
 	let input = Input::new();
 
 	let emitter = scene.world_mut().spawn((
@@ -309,16 +296,15 @@ fn script_fog_and_auto_exposure_requests_are_queued_and_sanitized() {
 }
 
 
-fn spawn_static_box(scene: &mut Scene, physics: &mut PhysicsWorld, center: Vec3<f32>, half: Vec3<f32>, rotation: mochi_math::Quat<f32>) {
-	let def = BodyDef::static_body().with_position(center).with_rotation(rotation);
-	let handle = physics.create_body(&def).unwrap();
-	let col_def = ColliderDef::new(ColliderShape::box_shape(half.x, half.y, half.z));
-	let col = physics.add_collider(handle, &col_def).unwrap();
+fn spawn_static_box(scene: &mut Scene, physics: &mut Physics, center: Vec3<f32>, half: Vec3<f32>, rotation: mochi_math::Quat<f32>) {
 	scene.world_mut().spawn((
-		LocalTransform::new(center),
-		RigidBodyComponent { def, handle },
-		ColliderComponent { def: col_def, handle: col },
+		LocalTransform(mochi_math::Transform::from((center, rotation))),
+		BoxCollider {
+			half_extents: half,
+			..Default::default()
+		},
 	));
+	physics.sync(scene.world());
 }
 
 fn cc_position(id: u64) -> CVec3 {
@@ -331,7 +317,7 @@ fn cc_position(id: u64) -> CVec3 {
 fn character_controller_lands_slides_along_walls_and_climbs_steps() {
 	let _lock = GLOBAL_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 	let mut scene = Scene::new();
-	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
 	let input = Input::new();
 	let ident = mochi_math::Quat::IDENTITY;
 
@@ -356,7 +342,7 @@ fn character_controller_lands_slides_along_walls_and_climbs_steps() {
 
 	let player = scene.world_mut().spawn((
 		LocalTransform::new(Vec3::new(0.0, 1.5, 0.0)),
-		CharacterControllerComponent::new(1.8, 0.35, 45.0, 0.35, 0.02),
+		CharacterController::new(1.8, 0.35, 45.0, 0.35, 0.02),
 	));
 	let id = player.to_bits().get();
 
@@ -423,7 +409,7 @@ fn script_audio_source_controls_and_bus_requests() {
 	let _lock = GLOBAL_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
 	let mut scene = Scene::new();
-	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
 	let input = Input::new();
 	let source = scene.world_mut().spawn((
 		LocalTransform::default(),
@@ -524,7 +510,7 @@ fn script_tweens_schedule_chain_and_kill() {
 		mochi_tween_set_paused,
 	};
 	let mut scene = Scene::new();
-	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
 	let input = Input::new();
 	let e = scene.world_mut().spawn((LocalTransform::default(),));
 	let id = e.to_bits().get();
@@ -658,7 +644,7 @@ fn script_animator_parameters_states_and_layers() {
 	));
 
 	let mut scene = Scene::new();
-	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
 	let input = Input::new();
 	let root = scene.world_mut().spawn((LocalTransform::default(),));
 	// The skinned mesh lives on a child, as glTF imports usually do.
@@ -720,7 +706,7 @@ fn script_navigation_queries() {
 		[[0, 2, 1], [0, 3, 2]],
 	);
 	let mut scene = Scene::new();
-	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
 	let input = Input::new();
 	let v = |x: f32, y: f32, z: f32| CVec3 { x, y, z };
 	let mut out = v(0.0, 0.0, 0.0);
@@ -768,7 +754,7 @@ fn script_nav_agent_moves_to_target() {
 	);
 	let mut scene = Scene::new();
 	mochi_nav::set_navmesh(&mut scene, Some(NavMesh::from_data(&bake(&floor, &NavSettings::default()).unwrap()).unwrap()));
-	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
 	let input = Input::new();
 	let agent = scene.world_mut().spawn((LocalTransform::default(), NavAgent::default()));
 	let plain = scene.world_mut().spawn((LocalTransform::default(),));

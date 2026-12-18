@@ -225,7 +225,7 @@ pub(super) fn mochi_render_thread_main(
 				is_playing = false;
 				pie_snapshot.clear();
 				if let Some(ctx) = mochi.as_mut() {
-					ctx.engine.clear_physics_bodies();
+					ctx.engine.physics.clear();
 				}
 			}
 			continue;
@@ -279,7 +279,7 @@ pub(super) fn mochi_render_thread_main(
 		// Full scene load (only when opening a new .mscene.ron file)
 		if let Some((asset, scene_dir, project_root)) = pending_scene {
 			ctx.engine.device.wait_idle();
-			ctx.engine.clear_physics_bodies();
+			ctx.engine.physics.clear();
 			ctx.engine.scene = Scene::new();
 			ctx.entity_map.clear();
 
@@ -463,7 +463,7 @@ pub(super) fn mochi_render_thread_main(
 								.engine
 								.scene
 								.world_mut()
-								.get::<&mut mochi::physics::CharacterControllerComponent>(entity)
+								.get::<&mut mochi::physics::CharacterController>(entity)
 							{
 								*cc = mochi::asset::character_controller_from_desc(&desc);
 							}
@@ -598,14 +598,14 @@ pub(super) fn mochi_render_thread_main(
 		{
 			if play {
 				pie_snapshot = snapshot_scene_transforms(&ctx.engine.scene);
-				ctx.engine.clear_physics_bodies();
-				ctx.engine.register_scene_physics();
+				ctx.engine.physics.clear();
+				ctx.engine.physics.sync(ctx.engine.scene.world());
 				reset_scene_particles(&mut ctx.engine.scene);
 				is_playing = true;
 				last_frame_time = Instant::now();
 				needs_render = true;
 			} else {
-				ctx.engine.clear_physics_bodies();
+				ctx.engine.physics.clear();
 				restore_scene_transforms(&mut ctx.engine.scene, &pie_snapshot);
 				pie_snapshot.clear();
 				reset_scene_particles(&mut ctx.engine.scene);

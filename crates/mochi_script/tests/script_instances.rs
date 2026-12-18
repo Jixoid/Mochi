@@ -124,7 +124,7 @@ fn script_instances_have_per_entity_state_and_lifecycle() {
 	let despawner = write_script(&dir, "despawner.qw", &despawner_script());
 
 	let mut scene = Scene::new();
-	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
+	let mut physics = mochi_physics::Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
 	let input = Input::new();
 	let mut scripts = ScriptSystem::new();
 

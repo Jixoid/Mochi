@@ -1890,7 +1890,6 @@ dependencies = [
  "mochi_except",
  "mochi_files",
  "mochi_math",
- "mochi_phi",
  "mochi_physics",
 ]
 
@@ -1945,8 +1944,12 @@ dependencies = [
 name = "mochi_physics"
 version = "0.7.0"
 dependencies = [
+ "mochi_ecs",
+ "mochi_except",
  "mochi_math",
  "mochi_phi",
+ "mochi_phi_baryon",
+ "mochi_reflect",
 ]
 
 [[package]]

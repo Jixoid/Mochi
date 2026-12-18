@@ -15,12 +15,15 @@ use std::ptr::NonNull;
 use std::sync::Mutex;
 use mochi_except::mochi_warn;
 use mochi_input::Input;
-use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
+use mochi_phi::{BodyHandle, Ray};
 use mochi_animation::{AnimationPlayer, Animator, InverseKinematics, LookAtIkConstraint, TwoBoneIkConstraint, Skeleton};
 use mochi_audio::AudioSource;
 use mochi_nav::NavAgent;
 use mochi_rendering::{Camera, MeshRenderer, ParticleEmitter, PointLight, SpotLight, SubmeshPart};
-use mochi_physics::{CharacterControllerComponent, ColliderComponent, RigidBodyComponent};
+use mochi_physics::{
+	BodyKind, BoxCollider, CapsuleCollider, CharacterController, CylinderCollider, DistanceJoint, FixedJoint, HingeJoint, Physics, RigidBody,
+	SphereCollider, SpringJoint,
+};
 use mochi_ecs::{Children, Name, Parent, Tag, LocalTransform};
 use crate::ScriptVars;
 use mochi_rhi::MsaaSamples;
@@ -51,7 +54,7 @@ pub struct ScriptContext {
 	pub tweens: Option<NonNull<crate::TweenSystem>>,
 	/// The scene's navmesh, if it has one.
 	pub navmesh: Option<NonNull<mochi_nav::NavMesh>>,
-	pub physics: NonNull<PhysicsWorld>,
+	pub physics: NonNull<Physics>,
 	pub input: NonNull<Input>,
 	pub time: f32,
 }
@@ -63,7 +66,7 @@ thread_local! {
 pub struct ContextGuard;
 
 impl ContextGuard {
-	pub fn new(world: &mut hecs::World, physics: &mut PhysicsWorld, input: &Input, time: f32) -> Self {
+	pub fn new(world: &mut hecs::World, physics: &mut Physics, input: &Input, time: f32) -> Self {
 		CURRENT_CONTEXT.with(|ctx| {
 			*ctx.borrow_mut() = Some(ScriptContext {
 				world: NonNull::from(world),
@@ -77,7 +80,7 @@ impl ContextGuard {
 		Self
 	}
 
-	pub fn with_scene(scene: &mut mochi_ecs::Scene, physics: &mut PhysicsWorld, input: &Input, time: f32) -> Self {
+	pub fn with_scene(scene: &mut mochi_ecs::Scene, physics: &mut Physics, input: &Input, time: f32) -> Self {
 		let (world, resources) = scene.split_mut();
 		resources.get_or_default::<crate::TweenSystem>();
 		let (tweens, nav) = resources.get2_mut::<crate::TweenSystem, mochi_nav::Navigation>();
@@ -1003,14 +1006,7 @@ pub extern "C" fn mochi_raycast(
 			return false;
 		};
 
-		let world = unsafe { &*ctx.world.as_ptr() };
-		let mut hit_entity_bits = 0u64;
-		for (entity, rb) in world.query::<&RigidBodyComponent>().iter() {
-			if rb.handle == hit.body {
-				hit_entity_bits = entity.to_bits().get();
-				break;
-			}
-		}
+		let hit_entity_bits = find_entity_for_body(physics, hit.body);
 
 		unsafe {
 			*out_hit = CRaycastHit {
@@ -1042,12 +1038,9 @@ pub extern "C" fn mochi_apply_impulse(entity_id: u64, impulse: *const CVec3) {
 	let imp = unsafe { *impulse };
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
-			let world = unsafe { &*ctx.world.as_ptr() };
-			if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
-				&& rb.handle.is_valid()
-			{
-				let physics = unsafe { &mut *ctx.physics.as_ptr() };
-				let _ = physics.apply_impulse(rb.handle, mochi_math::Vec3::new(imp.x, imp.y, imp.z));
+			let physics = unsafe { &mut *ctx.physics.as_ptr() };
+			if let Some(body) = physics.body_of(entity) {
+				let _ = physics.apply_impulse(body, mochi_math::Vec3::new(imp.x, imp.y, imp.z));
 			}
 		}
 	});
@@ -1063,12 +1056,9 @@ pub extern "C" fn mochi_apply_force(entity_id: u64, force: *const CVec3) {
 	let f = unsafe { *force };
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
-			let world = unsafe { &*ctx.world.as_ptr() };
-			if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
-				&& rb.handle.is_valid()
-			{
-				let physics = unsafe { &mut *ctx.physics.as_ptr() };
-				let _ = physics.apply_force(rb.handle, mochi_math::Vec3::new(f.x, f.y, f.z));
+			let physics = unsafe { &mut *ctx.physics.as_ptr() };
+			if let Some(body) = physics.body_of(entity) {
+				let _ = physics.apply_force(body, mochi_math::Vec3::new(f.x, f.y, f.z));
 			}
 		}
 	});
@@ -1084,13 +1074,10 @@ pub extern "C" fn mochi_set_velocity(entity_id: u64, linear: *const CVec3) {
 	let v = unsafe { *linear };
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
-			let world = unsafe { &*ctx.world.as_ptr() };
-			if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
-				&& rb.handle.is_valid()
-			{
-				let physics = unsafe { &mut *ctx.physics.as_ptr() };
-				let angular = physics.body_velocity(rb.handle).map(|(_, a)| a).unwrap_or(mochi_math::Vec3::ZERO);
-				let _ = physics.set_body_velocity(rb.handle, mochi_math::Vec3::new(v.x, v.y, v.z), angular);
+			let physics = unsafe { &mut *ctx.physics.as_ptr() };
+			if let Some(body) = physics.body_of(entity) {
+				let angular = physics.body_velocity(body).map(|(_, a)| a).unwrap_or(mochi_math::Vec3::ZERO);
+				let _ = physics.set_body_velocity(body, mochi_math::Vec3::new(v.x, v.y, v.z), angular);
 			}
 		}
 	});
@@ -1105,19 +1092,16 @@ pub extern "C" fn mochi_get_velocity(entity_id: u64, out_linear: *mut CVec3) {
 	};
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
-			let world = unsafe { &*ctx.world.as_ptr() };
-			if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
-				&& rb.handle.is_valid()
+			let physics = unsafe { &*ctx.physics.as_ptr() };
+			if let Some(body) = physics.body_of(entity)
+				&& let Ok((lin, _)) = physics.body_velocity(body)
 			{
-				let physics = unsafe { &*ctx.physics.as_ptr() };
-				if let Ok((lin, _)) = physics.body_velocity(rb.handle) {
-					unsafe {
-						*out_linear = CVec3 {
-							x: lin.x,
-							y: lin.y,
-							z: lin.z,
-						};
-					}
+				unsafe {
+					*out_linear = CVec3 {
+						x: lin.x,
+						y: lin.y,
+						z: lin.z,
+					};
 				}
 			}
 		}
@@ -1125,25 +1109,12 @@ pub extern "C" fn mochi_get_velocity(entity_id: u64, out_linear: *mut CVec3) {
 }
 
 
-fn find_entity_for_body(world: &hecs::World, body: BodyHandle) -> u64 {
-	if !body.is_valid() {
-		return 0;
-	}
-	for (entity, rb) in world.query::<&RigidBodyComponent>().iter() {
-		if rb.handle == body {
-			return entity.to_bits().get();
-		}
-	}
-	0
+fn find_entity_for_body(physics: &Physics, body: BodyHandle) -> u64 {
+	physics.entity_of_body(body).map_or(0, |e| e.to_bits().get())
 }
 
-fn body_handle_for_entity(world: &hecs::World, entity_id: u64) -> Option<BodyHandle> {
-	if entity_id == 0 {
-		return None;
-	}
-	let entity = hecs::Entity::from_bits(entity_id)?;
-	let rb = world.get::<&RigidBodyComponent>(entity).ok()?;
-	rb.handle.is_valid().then_some(rb.handle)
+fn body_handle_for_entity(physics: &Physics, entity_id: u64) -> Option<BodyHandle> {
+	physics.body_of(hecs::Entity::from_bits(entity_id)?)
 }
 
 pub extern "C" fn mochi_raycast_ignore(
@@ -1171,13 +1142,12 @@ pub extern "C" fn mochi_raycast_ignore(
 		let Some(ctx) = borrow.as_ref() else {
 			return false;
 		};
-		let world = unsafe { &*ctx.world.as_ptr() };
-		let ignore_body = body_handle_for_entity(world, ignore_entity_id);
 		let physics = unsafe { &*ctx.physics.as_ptr() };
+		let ignore_body = body_handle_for_entity(physics, ignore_entity_id);
 		let Some(hit) = physics.raycast_filtered(&ray, ignore_body) else {
 			return false;
 		};
-		let hit_entity_bits = find_entity_for_body(world, hit.body);
+		let hit_entity_bits = find_entity_for_body(physics, hit.body);
 		unsafe {
 			*out_hit = CRaycastHit {
 				entity: hit_entity_bits,
@@ -1217,9 +1187,8 @@ pub extern "C" fn mochi_sweep_sphere(
 		let Some(ctx) = borrow.as_ref() else {
 			return false;
 		};
-		let world = unsafe { &*ctx.world.as_ptr() };
-		let ignore_body = body_handle_for_entity(world, ignore_entity_id);
 		let physics = unsafe { &*ctx.physics.as_ptr() };
+		let ignore_body = body_handle_for_entity(physics, ignore_entity_id);
 		let Some(hit) = physics.sweep_sphere_filtered(
 			mochi_math::Vec3::new(o.x, o.y, o.z),
 			radius,
@@ -1230,7 +1199,7 @@ pub extern "C" fn mochi_sweep_sphere(
 		) else {
 			return false;
 		};
-		let hit_entity_bits = find_entity_for_body(world, hit.body);
+		let hit_entity_bits = find_entity_for_body(physics, hit.body);
 		unsafe {
 			*out_hit = CRaycastHit {
 				entity: hit_entity_bits,
@@ -1272,9 +1241,8 @@ pub extern "C" fn mochi_sweep_capsule(
 		let Some(ctx) = borrow.as_ref() else {
 			return false;
 		};
-		let world = unsafe { &*ctx.world.as_ptr() };
-		let ignore_body = body_handle_for_entity(world, ignore_entity_id);
 		let physics = unsafe { &*ctx.physics.as_ptr() };
+		let ignore_body = body_handle_for_entity(physics, ignore_entity_id);
 		let Some(hit) = physics.sweep_capsule_filtered(
 			mochi_math::Vec3::new(o.x, o.y, o.z),
 			radius,
@@ -1287,7 +1255,7 @@ pub extern "C" fn mochi_sweep_capsule(
 		) else {
 			return false;
 		};
-		let hit_entity_bits = find_entity_for_body(world, hit.body);
+		let hit_entity_bits = find_entity_for_body(physics, hit.body);
 		unsafe {
 			*out_hit = CRaycastHit {
 				entity: hit_entity_bits,
@@ -1318,7 +1286,6 @@ pub extern "C" fn mochi_overlap_sphere(center: *const CVec3, radius: f32, mask: 
 		let Some(ctx) = borrow.as_ref() else {
 			return 0;
 		};
-		let world = unsafe { &*ctx.world.as_ptr() };
 		let physics = unsafe { &*ctx.physics.as_ptr() };
 		let bodies = physics.overlap_sphere(mochi_math::Vec3::new(c.x, c.y, c.z), radius, mask);
 		let mut count = 0usize;
@@ -1326,7 +1293,7 @@ pub extern "C" fn mochi_overlap_sphere(center: *const CVec3, radius: f32, mask: 
 			if count >= max_count {
 				break;
 			}
-			let entity_bits = find_entity_for_body(world, body);
+			let entity_bits = find_entity_for_body(physics, body);
 			if entity_bits != 0 {
 				unsafe {
 					*out_entities.add(count) = entity_bits;
@@ -1356,11 +1323,9 @@ pub extern "C" fn mochi_set_body_position(entity_id: u64, in_pos: *const CVec3) 
 			} else {
 				mochi_math::Quat::IDENTITY
 			};
-			if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
-				&& rb.handle.is_valid()
-			{
-				let physics = unsafe { &mut *ctx.physics.as_ptr() };
-				let _ = physics.set_body_transform(rb.handle, new_pos, rot);
+			let physics = unsafe { &mut *ctx.physics.as_ptr() };
+			if physics.body_of(entity).is_some() && world.get::<&Parent>(entity).is_err() {
+				physics.teleport(entity, new_pos, rot);
 			}
 		}
 	});
@@ -1487,9 +1452,9 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		});
 		// Clones start airborne; the first move re-probes the ground.
 		let controller = world
-			.get::<&CharacterControllerComponent>(src_entity)
+			.get::<&CharacterController>(src_entity)
 			.ok()
-			.map(|c| CharacterControllerComponent::new(c.height, c.radius, c.max_slope_deg, c.step_height, c.skin_width));
+			.map(|c| CharacterController::new(c.height, c.radius, c.max_slope_deg, c.step_height, c.skin_width));
 		let audio_source = world.get::<&AudioSource>(src_entity).ok().map(|a| a.fresh_copy());
 		let nav_agent = world.get::<&NavAgent>(src_entity).ok().map(|a| a.fresh_copy());
 		let script_comp = world.get::<&ScriptComponent>(src_entity).ok().map(|s| (*s).clone());
@@ -1498,8 +1463,6 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		let skel_joints = world.get::<&Skeleton>(src_entity).ok().map(|s| s.joint_matrices.len());
 		let anim_comp = world.get::<&AnimationPlayer>(src_entity).ok().map(|a| (*a).clone());
 		let animator = world.get::<&Animator>(src_entity).ok().map(|a| (*a).clone());
-		let rb_def = world.get::<&RigidBodyComponent>(src_entity).ok().map(|r| r.def.clone());
-		let col_def = world.get::<&ColliderComponent>(src_entity).ok().map(|c| c.def.clone());
 
 		let new_entity = world.spawn((tf,));
 		if let Some(m) = mesh_comp {
@@ -1544,23 +1507,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		if let Some(v) = vars_comp {
 			let _ = world.insert_one(new_entity, v);
 		}
-		if let Some(mut def) = rb_def {
-			def.position = tf.translation;
-			def.rotation = tf.rotation;
-			let physics = unsafe { &mut *ctx.physics.as_ptr() };
-			let mut rb = RigidBodyComponent::new(def.clone());
-			if let Ok(handle) = physics.create_body(&def) {
-				rb.handle = handle;
-				if let Some(cdef) = col_def {
-					let mut col = ColliderComponent::new(cdef.clone());
-					if let Ok(col_handle) = physics.add_collider(handle, &cdef) {
-						col.handle = col_handle;
-					}
-					let _ = world.insert_one(new_entity, col);
-				}
-			}
-			let _ = world.insert_one(new_entity, rb);
-		}
+		copy_physics(world, src_entity, new_entity);
 
 		// Clone direct visual/skinned children attached to the source template entity
 		let child_entities: Vec<hecs::Entity> = world
@@ -1589,6 +1536,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			if let Some(m) = c_mesh {
 				let _ = world.insert_one(new_child, m);
 			}
+			copy_physics(world, child, new_child);
 			if let Some(jc) = c_skel {
 				let mut skel = Skeleton::new(jc);
 				if let Some(mut anim) = c_anim {
@@ -1603,8 +1551,29 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			}
 		}
 
+		// The clone's body must exist right away: scripts usually push or launch what they just spawned.
+		let physics = unsafe { &mut *ctx.physics.as_ptr() };
+		physics.sync(world);
+
 		new_entity.to_bits().get()
 	})
+}
+
+fn copy_physics(world: &mut hecs::World, src: hecs::Entity, dst: hecs::Entity) {
+	fn copy<T: hecs::Component + Clone>(world: &mut hecs::World, src: hecs::Entity, dst: hecs::Entity) {
+		if let Some(c) = world.get::<&T>(src).ok().map(|c| (*c).clone()) {
+			let _ = world.insert_one(dst, c);
+		}
+	}
+	copy::<RigidBody>(world, src, dst);
+	copy::<BoxCollider>(world, src, dst);
+	copy::<SphereCollider>(world, src, dst);
+	copy::<CapsuleCollider>(world, src, dst);
+	copy::<CylinderCollider>(world, src, dst);
+	copy::<FixedJoint>(world, src, dst);
+	copy::<HingeJoint>(world, src, dst);
+	copy::<DistanceJoint>(world, src, dst);
+	copy::<SpringJoint>(world, src, dst);
 }
 
 thread_local! {
@@ -1919,7 +1888,7 @@ pub extern "C" fn mochi_has_character_controller(entity_id: u64) -> bool {
 	CURRENT_CONTEXT.with(|ctx| {
 		ctx.borrow().as_ref().is_some_and(|ctx| {
 			let world = unsafe { &*ctx.world.as_ptr() };
-			world.satisfies::<&CharacterControllerComponent>(entity).unwrap_or(false)
+			world.satisfies::<&CharacterController>(entity).unwrap_or(false)
 		})
 	})
 }
@@ -1939,8 +1908,8 @@ pub extern "C" fn mochi_cc_move(entity_id: u64, dx: f32, dy: f32, dz: f32) -> bo
 		let world = unsafe { &mut *ctx.world.as_ptr() };
 		let physics = unsafe { &mut *ctx.physics.as_ptr() };
 
-		let own_body = body_handle_for_entity(world, entity_id);
-		let Ok((transform, cc)) = world.query_one_mut::<(&mut LocalTransform, &mut CharacterControllerComponent)>(entity) else {
+		let own_body = physics.body_of(entity);
+		let Ok((transform, cc)) = world.query_one_mut::<(&mut LocalTransform, &mut CharacterController)>(entity) else {
 			return false;
 		};
 		let start = transform.translation;
@@ -1950,11 +1919,8 @@ pub extern "C" fn mochi_cc_move(entity_id: u64, dx: f32, dy: f32, dz: f32) -> bo
 		let grounded = cc.is_grounded();
 
 		// A kinematic body attached to the character follows it so other bodies collide with the character
-		if let Some(body) = own_body
-			&& let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
-			&& rb.def.body_type != mochi_phi::BodyType::Dynamic
-		{
-			let _ = physics.set_body_transform(body, end, rotation);
+		if physics.body_kind(entity).is_some_and(|k| k != BodyKind::Dynamic) {
+			physics.teleport(entity, end, rotation);
 		}
 		grounded
 	})
@@ -1967,7 +1933,7 @@ pub extern "C" fn mochi_cc_is_grounded(entity_id: u64) -> bool {
 	CURRENT_CONTEXT.with(|ctx| {
 		ctx.borrow().as_ref().is_some_and(|ctx| {
 			let world = unsafe { &*ctx.world.as_ptr() };
-			world.get::<&CharacterControllerComponent>(entity).is_ok_and(|cc| cc.is_grounded())
+			world.get::<&CharacterController>(entity).is_ok_and(|cc| cc.is_grounded())
 		})
 	})
 }
@@ -1985,7 +1951,7 @@ pub extern "C" fn mochi_cc_get_ground_normal(entity_id: u64, out_normal: *mut CV
 			return false;
 		};
 		let world = unsafe { &*ctx.world.as_ptr() };
-		let Ok(cc) = world.get::<&CharacterControllerComponent>(entity) else {
+		let Ok(cc) = world.get::<&CharacterController>(entity) else {
 			return false;
 		};
 		let n = cc.ground_normal();
@@ -2022,14 +1988,12 @@ pub extern "C" fn mochi_look_at_xz(entity_id: u64, target: *const CVec3) {
 				new_rot = Some(q);
 			}
 		}
+		let physics = unsafe { &mut *ctx.physics.as_ptr() };
 		if let Some(q) = new_rot
-			&& let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
-			&& rb.handle.is_valid()
+			&& let Some(body) = physics.body_of(entity)
+			&& let Ok((cur_pos, _)) = physics.body_transform(body)
 		{
-			let physics = unsafe { &mut *ctx.physics.as_ptr() };
-			if let Ok((cur_pos, _)) = physics.body_transform(rb.handle) {
-				let _ = physics.set_body_transform(rb.handle, cur_pos, q);
-			}
+			physics.teleport(entity, cur_pos, q);
 		}
 	});
 }

@@ -63,7 +63,7 @@ Lower layers never depend on higher ones. Run `cargo tree -p <crate> -e normal` 
 | `mochi_files` | File formats: cooked binaries and, behind `raw`, their RON/glTF sources; texture compression behind `compress` |
 | `mochi_material` | Material templates, instances, textures |
 | `mochi_animation` | Skeletal animation: rigs, clips, clip player, animation graphs (`Animator`), IK, the `Skeleton` pose |
-| `mochi_physics` | Physics components (bodies, colliders, joints) and the kinematic character controller, on top of `mochi_phi` |
+| `mochi_physics` | Physics components (`RigidBody`, shape colliders, joints, `CharacterController`) and `Physics`, which keeps a `mochi_phi` world in step with them |
 | `mochi_nav` | Navmesh baking and queries (Recast/Detour); nav agent, obstacle and off-mesh link components and the `Navigation` resource |
 | `mochi_rendering` | The renderer: render passes, post-processing, HUD, GPU profiler; mesh, camera, light and particle components and the environment settings |
 | `mochi_audio` | Mixer, buses, effects, spatial audio on top of `mochi_ahi`; audio source and listener components |
@@ -122,6 +122,14 @@ a feature crate, such as `mochi_nav::Navigation` (navmesh and crowd) or `mochi_s
 its own part through a function (`mochi_animation::update_animations`, `mochi_nav::update_navigation`, ...), called in
 order by the frame loop. Scene-wide settings that should be saved, like post-processing, sky, fog and ambient light,
 are components on an `Environment` entity instead; `mochi_rendering::environment` and `environment_mut` reach them.
+
+**Physics.** Physics is described only by components; [`mochi_physics::Physics`](../../crates/mochi_physics/src/physics.rs)
+owns the backend world and the entity ↔ body/collider/joint maps. `Physics::sync` runs before every step: it creates
+what is new, rebuilds what changed, removes what is gone (so despawning an entity is enough) and moves bodies whose
+entity was moved. `Physics::write_back` copies dynamic bodies into their `LocalTransform`, relative to the parent.
+A collider belongs to the `RigidBody` on its entity or the nearest ancestor, so children add shapes to a compound body;
+a collider with no body above it gets an implicit static body. Joints name their target by `EntityId`. Scale is not
+applied to physics shapes.
 
 **Hierarchy.** `Parent` and `Children` are kept in sync by `set_parent`, `remove_parent` and `despawn_recursive`; they
 cannot be built by hand. **`EntityId`** is a stable 64-bit id that survives save and load, unlike `hecs::Entity`, for

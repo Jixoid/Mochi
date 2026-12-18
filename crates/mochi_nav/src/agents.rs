@@ -11,9 +11,8 @@ use std::collections::{HashMap, HashSet};
 use mochi_ecs::{Entity, World};
 use mochi_math::{Quat, Rad, Vec3};
 use crate::{AgentId, AgentParams, NavMesh, Obstacle, ObstacleId, ObstacleShape};
-use mochi_phi::PhysicsWorld;
 use mochi_ecs::{LocalTransform, Scene, WorldTransform};
-use mochi_physics::{CharacterControllerComponent, RigidBodyComponent};
+use mochi_physics::{BodyKind, CharacterController, Physics};
 
 
 /// Movement further than this between frames, not caused by navigation, counts as a teleport.
@@ -35,7 +34,7 @@ pub enum NavAgentRequest {
 }
 
 /// An entity steered over the scene's navmesh by the crowd: path following, local avoidance and separation.
-/// Moves through its `CharacterControllerComponent` when it has one, otherwise sets its position directly.
+/// Moves through its `CharacterController` when it has one, otherwise sets its position directly.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NavAgent {
 	pub radius: f32,
@@ -259,7 +258,7 @@ impl NavAgents {
 		nav.rebuild_dirty_tiles(TILE_REBUILD_BUDGET);
 	}
 
-	fn update(&mut self, world: &mut World, nav: Option<&mut NavMesh>, mut physics: Option<&mut PhysicsWorld>, dt: f32) {
+	fn update(&mut self, world: &mut World, nav: Option<&mut NavMesh>, mut physics: Option<&mut Physics>, dt: f32) {
 		let Some(nav) = nav else {
 			return;
 		};
@@ -333,12 +332,7 @@ impl NavAgents {
 		nav.update_agents(dt);
 
 		self.agents.clear();
-		for (entity, (agent, tf, cc, rb)) in world.query_mut::<(
-			&mut NavAgent,
-			&mut LocalTransform,
-			Option<&mut CharacterControllerComponent>,
-			Option<&RigidBodyComponent>,
-		)>() {
+		for (entity, (agent, tf, cc)) in world.query_mut::<(&mut NavAgent, &mut LocalTransform, Option<&mut CharacterController>)>() {
 			let Some(id) = agent.agent else {
 				continue;
 			};
@@ -354,12 +348,9 @@ impl NavAgents {
 			let start = tf.translation;
 			tf.translation = match (cc, physics.as_deref_mut()) {
 				(Some(cc), Some(physics)) => {
-					let body = rb.map(|r| r.handle).filter(|h| h.is_valid());
-					let end = cc.move_and_slide(physics, start, state.position - start, body);
-					if let Some(body) = body
-						&& rb.is_some_and(|r| r.def.body_type != mochi_phi::BodyType::Dynamic)
-					{
-						let _ = physics.set_body_transform(body, end, tf.rotation);
+					let end = cc.move_and_slide(physics, start, state.position - start, physics.body_of(entity));
+					if physics.body_kind(entity).is_some_and(|k| k != BodyKind::Dynamic) {
+						physics.teleport(entity, end, tf.rotation);
 					}
 					end
 				}
@@ -415,7 +406,7 @@ impl Navigation {
 	}
 
 	/// Steers every [`NavAgent`] over the navmesh and moves its entity.
-	pub fn update(&mut self, world: &mut World, physics: Option<&mut PhysicsWorld>, dt: f32) {
+	pub fn update(&mut self, world: &mut World, physics: Option<&mut Physics>, dt: f32) {
 		self.agents.update(world, self.navmesh.as_mut(), physics, dt);
 	}
 }
@@ -425,7 +416,7 @@ pub fn set_navmesh(scene: &mut Scene, navmesh: Option<NavMesh>) {
 	resources.get_or_default::<Navigation>().set_navmesh(world, navmesh);
 }
 
-pub fn update_navigation(scene: &mut Scene, dt: f32, physics: Option<&mut PhysicsWorld>) {
+pub fn update_navigation(scene: &mut Scene, dt: f32, physics: Option<&mut Physics>) {
 	let (world, resources) = scene.split_mut();
 	if let Some(nav) = resources.get_mut::<Navigation>() {
 		nav.update(world, physics, dt);

@@ -16,6 +16,7 @@ use mochi_display::Display;
 use mochi_except::*;
 use mochi_input::Input;
 use mochi_phi::{PhysicsConfig, PhysicsWorld};
+use mochi_physics::Physics;
 use mochi_rendering::RenderingSystem;
 use mochi_rhi::{self as rhi, Allocator, CommandManager, Device, DeviceOptions, PipelineManager, Uploader};
 use mochi_ecs::Scene;
@@ -165,7 +166,7 @@ pub struct Engine {
 	pub audio: Option<AudioSystem>,
 	audio_sync: AudioSync,
 	pub script: ScriptSystem,
-	pub physics: PhysicsWorld,
+	pub physics: Physics,
 	pub input: Input,
 	pub config: ProjectConfig,
 
@@ -265,8 +266,9 @@ impl Engine {
 		device.init_descriptor_heap(alloca.as_ref());
 
 		// PHI
-		let physics = PhysicsWorld::new(phi.builder.as_ref(), PhysicsConfig::default())
-			.map_err(|err| format!("PHI: failed to initialize: {err}"))?;
+		let physics = Physics::new(
+			PhysicsWorld::new(phi.builder.as_ref(), PhysicsConfig::default()).map_err(|err| format!("PHI: failed to initialize: {err}"))?,
+		);
 
 		// AHI
 		let audio = if opts.enable_audio {
@@ -345,7 +347,7 @@ impl Engine {
 			.unwrap_or(&self.config.scene.start_scene)
 			.to_string();
 		if start_scene_rel.is_empty() {
-			self.register_scene_physics();
+			self.physics.sync(self.scene.world());
 		} else {
 			match self.assets.load_scene(
 				&start_scene_rel,
@@ -362,188 +364,11 @@ impl Engine {
 						scene_data.settings.gravity[1],
 						scene_data.settings.gravity[2],
 					));
-					self.register_scene_physics();
+					self.physics.sync(self.scene.world());
 				}
 				Err(err) => {
 					mochi_error!("Could not load scene '{start_scene_rel}': {err}");
 				}
-			}
-		}
-	}
-
-	pub fn register_scene_physics(&mut self) {
-		let mut body_count = 0usize;
-		for (_entity, (transform, rb)) in self
-			.scene
-			.world_mut()
-			.query_mut::<(&mochi_ecs::LocalTransform, &mut mochi_physics::RigidBodyComponent)>()
-		{
-			if rb.handle.is_valid() {
-				continue;
-			}
-			rb.def.position = transform.0.translation;
-			rb.def.rotation = transform.0.rotation;
-			if let Ok(handle) = self.physics.create_body(&rb.def) {
-				rb.handle = handle;
-				body_count += 1;
-			}
-		}
-
-		let mut collider_count = 0usize;
-		for (_entity, (rb, col)) in self
-			.scene
-			.world_mut()
-			.query_mut::<(&mochi_physics::RigidBodyComponent, &mut mochi_physics::ColliderComponent)>()
-		{
-			if rb.handle.is_valid()
-				&& !col.handle.is_valid()
-				&& let Ok(col_handle) = self.physics.add_collider(rb.handle, &col.def)
-			{
-				col.handle = col_handle;
-				collider_count += 1;
-			}
-		}
-
-		let mut name_to_body = std::collections::HashMap::new();
-		for (_entity, (name, rb)) in self
-			.scene
-			.world()
-			.query::<(&mochi_ecs::Name, &mochi_physics::RigidBodyComponent)>()
-			.iter()
-		{
-			if rb.handle.is_valid() {
-				name_to_body.insert(name.0.clone(), rb.handle);
-			}
-		}
-
-		let mut joint_counts = [0usize; 4];
-		for (_entity, (rb, joints)) in self
-			.scene
-			.world_mut()
-			.query_mut::<(&mochi_physics::RigidBodyComponent, &mut mochi_physics::JointsComponent)>()
-		{
-			if !rb.handle.is_valid() {
-				continue;
-			}
-			for joint in &mut joints.joints {
-				if joint.handle.is_valid() {
-					continue;
-				}
-				let Some(&body_b) = name_to_body.get(&joint.target_entity_name) else {
-					mochi_warn!(
-						"Target entity '{}' for joint not found or has no rigid body",
-						joint.target_entity_name
-					);
-					continue;
-				};
-				let (body_a, anchor_a, anchor_b) = (rb.handle, joint.local_anchor_a, joint.local_anchor_b);
-				let (slot, result) = match joint.kind {
-					mochi_physics::JointKind::Spring {
-						rest_length,
-						stiffness,
-						damping,
-					} => (
-						0,
-						self.physics.add_spring_joint(&mochi_phi::SpringJointDef {
-							body_a,
-							body_b,
-							local_anchor_a: anchor_a,
-							local_anchor_b: anchor_b,
-							rest_length,
-							stiffness,
-							damping,
-						}),
-					),
-					mochi_physics::JointKind::Distance {
-						target_distance,
-						stiffness,
-						damping,
-					} => (
-						1,
-						self.physics.add_distance_joint(&mochi_phi::DistanceJointDef {
-							body_a,
-							body_b,
-							local_anchor_a: anchor_a,
-							local_anchor_b: anchor_b,
-							target_distance,
-							stiffness,
-							damping,
-						}),
-					),
-					mochi_physics::JointKind::Fixed => (
-						2,
-						self.physics.add_fixed_joint(&mochi_phi::FixedJointDef {
-							body_a,
-							body_b,
-							local_anchor_a: anchor_a,
-							local_anchor_b: anchor_b,
-						}),
-					),
-					mochi_physics::JointKind::Revolute {
-						local_axis_a,
-						local_axis_b,
-						enable_limits,
-						lower_angle_rad,
-						upper_angle_rad,
-					} => (
-						3,
-						self.physics.add_revolute_joint(&mochi_phi::RevoluteJointDef {
-							body_a,
-							body_b,
-							local_anchor_a: anchor_a,
-							local_anchor_b: anchor_b,
-							local_axis_a: local_axis_a.into(),
-							local_axis_b: local_axis_b.into(),
-							enable_limits,
-							lower_angle_rad,
-							upper_angle_rad,
-						}),
-					),
-				};
-				match result {
-					Ok(handle) => {
-						joint.handle = handle;
-						joint_counts[slot] += 1;
-					}
-					Err(e) => mochi_warn!("Failed to add {:?} joint to '{}': {e:?}", joint.kind, joint.target_entity_name),
-				}
-			}
-		}
-
-		let joint_count: usize = joint_counts.iter().sum();
-		if body_count > 0 || collider_count > 0 || joint_count > 0 {
-			let [spring, distance, fixed, revolute] = joint_counts;
-			mochi_log!(
-				"PHI: registered {body_count} bodies, {collider_count} colliders, {joint_count} joints \
-				 ({spring} spring, {distance} distance, {fixed} fixed, {revolute} revolute)"
-			);
-		}
-	}
-
-	pub fn clear_physics_bodies(&mut self) {
-		let handles: Vec<_> = self
-			.scene
-			.world()
-			.query::<&mochi_physics::RigidBodyComponent>()
-			.iter()
-			.filter_map(|(_, rb)| rb.handle.is_valid().then_some(rb.handle))
-			.collect();
-		for h in handles {
-			let _ = self.physics.destroy_body(h);
-		}
-		self.reset_physics_handles();
-	}
-
-	pub fn reset_physics_handles(&mut self) {
-		for (_entity, rb) in self.scene.world_mut().query_mut::<&mut mochi_physics::RigidBodyComponent>() {
-			rb.handle = mochi_phi::BodyHandle::INVALID;
-		}
-		for (_entity, col) in self.scene.world_mut().query_mut::<&mut mochi_physics::ColliderComponent>() {
-			col.handle = mochi_phi::ColliderHandle::INVALID;
-		}
-		for (_entity, joints) in self.scene.world_mut().query_mut::<&mut mochi_physics::JointsComponent>() {
-			for joint in &mut joints.joints {
-				joint.handle = mochi_phi::JointHandle::INVALID;
 			}
 		}
 	}
@@ -612,6 +437,7 @@ impl Engine {
 
 					if opts.physics {
 						let t_phys = Instant::now();
+						self.physics.sync(self.scene.world());
 						self.physics.step_direct(fixed_dt);
 						self.budget.phys_step_ns += t_phys.elapsed().as_nanos() as u64;
 					}
@@ -635,21 +461,7 @@ impl Engine {
 
 		if opts.physics {
 			let t_sync = Instant::now();
-			let mut synced_bodies = 0u32;
-			for (_entity, (transform, rb)) in self
-				.scene
-				.world_mut()
-				.query_mut::<(&mut mochi_ecs::LocalTransform, &mochi_physics::RigidBodyComponent)>()
-			{
-				if rb.handle.is_valid()
-					&& rb.def.body_type == mochi_phi::BodyType::Dynamic
-					&& let Ok((pos, rot)) = self.physics.body_transform(rb.handle)
-				{
-					transform.0.translation = pos;
-					transform.0.rotation = rot;
-					synced_bodies += 1;
-				}
-			}
+			let synced_bodies = self.physics.write_back(self.scene.world_mut()) as u32;
 			self.budget.phys_sync_ns += t_sync.elapsed().as_nanos() as u64;
 			self.budget.phys_synced_bodies = synced_bodies;
 		}
@@ -835,7 +647,7 @@ impl Engine {
 						&mut self.scene,
 					) {
 						Ok((_root, _spawned)) => {
-							self.register_scene_physics();
+							self.physics.sync(self.scene.world());
 						}
 						Err(err) => {
 							mochi_error!("Could not spawn prefab '{path}': {err}");
@@ -846,7 +658,7 @@ impl Engine {
 					let scene_rel = path.strip_suffix(".ron").unwrap_or(&path).to_string();
 					self.device.wait_idle();
 					self.script.shutdown_scene(&mut self.scene, &mut self.physics, &self.input, time);
-					self.clear_physics_bodies();
+					self.physics.clear();
 					self.scene = Scene::new();
 					match self.assets.load_scene(
 						&scene_rel,
@@ -863,7 +675,7 @@ impl Engine {
 								scene_data.settings.gravity[1],
 								scene_data.settings.gravity[2],
 							));
-							self.register_scene_physics();
+							self.physics.sync(self.scene.world());
 						}
 						Err(err) => {
 							mochi_error!("Could not load scene '{scene_rel}': {err}");

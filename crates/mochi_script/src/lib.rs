@@ -20,9 +20,9 @@ use std::sync::Arc;
 use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use mochi_input::Input;
-use mochi_phi::{BodyHandle, PhysicsEvent, PhysicsWorld};
+use mochi_phi::PhysicsEvent;
 use mochi_ecs::{Parent, Scene};
-use mochi_physics::RigidBodyComponent;
+use mochi_physics::Physics;
 use hecs::Entity;
 use mochi_except::*;
 use qw::{ContactKind, ScriptModule};
@@ -217,7 +217,7 @@ impl ScriptSystem {
 	pub fn fixed_update(
 		&mut self,
 		scene: &mut Scene,
-		physics: &mut PhysicsWorld,
+		physics: &mut Physics,
 		input: &Input,
 		fixed_dt: f32,
 		time: f32,
@@ -229,7 +229,7 @@ impl ScriptSystem {
 	pub fn update(
 		&mut self,
 		scene: &mut Scene,
-		physics: &mut PhysicsWorld,
+		physics: &mut Physics,
 		input: &Input,
 		dt: f32,
 		time: f32,
@@ -242,7 +242,7 @@ impl ScriptSystem {
 	fn tick(
 		&mut self,
 		scene: &mut Scene,
-		physics: &mut PhysicsWorld,
+		physics: &mut Physics,
 		input: &Input,
 		time: f32,
 		read_asset: &impl Fn(&str) -> Option<Vec<u8>>,
@@ -267,18 +267,12 @@ impl ScriptSystem {
 		self.flush_despawns(scene, physics, input, time);
 	}
 
-	pub fn dispatch_physics_events(&mut self, scene: &mut Scene, physics: &mut PhysicsWorld, input: &Input, time: f32) {
+	pub fn dispatch_physics_events(&mut self, scene: &mut Scene, physics: &mut Physics, input: &Input, time: f32) {
 		let events = physics.events();
 		if events.is_empty() || self.instances.is_empty() {
 			return;
 		}
 
-		let mut body_to_entity: HashMap<BodyHandle, Entity> = HashMap::new();
-		for (entity, rb) in scene.world().query::<&RigidBodyComponent>().iter() {
-			if rb.handle.is_valid() {
-				body_to_entity.insert(rb.handle, entity);
-			}
-		}
 		let slots_of: HashMap<Entity, Vec<ScriptSlot>> = Self::collect_script_entities(scene).into_iter().collect();
 
 		{
@@ -291,7 +285,7 @@ impl ScriptSystem {
 					PhysicsEvent::TriggerEnter { body_a, body_b } => (ContactKind::TriggerEnter, body_a, body_b),
 					PhysicsEvent::TriggerExit { body_a, body_b } => (ContactKind::TriggerExit, body_a, body_b),
 				};
-				let (Some(&ent_a), Some(&ent_b)) = (body_to_entity.get(&body_a), body_to_entity.get(&body_b)) else {
+				let (Some(ent_a), Some(ent_b)) = (physics.entity_of_body(body_a), physics.entity_of_body(body_b)) else {
 					continue;
 				};
 
@@ -309,7 +303,7 @@ impl ScriptSystem {
 		self.flush_despawns(scene, physics, input, time);
 	}
 
-	fn flush_despawns(&mut self, scene: &mut Scene, physics: &mut PhysicsWorld, input: &Input, time: f32) {
+	fn flush_despawns(&mut self, scene: &mut Scene, physics: &mut Physics, input: &Input, time: f32) {
 		for _ in 0..MAX_DESPAWN_ROUNDS {
 			let requested = api::take_pending_despawns();
 			if requested.is_empty() {
@@ -335,13 +329,8 @@ impl ScriptSystem {
 			}
 
 			for entity in doomed {
-				let world = scene.world_mut();
-				if let Ok(rb) = world.get::<&RigidBodyComponent>(entity)
-					&& rb.handle.is_valid()
-				{
-					let _ = physics.destroy_body(rb.handle);
-				}
-				let _ = world.despawn(entity);
+				physics.remove_entity(entity);
+				let _ = scene.world_mut().despawn(entity);
 			}
 		}
 
@@ -351,7 +340,7 @@ impl ScriptSystem {
 		}
 	}
 
-	pub fn shutdown_scene(&mut self, scene: &mut Scene, physics: &mut PhysicsWorld, input: &Input, time: f32) {
+	pub fn shutdown_scene(&mut self, scene: &mut Scene, physics: &mut Physics, input: &Input, time: f32) {
 		let _ = api::take_pending_despawns();
 		if self.instances.is_empty() {
 			return;

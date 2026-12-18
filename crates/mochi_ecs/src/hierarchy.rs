@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 
 use hecs::{Entity, World};
-use mochi_math::Mat4x4;
+use mochi_math::{Mat4x4, Transform};
 
 use crate::{LocalTransform, WorldTransform};
 
@@ -84,6 +84,19 @@ pub fn despawn_recursive(world: &mut World, entity: Entity) {
 
 /// Recomputes [`WorldTransform`] for every entity under a root that has a [`LocalTransform`]. Children without a
 /// local transform inherit their parent's placement.
+/// The entity's world pose composed from the local transforms up the hierarchy. Unlike [`WorldTransform`] it is
+/// current between propagations and keeps translation, rotation and scale apart.
+pub fn world_pose(world: &World, entity: Entity) -> Transform<f32> {
+	let local = |e| world.get::<&LocalTransform>(e).map(|t| t.0).unwrap_or(Transform::IDENTITY);
+	let mut pose = local(entity);
+	let mut cursor = world.get::<&Parent>(entity).ok().map(|p| p.get());
+	while let Some(parent) = cursor {
+		pose = local(parent) * pose;
+		cursor = world.get::<&Parent>(parent).ok().map(|p| p.get());
+	}
+	pose
+}
+
 pub fn propagate_transforms(world: &mut World) {
 	let mut stack: Vec<(Entity, Mat4x4<f32>)> = world
 		.query::<(&LocalTransform, Option<&Parent>)>()

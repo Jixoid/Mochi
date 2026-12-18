@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+use mochi_ecs::Component;
 use mochi_math::{Quat, Vec3};
 use mochi_phi::{BodyHandle, PhysicsWorld, Ray, SweepHit};
 
@@ -17,19 +18,25 @@ const UP: Vec3<f32> = Vec3 { x: 0.0, y: 1.0, z: 0.0 };
 const DOWN: Vec3<f32> = Vec3 { x: 0.0, y: -1.0, z: 0.0 };
 
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct CharacterControllerComponent {
+/// Moves the entity as a capsule that slides along walls, climbs steps and slopes up to `max_slope_deg`, and sticks
+/// to the ground; driven by scripts (`move_and_slide`) or navigation agents.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct CharacterController {
 	pub height: f32,
 	pub radius: f32,
+	#[reflect(range(0.0, 90.0))]
 	pub max_slope_deg: f32,
 	pub step_height: f32,
 	pub skin_width: f32,
+	#[reflect(skip)]
 	grounded: bool,
+	#[reflect(skip)]
 	ground_normal: Vec3<f32>,
+	#[reflect(skip)]
 	last_displacement: Vec3<f32>,
 }
 
-impl Default for CharacterControllerComponent {
+impl Default for CharacterController {
 	fn default() -> Self {
 		Self::new(1.8, 0.35, 45.0, 0.35, 0.02)
 	}
@@ -41,7 +48,7 @@ enum SlidePass {
 	Vertical,
 }
 
-impl CharacterControllerComponent {
+impl CharacterController {
 	pub fn new(height: f32, radius: f32, max_slope_deg: f32, step_height: f32, skin_width: f32) -> Self {
 		Self {
 			height,
@@ -278,12 +285,12 @@ mod tests {
 
 	#[test]
 	fn capsule_dimensions_are_derived_safely() {
-		let cc = CharacterControllerComponent::new(1.8, 0.4, 45.0, 0.3, 0.02);
+		let cc = CharacterController::new(1.8, 0.4, 45.0, 0.3, 0.02);
 		assert!((cc.segment_height() - 1.0).abs() < 1e-6);
 		assert!((cc.min_ground_dot() - 45f32.to_radians().cos()).abs() < 1e-6);
 
 		// Degenerate input: height smaller than the caps and absurd skin/slope values
-		let cc = CharacterControllerComponent::new(0.2, 0.5, 120.0, 0.0, 5.0);
+		let cc = CharacterController::new(0.2, 0.5, 120.0, 0.0, 5.0);
 		assert_eq!(cc.segment_height(), 0.0);
 		assert!(cc.skin() <= 0.25);
 		assert!(cc.min_ground_dot() > 0.0);

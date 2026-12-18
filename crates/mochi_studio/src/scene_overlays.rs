@@ -10,7 +10,7 @@
 use mochi::math::{Quat, Vec3};
 use mochi::rendering::{DebugDraw, DebugIconKind};
 use mochi::rendering::{Camera, DirectionalLight, ParticleEmitter, PointLight, SpotLight};
-use mochi::physics::{CharacterControllerComponent, ColliderComponent, ColliderShape};
+use mochi::physics::{BoxCollider, CapsuleCollider, CharacterController, CylinderCollider, SphereCollider};
 use mochi::ecs::{Entity, WorldTransform, Scene, LocalTransform};
 
 
@@ -75,7 +75,13 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 		for (entity, (tf, agent)) in scene.world().query::<(&LocalTransform, &mochi::nav::NavAgent)>().iter() {
 			let alpha = if is_selected(entity) { 0.95 } else { 0.45 };
 			let center = tf.translation + mochi::math::Vec3::new(0.0, agent.height * 0.5, 0.0);
-			debug.wire_cylinder(center, agent.radius, agent.height, mochi::math::Quat::IDENTITY, [0.25, 0.9, 0.6, alpha]);
+			debug.wire_cylinder(
+				center,
+				agent.radius,
+				agent.height,
+				mochi::math::Quat::IDENTITY,
+				[0.25, 0.9, 0.6, alpha],
+			);
 		}
 	}
 
@@ -157,11 +163,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 
 	if options.show_gizmos {
 		// Particle Emitters (icon + emission cone along local +Y and spawn disc when selected)
-		for (entity, (emitter, global)) in scene
-			.world()
-			.query::<(&ParticleEmitter, &WorldTransform)>()
-			.iter()
-		{
+		for (entity, (emitter, global)) in scene.world().query::<(&ParticleEmitter, &WorldTransform)>().iter() {
 			let sel = is_selected(entity);
 			let origin = global.translation();
 			let color = if sel { [1.0, 0.62, 0.28, 1.0] } else { [0.98, 0.56, 0.24, 0.85] };
@@ -187,11 +189,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 	}
 
 	// Character Controllers
-	for (entity, (gt, cc)) in scene
-		.world()
-		.query::<(&WorldTransform, &CharacterControllerComponent)>()
-		.iter()
-	{
+	for (entity, (gt, cc)) in scene.world().query::<(&WorldTransform, &CharacterController)>().iter() {
 		let sel = is_selected(entity);
 		if !options.show_colliders && !sel {
 			continue;
@@ -214,49 +212,36 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 		}
 	}
 
-	// Physics Colliders
-	for (entity, (tf, col)) in scene.world().query::<(&LocalTransform, &ColliderComponent)>().iter() {
+	// Physics colliders, drawn as simulated: at the entity's world pose, unscaled
+	let collider_color = |entity| {
 		let sel = is_selected(entity);
-		if !options.show_colliders && !sel {
-			continue;
+		(options.show_colliders || sel).then_some(if sel { [0.32, 0.88, 0.48, 0.95] } else { [0.32, 0.82, 0.45, 0.42] })
+	};
+	let placed = |entity, center: Vec3<f32>| {
+		let pose = mochi::ecs::world_pose(scene.world(), entity);
+		(pose.translation + pose.rotation * center, normalize_quat(pose.rotation))
+	};
+	for (entity, c) in scene.world().query::<&BoxCollider>().iter() {
+		if let Some(color) = collider_color(entity) {
+			let (at, rot) = placed(entity, c.center);
+			debug.wire_box(at, c.half_extents, rot, color);
 		}
-
-		let color = if sel { [0.32, 0.88, 0.48, 0.95] } else { [0.32, 0.82, 0.45, 0.42] };
-		let world_center = tf.translation + tf.rotation * col.def.offset_position;
-		let world_rot = normalize_quat(tf.rotation * col.def.offset_rotation);
-		let max_scale = tf.scale.x.abs().max(tf.scale.y.abs()).max(tf.scale.z.abs()).max(0.01);
-
-		match &col.def.shape {
-			ColliderShape::Box { half_extents } => {
-				let scaled = Vec3::new(
-					half_extents.x * tf.scale.x.abs(),
-					half_extents.y * tf.scale.y.abs(),
-					half_extents.z * tf.scale.z.abs(),
-				);
-				debug.wire_box(world_center, scaled, world_rot, color);
-			}
-			ColliderShape::Sphere { radius } => {
-				debug.wire_sphere(world_center, radius * max_scale, color);
-			}
-			ColliderShape::Capsule { radius, height } => {
-				debug.wire_capsule(
-					world_center,
-					radius * tf.scale.x.abs().max(tf.scale.z.abs()).max(0.01),
-					height * tf.scale.y.abs(),
-					world_rot,
-					color,
-				);
-			}
-			ColliderShape::Cylinder { radius, height } => {
-				debug.wire_cylinder(
-					world_center,
-					radius * tf.scale.x.abs().max(tf.scale.z.abs()).max(0.01),
-					height * tf.scale.y.abs(),
-					world_rot,
-					color,
-				);
-			}
-			_ => {}
+	}
+	for (entity, c) in scene.world().query::<&SphereCollider>().iter() {
+		if let Some(color) = collider_color(entity) {
+			debug.wire_sphere(placed(entity, c.center).0, c.radius, color);
+		}
+	}
+	for (entity, c) in scene.world().query::<&CapsuleCollider>().iter() {
+		if let Some(color) = collider_color(entity) {
+			let (at, rot) = placed(entity, c.center);
+			debug.wire_capsule(at, c.radius, c.height, rot, color);
+		}
+	}
+	for (entity, c) in scene.world().query::<&CylinderCollider>().iter() {
+		if let Some(color) = collider_color(entity) {
+			let (at, rot) = placed(entity, c.center);
+			debug.wire_cylinder(at, c.radius, c.height, rot, color);
 		}
 	}
 }

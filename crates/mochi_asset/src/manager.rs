@@ -27,9 +27,12 @@ use mochi_rendering::RenderingSystem;
 use mochi_rhi as rhi;
 use mochi_animation::{AnimChannelPath, AnimGraph, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayer, Animator, RigNode, RigSkin, Skeleton, SkeletonRig, mat3x4_to_mat4x4};
 use mochi_audio::{Attenuation, AudioListener, AudioSource};
-use mochi_physics::{BodyDef, CharacterControllerComponent, ColliderComponent, ColliderDef, PhysicsMaterial, RigidBodyComponent, JointComponent, JointsComponent};
+use mochi_physics::{
+	BodyKind, BoxCollider, CapsuleCollider, CharacterController, ColliderMaterial, DistanceJoint, FixedJoint, HingeJoint, RigidBody, SphereCollider,
+	SpringJoint,
+};
 use mochi_rendering::{Camera, DirectionalLight, Mesh, MeshRenderer, ParticleEmitter, ParticleEmitterSettings, PointLight, SpotLight, SubmeshPart, Vertex};
-use mochi_ecs::{Name, Scene, LocalTransform};
+use mochi_ecs::{EntityId, LocalTransform, Name, Scene};
 use mochi_script::{ScriptComponent, ScriptSlot};
 
 use crate::source::{AssetError, AssetSource, DirSource, PakSource};
@@ -652,6 +655,7 @@ impl AssetManager {
 		}
 
 		let mut spawned_map: Vec<Vec<mochi_ecs::Entity>> = Vec::with_capacity(entities.len());
+		let ids: Vec<EntityId> = entities.iter().map(|_| EntityId::new()).collect();
 
 		// Entity'leri sahneye spawn et
 		for (rec_idx, entity_rec) in entities.iter().enumerate() {
@@ -749,8 +753,7 @@ impl AssetManager {
 				if !entity_rec.name.is_empty() {
 					let _ = scene.world_mut().insert_one(entity, Name::new(entity_rec.name.clone()));
 				}
-
-				let mut joints = Vec::new();
+				let _ = scene.world_mut().insert_one(entity, ids[rec_idx]);
 
 				for comp in &entity_rec.components {
 					match comp {
@@ -844,23 +847,20 @@ impl AssetManager {
 							gravity_scale,
 							use_ccd,
 						} => {
-							let bt = match body_type {
-								BodyType::Static => mochi_physics::BodyType::Static,
-								BodyType::Kinematic => mochi_physics::BodyType::Kinematic,
-								BodyType::Dynamic => mochi_physics::BodyType::Dynamic,
-							};
-							let def = BodyDef {
-								body_type: bt,
-								mass: if bt == mochi_physics::BodyType::Static { 0.0 } else { *mass },
+							let body = RigidBody {
+								kind: match body_type {
+									BodyType::Static => BodyKind::Static,
+									BodyType::Kinematic => BodyKind::Kinematic,
+									BodyType::Dynamic => BodyKind::Dynamic,
+								},
+								mass: *mass,
 								linear_damping: *linear_damping,
 								angular_damping: *angular_damping,
 								gravity_scale: *gravity_scale,
-								use_ccd: *use_ccd,
-								position: transform.0.translation,
-								rotation: transform.0.rotation,
+								ccd: *use_ccd,
 								..Default::default()
 							};
-							let _ = scene.world_mut().insert_one(entity, RigidBodyComponent::new(def));
+							let _ = scene.world_mut().insert_one(entity, body);
 						}
 						Component::Collider {
 							shape,
@@ -868,24 +868,33 @@ impl AssetManager {
 							restitution,
 							is_trigger,
 						} => {
-							let phi_shape = match *shape {
-								ColliderShape::Box { half_extents } => {
-									mochi_physics::ColliderShape::box_shape(half_extents[0], half_extents[1], half_extents[2])
-								}
-								ColliderShape::Sphere { radius } => mochi_physics::ColliderShape::sphere(radius),
-								ColliderShape::Capsule { radius, height } => mochi_physics::ColliderShape::capsule(radius, height),
-							};
-							let def = ColliderDef {
-								shape: phi_shape,
-								material: PhysicsMaterial {
-									friction: *friction,
-									restitution: *restitution,
-									density: 1.0,
-								},
-								is_trigger: *is_trigger,
+							let material = ColliderMaterial {
+								friction: *friction,
+								restitution: *restitution,
 								..Default::default()
 							};
-							let _ = scene.world_mut().insert_one(entity, ColliderComponent::new(def));
+							let world = scene.world_mut();
+							let _ = match *shape {
+								ColliderShape::Box { half_extents } => world.insert_one(entity, BoxCollider {
+									half_extents: Vec3::from(half_extents),
+									is_trigger: *is_trigger,
+									material,
+									..Default::default()
+								}),
+								ColliderShape::Sphere { radius } => world.insert_one(entity, SphereCollider {
+									radius,
+									is_trigger: *is_trigger,
+									material,
+									..Default::default()
+								}),
+								ColliderShape::Capsule { radius, height } => world.insert_one(entity, CapsuleCollider {
+									radius,
+									height,
+									is_trigger: *is_trigger,
+									material,
+									..Default::default()
+								}),
+							};
 						}
 						Component::Joint {
 							target_entity,
@@ -893,8 +902,8 @@ impl AssetManager {
 							local_anchor_b,
 							kind,
 						} => {
-							let target_name = entities.get(*target_entity as usize).map(|e| e.name.clone()).unwrap_or_default();
-							joints.push(JointComponent::new(target_name, joint_kind_from_desc(*kind)).with_anchors(Vec3::from(*local_anchor_a), Vec3::from(*local_anchor_b)));
+							let target = ids.get(*target_entity as usize).copied();
+							insert_joint(scene.world_mut(), entity, target, Vec3::from(*local_anchor_a), Vec3::from(*local_anchor_b), *kind);
 						}
 						Component::ParticleEmitter(desc) => {
 							let mut emitter = ParticleEmitter::new(particle_settings_from_desc(desc));
@@ -954,10 +963,6 @@ impl AssetManager {
 						}
 						Component::MeshRenderer { .. } => {}
 					}
-				}
-
-				if !joints.is_empty() {
-					let _ = scene.world_mut().insert_one(entity, JointsComponent::new(joints));
 				}
 			}
 
@@ -1304,24 +1309,48 @@ pub fn fog_from_desc(f: &mochi_files::mscene::FogSettings) -> mochi_rendering::F
 	}
 }
 
-fn joint_kind_from_desc(kind: mochi_files::mscene::JointKind) -> mochi_physics::JointKind {
+fn insert_joint(
+	world: &mut mochi_ecs::World,
+	entity: mochi_ecs::Entity,
+	target: Option<EntityId>,
+	anchor: Vec3<f32>,
+	target_anchor: Vec3<f32>,
+	kind: mochi_files::mscene::JointKind,
+) {
 	use mochi_files::mscene::JointKind as J;
-	match kind {
-		J::Spring { rest_length, stiffness, damping } => mochi_physics::JointKind::Spring { rest_length, stiffness, damping },
-		J::Distance { target_distance, stiffness, damping } => mochi_physics::JointKind::Distance { target_distance, stiffness, damping },
-		J::Fixed => mochi_physics::JointKind::Fixed,
-		J::Revolute { local_axis_a, local_axis_b, enable_limits, lower_angle_rad, upper_angle_rad } => mochi_physics::JointKind::Revolute {
-			local_axis_a,
-			local_axis_b,
-			enable_limits,
-			lower_angle_rad,
-			upper_angle_rad,
-		},
-	}
+	let _ = match kind {
+		J::Spring { rest_length, stiffness, damping } => world.insert_one(entity, SpringJoint {
+			target,
+			anchor,
+			target_anchor,
+			rest_length,
+			stiffness,
+			damping,
+		}),
+		J::Distance { target_distance, stiffness, damping } => world.insert_one(entity, DistanceJoint {
+			target,
+			anchor,
+			target_anchor,
+			distance: target_distance,
+			stiffness,
+			damping,
+		}),
+		J::Fixed => world.insert_one(entity, FixedJoint { target, anchor, target_anchor }),
+		J::Revolute { local_axis_a, local_axis_b, enable_limits, lower_angle_rad, upper_angle_rad } => world.insert_one(entity, HingeJoint {
+			target,
+			anchor,
+			target_anchor,
+			axis: Vec3::from(local_axis_a),
+			target_axis: Vec3::from(local_axis_b),
+			limits: enable_limits,
+			lower_angle_deg: lower_angle_rad.to_degrees(),
+			upper_angle_deg: upper_angle_rad.to_degrees(),
+		}),
+	};
 }
 
-pub fn character_controller_from_desc(d: &mochi_files::mscene::CharacterControllerDesc) -> CharacterControllerComponent {
-	CharacterControllerComponent::new(d.height, d.radius, d.max_slope_deg, d.step_height, d.skin_width)
+pub fn character_controller_from_desc(d: &mochi_files::mscene::CharacterControllerDesc) -> CharacterController {
+	CharacterController::new(d.height, d.radius, d.max_slope_deg, d.step_height, d.skin_width)
 }
 
 pub fn audio_source_from_desc(d: &mochi_files::mscene::AudioSourceDesc) -> AudioSource {
