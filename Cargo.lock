@@ -1799,6 +1799,7 @@ dependencies = [
 name = "mochi_core"
 version = "0.7.0"
 dependencies = [
+ "image",
  "mochi_ahi",
  "mochi_ahi_cpal",
  "mochi_animation",

@@ -14,6 +14,7 @@ pub mod debug_draw;
 pub mod depth_prepass;
 pub mod environment;
 pub mod frame;
+pub mod graph;
 pub mod frame_gen;
 pub mod gpu_profiler;
 pub mod fsr;

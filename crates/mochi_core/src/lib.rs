@@ -8,6 +8,7 @@
 
 
 mod audio;
+mod capture;
 pub mod backends;
 mod engine;
 mod engine_shaders;

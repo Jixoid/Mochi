@@ -16,6 +16,7 @@ ahi_cpal    = ["dep:mochi_ahi_cpal"]
 embed_shaders = ["mochi_rendering/embed_shaders"]
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
 winit = "0.30"
 mochi_input = { path = "../mochi_input" }
 mochi_math = { path = "../mochi_math" }

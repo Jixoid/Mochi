@@ -32,6 +32,9 @@ pub trait Command: AsAny + Send {
 	fn copy_buffer(&mut self, src: &dyn Buffer, dst: &dyn Buffer, src_offset: u64, dst_offset: u64, size: u64);
 	fn copy_image(&mut self, src: &dyn Image2, dst: &dyn Image2, region: ImageCopyRegion);
 	fn blit_image(&mut self, src: &dyn Image2, dst: &dyn Image2, region: ImageBlitRegion, filter: SamplerFilter);
+	/// Copies mip 0 / layer 0 of a 4-byte-per-pixel color image, which must be in the shader-read state every render
+	/// target ends in, into `dst` with rows `row_pitch` bytes apart (a multiple of 256). The image is left shader-readable.
+	fn copy_image_to_buffer(&mut self, src: &dyn Image2, dst: &dyn Buffer, row_pitch: u32);
 
 	// Queries
 	fn reset_query_pool(&mut self, pool: &dyn QueryPool, first: u32, count: u32);

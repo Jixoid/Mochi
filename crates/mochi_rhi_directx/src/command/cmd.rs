@@ -21,7 +21,8 @@ use windows::Win32::{
 		D3D12_RESOURCE_BARRIER_TYPE_UAV, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE,
 		D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_DEST,
 		D3D12_RESOURCE_STATE_RESOLVE_SOURCE, D3D12_RESOURCE_TRANSITION_BARRIER, D3D12_RESOURCE_UAV_BARRIER, D3D12_TEXTURE_COPY_LOCATION,
-		D3D12_TEXTURE_COPY_LOCATION_0, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, D3D12_VIEWPORT, D3D12_QUERY_TYPE_TIMESTAMP,
+		D3D12_TEXTURE_COPY_LOCATION_0, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+		D3D12_PLACED_SUBRESOURCE_FOOTPRINT, D3D12_SUBRESOURCE_FOOTPRINT, D3D12_VIEWPORT, D3D12_QUERY_TYPE_TIMESTAMP,
 		ID3D12CommandAllocator, ID3D12CommandSignature, ID3D12GraphicsCommandList, ID3D12Resource,
 	},
 };
@@ -231,6 +232,43 @@ impl Command for DxCommand {
 			unsafe {
 				self.list.CopyBufferRegion(&d.resource, dst_offset, &s.resource, src_offset, size);
 			}
+		}
+	}
+
+	fn copy_image_to_buffer(&mut self, src: &dyn Image2, dst: &dyn Buffer, row_pitch: u32) {
+		if let (Some(s), Some(d)) = (src.as_any().downcast_ref::<DxImage2>(), dst.as_any().downcast_ref::<DxBuffer>()) {
+			let (width, height) = src.extent();
+			let src_loc = D3D12_TEXTURE_COPY_LOCATION {
+				pResource: std::mem::ManuallyDrop::new(Some(s.resource.clone())),
+				Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+				Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+			};
+			let dst_loc = D3D12_TEXTURE_COPY_LOCATION {
+				pResource: std::mem::ManuallyDrop::new(Some(d.resource.clone())),
+				Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+				Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+					PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+						Offset: 0,
+						Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
+							Format: to_dxgi_format(src.format()),
+							Width: width,
+							Height: height,
+							Depth: 1,
+							RowPitch: row_pitch,
+						},
+					},
+				},
+			};
+			let range = SubRange::single(0, 0);
+			let mut barriers = Vec::new();
+			s.states.transition(&s.resource, range, D3D12_RESOURCE_STATE_COPY_SOURCE, &mut barriers);
+			self.flush_barriers(&barriers);
+			unsafe {
+				self.list.CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, None);
+			}
+			barriers.clear();
+			s.states.transition(&s.resource, range, s.states.rest(), &mut barriers);
+			self.flush_barriers(&barriers);
 		}
 	}
 

@@ -596,6 +596,60 @@ impl Command for VkCommand {
 		}
 	}
 
+	fn copy_image_to_buffer(&mut self, src: &dyn Image2, dst: &dyn Buffer, row_pitch: u32) {
+		let src_vk = src.as_any().downcast_ref::<VkImage2>().expect("Invalid Image2 backend type");
+		let dst_vk = dst.as_any().downcast_ref::<VkBuffer>().expect("Invalid Buffer backend type");
+		let (width, height) = src.extent();
+		let range = vk::ImageSubresourceRange::default()
+			.aspect_mask(vk::ImageAspectFlags::COLOR)
+			.level_count(1)
+			.layer_count(1);
+		let to_transfer = vk::ImageMemoryBarrier::default()
+			.src_access_mask(vk::AccessFlags::COLOR_ATTACHMENT_WRITE | vk::AccessFlags::SHADER_READ)
+			.dst_access_mask(vk::AccessFlags::TRANSFER_READ)
+			.old_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+			.new_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+			.src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+			.dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+			.image(src_vk.handle())
+			.subresource_range(range);
+		let to_shader = to_transfer
+			.src_access_mask(vk::AccessFlags::TRANSFER_READ)
+			.dst_access_mask(vk::AccessFlags::SHADER_READ)
+			.old_layout(vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+			.new_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
+		let copy = vk::BufferImageCopy::default()
+			.buffer_row_length(row_pitch / 4)
+			.image_subresource(vk::ImageSubresourceLayers {
+				aspect_mask: vk::ImageAspectFlags::COLOR,
+				mip_level: 0,
+				base_array_layer: 0,
+				layer_count: 1,
+			})
+			.image_extent(vk::Extent3D { width, height, depth: 1 });
+		unsafe {
+			self.device.cmd_pipeline_barrier(
+				self.handle,
+				vk::PipelineStageFlags::ALL_COMMANDS,
+				vk::PipelineStageFlags::TRANSFER,
+				vk::DependencyFlags::empty(),
+				&[],
+				&[],
+				&[to_transfer],
+			);
+			self.device.cmd_copy_image_to_buffer(self.handle, src_vk.handle(), vk::ImageLayout::TRANSFER_SRC_OPTIMAL, dst_vk.handle(), &[copy]);
+			self.device.cmd_pipeline_barrier(
+				self.handle,
+				vk::PipelineStageFlags::TRANSFER,
+				vk::PipelineStageFlags::ALL_COMMANDS,
+				vk::DependencyFlags::empty(),
+				&[],
+				&[],
+				&[to_shader],
+			);
+		}
+	}
+
 	fn blit_image(&mut self, src: &dyn Image2, dst: &dyn Image2, region: ImageBlitRegion, filter: SamplerFilter) {
 		let src_vk = src.as_any().downcast_ref::<VkImage2>().expect("Invalid Image2 backend type");
 		let dst_vk = dst.as_any().downcast_ref::<VkImage2>().expect("Invalid Image2 backend type");

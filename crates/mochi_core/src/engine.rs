@@ -484,12 +484,17 @@ impl Engine {
 		&self.schedule
 	}
 
-	pub fn render_to_display(&mut self, display: &mut Display, time: f32, dt: f32, is_fg_present: bool) {
+	/// Moves the scripts' HUD into the renderer and brings world transforms up to date.
+	pub(crate) fn prepare_render(&mut self) {
 		let pending_hud = self.script.link_mut().take_hud();
 		if !pending_hud.is_empty() {
 			self.rendering.hud_draw_mut().quads.extend(pending_hud.quads);
 		}
 		self.scene.propagate_transforms();
+	}
+
+	pub fn render_to_display(&mut self, display: &mut Display, time: f32, dt: f32, is_fg_present: bool) {
+		self.prepare_render();
 		let t_render = Instant::now();
 		self.rendering.render(display, &self.scene, time, dt);
 		self.budget.render_ns += t_render.elapsed().as_nanos() as u64;

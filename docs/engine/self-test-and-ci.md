@@ -25,6 +25,19 @@ The stages run in order and stop at the first failure.
 Stages that need missing tools print `Skipped` and pass, so a minimal machine can still run self-test. CI has the tools
 for the stages that matter on each platform.
 
+## Automated runs and frame captures
+
+`mochi debug` and `mochi run` read these environment variables ([`runner.rs`](../../crates/mochi_core/src/runner.rs)):
+
+| Variable | Effect |
+|---|---|
+| `MOCHI_TEST_EXIT_FRAMES=<n>` | Exit after `n` frames. |
+| `MOCHI_TEST_CAPTURE=<file.png>` | Step the game with a fixed 1/60 s and save frame `n` (default 60) as a PNG instead of presenting it. |
+| `MOCHI_TEST_AA=<mode>` | Force an anti-aliasing mode (the [`AntiAliasingMode`](../../crates/mochi_rendering/src/aa.rs) number) and ignore the scripts' AA requests. |
+
+A capture goes through the same frame code as the window, so captures before and after a renderer change can be
+compared pixel by pixel. Physics scenes differ slightly from run to run; other scenes are nearly identical.
+
 ## CI
 
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs `cargo self-test` on every push to `main` and every

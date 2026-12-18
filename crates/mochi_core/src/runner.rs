@@ -31,6 +31,30 @@ struct WindowedRunner {
 	display_fps_counter: u32,
 	last_real_fps: u32,
 	last_display_fps: u32,
+	test: TestHooks,
+}
+
+/// Environment switches for automated runs: `MOCHI_TEST_EXIT_FRAMES=<n>` exits after n frames;
+/// `MOCHI_TEST_CAPTURE=<file.png>` steps the game with a fixed 1/60 s and saves frame n (default 60) instead of
+/// presenting it; `MOCHI_TEST_AA=<mode>` forces that anti-aliasing mode (the `AntiAliasingMode` number) and ignores
+/// the scripts' AA requests, so captures of one mode compare across runs.
+#[derive(Default)]
+struct TestHooks {
+	exit_frames: Option<u64>,
+	capture: Option<std::path::PathBuf>,
+	aa_mode: Option<mochi_rendering::AntiAliasingMode>,
+}
+
+impl TestHooks {
+	const FIXED_DT: f32 = 1.0 / 60.0;
+
+	fn from_env() -> Self {
+		let number = |key: &str| std::env::var(key).ok().and_then(|v| v.trim().parse::<i64>().ok());
+		let capture = std::env::var_os("MOCHI_TEST_CAPTURE").map(std::path::PathBuf::from);
+		let exit_frames = number("MOCHI_TEST_EXIT_FRAMES").map(|n| n.max(1) as u64).or(capture.as_ref().map(|_| 60));
+		let aa_mode = number("MOCHI_TEST_AA").map(|n| mochi_rendering::AntiAliasingMode::from_i32(n as i32));
+		Self { exit_frames, capture, aa_mode }
+	}
 }
 
 impl WindowedRunner {
@@ -50,6 +74,7 @@ impl WindowedRunner {
 			display_fps_counter: 0,
 			last_real_fps: 0,
 			last_display_fps: 0,
+			test: TestHooks::from_env(),
 		}
 	}
 
@@ -100,6 +125,12 @@ impl ApplicationHandler for WindowedRunner {
 					self.engine.input.set_viewport_size(win_size.width as f32, win_size.height as f32);
 					self.engine.input.set_cursor_captured(false);
 					self.engine.script.link_mut().status.cursor_captured = false;
+					let mut display = display;
+					if let Some(mode) = self.test.aa_mode {
+						self.engine.rendering.set_aa_mode(&mut display, mode);
+						let status = &mut self.engine.script.link_mut().status;
+						(status.aa_mode, status.msaa) = (mode, mode.msaa_samples());
+					}
 					self.display = Some(display);
 					mochi_log!("Display and Swapchain attached successfully");
 				}
@@ -139,9 +170,13 @@ impl ApplicationHandler for WindowedRunner {
 			WindowEvent::RedrawRequested => {
 				let frame_start = Instant::now();
 				let now = frame_start;
-				let dt = self.last_frame_time.map_or(0.016, |t| (now - t).as_secs_f32());
+				let mut dt = self.last_frame_time.map_or(0.016, |t| (now - t).as_secs_f32());
 				self.last_frame_time = Some(now);
-				let time = self.engine.elapsed_time();
+				let mut time = self.engine.elapsed_time();
+				if self.test.capture.is_some() {
+					dt = TestHooks::FIXED_DT;
+					time = self.engine.frame_count() as f32 * dt;
+				}
 
 				let is_fg_present = self.engine.rendering.is_frame_gen_present_phase();
 				let mut title_dirty = false;
@@ -167,14 +202,15 @@ impl ApplicationHandler for WindowedRunner {
 						return;
 					}
 
-					if let Some(req_aa) = outcome.aa_mode {
+					let (req_aa_mode, req_msaa) = if self.test.aa_mode.is_some() { (None, None) } else { (outcome.aa_mode, outcome.msaa) };
+					if let Some(req_aa) = req_aa_mode {
 						if let Some(display) = &mut self.display {
 							self.engine.rendering.set_aa_mode(display, req_aa);
 							let status = &mut self.engine.script.link_mut().status;
 							(status.aa_mode, status.msaa) = (req_aa, req_aa.msaa_samples());
 							title_dirty = true;
 						}
-					} else if let Some(req_msaa) = outcome.msaa
+					} else if let Some(req_msaa) = req_msaa
 						&& let Some(display) = &mut self.display
 					{
 						self.engine.rendering.set_msaa(display, req_msaa);
@@ -201,10 +237,21 @@ impl ApplicationHandler for WindowedRunner {
 				}
 
 				if let Some(display) = &mut self.display {
+					if let (Some(path), Some(limit)) = (&self.test.capture, self.test.exit_frames)
+						&& self.engine.frame_count() + 1 >= limit
+						&& !is_fg_present
+					{
+						match self.engine.capture_frame(display, path, time, dt) {
+							Ok(()) => mochi_log!("Captured frame {limit} to '{}'", path.display()),
+							Err(e) => mochi_error!("{e}"),
+						}
+						event_loop.exit();
+						return;
+					}
+
 					self.engine.render_to_display(display, time, dt, is_fg_present);
 
-					if let Ok(limit_str) = std::env::var("MOCHI_TEST_EXIT_FRAMES")
-						&& let Ok(limit) = limit_str.parse::<u64>()
+					if let Some(limit) = self.test.exit_frames
 						&& self.engine.frame_count() >= limit
 					{
 						mochi_log!("Reached test frame limit ({limit}), exiting");
