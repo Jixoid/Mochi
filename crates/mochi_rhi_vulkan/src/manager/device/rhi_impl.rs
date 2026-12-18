@@ -8,6 +8,7 @@
 
 
 use std::sync::Arc;
+use ash::vk;
 use raw_window_handle::{DisplayHandle, WindowHandle};
 
 use mochi_rhi::{
@@ -32,6 +33,30 @@ impl Device for VkDevice {
 
 	fn shader_format(&self) -> mochi_rhi::ShaderFormat {
 		mochi_rhi::ShaderFormat::Spirv
+	}
+
+	fn pipeline_cache_key(&self) -> Option<String> {
+		Some(self.inner.compat.pipeline_cache_header.key())
+	}
+
+	fn pipeline_cache_data(&self) -> Option<Vec<u8>> {
+		unsafe { self.inner.device().get_pipeline_cache_data(self.inner.compat.pipeline_cache) }.ok()
+	}
+
+	fn load_pipeline_cache(&self, data: &[u8]) -> bool {
+		let compat = &self.inner.compat;
+		if !compat.pipeline_cache_header.accepts(data) {
+			return false;
+		}
+		let device = self.inner.device();
+		unsafe {
+			let Ok(saved) = device.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default().initial_data(data), None) else {
+				return false;
+			};
+			let merged = device.merge_pipeline_caches(compat.pipeline_cache, &[saved]).is_ok();
+			device.destroy_pipeline_cache(saved, None);
+			merged
+		}
 	}
 
 	fn main_q(&self) -> &Queue {

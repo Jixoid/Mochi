@@ -86,7 +86,7 @@ impl PipelineManager for VkPipelineManager {
 	}
 
 	fn create_pipeline_compute(&self, desc: PipelineComputeBuilder) -> RhiResult<Arc<dyn PipelineCompute>> {
-		let pipeline = VkPipelineCompute::create(&self.device, self.bindless_set, desc)?;
+		let pipeline = VkPipelineCompute::create(&self.device, self.compat.pipeline_cache, self.bindless_set, desc)?;
 		Ok(Arc::new(pipeline))
 	}
 }

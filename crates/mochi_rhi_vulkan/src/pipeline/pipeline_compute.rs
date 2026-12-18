@@ -46,7 +46,12 @@ unsafe impl Send for VkPipelineCompute {}
 unsafe impl Sync for VkPipelineCompute {}
 
 impl VkPipelineCompute {
-	pub(crate) fn create(device: &ash::Device, descriptor_set: Option<vk::DescriptorSet>, desc: PipelineComputeBuilder<'_>) -> RhiResult<Self> {
+	pub(crate) fn create(
+		device: &ash::Device,
+		pipeline_cache: vk::PipelineCache,
+		descriptor_set: Option<vk::DescriptorSet>,
+		desc: PipelineComputeBuilder<'_>,
+	) -> RhiResult<Self> {
 		let layout = desc
 			.layout
 			.as_any()
@@ -70,7 +75,7 @@ impl VkPipelineCompute {
 
 		let pipelines = unsafe {
 			device
-				.create_compute_pipelines(vk::PipelineCache::null(), &[pipeline_info], None)
+				.create_compute_pipelines(pipeline_cache, &[pipeline_info], None)
 				.map_err(|(_, e)| RhiError::PipelineCreation(format!("Failed to create compute pipeline: {e}")))?
 		};
 

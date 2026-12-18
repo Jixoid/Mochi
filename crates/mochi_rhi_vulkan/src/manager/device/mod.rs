@@ -82,6 +82,7 @@ impl Drop for DeviceInner {
 			if let Some(device) = &self.device {
 				let _ = device.device_wait_idle();
 				self.compat.render_pass_cache.destroy_all(device);
+				device.destroy_pipeline_cache(self.compat.pipeline_cache, None);
 				if let Some(heap) = &self.bindless_heap {
 					heap.destroy(device);
 				}

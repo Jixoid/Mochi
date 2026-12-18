@@ -51,6 +51,37 @@ pub(crate) struct DeviceCompat {
 	pub buffer_device_address_khr: Option<ash::khr::buffer_device_address::Device>,
 	pub debug_utils_device: Option<ash::ext::debug_utils::Device>,
 	pub render_pass_cache: RenderPassCache,
+	/// Every pipeline is created through this cache; destroyed with the device.
+	pub pipeline_cache: vk::PipelineCache,
+	pub pipeline_cache_header: PipelineCacheHeader,
+}
+
+/// The fields a `VkPipelineCache` blob header must match on this device (Vulkan spec, "Pipeline Cache").
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PipelineCacheHeader {
+	pub vendor_id: u32,
+	pub device_id: u32,
+	pub driver_version: u32,
+	pub uuid: [u8; vk::UUID_SIZE],
+}
+
+impl PipelineCacheHeader {
+	pub(crate) fn key(&self) -> String {
+		let uuid: String = self.uuid.iter().map(|b| format!("{b:02x}")).collect();
+		format!("vulkan-{:04x}-{:04x}-{:08x}-{uuid}", self.vendor_id, self.device_id, self.driver_version)
+	}
+
+	/// Whether `data` starts with a version-one header written by this device's driver.
+	pub(crate) fn accepts(&self, data: &[u8]) -> bool {
+		let word = |i: usize| data.get(i * 4..i * 4 + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+		let header_len = word(0).unwrap_or(0) as usize;
+		header_len >= 16 + vk::UUID_SIZE
+			&& data.len() >= header_len
+			&& word(1) == Some(vk::PipelineCacheHeaderVersion::ONE.as_raw() as u32)
+			&& word(2) == Some(self.vendor_id)
+			&& word(3) == Some(self.device_id)
+			&& data[16..16 + vk::UUID_SIZE] == self.uuid
+	}
 }
 
 
@@ -283,6 +314,18 @@ pub(crate) fn create_logical_device(
 		.then(|| ash::khr::buffer_device_address::Device::new(instance, &device));
 	let debug_utils_device = has_debug_utils.then(|| ash::ext::debug_utils::Device::new(instance, &device));
 
+	let pipeline_cache = unsafe {
+		device
+			.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default(), None)
+			.map_err(|e| RhiError::InitializationFailed(format!("Failed to create the pipeline cache: {e}")))?
+	};
+	let pipeline_cache_header = PipelineCacheHeader {
+		vendor_id: sel.properties.vendor_id,
+		device_id: sel.properties.device_id,
+		driver_version: sel.properties.driver_version,
+		uuid: sel.properties.pipeline_cache_uuid,
+	};
+
 	let compat = Arc::new(DeviceCompat {
 		caps,
 		dynamic_rendering_khr,
@@ -290,6 +333,8 @@ pub(crate) fn create_logical_device(
 		buffer_device_address_khr,
 		debug_utils_device,
 		render_pass_cache: RenderPassCache::new(),
+		pipeline_cache,
+		pipeline_cache_header,
 	});
 
 	Ok((device, queue, compat))

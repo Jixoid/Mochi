@@ -25,6 +25,7 @@ use mochi_script::ScriptSystem;
 use crate::backends;
 use mochi_project::ProjectConfig;
 use crate::audio::AudioSync;
+use crate::pso_cache::PsoCache;
 use crate::runner;
 use crate::systems::{Frame, System};
 
@@ -96,6 +97,9 @@ impl FrameBudget {
 
 
 type SetupSceneFn = Box<dyn FnOnce(&mut Scene, &dyn rhi::Allocator, &dyn rhi::Uploader, &mut RenderingSystem)>;
+
+/// The per-user folder name of Studio, `mochi debug` and other Mochi tools.
+const TOOLS_APP: &str = "Mochi";
 
 #[derive(Clone, Debug)]
 pub struct EngineOptions {
@@ -185,18 +189,22 @@ pub struct Engine {
 	idle_cb: Option<Box<dyn FnMut(f32)>>,
 	setup_cb: Option<SetupSceneFn>,
 	pipeline_initialized: bool,
+	pso_cache: Option<PsoCache>,
 }
 
 impl Drop for Engine {
 	fn drop(&mut self) {
 		self.device.wait_idle();
+		if let Some(cache) = &mut self.pso_cache {
+			cache.save(self.device.as_ref());
+		}
 	}
 }
 
 impl Engine {
 	pub fn try_new(config: ProjectConfig, opts: EngineOptions) -> Result<Self, String> {
 		let assets = AssetManager::from_dir(config.root_dir.join("target"));
-		Self::try_from_config_with_assets(config, assets, opts)
+		Self::try_from_config_with_assets(config, assets, opts, TOOLS_APP)
 	}
 
 	pub fn new(config: ProjectConfig) -> Self {
@@ -220,10 +228,12 @@ impl Engine {
 		let config_str = std::str::from_utf8(&config_bytes).map_err(|e| format!("invalid UTF-8 in mochi.ron: {e}"))?;
 		let mut config = ProjectConfig::from_ron_str(config_str)?;
 		configure(&mut config);
-		Self::try_from_config_with_assets(config, assets, EngineOptions::default())
+		let game = config.name.clone();
+		Self::try_from_config_with_assets(config, assets, EngineOptions::default(), &game)
 	}
 
-	fn try_from_config_with_assets(config: ProjectConfig, assets: AssetManager, opts: EngineOptions) -> Result<Self, String> {
+	/// `user_app` names the per-user folders of this run: the Mochi tools share one, a packed game uses its own.
+	fn try_from_config_with_assets(config: ProjectConfig, assets: AssetManager, opts: EngineOptions, user_app: &str) -> Result<Self, String> {
 		let rhi = backends::select_rhi_builder(config.rhi.as_deref());
 		mochi_log!("RHI backend selected: {}", rhi.id);
 
@@ -267,6 +277,7 @@ impl Engine {
 
 		device.init_descriptor_heap(alloca.as_ref());
 		crate::engine_shaders::ensure_engine_shaders(&assets, device.shader_format())?;
+		let pso_cache = PsoCache::open(device.as_ref(), user_app);
 
 		// PHI
 		let physics = Physics::new(
@@ -323,6 +334,7 @@ impl Engine {
 			idle_cb: None,
 			setup_cb: None,
 			pipeline_initialized: false,
+			pso_cache,
 		})
 	}
 
@@ -489,6 +501,7 @@ impl Engine {
 
 		if !is_fg_present {
 			self.frame_count += 1;
+			self.save_pso_cache_now_and_then();
 		}
 	}
 
@@ -522,7 +535,17 @@ impl Engine {
 		(self.budget.forward_draws, self.budget.shadow_draws) = self.rendering.draw_stats();
 		self.budget.gpu = self.rendering.gpu_timings();
 		self.frame_count += 1;
+		self.save_pso_cache_now_and_then();
 		true
+	}
+
+	/// Pipelines are mostly created in the first frames; saving every few hundred frames keeps them if the process dies.
+	fn save_pso_cache_now_and_then(&mut self) {
+		if self.frame_count % 600 == 60
+			&& let Some(cache) = &mut self.pso_cache
+		{
+			cache.save(self.device.as_ref());
+		}
 	}
 
 	pub fn run(self) -> Result<(), Box<dyn std::error::Error>> {

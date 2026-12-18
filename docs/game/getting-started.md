@@ -226,6 +226,8 @@ On start, Studio shows a splash screen while it loads plugins and prepares the e
 libraries (`.so`, `.dll`) in `plugins/` next to the Studio binary, in `~/.local/share/mochi/plugins`
 (`%APPDATA%\Mochi\data\plugins` on Windows), or in the project's `plugins/` folder. Compiled engine shaders are cached
 in `~/.cache/mochi/shaders` (`%LOCALAPPDATA%\Mochi\cache\shaders`); the first start takes a few seconds longer.
+Compiled GPU pipelines are cached next to them in `pso/`, so later starts skip the driver's pipeline compile. A packed
+game keeps its own pipeline cache in a cache folder named after the project.
 
 ## Next steps
 

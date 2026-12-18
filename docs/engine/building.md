@@ -87,6 +87,16 @@ Mochi finds QW's libraries next to the `qw` binary when the `QW_*` variables do 
 Studio on Android cannot run QW, so its APK is built with the `embed_shaders` feature, which compiles the shaders
 into the binary at build time. `cargo self-test` compiles every shader for SPIR-V and DXIL.
 
+## Pipeline cache
+
+Driver-compiled pipelines (PSOs) are kept in the user cache as `pso/<key>.bin`, where the key names the backend, GPU
+and driver (`Device::pipeline_cache_key`). Studio and `mochi debug` share the `Mochi` folder; a packed game uses
+its own folder, named after the project. The file is loaded when the device is created and saved when it grows
+(checked every 600 frames and on exit), never above 64 MiB ([`pso_cache.rs`](../../crates/mochi_core/src/pso_cache.rs)).
+A blob from another GPU or driver is ignored. The file only fits this machine, so it never goes into a project or pak;
+deleting it only costs pipeline compile time. Vulkan keeps a cache; DirectX 12 does not yet, because its drivers
+already cache pipelines themselves. On Android a game has no user cache folder yet, so it has no PSO cache.
+
 ## Cross-compiling
 
 - **Android:** `rustup target add aarch64-linux-android`, install `cargo-ndk` and the Android SDK/NDK (`ANDROID_HOME`,

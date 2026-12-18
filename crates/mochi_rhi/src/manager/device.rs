@@ -73,6 +73,23 @@ pub trait Device: AsAny + Send + Sync {
 	fn adapter_luid(&self) -> Option<[u8; 8]> {
 		None
 	}
+
+	/// Names the backend, GPU and driver a pipeline cache blob is valid for (a file name: no path separators), or
+	/// `None` when the backend keeps no pipeline cache.
+	fn pipeline_cache_key(&self) -> Option<String> {
+		None
+	}
+
+	/// The current pipeline cache blob, to be saved and handed back to [`Device::load_pipeline_cache`] next run.
+	fn pipeline_cache_data(&self) -> Option<Vec<u8>> {
+		None
+	}
+
+	/// Merges a saved blob into the pipeline cache. Returns false when the blob does not fit this GPU and driver.
+	fn load_pipeline_cache(&self, data: &[u8]) -> bool {
+		let _ = data;
+		false
+	}
 }
 
 
