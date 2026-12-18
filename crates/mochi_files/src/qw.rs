@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::OnceLock;
+
+
+/// A shader bytecode target of the QW compiler.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum QwShaderTarget {
+	Spirv,
+	Dxil,
+}
+
+impl QwShaderTarget {
+	pub fn triple(self) -> &'static str {
+		match self {
+			Self::Spirv => "spirv-unknown-vulkan",
+			Self::Dxil => "dxil-unknown-directx",
+		}
+	}
+
+	pub fn extension(self) -> &'static str {
+		match self {
+			Self::Spirv => "spv",
+			Self::Dxil => "dxil",
+		}
+	}
+}
+
+/// A `qw` command with the QW library folders (`QW_CORE`, `QW_STD`, `QW_SYS`, `QW_RTL`) set when the environment
+/// does not name existing ones: looked up next to the real `qw` binary, then in `/usr/lib/qwc`.
+pub fn command() -> Command {
+	static LIBRARY_ENV: OnceLock<Vec<(&'static str, PathBuf)>> = OnceLock::new();
+	let mut cmd = Command::new("qw");
+	cmd.envs(LIBRARY_ENV.get_or_init(library_env).iter().map(|(k, v)| (*k, v)));
+	cmd
+}
+
+fn library_env() -> Vec<(&'static str, PathBuf)> {
+	let mut roots = Vec::new();
+	let path = std::env::var_os("PATH").unwrap_or_default();
+	let binary = std::env::split_paths(&path).map(|dir| dir.join(format!("qw{}", std::env::consts::EXE_SUFFIX))).find(|p| p.is_file());
+	if let Some(real) = binary.and_then(|p| fs::canonicalize(p).ok()) {
+		roots.extend(real.ancestors().skip(2).take(2).map(Path::to_path_buf));
+	}
+	if cfg!(unix) {
+		roots.push(PathBuf::from("/usr/lib/qwc"));
+	}
+	let mut env = Vec::new();
+	for (key, name) in [("QW_CORE", "core"), ("QW_STD", "std"), ("QW_SYS", "sys"), ("QW_RTL", "rtl")] {
+		if std::env::var_os(key).is_some_and(|v| Path::new(&v).is_dir()) {
+			continue;
+		}
+		if let Some(dir) = roots.iter().flat_map(|r| [r.join("libs").join(name), r.join(name)]).find(|d| d.is_dir()) {
+			env.push((key, dir));
+		}
+	}
+	env
+}
+
+/// The version line of the `qw` compiler in `PATH`.
+pub fn version() -> Result<String, String> {
+	let output = command().arg("--version").output().map_err(|e| format!("could not run the QW compiler (`qw`): {e}"))?;
+	if !output.status.success() {
+		return Err(format!("`qw --version` failed: {}", output_text(&output)));
+	}
+	Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// Compiles the QW shader at `source` and returns its bytecode.
+pub fn compile_shader(source: &Path, target: QwShaderTarget) -> Result<Vec<u8>, String> {
+	let work = WorkDir::new()?;
+	let out = work.0.join(format!("out.{}", target.extension()));
+	let output = command()
+		.args(["compile", "--target", target.triple(), "--outdir"])
+		.arg(work.0.join("build"))
+		.arg("-o")
+		.arg(&out)
+		.arg("--path")
+		.arg(source)
+		.output()
+		.map_err(|e| format!("could not run the QW compiler (`qw`): {e}"))?;
+	if !output.status.success() {
+		return Err(format!("QW could not compile '{}' for {}: {}", source.display(), target.triple(), output_text(&output)));
+	}
+	let code = fs::read(&out).map_err(|e| format!("QW wrote no output for '{}': {e}", source.display()))?;
+	if target == QwShaderTarget::Spirv && (code.len() < 20 || !code.len().is_multiple_of(4)) {
+		return Err(format!("QW produced invalid SPIR-V for '{}' ({} bytes)", source.display(), code.len()));
+	}
+	Ok(code)
+}
+
+fn output_text(out: &Output) -> String {
+	let stderr = String::from_utf8_lossy(&out.stderr);
+	let stdout = String::from_utf8_lossy(&out.stdout);
+	match (stderr.trim(), stdout.trim()) {
+		("", "") => format!("{} (no output)", out.status),
+		(err, "") => err.to_string(),
+		("", std) => std.to_string(),
+		(err, std) => format!("{err}\n{std}"),
+	}
+}
+
+/// A temporary directory removed on drop.
+pub struct WorkDir(pub PathBuf);
+
+impl WorkDir {
+	pub fn new() -> Result<Self, String> {
+		static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+		let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+		let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+		let dir = std::env::temp_dir().join(format!("mochi_qw_{}_{nanos}_{n}", std::process::id()));
+		fs::create_dir_all(&dir).map_err(|e| format!("could not create '{}': {e}", dir.display()))?;
+		Ok(Self(dir))
+	}
+}
+
+impl Drop for WorkDir {
+	fn drop(&mut self) {
+		let _ = fs::remove_dir_all(&self.0);
+	}
+}

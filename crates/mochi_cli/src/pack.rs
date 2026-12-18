@@ -11,6 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use mochi::project::ProjectConfig;
+use mochi::rhi::ShaderFormat;
 use mochi_files::mpak::MPakWriter;
 use mochi_files::asset_path::navmesh_path_for_scene;
 use mochi_files::document::{Document, DocumentKind};
@@ -72,6 +73,9 @@ impl PackInfo {
 
 		// Derlenmiş sahne ve referans verdiği tüm binary asset + script'ler
 		pack_compiled_scene(&mut mpak, &target_dir, &cooked_scene_rel);
+
+		let formats: &[ShaderFormat] = if cfg!(windows) { &[ShaderFormat::Spirv, ShaderFormat::Dxil] } else { &[ShaderFormat::Spirv] };
+		push_engine_shaders(&mut mpak, formats);
 
 		// Audio is loaded by path (scene components and script one-shots alike), so ship every audio file.
 		let mut audio_files = Vec::new();
@@ -148,6 +152,14 @@ fn collect_audio_files(project_dir: &Path, dir: &Path, out: &mut Vec<std::path::
 
 
 /// Meshes and textures are stored apart from the small files of a package.
+/// Games never compile shaders: the engine shaders they need travel in the pak.
+pub(crate) fn push_engine_shaders(mpak: &mut MPakWriter, formats: &[ShaderFormat]) {
+	let entries = mochi::core::engine_shader_pak_entries(formats).unwrap_or_else(|e| exit_panic!("could not prepare the engine shaders: {e}"));
+	for (path, code) in entries {
+		mpak.push(path, code);
+	}
+}
+
 fn is_large(cooked: &str) -> bool {
 	cooked.ends_with(".mmesh") || cooked.ends_with(".mtexture")
 }

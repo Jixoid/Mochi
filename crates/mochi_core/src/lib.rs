@@ -10,12 +10,14 @@
 mod audio;
 pub mod backends;
 mod engine;
+mod engine_shaders;
 pub mod offscreen;
 mod runner;
 mod systems;
 
 pub use backends::*;
 pub use engine::{Engine, EngineOptions, StepOptions, StepOutcome};
+pub use engine_shaders::{engine_shader_cache, engine_shader_pak_entries, prepare_engine_shaders};
 pub use systems::{Frame, System};
 pub use offscreen::ExportableSurface;
 pub use mochi_input::*;

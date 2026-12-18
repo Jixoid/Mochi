@@ -12,6 +12,8 @@ phi_baryon  = ["dep:mochi_phi_baryon"]
 phi_jolt    = ["dep:mochi_phi_jolt"]
 phi_physx   = ["dep:mochi_phi_physx"]
 ahi_cpal    = ["dep:mochi_ahi_cpal"]
+# Compiles the engine shaders into the binary (needs QW at build time), for Studio on Android.
+embed_shaders = ["mochi_rendering/embed_shaders"]
 
 [dependencies]
 winit = "0.30"

@@ -79,7 +79,8 @@ fn extract_all(merged: &BTreeMap<&str, &[u8]>, out_dir: &Path) {
 	fs::create_dir_all(out_dir).unwrap_or_else(|e| exit_panic!("could not create `{}`: {e}", out_dir.display()));
 
 	for (&rel_path, &data) in merged {
-		let rel = Path::new(rel_path);
+		let mapped = rel_path.strip_prefix("engine://").map(|rest| format!("engine/{rest}"));
+		let rel = Path::new(mapped.as_deref().unwrap_or(rel_path));
 		if rel_path.is_empty() || !rel.components().all(|c| matches!(c, Component::Normal(_))) {
 			exit_panic!("unsafe archive entry path: `{rel_path}`");
 		}
@@ -109,7 +110,7 @@ struct TreeNode<'a> {
 
 impl<'a> TreeNode<'a> {
 	fn insert(&mut self, path: &'a str, size: usize) {
-		let mut parts = path.split('/').filter(|p| !p.is_empty()).peekable();
+		let mut parts = path.split('/').filter(|p| !p.is_empty()).map(|p| if p == "engine:" { "engine" } else { p }).peekable();
 		let mut node = self;
 		while let Some(part) = parts.next() {
 			if parts.peek().is_none() {

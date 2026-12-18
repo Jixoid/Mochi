@@ -4,6 +4,10 @@ edition = "2024"
 version.workspace = true
 license.workspace = true
 
+[features]
+# Compiles the engine shaders at build time (needs QW) for platforms that cannot compile them at startup.
+embed_shaders = []
+
 [dependencies]
 mochi_ecs = { path = "../mochi_ecs" }
 mochi_reflect = { path = "../mochi_reflect" }

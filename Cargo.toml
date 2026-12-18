@@ -17,6 +17,9 @@ members = [
 [workspace.lints.rust]
 unreachable_pub = "warn"
 
+[features]
+embed_shaders = ["mochi_core/embed_shaders"]
+
 [dependencies]
 mochi_rhi = { path = "crates/mochi_rhi" }
 mochi_ahi = { path = "crates/mochi_ahi" }

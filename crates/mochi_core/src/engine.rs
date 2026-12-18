@@ -266,6 +266,7 @@ impl Engine {
 			.into();
 
 		device.init_descriptor_heap(alloca.as_ref());
+		crate::engine_shaders::ensure_engine_shaders(&assets, device.shader_format())?;
 
 		// PHI
 		let physics = Physics::new(

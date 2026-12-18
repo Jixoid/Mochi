@@ -1,0 +1,64 @@
+styles {
+  brand_title {
+    font_size: 30
+  }
+  subtitle {
+    font_size: 13
+  }
+  detail_text {
+    font_size: 11
+  }
+}
+
+root qstd::vbox {
+  spacing: 10
+  paddings: 28
+  color: "monet(SurfaceContainerLow)"
+
+  node qstd::text {
+    style: "brand_title"
+    text: "Mochi Studio"
+    anchor: "top-center"
+    color: "monet(PrimaryFixed)"
+  }
+
+  node qstd::text "version" {
+    style: "subtitle"
+    text: ""
+    anchor: "top-center"
+    color: "monet(OnSurfaceVariant)"
+  }
+
+  node qstd::spacer {
+    anchor: "fill"
+  }
+
+  node qstd::text "status" {
+    style: "subtitle"
+    text: "Starting..."
+    anchor: "top-fill"
+    color: "monet(OnSurface)"
+  }
+
+  node qstd::text "details" {
+    style: "detail_text"
+    text: ""
+    anchor: "top-fill"
+    color: "monet(OnSurfaceVariant)"
+  }
+
+  node qstd::progressbar "progress" {
+    value: 0
+    max: 1
+    height: 20
+    anchor: "top-fill"
+  }
+
+  node qstd::button "close" {
+    text: "Close"
+    variant: "tonal"
+    anchor: "top-right"
+    on_click: "Close"
+    visible: false
+  }
+}

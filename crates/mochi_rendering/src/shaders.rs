@@ -6,31 +6,122 @@
 //
 // Copyright Kadir Aydın
 
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use mochi_except::mochi_panic;
 use mochi_rhi::ShaderFormat;
 
-#[derive(Copy, Clone)]
+
+pub use crate::shader_cache::{ShaderCache, ShaderProgress};
+
+
+/// `(name, SPIR-V, DXIL)` compiled at build time.
+type EmbeddedShader = (&'static str, &'static [u8], &'static [u8]);
+
+include!(concat!(env!("OUT_DIR"), "/engine_shaders.rs"));
+
+
+/// One engine shader. Its bytecode comes from the [`ShaderLibrary`] installed with [`install`] at startup.
+#[derive(Copy, Clone, Debug)]
 pub struct BuiltinShader {
-	pub spirv: &'static [u8],
-	pub dxil: &'static [u8],
+	name: &'static str,
 }
 
 impl BuiltinShader {
-	pub const fn for_format(&self, format: ShaderFormat) -> &'static [u8] {
-		match format {
-			ShaderFormat::Spirv => self.spirv,
-			ShaderFormat::Dxil => self.dxil,
-		}
+	pub const fn named(name: &'static str) -> Self {
+		Self { name }
 	}
+
+	pub fn name(&self) -> &'static str {
+		self.name
+	}
+
+	/// The shader's bytecode. Using a shader before [`install`] is a startup bug and panics.
+	pub fn for_format(&self, format: ShaderFormat) -> &'static [u8] {
+		let library = library().unwrap_or_else(|| mochi_panic!("Engine shader `{}` was used before the engine shaders were installed", self.name));
+		library
+			.get(self.name, format)
+			.unwrap_or_else(|| mochi_panic!("Engine shader `{}` has no {format:?} code", self.name))
+	}
+}
+
+/// Compiled engine shaders, by name and format.
+#[derive(Clone, Debug, Default)]
+pub struct ShaderLibrary {
+	code: HashMap<(String, ShaderFormat), Vec<u8>>,
+}
+
+impl ShaderLibrary {
+	pub fn new() -> Self {
+		Self::default()
+	}
+
+	pub fn insert(&mut self, name: &str, format: ShaderFormat, code: Vec<u8>) {
+		self.code.insert((name.to_string(), format), code);
+	}
+
+	pub fn get(&self, name: &str, format: ShaderFormat) -> Option<&[u8]> {
+		self.code.get(&(name.to_string(), format)).map(Vec::as_slice).filter(|c| !c.is_empty())
+	}
+
+	/// The engine shaders this library has no `format` code for.
+	pub fn missing(&self, format: ShaderFormat) -> Vec<&'static str> {
+		PROGRAMS.iter().copied().filter(|name| self.get(name, format).is_none()).collect()
+	}
+}
+
+static LIBRARY: OnceLock<ShaderLibrary> = OnceLock::new();
+
+/// Makes `library` the engine shaders of this process. Only the first call takes effect; it returns false for later ones.
+pub fn install(library: ShaderLibrary) -> bool {
+	LIBRARY.set(library).is_ok()
+}
+
+/// Whether engine shaders are available: installed, or embedded at build time.
+pub fn is_installed() -> bool {
+	library().is_some()
+}
+
+fn library() -> Option<&'static ShaderLibrary> {
+	if let Some(embedded) = EMBEDDED {
+		return Some(LIBRARY.get_or_init(|| {
+			let mut library = ShaderLibrary::new();
+			for (name, spirv, dxil) in embedded {
+				library.insert(name, ShaderFormat::Spirv, spirv.to_vec());
+				library.insert(name, ShaderFormat::Dxil, dxil.to_vec());
+			}
+			library
+		}));
+	}
+	LIBRARY.get()
+}
+
+/// The names of the engine shaders (`pbr.frag`, `tonemap.frag`, ...).
+pub fn programs() -> &'static [&'static str] {
+	PROGRAMS
+}
+
+/// Every engine shader source file as `(path relative to res/shaders, text)`, shared modules in `lib/` included.
+pub fn sources() -> &'static [(&'static str, &'static str)] {
+	SOURCES
+}
+
+/// Where a packed game keeps the `format` code of engine shader `name`.
+pub fn pak_path(name: &str, format: ShaderFormat) -> String {
+	let ext = match format {
+		ShaderFormat::Spirv => "spv",
+		ShaderFormat::Dxil => "dxil",
+	};
+	format!("engine://shaders/{name}.{ext}")
 }
 
 macro_rules! builtin_shader {
 	($name:literal) => {
-		BuiltinShader {
-			spirv: include_bytes!(concat!("../../../res/shaders/", $name, ".spv")),
-			dxil: include_bytes!(concat!("../../../res/shaders/", $name, ".dxil")),
-		}
+		BuiltinShader::named($name)
 	};
 }
+
 
 pub const FULLSCREEN_VERT: BuiltinShader = builtin_shader!("fullscreen.vert");
 pub const FULLSCREEN_BLIT_FRAG: BuiltinShader = builtin_shader!("fullscreen_blit.frag");

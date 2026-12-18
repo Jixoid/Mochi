@@ -7,8 +7,9 @@ This page takes you from an empty machine to a running Mochi project.
 ## Requirements
 
 - **A Vulkan-capable GPU and driver.** On Windows, the DirectX 12 backend is also available.
-- **The [QW compiler](https://github.com/Jixoid/QW).** Mochi scripts and custom shaders are written in QW. Mochi runs
-  the compiler as a separate program, so it must be on your `PATH`.
+- **The [QW compiler](https://github.com/Jixoid/QW).** Mochi scripts and shaders are written in QW. Mochi runs
+  the compiler as a separate program, so it must be on your `PATH`. Studio and `mochi debug` also compile the engine's
+  own shaders with it on first start (packed games don't need QW).
 - **LLVM's `ld.lld`.** QW runs it to link each script into a shared library (`.so`, or `.dll` on Windows), so it must
   be on your `PATH` as well.
 
@@ -220,6 +221,11 @@ Studio keeps its own files in the per-user folders of each platform ([`UserDirs`
 the recent projects list and dock layout go to `$XDG_STATE_HOME/mochi` (`~/.local/state/mochi`) on Linux and
 `%LOCALAPPDATA%\Mochi\state` on Windows. While a scene is open, Studio watches the project: saving a prefab elsewhere
 updates its instances, and changing a texture, model, material or import sidecar reloads the viewport (not during Play).
+
+On start, Studio shows a splash screen while it loads plugins and prepares the engine shaders. Plugins are native
+libraries (`.so`, `.dll`) in `plugins/` next to the Studio binary, in `~/.local/share/mochi/plugins`
+(`%APPDATA%\Mochi\data\plugins` on Windows), or in the project's `plugins/` folder. Compiled engine shaders are cached
+in `~/.cache/mochi/shaders` (`%LOCALAPPDATA%\Mochi\cache\shaders`); the first start takes a few seconds longer.
 
 ## Next steps
 

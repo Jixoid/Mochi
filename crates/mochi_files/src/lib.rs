@@ -21,6 +21,7 @@ pub mod mshader;
 pub mod mtexture;
 pub mod prefab;
 pub mod primitive;
+pub mod qw;
 pub mod shader_graph;
 
 pub use container::{AssetFileError, BlobSlice, HEADER_PROBE_SIZE, cooked_codec};

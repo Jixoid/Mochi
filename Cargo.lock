@@ -2093,6 +2093,7 @@ dependencies = [
  "mochi_cli",
  "mochi_files",
  "mochi_nimbus",
+ "mochi_plugin",
  "nimbus",
  "ron 0.8.1",
  "serde",

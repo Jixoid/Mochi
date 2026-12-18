@@ -16,7 +16,7 @@ Clippy and rustfmt come with it.
 | ALSA headers (`libasound2-dev` on Debian/Ubuntu) and `pkg-config` | The `cpal` audio backend on Linux |
 | Vulkan driver | Running anything that renders |
 | [QW compiler](https://github.com/Jixoid/QW) and LLVM's `ld.lld` | Compiling `.qw` scripts at runtime and rebuilding engine shaders |
-| `spirv-val`, `dxc` (optional) | Extra shader validation in `cargo self-test` and `res/shaders/compile.sh` |
+| `spirv-val` (optional) | Extra SPIR-V validation in `cargo self-test` |
 | `cargo-deny`, `cargo-audit` | `cargo self-test` |
 | `cargo-ndk` + Android SDK/NDK (optional) | `mochi export` for Android |
 
@@ -70,17 +70,22 @@ The engine at runtime only needs the cooked binary formats, so `mochi_runtime` b
 
 ## Engine shaders
 
-Built-in shaders live in [`res/shaders/`](../../res/shaders) as QW sources (`<name>.<stage>.qw`, shared code in
-`lib/`). Their compiled SPIR-V (`.spv`) and DXIL (`.dxil`) are committed next to them and embedded into
-`mochi_rendering` with `include_bytes!`. After changing a shader, rebuild it:
+Built-in shaders live in [`res/shaders/`](../../res/shaders) as QW sources only (`<name>.<stage>.qw`, shared code in
+`lib/`); no compiled shader is committed. The `mochi_rendering` build script embeds the sources, and the engine compiles
+them when it starts ([`shader_cache.rs`](../../crates/mochi_rendering/src/shader_cache.rs)):
 
-```bash
-res/shaders/compile.sh                     # every shader
-res/shaders/compile.sh ssao.comp           # one shader
-```
+- **Studio** compiles them behind its splash screen, for every RHI backend of the build.
+- **`mochi debug`** compiles the ones it needs when the engine starts.
+- **Packed games** never compile: `mochi pack` and `mochi export` put the compiled shaders into the pak under
+  `engine://shaders/`, and the engine loads them from there.
 
-`cargo self-test` fails when a `.qw` has no `.spv`/`.dxil`, when a compiled file has no source, or when a header is
-invalid.
+Compiled shaders go to the user cache (`~/.cache/mochi/shaders/<spv|dxil>/` on Linux, `%LOCALAPPDATA%\Mochi\cache\shaders`
+on Windows). A file is reused while its sources hash the same, so editing a shader recompiles only that shader, or every
+shader after a change in `lib/`; a new QW version clears the cache. With a warm cache, Studio also starts without QW.
+Mochi finds QW's libraries next to the `qw` binary when the `QW_*` variables do not name existing folders.
+
+Studio on Android cannot run QW, so its APK is built with the `embed_shaders` feature, which compiles the shaders
+into the binary at build time. `cargo self-test` compiles every shader for SPIR-V and DXIL.
 
 ## Cross-compiling
 

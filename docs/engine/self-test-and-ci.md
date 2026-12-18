@@ -19,7 +19,7 @@ The stages run in order and stop at the first failure.
 | 5 | Tests, `--all-features` | |
 | 6 | `cargo deny` | Licenses and banned crates ([`deny.toml`](../../deny.toml)) |
 | 7 | `cargo audit` | Security advisories |
-| 8 | Shader sync | Every `res/shaders/*.qw` has a valid `.spv` and `.dxil`, and no compiled file is orphaned. If `spirv-val`, `qw` or `dxc` are installed, they are used for deeper checks. |
+| 8 | Engine shaders compile | Every `res/shaders/*.qw` compiles to valid SPIR-V and DXIL, and no compiled `.spv`/`.dxil` is left in the repo. If `spirv-val` is installed, every SPIR-V output is validated. |
 | 9 | Docs links | Relative links in `docs/**/*.md` and the root `*.md` files point to existing files and headings. See [Writing docs](writing-docs.md#link-check). |
 
 Stages that need missing tools print `Skipped` and pass, so a minimal machine can still run self-test. CI has the tools

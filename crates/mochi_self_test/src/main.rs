@@ -56,7 +56,7 @@ fn self_test() -> Result<(), ()> {
 
 	run_step(7, "Cargo Audit (security advisories)", || cargo_cmd(&["audit"], &[]))?;
 
-	run_step(8, "Shader Sync (res/shaders/: .qw -> .spv + .dxil)", || check_shaders(&qw_envs))?;
+	run_step(8, "Engine shaders compile (res/shaders/*.qw -> SPIR-V + DXIL)", || check_shaders(&qw_envs))?;
 
 	run_step(9, "Docs Links (docs/, README*.md)", check_doc_links)?;
 
@@ -214,228 +214,99 @@ fn detect_qw_env() -> Vec<(&'static str, String)> {
 	envs
 }
 
+/// The engine ships no compiled shaders: it compiles `res/shaders` at startup. This stage makes sure every shader still
+/// compiles for both targets with the QW in `PATH`, and that the output looks like SPIR-V / DXIL.
 fn check_shaders(qw_envs: &[(&'static str, String)]) -> Result<(), ()> {
 	let shader_dir = Path::new("res/shaders");
-	if !shader_dir.is_dir() {
-		eprintln!("shader directory not found: {}", shader_dir.display());
-		return Err(());
-	}
-
-	let entries = fs::read_dir(shader_dir).map_err(|e| {
-		eprintln!("failed to read {}: {e}", shader_dir.display());
-	})?;
-
-	let mut sources: Vec<PathBuf> = Vec::new();
-	let mut spvs: Vec<PathBuf> = Vec::new();
-	let mut dxils: Vec<PathBuf> = Vec::new();
-
-	for entry in entries.flatten() {
-		let path = entry.path();
-		if !path.is_file() {
-			continue;
-		}
-		match path.extension().and_then(|e| e.to_str()) {
-			Some("qw") => sources.push(path),
-			Some("spv") => spvs.push(path),
-			Some("dxil") => dxils.push(path),
-			_ => {}
-		}
-	}
-
+	let mut sources: Vec<PathBuf> = fs::read_dir(shader_dir)
+		.map_err(|e| eprintln!("failed to read {}: {e}", shader_dir.display()))?
+		.flatten()
+		.map(|e| e.path())
+		.filter(|p| p.is_file() && p.extension().is_some_and(|e| e == "qw"))
+		.collect();
 	sources.sort();
-	spvs.sort();
-	dxils.sort();
-
-	let mut failed = false;
-
-	// Every .qw source must have corresponding .spv and .dxil files.
-	for src in &sources {
-		let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-		let spv_path = shader_dir.join(format!("{stem}.spv"));
-		if !spv_path.is_file() {
-			eprintln!("missing compiled SPIR-V for shader source: {}", src.display());
-			failed = true;
-		}
-		let dxil_path = shader_dir.join(format!("{stem}.dxil"));
-		if !dxil_path.is_file() {
-			eprintln!("missing compiled DXIL for shader source: {}", src.display());
-			failed = true;
-		}
+	let leftovers: Vec<PathBuf> = fs::read_dir(shader_dir)
+		.map_err(|e| eprintln!("failed to read {}: {e}", shader_dir.display()))?
+		.flatten()
+		.map(|e| e.path())
+		.filter(|p| p.extension().is_some_and(|e| e == "spv" || e == "dxil"))
+		.collect();
+	for path in &leftovers {
+		eprintln!("compiled shader in the repo (the engine compiles shaders itself): {}", path.display());
 	}
 
-	// Every .spv file must have a matching .qw source and valid SPIR-V header.
-	for spv in &spvs {
-		let stem = spv.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-		let src_path = shader_dir.join(format!("{stem}.qw"));
-		if !src_path.is_file() {
-			eprintln!("orphan SPIR-V without .qw source: {}", spv.display());
-			failed = true;
-		}
+	let out_dir = env::temp_dir().join(format!("mochi_self_test_shaders_{}", std::process::id()));
+	let _ = fs::remove_dir_all(&out_dir);
+	fs::create_dir_all(&out_dir).map_err(|e| eprintln!("failed to create {}: {e}", out_dir.display()))?;
+	let has_spirv_val = Command::new("spirv-val").arg("--version").output().is_ok_and(|o| o.status.success());
 
-		match fs::read(spv) {
-			Ok(bytes) => {
-				if bytes.len() < 20 || !bytes.len().is_multiple_of(4) {
-					eprintln!("invalid SPIR-V size ({} bytes): {}", bytes.len(), spv.display());
-					failed = true;
-				} else {
-					let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-					if magic != 0x0723_0203 {
-						eprintln!("invalid SPIR-V magic 0x{magic:08x}: {}", spv.display());
-						failed = true;
+	let jobs: Vec<(&PathBuf, &str)> = sources.iter().flat_map(|src| [(src, "spv"), (src, "dxil")]).collect();
+	let next = std::sync::atomic::AtomicUsize::new(0);
+	let errors = std::sync::Mutex::new(Vec::new());
+	let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
+	std::thread::scope(|scope| {
+		for _ in 0..workers {
+			scope.spawn(|| {
+				while let Some(&(src, ext)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+					if let Err(e) = compile_shader(src, ext, &out_dir, qw_envs, has_spirv_val) {
+						errors.lock().unwrap_or_else(|e| e.into_inner()).push(e);
 					}
 				}
-			}
-			Err(e) => {
-				eprintln!("failed to read {}: {e}", spv.display());
-				failed = true;
-			}
+			});
 		}
+	});
+	let _ = fs::remove_dir_all(&out_dir);
+
+	let mut errors = errors.into_inner().unwrap_or_else(|e| e.into_inner());
+	errors.sort();
+	for e in &errors {
+		eprintln!("{e}");
 	}
-
-	// Every .dxil file must have a matching .qw source and valid DXBC/DXIL header.
-	for dxil in &dxils {
-		let stem = dxil.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-		let src_path = shader_dir.join(format!("{stem}.qw"));
-		if !src_path.is_file() {
-			eprintln!("orphan DXIL without .qw source: {}", dxil.display());
-			failed = true;
-		}
-
-		match fs::read(dxil) {
-			Ok(bytes) => {
-				if bytes.len() < 32 || &bytes[0..4] != b"DXBC" {
-					eprintln!("invalid DXIL container header: {}", dxil.display());
-					failed = true;
-				}
-			}
-			Err(e) => {
-				eprintln!("failed to read {}: {e}", dxil.display());
-				failed = true;
-			}
-		}
+	if errors.is_empty() && leftovers.is_empty() && !sources.is_empty() {
+		Ok(())
+	} else {
+		Err(())
 	}
+}
 
-	// If spirv-val is installed, validate every .spv file.
-	let has_spirv_val = Command::new("spirv-val")
-		.arg("--version")
+fn compile_shader(src: &Path, ext: &str, out_dir: &Path, qw_envs: &[(&'static str, String)], spirv_val: bool) -> Result<(), String> {
+	let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+	let target = if ext == "spv" { "spirv-unknown-vulkan" } else { "dxil-unknown-directx" };
+	let out = out_dir.join(format!("{stem}.{ext}"));
+	let output = Command::new("qw")
+		.args(["compile", "--target", target, "--outdir"])
+		.arg(out_dir.join(format!("{stem}.{ext}.d")))
+		.arg("-o")
+		.arg(&out)
+		.arg("--path")
+		.arg(src)
+		.envs(qw_envs.iter().map(|(k, v)| (*k, v.as_str())))
 		.output()
-		.is_ok_and(|o| o.status.success());
-
-	if has_spirv_val {
-		for spv in &spvs {
-			match Command::new("spirv-val").arg(spv).output() {
-				Ok(o) if o.status.success() => {}
-				Ok(o) => {
-					eprintln!(
-						"spirv-val failed for {}:\n{}",
-						spv.display(),
-						String::from_utf8_lossy(&o.stderr)
-					);
-					failed = true;
-				}
-				Err(e) => {
-					eprintln!("failed to run spirv-val on {}: {e}", spv.display());
-					failed = true;
-				}
+		.map_err(|e| format!("could not run qw: {e}"))?;
+	if !output.status.success() {
+		return Err(format!(
+			"{} does not compile for {target}:\n{}{}",
+			src.display(),
+			String::from_utf8_lossy(&output.stderr),
+			String::from_utf8_lossy(&output.stdout)
+		));
+	}
+	let bytes = fs::read(&out).map_err(|e| format!("{}: no {ext} output: {e}", src.display()))?;
+	if ext == "spv" {
+		let magic = bytes.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+		if bytes.len() < 20 || !bytes.len().is_multiple_of(4) || magic != Some(0x0723_0203) {
+			return Err(format!("{}: invalid SPIR-V output", src.display()));
+		}
+		if spirv_val {
+			let val = Command::new("spirv-val").arg(&out).output().map_err(|e| format!("could not run spirv-val: {e}"))?;
+			if !val.status.success() {
+				return Err(format!("spirv-val failed for {}:\n{}", src.display(), String::from_utf8_lossy(&val.stderr)));
 			}
 		}
+	} else if bytes.len() < 32 || &bytes[0..4] != b"DXBC" {
+		return Err(format!("{}: invalid DXIL container", src.display()));
 	}
-
-	// If qw is installed, compile-check every .qw shader source.
-	let has_qw = Command::new("qw")
-		.arg("--version")
-		.output()
-		.is_ok_and(|o| o.status.success());
-
-	if has_qw {
-		let has_dxc = Command::new("dxc")
-			.arg("--version")
-			.output()
-			.is_ok_and(|o| o.status.success());
-		let tmp_root = env::temp_dir().join(format!("mochi_self_test_shaders_{}", std::process::id()));
-		let _ = fs::create_dir_all(&tmp_root);
-
-		for src in &sources {
-			let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-			let spv_dir = tmp_root.join(format!("spv_{stem}"));
-			let spv_out = tmp_root.join(format!("{stem}.spv"));
-			match Command::new("qw")
-				.envs(qw_envs.iter().map(|(k, v)| (*k, v)))
-				.arg("compile")
-				.arg("--target")
-				.arg("spirv-unknown-vulkan")
-				.arg("--outdir")
-				.arg(&spv_dir)
-				.arg("-o")
-				.arg(&spv_out)
-				.arg("--path")
-				.arg(src)
-				.output()
-			{
-				Ok(o) if o.status.success() => {}
-				Ok(o) => {
-					eprintln!(
-						"qw SPIR-V compile failed for {}:\n{}\n{}",
-						src.display(),
-						String::from_utf8_lossy(&o.stdout),
-						String::from_utf8_lossy(&o.stderr)
-					);
-					failed = true;
-				}
-				Err(e) => {
-					eprintln!("failed to run qw on {}: {e}", src.display());
-					failed = true;
-				}
-			}
-
-			if has_dxc {
-				let dxil_dir = tmp_root.join(format!("dxil_{stem}"));
-				let dxil_out = tmp_root.join(format!("{stem}.dxil"));
-				match Command::new("qw")
-					.envs(qw_envs.iter().map(|(k, v)| (*k, v)))
-					.arg("compile")
-					.arg("--target")
-					.arg("dxil-unknown-directx")
-					.arg("--outdir")
-					.arg(&dxil_dir)
-					.arg("-o")
-					.arg(&dxil_out)
-					.arg("--path")
-					.arg(src)
-					.output()
-				{
-					Ok(o) if o.status.success() => match fs::read(&dxil_out) {
-						Ok(bytes) if bytes.len() >= 32 && &bytes[0..4] == b"DXBC" => {}
-						Ok(_) => {
-							eprintln!("qw DXIL output missing DXBC header for {}", src.display());
-							failed = true;
-						}
-						Err(e) => {
-							eprintln!("failed to read qw DXIL output for {}: {e}", src.display());
-							failed = true;
-						}
-					},
-					Ok(o) => {
-						eprintln!(
-							"qw DXIL compile failed for {}:\n{}\n{}",
-							src.display(),
-							String::from_utf8_lossy(&o.stdout),
-							String::from_utf8_lossy(&o.stderr)
-						);
-						failed = true;
-					}
-					Err(e) => {
-						eprintln!("failed to run qw on {}: {e}", src.display());
-						failed = true;
-					}
-				}
-			}
-		}
-
-		let _ = fs::remove_dir_all(&tmp_root);
-	}
-
-	if failed { Err(()) } else { Ok(()) }
+	Ok(())
 }
 
 

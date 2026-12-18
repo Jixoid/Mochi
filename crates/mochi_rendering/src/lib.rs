@@ -23,6 +23,7 @@ pub mod post_process;
 pub mod queue;
 mod scene;
 pub mod shaders;
+mod shader_cache;
 pub mod shadow;
 pub mod smaa;
 pub mod ssao;

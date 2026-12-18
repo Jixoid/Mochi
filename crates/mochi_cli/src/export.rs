@@ -344,6 +344,7 @@ fn build_android_mpak(project_dir: &Path, target_dir: &Path, scene_rel: &str) ->
 	}
 
 	mpak.push(scene_rel.replace('\\', "/"), scene_bytes);
+	crate::pack::push_engine_shaders(&mut mpak, &[mochi::rhi::ShaderFormat::Spirv]);
 	(mpak.save(), script_libs)
 }
 

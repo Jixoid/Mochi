@@ -26,7 +26,7 @@ mkdir -p "$OUT_DIR" "$JNI_DIR"
 
 echo "==> [1/6] Building libmochi_studio.so via cargo-ndk..."
 cd "$ROOT_DIR"
-cargo ndk -t "$ABI" -P "$API_LEVEL" -o "$JNI_DIR" build -p mochi_studio --lib --release
+cargo ndk -t "$ABI" -P "$API_LEVEL" -o "$JNI_DIR" build -p mochi_studio --lib --release --features embed_shaders
 
 SO_PATH="$JNI_DIR/$ABI/libmochi_studio.so"
 if [[ ! -f "$SO_PATH" ]]; then
