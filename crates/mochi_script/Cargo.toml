@@ -18,6 +18,7 @@ mochi_audio = { path = "../mochi_audio" }
 libloading = "0.8"
 hecs = "0.10"
 mochi_ecs = { path = "../mochi_ecs" }
+mochi_reflect = { path = "../mochi_reflect" }
 serde = { version = "1.0", features = ["derive"] }
 
 [dev-dependencies]

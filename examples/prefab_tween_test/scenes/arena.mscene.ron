@@ -1,93 +1,114 @@
 (
-	name: "Spawn Arena",
-	settings: (
-		ambient_color: (0.05, 0.05, 0.06, 1.0),
-		post_process: (tonemapper: Aces, bloom_enabled: true, bloom_intensity: 0.06, ssao_enabled: true),
-		sky: (mode: Procedural, sun_elevation_deg: 15.0, sun_azimuth_deg: 135.0),
-	),
-	entities: [
-		(
-			name: "MainCamera",
-			transform: (translation: (0.0, 6.0, 14.0)),
-			components: [
-				Camera(fov_deg: 65.0),
-				Script(path: "scripts/free_cam.qw"),
-				Script(path: "scripts/tween_control.qw"),
-			],
-		),
-		(
-			name: "Sun",
-			components: [
-				DirectionalLight(color: (1.0, 0.95, 0.88), intensity: 2.5, direction: (0.45, -1.0, 0.35), cast_shadows: true),
-			],
-		),
-		(
-			name: "Ground",
-			transform: (translation: (0.0, -0.5, 0.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (20.0, 0.5, 20.0)), friction: 0.7),
-			],
-			children: [
-				(
-					name: "GroundMesh",
-					transform: (translation: (0.0, 0.5, 0.0), scale: (20.0, 1.0, 20.0)),
-					components: [
-						Mesh(asset: "models/floor.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "ArenaWall0",
-			transform: (translation: (0.0, 0.5, -6.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (6.0, 0.5, 0.5)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "ArenaWall0Mesh",
-					transform: (scale: (12.0, 1.0, 1.0)),
-					components: [
-						Mesh(asset: "models/marker.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "ArenaWall1",
-			transform: (translation: (-6.0, 0.5, 0.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (0.5, 0.5, 6.0)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "ArenaWall1Mesh",
-					transform: (scale: (1.0, 1.0, 12.0)),
-					components: [
-						Mesh(asset: "models/marker.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "ArenaWall2",
-			transform: (translation: (6.0, 0.5, 0.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (0.5, 0.5, 6.0)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "ArenaWall2Mesh",
-					transform: (scale: (1.0, 1.0, 12.0)),
-					components: [
-						Mesh(asset: "models/marker.masset.ron"),
-					],
-				),
-			],
-		),
-	],
+    entities: [
+        (
+            id: Entity(8862149925108484407),
+            components: {
+                "Name": "Environment",
+                "Environment": (),
+                "Physics": (),
+                "AmbientLight": (0.05, 0.05, 0.06, 1.0),
+                "PostProcess": (bloom_intensity: 0.06),
+                "Sky": (sun_elevation_deg: 15.0),
+                "Fog": (),
+            },
+        ),
+        (
+            id: Entity(17931890801414403098),
+            components: {
+                "Name": "MainCamera",
+                "Transform": (translation: (0.0, 6.0, 14.0)),
+                "Camera": (fov_deg: 65.0, clear_color: (0.04, 0.05, 0.08, 1.0)),
+                "Scripts": (
+                    slots: [
+                        (path: "scripts/free_cam.qw", is_active: true),
+                        (path: "scripts/tween_control.qw", is_active: true),
+                    ],
+                ),
+            },
+        ),
+        (
+            id: Entity(18303107891014188152),
+            components: {
+                "Name": "Sun",
+                "Transform": (),
+                "DirectionalLight": (color: (1.0, 0.95, 0.88), intensity: 2.5, direction: (0.45, -1.0, 0.35)),
+            },
+        ),
+        (
+            id: Entity(17601160182006897537),
+            components: {
+                "Name": "Ground",
+                "Transform": (translation: (0.0, -0.5, 0.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (20.0, 0.5, 20.0), material: (friction: 0.7)),
+            },
+            children: [
+                (
+                    id: Entity(17286137325909300418),
+                    components: {
+                        "Name": "GroundMesh",
+                        "Transform": (translation: (0.0, 0.5, 0.0), scale: (20.0, 1.0, 20.0)),
+                        "Model": (asset: "models/floor.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(2986056289275043090),
+            components: {
+                "Name": "ArenaWall0",
+                "Transform": (translation: (0.0, 0.5, -6.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (6.0, 0.5, 0.5), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(586906423774077394),
+                    components: {
+                        "Name": "ArenaWall0Mesh",
+                        "Transform": (scale: (12.0, 1.0, 1.0)),
+                        "Model": (asset: "models/marker.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(1257070725502441755),
+            components: {
+                "Name": "ArenaWall1",
+                "Transform": (translation: (-6.0, 0.5, 0.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (0.5, 0.5, 6.0), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(12707090458808904243),
+                    components: {
+                        "Name": "ArenaWall1Mesh",
+                        "Transform": (scale: (1.0, 1.0, 12.0)),
+                        "Model": (asset: "models/marker.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(16107402777881546434),
+            components: {
+                "Name": "ArenaWall2",
+                "Transform": (translation: (6.0, 0.5, 0.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (0.5, 0.5, 6.0), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(17894821774033973077),
+                    components: {
+                        "Name": "ArenaWall2Mesh",
+                        "Transform": (scale: (1.0, 1.0, 12.0)),
+                        "Model": (asset: "models/marker.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+    ],
 )

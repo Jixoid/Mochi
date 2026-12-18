@@ -575,7 +575,7 @@ fn script_animator_parameters_states_and_layers() {
 		AnimTransitionDesc,
 	};
 	use mochi_math::{Mat4x4, Quat};
-	use mochi_animation::{AnimGraph, Animator, RigNode, RigSkin, Skeleton, SkeletonRig};
+	use mochi_animation::{AnimGraph, AnimatorState, RigNode, RigSkin, Skeleton, SkeletonRig};
 	use mochi_script::api::{
 		mochi_anim_get_param, mochi_anim_in_state, mochi_anim_is_transitioning, mochi_anim_layer_index, mochi_anim_set_bool,
 		mochi_anim_set_float, mochi_anim_set_int, mochi_anim_set_layer_weight, mochi_anim_trigger,
@@ -651,7 +651,7 @@ fn script_animator_parameters_states_and_layers() {
 	let mesh = scene.world_mut().spawn((
 		LocalTransform::default(),
 		Skeleton::new(1),
-		Animator::new(Arc::clone(&graph), Arc::clone(&rig), 0),
+		AnimatorState::new(Arc::clone(&graph), Arc::clone(&rig), 0),
 	));
 	scene.set_parent(mesh, root);
 	let (id, mesh_id) = (root.to_bits().get(), mesh.to_bits().get());
@@ -689,7 +689,7 @@ fn script_animator_parameters_states_and_layers() {
 		let (j, jl) = s("jump");
 		assert_eq!(mochi_anim_get_param(id, j, jl, -1.0), 0.0, "trigger consumed");
 	}
-	assert_eq!(scene.world().get::<&Animator>(mesh).unwrap().layer_weight(1), Some(0.25));
+	assert_eq!(scene.world().get::<&AnimatorState>(mesh).unwrap().layer_weight(1), Some(0.25));
 }
 
 #[test]

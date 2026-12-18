@@ -14,7 +14,7 @@ use crate::{AudioClip, StreamReader};
 
 
 /// Distance attenuation model for spatial voices. All models reach silence at `max_distance`.
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(mochi_reflect::Reflect, Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Attenuation {
 	/// Panning only, no distance falloff.
 	None,

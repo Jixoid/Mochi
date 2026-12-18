@@ -7,10 +7,14 @@
 // Copyright Kadir Aydın
 
 
+mod components;
+mod document;
 pub mod manager;
 pub mod source;
 pub mod vfs;
 
+pub use components::engine_components;
+pub use document::{asset_paths, check_document, document_files, read_component, write_component};
 pub use manager::*;
 pub use source::*;
 pub use vfs::*;

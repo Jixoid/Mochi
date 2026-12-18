@@ -1,228 +1,284 @@
 (
-	name: "CharacterScene",
-	settings: (
-		ambient_color: (0.05, 0.05, 0.06, 1.0),
-		post_process: (
-			tonemapper: Aces,
-			exposure: 1.0,
-			bloom_enabled: true,
-			bloom_intensity: 0.05,
-			ssao_enabled: true,
-		),
-		sky: (
-			mode: Procedural,
-			sun_elevation_deg: 40.0,
-			sun_azimuth_deg: 135.0,
-		),
-	),
-	entities: [
-		(
-			name: "MainCamera",
-			transform: (translation: (0.0, 3.5, 10.0)),
-			components: [
-				Camera(fov_deg: 65.0),
-			],
-		),
-		(
-			name: "SunLight",
-			components: [
-				DirectionalLight(color: (1.0, 0.95, 0.88), intensity: 2.5, direction: (0.45, -1.0, 0.35)),
-			],
-		),
-		(
-			name: "Player",
-			transform: (translation: (0.0, 2.0, 5.0)),
-			components: [
-				CharacterController(height: 1.8, radius: 0.35, max_slope_deg: 45.0, step_height: 0.3),
-				Script(path: "scripts/player.qw"),
-				Script(path: "scripts/hud.qw"),
-			],
-			children: [
-				(
-					name: "PlayerMesh",
-					components: [Mesh(asset: "models/player.masset.ron")],
-				),
-			],
-		),
-		(
-			name: "Ground",
-			transform: (translation: (0.0, -0.5, 0.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (30.0, 0.5, 30.0)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "GroundMesh",
-					transform: (translation: (0.0, 0.5, 0.0), scale: (30.0, 1.0, 30.0)),
-					components: [Mesh(asset: "models/floor.masset.ron")],
-				),
-			],
-		),
-		(
-			name: "Wall",
-			transform: (translation: (7.0, 1.5, 0.0), rotation: (0.0, 0.0, 0.0, 1.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (0.5, 1.5, 6.0)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "WallMesh",
-					transform: (scale: (1.0, 3.0, 12.0)),
-					components: [Mesh(asset: "models/block.masset.ron")],
-				),
-			],
-		),
-		(
-			name: "Step1",
-			transform: (translation: (0.0, 0.125, -3.0), rotation: (0.0, 0.0, 0.0, 1.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (1.5, 0.125, 0.3)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "Step1Mesh",
-					transform: (scale: (3.0, 0.25, 0.6)),
-					components: [Mesh(asset: "models/block.masset.ron")],
-				),
-			],
-		),
-		(
-			name: "Step2",
-			transform: (translation: (0.0, 0.25, -3.6), rotation: (0.0, 0.0, 0.0, 1.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (1.5, 0.25, 0.3)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "Step2Mesh",
-					transform: (scale: (3.0, 0.5, 0.6)),
-					components: [Mesh(asset: "models/block.masset.ron")],
-				),
-			],
-		),
-		(
-			name: "Step3",
-			transform: (translation: (0.0, 0.375, -4.2), rotation: (0.0, 0.0, 0.0, 1.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (1.5, 0.375, 0.3)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "Step3Mesh",
-					transform: (scale: (3.0, 0.75, 0.6)),
-					components: [Mesh(asset: "models/block.masset.ron")],
-				),
-			],
-		),
-		(
-			name: "Step4",
-			transform: (translation: (0.0, 0.5, -4.8), rotation: (0.0, 0.0, 0.0, 1.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (1.5, 0.5, 0.3)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "Step4Mesh",
-					transform: (scale: (3.0, 1.0, 0.6)),
-					components: [Mesh(asset: "models/block.masset.ron")],
-				),
-			],
-		),
-		(
-			name: "Step5",
-			transform: (translation: (0.0, 0.625, -5.4), rotation: (0.0, 0.0, 0.0, 1.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (1.5, 0.625, 0.3)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "Step5Mesh",
-					transform: (scale: (3.0, 1.25, 0.6)),
-					components: [Mesh(asset: "models/block.masset.ron")],
-				),
-			],
-		),
-		(
-			name: "Landing",
-			transform: (translation: (0.0, 0.625, -7.3), rotation: (0.0, 0.0, 0.0, 1.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (1.5, 0.625, 1.5)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "LandingMesh",
-					transform: (scale: (3.0, 1.25, 3.0)),
-					components: [Mesh(asset: "models/block.masset.ron")],
-				),
-			],
-		),
-		(
-			name: "RampWalkable",
-			transform: (translation: (-5.0, 1.11785, -2.0), rotation: (0.21644, 0.0, 0.0, 0.9763)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (1.5, 0.1, 3.0)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "RampWalkableMesh",
-					transform: (scale: (3.0, 0.2, 6.0)),
-					components: [Mesh(asset: "models/accent_block.masset.ron")],
-				),
-			],
-		),
-		(
-			name: "RampSteep",
-			transform: (translation: (-10.0, 1.89788, -2.0), rotation: (0.46175, 0.0, 0.0, 0.88701)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (1.5, 0.1, 2.5)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "RampSteepMesh",
-					transform: (scale: (3.0, 0.2, 5.0)),
-					components: [Mesh(asset: "models/accent_block.masset.ron")],
-				),
-			],
-		),
-		(
-			name: "JumpBox1",
-			transform: (translation: (4.0, 0.4, -3.0), rotation: (0.0, 0.0, 0.0, 1.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (0.6, 0.4, 0.6)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "JumpBox1Mesh",
-					transform: (scale: (1.2, 0.8, 1.2)),
-					components: [Mesh(asset: "models/accent_block.masset.ron")],
-				),
-			],
-		),
-		(
-			name: "JumpBox2",
-			transform: (translation: (4.0, 0.9, -5.0), rotation: (0.0, 0.0, 0.0, 1.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (0.6, 0.9, 0.6)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "JumpBox2Mesh",
-					transform: (scale: (1.2, 1.8, 1.2)),
-					components: [Mesh(asset: "models/accent_block.masset.ron")],
-				),
-			],
-		),
-	],
+    entities: [
+        (
+            id: Entity(16942214698204799359),
+            components: {
+                "Name": "Environment",
+                "Environment": (),
+                "Physics": (),
+                "AmbientLight": (0.05, 0.05, 0.06, 1.0),
+                "PostProcess": (bloom_intensity: 0.05),
+                "Sky": (sun_elevation_deg: 40.0),
+                "Fog": (),
+            },
+        ),
+        (
+            id: Entity(8918962587519530048),
+            components: {
+                "Name": "MainCamera",
+                "Transform": (translation: (0.0, 3.5, 10.0)),
+                "Camera": (fov_deg: 65.0, clear_color: (0.04, 0.05, 0.08, 1.0)),
+            },
+        ),
+        (
+            id: Entity(5783787380316350068),
+            components: {
+                "Name": "SunLight",
+                "Transform": (),
+                "DirectionalLight": (color: (1.0, 0.95, 0.88), intensity: 2.5, direction: (0.45, -1.0, 0.35)),
+            },
+        ),
+        (
+            id: Entity(6185848002450267365),
+            components: {
+                "Name": "Player",
+                "Transform": (translation: (0.0, 2.0, 5.0)),
+                "CharacterController": (step_height: 0.3),
+                "Scripts": (
+                    slots: [
+                        (path: "scripts/player.qw", is_active: true),
+                        (path: "scripts/hud.qw", is_active: true),
+                    ],
+                ),
+            },
+            children: [
+                (
+                    id: Entity(841433937491442017),
+                    components: {
+                        "Name": "PlayerMesh",
+                        "Transform": (),
+                        "Model": (asset: "models/player.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(16200109828461861751),
+            components: {
+                "Name": "Ground",
+                "Transform": (translation: (0.0, -0.5, 0.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (30.0, 0.5, 30.0), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(17838658928969524852),
+                    components: {
+                        "Name": "GroundMesh",
+                        "Transform": (translation: (0.0, 0.5, 0.0), scale: (30.0, 1.0, 30.0)),
+                        "Model": (asset: "models/floor.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(1533569739792415539),
+            components: {
+                "Name": "Wall",
+                "Transform": (translation: (7.0, 1.5, 0.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (0.5, 1.5, 6.0), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(13590806907129181057),
+                    components: {
+                        "Name": "WallMesh",
+                        "Transform": (scale: (1.0, 3.0, 12.0)),
+                        "Model": (asset: "models/block.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(9019132958934764821),
+            components: {
+                "Name": "Step1",
+                "Transform": (translation: (0.0, 0.125, -3.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (1.5, 0.125, 0.3), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(15564035960853735250),
+                    components: {
+                        "Name": "Step1Mesh",
+                        "Transform": (scale: (3.0, 0.25, 0.6)),
+                        "Model": (asset: "models/block.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(10668146104300264849),
+            components: {
+                "Name": "Step2",
+                "Transform": (translation: (0.0, 0.25, -3.6)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (1.5, 0.25, 0.3), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(1122300150770456852),
+                    components: {
+                        "Name": "Step2Mesh",
+                        "Transform": (scale: (3.0, 0.5, 0.6)),
+                        "Model": (asset: "models/block.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(7722562033385191328),
+            components: {
+                "Name": "Step3",
+                "Transform": (translation: (0.0, 0.375, -4.2)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (1.5, 0.375, 0.3), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(8549103126313556319),
+                    components: {
+                        "Name": "Step3Mesh",
+                        "Transform": (scale: (3.0, 0.75, 0.6)),
+                        "Model": (asset: "models/block.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(1657378944213978833),
+            components: {
+                "Name": "Step4",
+                "Transform": (translation: (0.0, 0.5, -4.8)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (1.5, 0.5, 0.3), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(9465285879076528858),
+                    components: {
+                        "Name": "Step4Mesh",
+                        "Transform": (scale: (3.0, 1.0, 0.6)),
+                        "Model": (asset: "models/block.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(2695982006292172554),
+            components: {
+                "Name": "Step5",
+                "Transform": (translation: (0.0, 0.625, -5.4)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (1.5, 0.625, 0.3), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(3564333693935816193),
+                    components: {
+                        "Name": "Step5Mesh",
+                        "Transform": (scale: (3.0, 1.25, 0.6)),
+                        "Model": (asset: "models/block.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(4949184970971809020),
+            components: {
+                "Name": "Landing",
+                "Transform": (translation: (0.0, 0.625, -7.3)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (1.5, 0.625, 1.5), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(3396323194253463975),
+                    components: {
+                        "Name": "LandingMesh",
+                        "Transform": (scale: (3.0, 1.25, 3.0)),
+                        "Model": (asset: "models/block.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(1247422209129920797),
+            components: {
+                "Name": "RampWalkable",
+                "Transform": (translation: (-5.0, 1.11785, -2.0), rotation: (0.21644, 0.0, 0.0, 0.9763)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (1.5, 0.1, 3.0), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(7721289424034439716),
+                    components: {
+                        "Name": "RampWalkableMesh",
+                        "Transform": (scale: (3.0, 0.2, 6.0)),
+                        "Model": (asset: "models/accent_block.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(4373181895660547131),
+            components: {
+                "Name": "RampSteep",
+                "Transform": (translation: (-10.0, 1.89788, -2.0), rotation: (0.46175, 0.0, 0.0, 0.88701)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (1.5, 0.1, 2.5), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(11296405227187024830),
+                    components: {
+                        "Name": "RampSteepMesh",
+                        "Transform": (scale: (3.0, 0.2, 5.0)),
+                        "Model": (asset: "models/accent_block.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(9116540250523547741),
+            components: {
+                "Name": "JumpBox1",
+                "Transform": (translation: (4.0, 0.4, -3.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (0.6, 0.4, 0.6), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(2179119195657563436),
+                    components: {
+                        "Name": "JumpBox1Mesh",
+                        "Transform": (scale: (1.2, 0.8, 1.2)),
+                        "Model": (asset: "models/accent_block.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(6553062078908164369),
+            components: {
+                "Name": "JumpBox2",
+                "Transform": (translation: (4.0, 0.9, -5.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (0.6, 0.9, 0.6), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(10531795523928299166),
+                    components: {
+                        "Name": "JumpBox2Mesh",
+                        "Transform": (scale: (1.2, 1.8, 1.2)),
+                        "Model": (asset: "models/accent_block.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+    ],
 )

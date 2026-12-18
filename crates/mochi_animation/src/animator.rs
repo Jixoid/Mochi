@@ -13,6 +13,7 @@ use mochi_except::*;
 use mochi_files::manimgraph::{
 	ANY_STATE, AnimConditionDesc, AnimGraphDesc, AnimGraphError, AnimLayerBlend, AnimMotionDesc, AnimParamKind,
 };
+use mochi_ecs::Component;
 use mochi_math::Mat4x4;
 use crate::Skeleton;
 use crate::player::event_crossed;
@@ -225,9 +226,17 @@ struct LayerRuntime {
 	mask: Option<BoneMask>,
 }
 
-/// Drives a skinned mesh from an [`AnimGraph`]. Takes precedence over the entity's `AnimationPlayer`.
-#[derive(Clone)]
+/// Plays an animation graph on the entity's skinned meshes, taking precedence over their `AnimationPlayer`. The asset
+/// manager loads the graph and adds an [`AnimatorState`] to every skinned mesh of the entity.
+#[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct Animator {
+	#[reflect(asset = "manimgraph")]
+	pub graph: String,
+}
+
+/// Drives a skinned mesh from an [`AnimGraph`]: the runtime side of an [`Animator`].
+#[derive(Clone)]
+pub struct AnimatorState {
 	graph: Arc<AnimGraph>,
 	rig: Arc<SkeletonRig>,
 	skin_index: usize,
@@ -246,7 +255,7 @@ pub struct Animator {
 	globals: Vec<Mat4x4<f32>>,
 }
 
-impl Animator {
+impl AnimatorState {
 	pub fn new(graph: Arc<AnimGraph>, rig: Arc<SkeletonRig>, skin_index: usize) -> Self {
 		let clip_map: Vec<Option<usize>> = graph
 			.clip_names
@@ -762,12 +771,12 @@ mod tests {
 		))
 	}
 
-	fn animator(rig: Arc<SkeletonRig>, ron_src: &str) -> Animator {
+	fn animator(rig: Arc<SkeletonRig>, ron_src: &str) -> AnimatorState {
 		let desc: AnimGraphDesc = ron::from_str(ron_src).unwrap();
-		Animator::new(Arc::new(AnimGraph::new(&desc).unwrap()), rig, 0)
+		AnimatorState::new(Arc::new(AnimGraph::new(&desc).unwrap()), rig, 0)
 	}
 
-	fn bone_x(a: &mut Animator, dt: f32) -> f32 {
+	fn bone_x(a: &mut AnimatorState, dt: f32) -> f32 {
 		let mut skel = Skeleton::from_matrices(Vec::new());
 		a.evaluate(dt, &mut skel, None);
 		skel.joint_matrices[0].rows[0].w

@@ -11,9 +11,11 @@
 //! dynamic [`Value`]. Studio builds inspectors from it, and scene/prefab files and prefab overrides store values.
 
 
+pub mod binary;
 mod impls;
 mod info;
 mod reflect;
+pub mod text;
 mod value;
 
 

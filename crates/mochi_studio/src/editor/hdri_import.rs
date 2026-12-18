@@ -10,7 +10,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use mochi_files::mscene::{SkyMode, SkySettings};
+use mochi::rendering::{SkyMode, SkySettings};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};
@@ -54,11 +54,11 @@ fn apply_hdri(state: &Arc<Mutex<EditorState>>, hdr_rel: &str) -> Result<String, 
 	let mut guard = state.lock().unwrap();
 	let asset_rel = ensure_hdri_asset(&guard.entry.project_dir, hdr_rel)?;
 	guard.record_undo(format!("Apply HDRI: {asset_rel}"));
-	guard.scene.settings.sky.mode = SkyMode::Hdri;
-	guard.scene.settings.sky.hdri_path = asset_rel.clone();
-	guard.dirty = true;
-	let sky = SkySettings::from(&guard.scene.settings.sky);
-	guard.vp_ctrl.update_sky(sky);
+	let hdri_path = format!("{asset_rel}.ron");
+	guard.edit_environment(|sky: &mut SkySettings| {
+		sky.mode = SkyMode::Hdri;
+		sky.hdri_path = hdri_path;
+	});
 	Ok(asset_rel)
 }
 

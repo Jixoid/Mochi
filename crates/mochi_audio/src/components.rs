@@ -8,6 +8,7 @@
 
 
 use crate::{Attenuation, VoiceHandle};
+use mochi_ecs::Component;
 use mochi_math::Vec3;
 
 
@@ -21,9 +22,10 @@ pub enum AudioRequest {
 
 
 /// A positional sound emitter. Playback is driven by the engine's audio sync each frame.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Component, Clone, Debug, PartialEq)]
 pub struct AudioSource {
-	/// Asset/VFS path of the clip.
+	/// Project path of the clip.
+	#[reflect(asset)]
 	pub clip: String,
 	pub bus: String,
 	pub volume: f32,
@@ -39,13 +41,19 @@ pub struct AudioSource {
 	pub stream: bool,
 
 	/// Pending transport request, consumed by the engine.
+	#[reflect(skip)]
 	pub request: Option<AudioRequest>,
 
 	// Runtime state owned by the engine.
+	#[reflect(skip)]
 	pub voice: Option<VoiceHandle>,
+	#[reflect(skip)]
 	pub playing: bool,
+	#[reflect(skip)]
 	pub paused: bool,
+	#[reflect(skip)]
 	pub autoplayed: bool,
+	#[reflect(skip)]
 	pub last_position: Option<Vec3<f32>>,
 }
 
@@ -118,7 +126,7 @@ impl AudioSource {
 
 
 /// Marks the entity whose transform the audio listener follows.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Copy, Clone, Debug, PartialEq, Eq)]
 pub struct AudioListener {
 	pub active: bool,
 }

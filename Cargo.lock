@@ -1744,6 +1744,7 @@ dependencies = [
  "mochi_except",
  "mochi_files",
  "mochi_math",
+ "mochi_reflect",
  "ron 0.8.1",
 ]
 
@@ -1760,6 +1761,7 @@ dependencies = [
  "mochi_math",
  "mochi_nav",
  "mochi_physics",
+ "mochi_reflect",
  "mochi_rendering",
  "mochi_rhi",
  "mochi_script",
@@ -1770,8 +1772,10 @@ name = "mochi_audio"
 version = "0.7.0"
 dependencies = [
  "mochi_ahi",
+ "mochi_ecs",
  "mochi_except",
  "mochi_math",
+ "mochi_reflect",
  "ron 0.8.1",
  "rtrb",
  "serde",
@@ -1856,6 +1860,7 @@ dependencies = [
  "gltf",
  "image",
  "intel_tex_2",
+ "mochi_reflect",
  "postcard",
  "ron 0.8.1",
  "serde",
@@ -1891,6 +1896,7 @@ dependencies = [
  "mochi_files",
  "mochi_math",
  "mochi_physics",
+ "mochi_reflect",
 ]
 
 [[package]]
@@ -1986,6 +1992,7 @@ dependencies = [
  "mochi_except",
  "mochi_material",
  "mochi_math",
+ "mochi_reflect",
  "mochi_rhi",
 ]
 
@@ -2052,6 +2059,7 @@ dependencies = [
  "mochi_phi",
  "mochi_phi_baryon",
  "mochi_physics",
+ "mochi_reflect",
  "mochi_rendering",
  "mochi_rhi",
  "serde",

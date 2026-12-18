@@ -13,8 +13,6 @@ use std::path::{Path, PathBuf};
 
 use mochi_files::masset::{MAssetReader, TextureFormat};
 use mochi_files::masset_raw::{RawAsset, RawAssetError, TextureCompression};
-use mochi_files::mscene::{Component, MSceneReader, ParticleBlendMode, ParticleEmitterDesc, ParticleSimulationSpace};
-use mochi_files::mscene_raw::{RawScene, RawSceneError};
 
 
 struct TempDir(PathBuf);
@@ -150,106 +148,13 @@ fn non_multiple_of_4_texture_mips_and_compression_block_sizes() {
 }
 
 #[test]
-fn scene_flattens_children_interns_paths_and_rejects_dangling_joints() {
-	let tmp = TempDir::new("mochi_scene_cook");
-	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
-
-	let scene_ron = r#"RawScene(
-		name: "HierarchyTest",
-		entities: [
-			(
-				name: "Root",
-				components: [
-					Mesh(asset: "models/cube.masset.ron"),
-					Script(path: "scripts/a.qw"),
-				],
-				children: [
-					(
-						name: "ChildA",
-						components: [
-							Mesh(asset: "models/cube.masset.ron"),
-							Script(path: "scripts/a.qw"),
-							Joint(target_entity: "Root", kind: Fixed),
-						],
-					),
-				],
-			),
-		],
-	)"#;
-
-	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), scene_ron).unwrap();
-	let reader = MSceneReader::load(&bytes).unwrap();
-	let data = reader.data();
-
-	// Children flattened with valid parent index
-	assert_eq!(data.entities.len(), 2);
-	assert_eq!(data.entities[0].name, "Root");
-	assert_eq!(data.entities[0].parent, None);
-	assert_eq!(data.entities[1].name, "ChildA");
-	assert_eq!(data.entities[1].parent, Some(0));
-
-	// Asset/script interning & `.masset.ron` -> `.masset` normalization
-	assert_eq!(data.assets, vec!["models/cube.masset".to_string()]);
-	assert_eq!(data.scripts, vec!["scripts/a.qw".to_string()]);
-
-	// Joint target resolved from "Root" -> entity index 0
-	let has_resolved_joint = data.entities[1]
-		.components
-		.iter()
-		.any(|c| matches!(c, Component::Joint { target_entity: 0, .. }));
-	assert!(has_resolved_joint, "expected Joint target 'Root' to resolve to entity index 0");
-
-	// Dangling joint target must fail cleanly
-	let bad_joint_ron = r#"RawScene(
-		name: "DanglingJoint",
-		entities: [
-			(
-				name: "Solo",
-				components: [
-					Joint(target_entity: "NonExistentEntity", kind: Fixed),
-				],
-			),
-		],
-	)"#;
-	let err = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), bad_joint_ron).unwrap_err();
-	assert!(
-		matches!(err, RawSceneError::UnknownTargetEntity(_)),
-		"expected UnknownTargetEntity error, got: {err:?}"
-	);
-}
-
-#[test]
-fn workspace_test_scenes_and_assets_cook_and_roundtrip_cleanly() {
+fn workspace_test_assets_cook_cleanly() {
 	let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 		.parent()
 		.unwrap()
 		.parent()
 		.unwrap()
 		.to_path_buf();
-
-	let scenes = [
-		("examples/physics_test", "scenes/physics_cubes.mscene.ron"),
-		("examples/physics_test", "scenes/physics_heavy_cubes.mscene.ron"),
-		("examples/khronos_test", "scenes/main.mscene.ron"),
-		("examples/skinning_test", "scenes/skinning_test.mscene.ron"),
-		("examples/nav_test", "scenes/main.mscene.ron"),
-		("examples/anim_graph_test", "scenes/main.mscene.ron"),
-		("examples/audio_test", "scenes/main.mscene.ron"),
-		("examples/lights_test", "scenes/main.mscene.ron"),
-		("examples/post_fx_test", "scenes/aa.mscene.ron"),
-		("examples/post_fx_test", "scenes/motion_blur.mscene.ron"),
-		("examples/post_fx_test", "scenes/dof.mscene.ron"),
-		("examples/prefab_tween_test", "scenes/gallery.mscene.ron"),
-		("examples/prefab_tween_test", "scenes/arena.mscene.ron"),
-		("examples/physics_joints_test", "scenes/main.mscene.ron"),
-	];
-
-	for (proj_rel, scene_rel) in scenes {
-		let proj = workspace_root.join(proj_rel);
-		let bytes = RawScene::compile_file(&proj, scene_rel).unwrap_or_else(|e| panic!("failed to compile {proj_rel}/{scene_rel}: {e}"));
-		let reader = MSceneReader::load(&bytes).unwrap_or_else(|e| panic!("failed to read cooked {proj_rel}/{scene_rel}: {e}"));
-		assert!(!reader.data().entities.is_empty(), "{proj_rel}/{scene_rel} cooked with 0 entities");
-	}
 
 	// Smoke-cook a primitive and a GLB asset
 	let phys_proj = workspace_root.join("examples/physics_test");
@@ -259,51 +164,6 @@ fn workspace_test_scenes_and_assets_cook_and_roundtrip_cleanly() {
 		assert!(!reader.meta().submeshes.is_empty(), "{asset_rel} cooked with 0 submeshes");
 		assert!(!reader.meta().materials.is_empty(), "{asset_rel} cooked with 0 materials");
 	}
-}
-
-#[test]
-fn particle_emitter_cooks_with_defaults_and_overrides() {
-	let tmp = TempDir::new("mochi_particles_cook");
-	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
-	fs::create_dir_all(tmp.path().join("textures")).unwrap();
-	fs::write(tmp.path().join("textures/smoke.masset.ron"), r#"RawAsset(name: "Smoke", source: File("smoke.png"))"#).unwrap();
-
-	let scene_ron = r#"RawScene(
-		name: "Particles",
-		entities: [
-			(name: "Default", components: [ParticleEmitter()]),
-			(
-				name: "Smoke",
-				components: [
-					ParticleEmitter(
-						spawn_rate: 40.0,
-						lifetime: (2.0, 3.5),
-						start_color: (0.5, 0.5, 0.5, 0.6),
-						blend_mode: AlphaBlend,
-						simulation_space: Local,
-						texture: "../textures/smoke.masset.ron",
-					),
-				],
-			),
-		],
-	)"#;
-
-	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), scene_ron).unwrap();
-	let reader = MSceneReader::load(&bytes).unwrap();
-	let data = reader.data();
-
-	assert_eq!(data.entities[0].components, vec![Component::ParticleEmitter(ParticleEmitterDesc::default())]);
-
-	let Component::ParticleEmitter(smoke) = &data.entities[1].components[0] else {
-		panic!("expected ParticleEmitter, got {:?}", data.entities[1].components[0]);
-	};
-	assert_eq!(smoke.spawn_rate, 40.0);
-	assert_eq!(smoke.lifetime, [2.0, 3.5]);
-	assert_eq!(smoke.start_color, [0.5, 0.5, 0.5, 0.6]);
-	assert_eq!(smoke.blend_mode, ParticleBlendMode::AlphaBlend);
-	assert_eq!(smoke.simulation_space, ParticleSimulationSpace::Local);
-	assert_eq!(smoke.texture, "textures/smoke.masset");
-	assert_eq!(smoke.max_particles, ParticleEmitterDesc::default().max_particles);
 }
 
 #[test]
@@ -348,75 +208,6 @@ fn cooked_header_records_texture_codec() {
 }
 
 #[test]
-fn legacy_scene_ron_without_post_process_or_sky_uses_defaults() {
-	let tmp = TempDir::new("legacy_scene");
-	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
-
-	let legacy_ron = r#"RawScene(
-		name: "Legacy",
-		settings: (
-			gravity: (0.0, -9.81, 0.0),
-			ambient_color: (0.05, 0.05, 0.05, 1.0),
-		),
-		entities: [],
-	)"#;
-
-	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), legacy_ron).unwrap();
-	let reader = MSceneReader::load(&bytes).unwrap();
-	let settings = &reader.data().settings;
-
-	assert_eq!(settings.post_process, mochi_files::mscene::PostProcessSettings::default());
-	assert_eq!(settings.sky, mochi_files::mscene::SkySettings::default());
-	assert_eq!(settings.fog, mochi_files::mscene::FogSettings::default());
-}
-
-#[test]
-fn fog_and_auto_exposure_settings_cook_with_partial_overrides() {
-	let tmp = TempDir::new("fog_scene");
-	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
-
-	let ron = r#"RawScene(
-		name: "Foggy",
-		settings: (
-			post_process: (
-				auto_exposure_enabled: true,
-				auto_exposure_max_ev: 5.0,
-			),
-			fog: (
-				enabled: true,
-				density: 0.05,
-				color: (0.2, 0.3, 0.4),
-			),
-		),
-		entities: [],
-	)"#;
-
-	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), ron).unwrap();
-	assert!(mochi_files::mscene::is_current_format(&bytes));
-	let reader = MSceneReader::load(&bytes).unwrap();
-	let settings = &reader.data().settings;
-
-	let pp_default = mochi_files::mscene::PostProcessSettings::default();
-	assert!(settings.post_process.auto_exposure_enabled);
-	assert_eq!(settings.post_process.auto_exposure_max_ev, 5.0);
-	assert_eq!(settings.post_process.auto_exposure_min_ev, pp_default.auto_exposure_min_ev);
-	assert_eq!(settings.post_process.auto_exposure_speed_down, pp_default.auto_exposure_speed_down);
-
-	let fog_default = mochi_files::mscene::FogSettings::default();
-	assert!(settings.fog.enabled);
-	assert_eq!(settings.fog.density, 0.05);
-	assert_eq!(settings.fog.color, [0.2, 0.3, 0.4]);
-	assert_eq!(settings.fog.height_falloff, fog_default.height_falloff);
-	assert_eq!(settings.fog.max_opacity, fog_default.max_opacity);
-
-	// Header of an older format version is reported as stale
-	let mut old = bytes.clone();
-	old[32] = 1;
-	old[33] = 0;
-	assert!(!mochi_files::mscene::is_current_format(&old));
-}
-
-#[test]
 fn hdri_asset_cooks_radiance_hdr_to_rgba16f_masset() {
 	let tmp = TempDir::new("hdri_cook");
 	let hdr_path = tmp.path().join("env.hdr");
@@ -445,81 +236,9 @@ fn hdri_asset_cooks_radiance_hdr_to_rgba16f_masset() {
 }
 
 #[test]
-fn prefab_ron_cooks_hierarchy_and_roundtrips_binary() {
-	let tmp = TempDir::new("prefab_cook");
-	fs::create_dir_all(tmp.path().join("prefabs")).unwrap();
-	fs::create_dir_all(tmp.path().join("models")).unwrap();
-	fs::write(tmp.path().join("models/crate.masset.ron"), "").unwrap();
-
-	let prefab_ron = r#"RawPrefab(
-		name: "ExplosiveCrate",
-		root: (
-			name: "CrateRoot",
-			components: [
-				Mesh(asset: "models/crate.masset.ron"),
-			],
-			children: [
-				(
-					name: "SparkLight",
-					components: [
-						PointLight(color: (1.0, 0.5, 0.1), intensity: 5.0, radius: 4.0),
-					],
-				),
-			],
-		),
-	)"#;
-
-	let bytes = mochi_files::mprefab_raw::RawPrefab::compile_str(tmp.path(), tmp.path().join("prefabs"), prefab_ron).unwrap();
-	let reader = mochi_files::mprefab::MPrefabReader::load(&bytes).unwrap();
-	let data = reader.data();
-
-	assert_eq!(data.name, "ExplosiveCrate");
-	assert_eq!(data.entities.len(), 2);
-	assert_eq!(data.entities[0].name, "CrateRoot");
-	assert_eq!(data.entities[0].parent, None);
-	assert_eq!(data.entities[1].name, "SparkLight");
-	assert_eq!(data.entities[1].parent, Some(0));
-	assert_eq!(data.assets, vec!["models/crate.masset".to_string()]);
-}
-
-
-#[test]
-fn character_controller_cooks_with_defaults_and_overrides() {
-	let tmp = TempDir::new("cc_scene");
-	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
-
-	let ron = r#"RawScene(
-		name: "Characters",
-		entities: [
-			(name: "Default", components: [CharacterController()]),
-			(name: "Custom", components: [CharacterController(height: 2.2, step_height: 0.5)]),
-		],
-	)"#;
-
-	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), ron).unwrap();
-	let reader = MSceneReader::load(&bytes).unwrap();
-	let data = reader.data();
-	let defaults = mochi_files::mscene::CharacterControllerDesc::default();
-
-	assert_eq!(data.entities[0].components, vec![Component::CharacterController(defaults)]);
-	let Component::CharacterController(custom) = &data.entities[1].components[0] else {
-		panic!("expected CharacterController, got {:?}", data.entities[1].components[0]);
-	};
-	assert_eq!(custom.height, 2.2);
-	assert_eq!(custom.step_height, 0.5);
-	assert_eq!(custom.radius, defaults.radius);
-	assert_eq!(custom.max_slope_deg, defaults.max_slope_deg);
-
-	// Raw <-> desc round trip used by the Studio inspector
-	let raw = mochi_files::mscene_raw::RawComponent::from_character_controller_desc(custom);
-	assert_eq!(raw.to_character_controller_desc(), Some(*custom));
-}
-
-#[test]
-fn shader_asset_cooks_spv_and_scene_roundtrips_custom_post_process_stages() {
+fn shader_asset_cooks_spv() {
 	let tmp = TempDir::new("custom_pp");
 	fs::create_dir_all(tmp.path().join("shaders")).unwrap();
-	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
 
 	// Minimal valid SPIR-V magic + 4 words (20 bytes)
 	let dummy_spv: [u8; 20] = [
@@ -547,34 +266,6 @@ fn shader_asset_cooks_spv_and_scene_roundtrips_custom_post_process_stages() {
 	assert_eq!(sh.stage, mochi_files::masset::ShaderStageKind::Fragment);
 	assert_eq!(sh.entry, "main");
 	assert_eq!(asset_reader.blob(sh.spirv), &dummy_spv);
-
-	let scene_ron = r#"RawScene(
-		name: "CustomPPScene",
-		settings: (
-			post_process: (
-				custom_stages: [
-					(
-						name: "Invert",
-						shader_asset: "shaders/invert.masset",
-						injection: AfterTonemap,
-						enabled: true,
-						params: (1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-					),
-				],
-			),
-		),
-		entities: [],
-	)"#;
-	let scene_bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), scene_ron).unwrap();
-	let scene_reader = MSceneReader::load(&scene_bytes).unwrap();
-	let stages = &scene_reader.data().settings.post_process.custom_stages;
-	assert_eq!(stages.len(), 1);
-	assert_eq!(stages[0].name, "Invert");
-	assert_eq!(stages[0].shader_asset, "shaders/invert.masset");
-	assert_eq!(stages[0].injection, mochi_files::mscene::PostProcessInjection::AfterTonemap);
-	assert!(stages[0].enabled);
-	assert_eq!(stages[0].params[0], 1.0);
-	assert_eq!(stages[0].params[1], 0.5);
 }
 
 #[test]
@@ -807,12 +498,10 @@ fn object_surface_shader_graph_generates_valid_qw_and_cooks_to_spirv() {
 }
 
 #[test]
-fn standalone_material_and_mesh_override_roundtrip() {
+fn standalone_material_cooks() {
 	let tmp = TempDir::new("standalone_mat_override");
 	let mat_dir = tmp.path().join("materials");
-	let scene_dir = tmp.path().join("scenes");
 	fs::create_dir_all(&mat_dir).unwrap();
-	fs::create_dir_all(&scene_dir).unwrap();
 
 	let mat_ron = r#"RawAsset(
 		name: "GoldMat",
@@ -834,150 +523,6 @@ fn standalone_material_and_mesh_override_roundtrip() {
 	assert_eq!(mat_reader.meta().materials[0].name, "Gold");
 	assert!((mat_reader.meta().materials[0].metallic - 0.95).abs() < 1e-6);
 	assert_eq!(mat_reader.meta().materials[0].shader_asset.as_deref(), Some("shaders/custom.masset"));
-
-	let scene_ron = r#"RawScene(
-		name: "OverrideScene",
-		entities: [
-			RawEntity(
-				name: "MeshWithOverride",
-				components: [
-					Mesh(
-						asset: "models/box.masset.ron",
-						material_override: Some("materials/gold.masset.ron"),
-					),
-				],
-			),
-		],
-	)"#;
-	let scene_bytes = RawScene::compile_str(tmp.path(), &scene_dir, scene_ron).unwrap();
-	let scene_reader = MSceneReader::load(&scene_bytes).unwrap();
-	let data = scene_reader.data();
-	assert_eq!(data.assets.len(), 2);
-	match &data.entities[0].components[0] {
-		mochi_files::mscene::Component::MeshRenderer {
-			asset_id,
-			material_override,
-			..
-		} => {
-			assert_eq!(data.assets[*asset_id as usize], "models/box.masset");
-			let ov = material_override.expect("material_override should be interned");
-			assert_eq!(data.assets[ov as usize], "materials/gold.masset");
-		}
-		other => panic!("unexpected component: {other:?}"),
-	}
-}
-
-#[test]
-fn audio_components_cook_with_defaults_and_normalized_clip_path() {
-	use mochi_files::mscene::{AudioAttenuation, AudioListenerDesc, AudioSourceDesc};
-
-	let tmp = TempDir::new("mochi_audio_cook");
-	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
-	fs::create_dir_all(tmp.path().join("sounds")).unwrap();
-	fs::write(tmp.path().join("sounds/water.ogg"), b"").unwrap();
-
-	let scene_ron = r#"RawScene(
-		name: "Audio",
-		entities: [
-			(name: "Silent", components: [AudioSource(), AudioListener()]),
-			(
-				name: "Waterfall",
-				components: [
-					AudioSource(
-						clip: "../sounds/./water.ogg",
-						bus: "Ambience",
-						looping: true,
-						attenuation: InverseSquare,
-						max_distance: 80.0,
-					),
-					AudioListener(active: false),
-				],
-			),
-		],
-	)"#;
-
-	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), scene_ron).unwrap();
-	let reader = MSceneReader::load(&bytes).unwrap();
-	let data = reader.data();
-
-	assert_eq!(
-		data.entities[0].components,
-		vec![
-			Component::AudioSource(AudioSourceDesc::default()),
-			Component::AudioListener(AudioListenerDesc::default())
-		]
-	);
-
-	let Component::AudioSource(water) = &data.entities[1].components[0] else {
-		panic!("expected AudioSource, got {:?}", data.entities[1].components[0]);
-	};
-	assert_eq!(water.clip, "sounds/water.ogg");
-	assert_eq!(water.bus, "Ambience");
-	assert!(water.looping && water.autoplay && water.spatial);
-	assert_eq!(water.attenuation, AudioAttenuation::InverseSquare);
-	assert_eq!(water.max_distance, 80.0);
-	assert_eq!(water.min_distance, AudioSourceDesc::default().min_distance);
-	assert_eq!(data.entities[1].components[1], Component::AudioListener(AudioListenerDesc { active: false }));
-
-	let escaping = r#"RawScene(name: "Bad", entities: [(name: "X", components: [AudioSource(clip: "../../outside.wav")])])"#;
-	assert!(matches!(
-		RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), escaping),
-		Err(RawSceneError::PathOutsideProject(_))
-	));
-}
-
-#[test]
-fn nav_agent_cooks_with_defaults_and_overrides() {
-	use mochi_files::mscene::NavAgentDesc;
-
-	let tmp = TempDir::new("mochi_navagent_cook");
-	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
-	let scene_ron = r#"RawScene(
-		name: "Agents",
-		settings: (navigation: Some((agent_radius: 0.6))),
-		entities: [
-			(name: "Default", components: [NavAgent()]),
-			(name: "Fast", components: [NavAgent(max_speed: 7.0, face_movement: false)]),
-		],
-	)"#;
-	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), scene_ron).unwrap();
-	let reader = MSceneReader::load(&bytes).unwrap();
-	let data = reader.data();
-	assert_eq!(data.settings.navigation.as_ref().map(|n| n.agent_radius), Some(0.6));
-	assert_eq!(data.entities[0].components, vec![Component::NavAgent(NavAgentDesc::default())]);
-	let Component::NavAgent(fast) = data.entities[1].components[0] else {
-		panic!("expected NavAgent");
-	};
-	assert_eq!((fast.max_speed, fast.face_movement, fast.radius), (7.0, false, NavAgentDesc::default().radius));
-}
-
-#[test]
-fn nav_obstacle_and_link_cook_with_defaults() {
-	use mochi_files::mscene::{NavLinkDesc, NavObstacleShape};
-
-	let tmp = TempDir::new("mochi_navobstacle_cook");
-	fs::create_dir_all(tmp.path().join("scenes")).unwrap();
-	let scene_ron = r#"RawScene(
-		name: "N",
-		entities: [
-			(name: "Crate", components: [NavObstacle()]),
-			(name: "Pillar", components: [NavObstacle(shape: Cylinder(radius: 0.5, height: 3.0))]),
-			(name: "Jump", components: [NavLink(end: (0.0, 1.0, 2.5), bidirectional: false)]),
-		],
-	)"#;
-	let bytes = RawScene::compile_str(tmp.path(), tmp.path().join("scenes"), scene_ron).unwrap();
-	let reader = MSceneReader::load(&bytes).unwrap();
-	let c = |i: usize| reader.data().entities[i].components[0].clone();
-	assert_eq!(c(0), Component::NavObstacle(NavObstacleShape::default()));
-	assert_eq!(c(1), Component::NavObstacle(NavObstacleShape::Cylinder { radius: 0.5, height: 3.0 }));
-	assert_eq!(
-		c(2),
-		Component::NavLink(NavLinkDesc {
-			end: [0.0, 1.0, 2.5],
-			radius: NavLinkDesc::default().radius,
-			bidirectional: false
-		})
-	);
 }
 
 #[test]

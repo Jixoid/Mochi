@@ -53,6 +53,8 @@ pub struct EnumInfo {
 pub struct VariantInfo {
 	pub name: &'static str,
 	pub doc: Option<&'static str>,
+	/// Empty for unit variants.
+	pub fields: Vec<FieldInfo>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -95,4 +97,6 @@ pub struct FieldAttrs {
 	pub color: bool,
 	/// Stored and loaded, but not shown in the inspector.
 	pub hidden: bool,
+	/// The string is a project file path; `Some("")` allows any file, otherwise only this extension (`"mprefab"`).
+	pub asset: Option<&'static str>,
 }

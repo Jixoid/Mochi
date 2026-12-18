@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use mochi_except::mochi_warn;
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, Ray};
-use mochi_animation::{AnimationPlayer, Animator, InverseKinematics, LookAtIkConstraint, TwoBoneIkConstraint, Skeleton};
+use mochi_animation::{AnimationPlayer, AnimatorState, InverseKinematics, LookAtIkConstraint, TwoBoneIkConstraint, Skeleton};
 use mochi_audio::AudioSource;
 use mochi_nav::NavAgent;
 use mochi_rendering::{Camera, MeshRenderer, ParticleEmitter, PointLight, SpotLight, SubmeshPart};
@@ -1462,7 +1462,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		let vars_comp = world.get::<&ScriptVars>(src_entity).ok().map(|v| (*v).clone());
 		let skel_joints = world.get::<&Skeleton>(src_entity).ok().map(|s| s.joint_matrices.len());
 		let anim_comp = world.get::<&AnimationPlayer>(src_entity).ok().map(|a| (*a).clone());
-		let animator = world.get::<&Animator>(src_entity).ok().map(|a| (*a).clone());
+		let animator = world.get::<&AnimatorState>(src_entity).ok().map(|a| (*a).clone());
 
 		let new_entity = world.spawn((tf,));
 		if let Some(m) = mesh_comp {
@@ -1526,7 +1526,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			});
 			let c_skel = world.get::<&Skeleton>(child).ok().map(|s| s.joint_matrices.len());
 			let c_anim = world.get::<&AnimationPlayer>(child).ok().map(|a| (*a).clone());
-			let c_animator = world.get::<&Animator>(child).ok().map(|a| (*a).clone());
+			let c_animator = world.get::<&AnimatorState>(child).ok().map(|a| (*a).clone());
 			let is_part = world.get::<&SubmeshPart>(child).is_ok();
 			let new_child = world.spawn((c_tf,));
 			mochi_ecs::set_parent(world, new_child, new_entity);
@@ -1691,7 +1691,7 @@ pub extern "C" fn mochi_anim_event_fired(entity_id: u64, name_ptr: *const u8, na
 }
 
 /// Runs `f` on the animators of `entity` and its direct children; true if any call returned true.
-fn with_animators(entity_id: u64, mut f: impl FnMut(&mut Animator) -> bool) -> bool {
+fn with_animators(entity_id: u64, mut f: impl FnMut(&mut AnimatorState) -> bool) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
 	};
@@ -1703,7 +1703,7 @@ fn with_animators(entity_id: u64, mut f: impl FnMut(&mut Animator) -> bool) -> b
 		let world = unsafe { &mut *ctx.world.as_ptr() };
 		let mut any = false;
 		for target in anim_targets(world, entity) {
-			if let Ok(mut a) = world.get::<&mut Animator>(target) {
+			if let Ok(mut a) = world.get::<&mut AnimatorState>(target) {
 				any |= f(&mut a);
 			}
 		}

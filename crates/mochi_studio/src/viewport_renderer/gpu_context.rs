@@ -13,7 +13,7 @@ use super::*;
 // Fields are ordered so `surface` drops BEFORE `engine` (`Engine::drop` also waits idle).
 pub(super) struct MochiGpuContext {
 	pub(super) surface: Option<ExportableSurface>,
-	pub(super) entity_map: Vec<Vec<Entity>>,
+	pub(super) entity_map: Vec<Entity>,
 	pub(super) engine: Engine,
 }
 

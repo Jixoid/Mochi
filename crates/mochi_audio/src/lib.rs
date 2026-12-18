@@ -26,3 +26,10 @@ pub use mixer::*;
 pub use stream::*;
 pub use system::*;
 pub use voice::*;
+
+
+/// Registers the components defined in this crate.
+pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
+	registry.register::<AudioSource>();
+	registry.register::<AudioListener>();
+}

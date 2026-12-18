@@ -179,8 +179,8 @@ impl RenderingSystem {
 			0.0
 		};
 
-		let pp_settings = crate::environment::<crate::PostProcessSettings>(scene.world());
-		let sky_settings = crate::environment::<crate::SkySettings>(scene.world());
+		let pp_settings = mochi_ecs::environment::<crate::PostProcessSettings>(scene.world());
+		let sky_settings = mochi_ecs::environment::<crate::SkySettings>(scene.world());
 		let (ibl_ids, ibl_params) = self
 			.environment
 			.as_ref()

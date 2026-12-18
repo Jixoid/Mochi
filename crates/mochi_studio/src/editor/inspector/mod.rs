@@ -7,30 +7,17 @@
 // Copyright Kadir Aydın
 
 
-mod animator;
-mod audio;
-mod camera;
-mod character;
 mod clipboard;
 pub mod fields;
-mod fog;
-mod lights;
-mod mesh;
-mod nav_agent;
-mod nav_shapes;
 pub mod navigation;
-mod particles;
-mod physics;
-mod post_process;
-pub mod qw_reflect;
-pub mod registry;
-mod script;
-mod transform;
+pub mod reflect_ui;
 
 use std::sync::{Arc, Mutex};
 
-use mochi_files::mscene::{BodyType, ColliderShape, JointKind};
-use mochi_files::mscene_raw::{RawComponent, RawEntity};
+use mochi::ecs::{Component, Environment, Name};
+use mochi::nav::NavigationSettings;
+use mochi::rendering::ParticleEmitter;
+use mochi_files::document::Document;
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::theme::{DColor, MonetRole};
 use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, Text};
@@ -38,199 +25,11 @@ use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, Text};
 use super::commands::duplicate_selected_entity;
 use super::console::push_console_log;
 use super::hierarchy::rebuild_hierarchy;
+use super::scene_doc::{reassign_ids, set_name};
 use super::state::{EditorState, clear_children, entity_display_name};
 use super::viewport::{sync_gizmo_from_selection, update_header_and_status};
-use fields::insert_section;
-
-
-#[derive(Clone, Copy)]
-enum AddableComponent {
-	Camera,
-	DirectionalLight,
-	PointLight,
-	SpotLight,
-	MeshRenderer,
-	Script,
-	RigidBody,
-	Collider,
-	Joint,
-	ParticleEmitter,
-	CharacterController,
-	AudioSource,
-	AudioListener,
-	Animator,
-	NavAgent,
-	NavObstacle,
-	NavLink,
-}
-
-impl AddableComponent {
-	const ALL: [Self; 17] = [
-		Self::MeshRenderer,
-		Self::DirectionalLight,
-		Self::PointLight,
-		Self::SpotLight,
-		Self::Camera,
-		Self::RigidBody,
-		Self::Collider,
-		Self::Joint,
-		Self::ParticleEmitter,
-		Self::CharacterController,
-		Self::AudioSource,
-		Self::AudioListener,
-		Self::Animator,
-		Self::NavAgent,
-		Self::NavObstacle,
-		Self::NavLink,
-		Self::Script,
-	];
-
-	fn label(self) -> &'static str {
-		match self {
-			Self::Camera => "Camera",
-			Self::DirectionalLight => "Directional Light",
-			Self::PointLight => "Point Light",
-			Self::SpotLight => "Spot Light",
-			Self::MeshRenderer => "Mesh Renderer",
-			Self::Script => "Script",
-			Self::RigidBody => "RigidBody",
-			Self::Collider => "Collider",
-			Self::Joint => "Joint",
-			Self::ParticleEmitter => "Particle Emitter",
-			Self::CharacterController => "Character Controller",
-			Self::AudioSource => "Audio Source",
-			Self::AudioListener => "Audio Listener",
-			Self::Animator => "Animator",
-			Self::NavAgent => "NavMesh Agent",
-			Self::NavObstacle => "NavMesh Obstacle",
-			Self::NavLink => "NavMesh Link",
-		}
-	}
-
-	fn is_present(self, e: &RawEntity) -> bool {
-		e.components.iter().any(|c| match self {
-			Self::Camera => matches!(c, RawComponent::Camera { .. }),
-			Self::DirectionalLight => matches!(c, RawComponent::DirectionalLight { .. }),
-			Self::PointLight => matches!(c, RawComponent::PointLight { .. }),
-			Self::SpotLight => matches!(c, RawComponent::SpotLight { .. }),
-			Self::MeshRenderer => matches!(c, RawComponent::Mesh { .. }),
-			Self::Script => false,
-			Self::RigidBody => matches!(c, RawComponent::RigidBody { .. }),
-			Self::Collider => matches!(c, RawComponent::Collider { .. }),
-			Self::ParticleEmitter => matches!(c, RawComponent::ParticleEmitter { .. }),
-			Self::CharacterController => matches!(c, RawComponent::CharacterController { .. }),
-			Self::AudioSource => matches!(c, RawComponent::AudioSource { .. }),
-			Self::AudioListener => matches!(c, RawComponent::AudioListener { .. }),
-			Self::Animator => matches!(c, RawComponent::Animator { .. }),
-			Self::NavAgent => matches!(c, RawComponent::NavAgent { .. }),
-			Self::NavObstacle => matches!(c, RawComponent::NavObstacle { .. }),
-			Self::NavLink => matches!(c, RawComponent::NavLink { .. }),
-			Self::Joint => false,
-		})
-	}
-
-	fn needs_viewport_reload(self) -> bool {
-		matches!(
-			self,
-			Self::MeshRenderer
-				| Self::DirectionalLight
-				| Self::PointLight
-				| Self::SpotLight
-				| Self::RigidBody
-				| Self::Collider
-				| Self::Joint
-				| Self::ParticleEmitter
-				| Self::CharacterController
-				| Self::NavAgent
-				| Self::NavObstacle
-				| Self::NavLink
-		)
-	}
-
-	fn attach_default(self, e: &mut RawEntity) {
-		let comp = match self {
-			Self::Camera => RawComponent::Camera {
-				fov_deg: 60.0,
-				near: 0.1,
-				far: 1000.0,
-				is_active: true,
-				clear_color: [0.04, 0.05, 0.08, 1.0],
-			},
-			Self::DirectionalLight => RawComponent::DirectionalLight {
-				color: [1.0, 0.96, 0.90],
-				intensity: 2.0,
-				direction: [0.4, -1.0, 0.3],
-				cast_shadows: true,
-			},
-			Self::PointLight => RawComponent::PointLight {
-				color: [1.0, 0.9, 0.75],
-				intensity: 3.0,
-				radius: 10.0,
-				cast_shadows: false,
-			},
-			Self::SpotLight => RawComponent::SpotLight {
-				color: [1.0, 0.95, 0.85],
-				intensity: 5.0,
-				radius: 15.0,
-				inner_cone_angle_deg: 20.0,
-				outer_cone_angle_deg: 35.0,
-				cast_shadows: true,
-			},
-			Self::MeshRenderer => RawComponent::Mesh {
-				asset: "models/cube.masset.ron".to_string(),
-				is_visible: true,
-				cast_shadows: true,
-				material_override: None,
-			},
-			Self::Script => RawComponent::Script {
-				path: "scripts/main.qw".to_string(),
-				is_active: true,
-			},
-			Self::RigidBody => RawComponent::RigidBody {
-				body_type: BodyType::Dynamic,
-				mass: 1.0,
-				linear_damping: 0.05,
-				angular_damping: 0.1,
-				gravity_scale: 1.0,
-				use_ccd: false,
-			},
-			Self::Collider => RawComponent::Collider {
-				shape: ColliderShape::Box {
-					half_extents: [0.5, 0.5, 0.5],
-				},
-				friction: 0.4,
-				restitution: 0.0,
-				is_trigger: false,
-			},
-			Self::Joint => RawComponent::Joint {
-				target_entity: String::new(),
-				local_anchor_a: [0.0, 0.0, 0.0],
-				local_anchor_b: [0.0, 0.0, 0.0],
-				kind: JointKind::Spring {
-					rest_length: 1.0,
-					stiffness: 100.0,
-					damping: 5.0,
-				},
-			},
-			Self::ParticleEmitter => RawComponent::default_particle_emitter(),
-			Self::CharacterController => RawComponent::from_character_controller_desc(&Default::default()),
-			Self::AudioSource => RawComponent::from_audio_source_desc(&Default::default()),
-			Self::AudioListener => RawComponent::from_audio_listener_desc(&Default::default()),
-			Self::Animator => RawComponent::Animator { graph: String::new() },
-			Self::NavAgent => RawComponent::from_nav_agent_desc(&Default::default()),
-			Self::NavObstacle => RawComponent::NavObstacle { shape: Default::default() },
-			Self::NavLink => {
-				let d = mochi_files::mscene::NavLinkDesc::default();
-				RawComponent::NavLink {
-					end: d.end,
-					radius: d.radius,
-					bidirectional: d.bidirectional,
-				}
-			}
-		};
-		e.components.push(comp);
-	}
-}
+use fields::{insert_label, insert_section};
+use reflect_ui::{build_component_section, registry, title_case};
 
 
 pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
@@ -249,15 +48,12 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		tree.insert_child(
 			ids.inspector_content,
 			Text::builder()
-				.text("Select an entity from the Hierarchy to inspect it. You can edit scene HDR settings below.")
+				.text("Select an entity from the Hierarchy to inspect it.")
 				.font_size(12.0)
 				.color(DColor::from(MonetRole::OnSurfaceVariant))
 				.build(),
 		);
-		post_process::build_scene_sky_section(tree, ids.inspector_content, state, tasks);
-		fog::build_scene_fog_section(tree, ids.inspector_content, state, tasks);
-		navigation::build_scene_navigation_section(tree, ids.inspector_content, state, tasks);
-		post_process::build_scene_post_process_section(tree, ids.inspector_content, state, tasks);
+		insert_label(tree, ids.inspector_content, "Scene settings (sky, fog, post-process, physics, navigation) are components of the Environment entity.");
 		tree.needs_layout = true;
 		tree.needs_redraw = true;
 		return;
@@ -277,7 +73,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 					{
 						let mut guard = state_clone.lock().unwrap();
 						if let Some(e) = guard.scene.entities.get_mut(idx) {
-							e.name = new_name;
+							set_name(e, &new_name);
 							guard.dirty = true;
 						}
 					}
@@ -320,28 +116,19 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 						let Some(ent) = guard.scene.entities.get(idx).cloned() else {
 							return;
 						};
-						let raw_name = if ent.name.trim().is_empty() {
-							format!("entity_{idx}")
-						} else {
-							ent.name.clone()
-						};
+						let raw_name = entity_display_name(&ent, idx);
 						let safe_stem: String = raw_name
 							.chars()
 							.map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
 							.collect();
-						let prefab = mochi_files::mprefab_raw::RawPrefab {
-							name: raw_name,
-							root: ent,
-						};
+						let mut root = ent;
+						reassign_ids(&mut root);
+						let prefab = Document { entities: vec![root] };
 						let prefabs_dir = guard.entry.project_dir.join("prefabs");
 						let out_path = prefabs_dir.join(format!("{safe_stem}.mprefab.ron"));
 						std::fs::create_dir_all(&prefabs_dir)
 							.map_err(|e| format!("Failed to create prefabs/ folder: {e}"))
-							.and_then(|()| {
-								ron::ser::to_string_pretty(&prefab, ron::ser::PrettyConfig::default())
-									.map_err(|e| format!("Failed to serialize prefab: {e}"))
-							})
-							.and_then(|txt| std::fs::write(&out_path, txt).map_err(|e| format!("Failed to write prefab: {e}")))
+							.and_then(|()| std::fs::write(&out_path, prefab.to_text()).map_err(|e| format!("Failed to write prefab: {e}")))
 							.map(|()| format!("prefabs/{safe_stem}.mprefab.ron"))
 					};
 					let st = Arc::clone(&state_prefab);
@@ -362,21 +149,24 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		clipboard::build_clipboard_row(tree, gen_sec, idx, state, tasks);
 	}
 
-	// Modular Component Sections
-	transform::build_transform_section(tree, ids.inspector_content, &entity, state, tasks);
-	camera::build_camera_section(tree, ids.inspector_content, &entity, state, tasks);
-	lights::build_lights_sections(tree, ids.inspector_content, &entity, state, tasks);
-	mesh::build_mesh_section(tree, ids.inspector_content, &entity, state, tasks);
-	script::build_script_section(tree, ids.inspector_content, &entity, state, tasks);
-	physics::build_physics_sections(tree, ids.inspector_content, &entity, state, tasks);
-	particles::build_particle_emitter_section(tree, ids.inspector_content, &entity, state, tasks);
-	character::build_character_controller_section(tree, ids.inspector_content, &entity, state, tasks);
-	audio::build_audio_sections(tree, ids.inspector_content, &entity, state, tasks);
-	animator::build_animator_section(tree, ids.inspector_content, &entity, state, tasks);
-	nav_agent::build_nav_agent_section(tree, ids.inspector_content, &entity, state, tasks);
-	nav_shapes::build_nav_shape_sections(tree, ids.inspector_content, &entity, state, tasks);
+	if let Some(prefab) = &entity.prefab {
+		insert_label(tree, ids.inspector_content, &format!("Prefab instance of {prefab}; components below are applied on top of it."));
+	}
 
-	// "+ Add Component" section for missing components
+	for (name, value) in entity.components.iter().filter(|(n, _)| n != Name::NAME) {
+		let Some(info) = registry().get(name) else {
+			insert_label(tree, ids.inspector_content, &format!("Unknown component '{name}' (kept when saving)"));
+			continue;
+		};
+		let section = build_component_section(tree, ids.inspector_content, idx, info, value, state, tasks);
+		if name == NavigationSettings::NAME {
+			navigation::build_bake_row(tree, section, state, tasks);
+		} else if name == ParticleEmitter::NAME {
+			insert_restart_button(tree, section, state);
+		}
+		insert_remove_button(tree, section, idx, info.name(), state, tasks);
+	}
+
 	build_add_component_section(tree, ids.inspector_content, &entity, state, tasks);
 
 	tree.needs_layout = true;
@@ -384,20 +174,86 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 }
 
 
+fn insert_restart_button(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>) {
+	let state = Arc::clone(state);
+	let id = tree.insert_child(
+		parent,
+		Button::builder()
+			.text("Restart Preview")
+			.font_size(12.0)
+			.variant(ButtonVariant::Tonal)
+			.on_click(move || {
+				let guard = state.lock().unwrap();
+				if let Some(idx) = guard.selected_index {
+					guard.vp_ctrl.restart_particle_emitter(idx);
+				}
+			})
+			.build(),
+	);
+	tree.set_anchor(id, Some(Anchor::TopFill));
+}
+
+
+fn insert_remove_button(tree: &mut UiTree, parent: ObjectID, idx: usize, name: &'static str, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+	let state = Arc::clone(state);
+	let tasks = tasks.clone();
+	let id = tree.insert_child(
+		parent,
+		Button::builder()
+			.text(format!("Remove {}", title_case(name)))
+			.font_size(12.0)
+			.variant(ButtonVariant::Outlined)
+			.on_click(move || {
+				{
+					let mut guard = state.lock().unwrap();
+					guard.record_undo(format!("Remove {name}"));
+					if let Some(e) = guard.scene.entities.get_mut(idx)
+						&& e.remove_component(name).is_some()
+					{
+						guard.dirty = true;
+						guard.vp_ctrl.remove_component(idx, name);
+					}
+				}
+				refresh_after_structure_change(&state, &tasks, format!("Removed {} component", title_case(name)));
+			})
+			.build(),
+	);
+	tree.set_anchor(id, Some(Anchor::TopFill));
+}
+
+
+fn refresh_after_structure_change(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, msg: String) {
+	let state = Arc::clone(state);
+	let tasks_inner = tasks.clone();
+	tasks.push_tree(move |tree| {
+		push_console_log(tree, &state, "ECS", &msg);
+		update_header_and_status(tree, &state, Some(msg));
+		rebuild_hierarchy(tree, &state);
+		rebuild_inspector(tree, &state, &tasks_inner);
+		sync_gizmo_from_selection(tree, &state);
+	});
+}
+
+
 fn build_add_component_section(
 	tree: &mut UiTree,
 	parent: ObjectID,
-	entity: &RawEntity,
+	entity: &mochi_files::document::EntityDocument,
 	state: &Arc<Mutex<EditorState>>,
 	tasks: &TaskQueue,
 ) {
-	let missing: Vec<AddableComponent> = AddableComponent::ALL.into_iter().filter(|c| !c.is_present(entity)).collect();
-
+	// The Environment marker belongs to one entity per scene; it is added with the scene, not by hand.
+	let mut missing: Vec<&'static str> = registry()
+		.iter()
+		.map(|info| info.name())
+		.filter(|name| !entity.has(name) && *name != Name::NAME && *name != Environment::NAME)
+		.collect();
+	missing.sort_unstable();
 	if missing.is_empty() {
 		return;
 	}
 
-	let labels: Vec<&str> = missing.iter().map(|c| c.label()).collect();
+	let labels: Vec<String> = missing.iter().map(|n| title_case(n)).collect();
 	let selected = {
 		let mut guard = state.lock().unwrap();
 		if guard.add_component_choice >= missing.len() {
@@ -430,34 +286,25 @@ fn build_add_component_section(
 			.text("+ Add Selected Component")
 			.variant(ButtonVariant::Tonal)
 			.on_click(move || {
-				let added_label = {
+				let name = {
 					let mut guard = state_add.lock().unwrap();
 					let Some(idx) = guard.selected_index else {
 						return;
 					};
-					let choice = guard.add_component_choice.min(missing.len() - 1);
-					let comp = missing[choice];
-					guard.record_undo(format!("Add {}", comp.label()));
+					let name = missing[guard.add_component_choice.min(missing.len() - 1)];
+					let Some(info) = registry().get(name) else {
+						return;
+					};
+					guard.record_undo(format!("Add {name}"));
+					let default = info.default_value();
 					if let Some(e) = guard.scene.entities.get_mut(idx) {
-						comp.attach_default(e);
+						e.set_component(name, default.minimal(&default));
 						guard.dirty = true;
+						guard.vp_ctrl.set_component(idx, name, default);
 					}
-					if comp.needs_viewport_reload() {
-						guard.reload_viewport_scene();
-					}
-					comp.label()
+					name
 				};
-
-				let state_inner = Arc::clone(&state_add);
-				let tasks_inner = tasks_add.clone();
-				tasks_add.push_tree(move |tree| {
-					let msg = format!("Added {added_label} component");
-					push_console_log(tree, &state_inner, "ECS", &msg);
-					update_header_and_status(tree, &state_inner, Some(msg));
-					rebuild_hierarchy(tree, &state_inner);
-					rebuild_inspector(tree, &state_inner, &tasks_inner);
-					sync_gizmo_from_selection(tree, &state_inner);
-				});
+				refresh_after_structure_change(&state_add, &tasks_add, format!("Added {} component", title_case(name)));
 			})
 			.build(),
 	);

@@ -7,10 +7,11 @@
 // Copyright Kadir Aydın
 
 
-use mochi_ecs::{Entity, Name, World};
+use mochi_ecs::Component;
+use mochi_reflect::Reflect;
 
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Reflect, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(i32)]
 pub enum Tonemapper {
 	#[default]
@@ -41,21 +42,25 @@ impl Tonemapper {
 	}
 }
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Reflect, Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum PostProcessInjection {
 	#[default]
 	BeforeTonemap,
 	AfterTonemap,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Reflect, Clone, Debug, PartialEq)]
 pub struct CustomPostProcessStage {
 	pub name: String,
+	#[reflect(asset = "masset")]
 	pub shader_asset: String,
 	pub injection: PostProcessInjection,
 	pub enabled: bool,
 	pub params: [f32; 8],
+	/// Compiled shader, loaded from `shader_asset` by the asset manager.
+	#[reflect(skip)]
 	pub spirv: Option<std::sync::Arc<Vec<u8>>>,
+	#[reflect(skip)]
 	pub dxil: Option<std::sync::Arc<Vec<u8>>>,
 }
 
@@ -73,7 +78,9 @@ impl Default for CustomPostProcessStage {
 	}
 }
 
-#[derive(Debug, Clone, PartialEq)]
+/// Scene-wide post-processing, on the `Environment` entity.
+#[derive(Component, Debug, Clone, PartialEq)]
+#[component(name = "PostProcess")]
 pub struct PostProcessSettings {
 	pub tonemapper: Tonemapper,
 	pub exposure: f32,
@@ -165,7 +172,7 @@ impl Default for PostProcessSettings {
 }
 
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Reflect, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(i32)]
 pub enum SkyMode {
 	SolidColor = 0,
@@ -188,9 +195,12 @@ impl SkyMode {
 	}
 }
 
-#[derive(Debug, Clone, PartialEq)]
+/// Scene-wide sky and image-based lighting, on the `Environment` entity.
+#[derive(Component, Debug, Clone, PartialEq)]
+#[component(name = "Sky")]
 pub struct SkySettings {
 	pub mode: SkyMode,
+	#[reflect(asset)]
 	pub hdri_path: String,
 	pub ibl_intensity: f32,
 	pub sky_intensity: f32,
@@ -202,6 +212,7 @@ pub struct SkySettings {
 	pub sun_size_deg: f32,
 	pub rayleigh_scale: f32,
 	pub mie_scale: f32,
+	#[reflect(color)]
 	pub ground_color: [f32; 3],
 }
 
@@ -226,9 +237,12 @@ impl Default for SkySettings {
 }
 
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Scene-wide height fog, on the `Environment` entity.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[component(name = "Fog")]
 pub struct FogSettings {
 	pub enabled: bool,
+	#[reflect(color)]
 	pub color: [f32; 3],
 	pub density: f32,
 	pub height_falloff: f32,
@@ -256,42 +270,12 @@ impl Default for FogSettings {
 }
 
 
-/// Marks the entity that holds the scene's [`PostProcessSettings`], [`SkySettings`], [`FogSettings`] and
-/// [`AmbientLight`].
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub struct Environment;
-
-/// Light added to every surface regardless of direction (RGB + intensity in `a`).
-#[derive(Copy, Clone, Debug, PartialEq)]
+/// Light added to every surface regardless of direction (RGB + intensity in `a`), on the `Environment` entity.
+#[derive(Component, Copy, Clone, Debug, PartialEq)]
 pub struct AmbientLight(pub [f32; 4]);
 
 impl Default for AmbientLight {
 	fn default() -> Self {
 		Self([0.03, 0.03, 0.03, 1.0])
-	}
-}
-
-/// The scene's environment setting of type `T`, or its default when the scene has none.
-pub fn environment<T: Clone + Default + Send + Sync + 'static>(world: &World) -> T {
-	world.query::<&T>().iter().next().map(|(_, v)| v.clone()).unwrap_or_default()
-}
-
-/// The scene's environment setting of type `T`, created on the [`Environment`] entity (spawned if needed) when missing.
-pub fn environment_mut<T: Default + Send + Sync + 'static>(world: &mut World) -> &mut T {
-	let entity = match world.query_mut::<&T>().into_iter().next() {
-		Some((e, _)) => e,
-		None => {
-			let env = environment_entity(world);
-			let _ = world.insert_one(env, T::default());
-			env
-		}
-	};
-	world.query_one_mut::<&mut T>(entity).expect("environment entity holds the setting")
-}
-
-fn environment_entity(world: &mut World) -> Entity {
-	match world.query_mut::<&Environment>().into_iter().next() {
-		Some((e, _)) => e,
-		None => world.spawn((Environment, Name::new("Environment"))),
 	}
 }

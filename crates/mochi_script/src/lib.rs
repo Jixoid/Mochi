@@ -34,10 +34,17 @@ pub use vars::ScriptVars;
 
 
 /// One script attached to an entity.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(mochi_reflect::Reflect, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScriptSlot {
+	#[reflect(asset = "qw")]
 	pub path: String,
 	pub is_active: bool,
+}
+
+impl Default for ScriptSlot {
+	fn default() -> Self {
+		Self::new("")
+	}
 }
 
 impl ScriptSlot {
@@ -49,7 +56,9 @@ impl ScriptSlot {
 	}
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The QW scripts of an entity, run in order.
+#[derive(mochi_ecs::Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[component(name = "Scripts")]
 pub struct ScriptComponent {
 	pub slots: Vec<ScriptSlot>,
 }
@@ -73,6 +82,12 @@ struct ModuleEntry {
 }
 
 const MAX_DESPAWN_ROUNDS: usize = 16;
+
+
+/// Registers the components defined in this crate.
+pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
+	registry.register::<ScriptComponent>();
+}
 
 
 pub struct ScriptSystem {

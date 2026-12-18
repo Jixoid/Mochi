@@ -7,18 +7,13 @@
 // Copyright Kadir Aydın
 
 
+pub mod document;
 pub mod manimgraph;
 pub mod masset;
 pub mod mnav;
 #[cfg(feature = "raw")]
 pub mod masset_raw;
 pub mod mpak;
-pub mod mprefab;
-#[cfg(feature = "raw")]
-pub mod mprefab_raw;
-pub mod mscene;
-#[cfg(feature = "raw")]
-pub mod mscene_raw;
 pub mod shader_graph;
 
 

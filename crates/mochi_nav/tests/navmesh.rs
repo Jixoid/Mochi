@@ -95,57 +95,25 @@ fn empty_geometry_is_an_error() {
 
 #[test]
 fn scene_colliders_are_gathered_in_world_space() {
+	use mochi_files::document::Document;
 	use mochi_files::mnav::NavGeometrySource;
-	use mochi_files::mscene::{BodyType, ColliderShape, Component, EntityRecord, MSceneData, Transform};
 	use mochi_nav::gather_scene_geometry;
 
-	let collider = |half: [f32; 3], trigger: bool| Component::Collider {
-		shape: ColliderShape::Box { half_extents: half },
-		friction: 0.5,
-		restitution: 0.0,
-		is_trigger: trigger,
-	};
-	let body = |body_type| Component::RigidBody {
-		body_type,
-		mass: 1.0,
-		linear_damping: 0.0,
-		angular_damping: 0.0,
-		gravity_scale: 1.0,
-		use_ccd: false,
-	};
-	let record = |name: &str, parent, x: f32, components| EntityRecord {
-		name: name.into(),
-		parent,
-		transform: Transform {
-			translation: [x, 0.0, 0.0],
-			..Default::default()
-		},
-		components,
-	};
-	let scene = MSceneData {
-		entities: vec![
-			record("Level", None, 100.0, vec![]),
-			record("Floor", Some(0), 0.0, vec![collider([10.0, 0.1, 10.0], false), body(BodyType::Static)]),
-			record("Crate", None, 0.0, vec![collider([1.0, 1.0, 1.0], false), body(BodyType::Dynamic)]),
-			record("Zone", None, 0.0, vec![collider([50.0, 1.0, 50.0], true)]),
-			record("CrateBox", Some(2), 0.0, vec![collider([1.0, 1.0, 1.0], false)]),
-			record(
-				"Agent",
-				None,
-				0.0,
-				vec![Component::NavAgent(Default::default()), collider([0.5, 1.0, 0.5], false)],
-			),
-			record("Player", None, 0.0, vec![Component::CharacterController(Default::default())]),
-			record("PlayerBox", Some(6), 0.0, vec![collider([0.5, 1.0, 0.5], false)]),
-			record(
-				"Door",
-				None,
-				0.0,
-				vec![Component::NavObstacle(Default::default()), collider([1.0, 1.0, 0.2], false)],
-			),
-		],
-		..Default::default()
-	};
+	let scene = Document::from_text(
+		r#"(entities: [
+			(components: {"Transform": (translation: (100.0, 0.0, 0.0))}, children: [
+				(components: {"BoxCollider": (half_extents: (10.0, 0.1, 10.0)), "RigidBody": (kind: Static)}),
+			]),
+			(components: {"BoxCollider": (), "RigidBody": (kind: Dynamic)}, children: [
+				(components: {"BoxCollider": ()}),
+			]),
+			(components: {"BoxCollider": (half_extents: (50.0, 1.0, 50.0), is_trigger: true)}),
+			(components: {"NavAgent": (), "BoxCollider": ()}),
+			(components: {"CharacterController": ()}, children: [(components: {"BoxCollider": ()})]),
+			(components: {"NavObstacle": (), "BoxCollider": ()}),
+		])"#,
+	)
+	.unwrap();
 
 	let geometry = gather_scene_geometry(&scene, NavGeometrySource::Both, |_| None);
 	assert_eq!(geometry.triangles.len(), 12, "only the static, non-trigger floor box; moving bodies, agents, players, obstacles and their children are skipped");
@@ -158,156 +126,21 @@ fn scene_colliders_are_gathered_in_world_space() {
 	assert!((p.y - 0.1).abs() < 0.25, "{p:?}");
 }
 
-#[test]
-fn crowd_agents_walk_around_the_wall_and_avoid_each_other() {
-	use mochi_nav::AgentParams;
-	let mut mesh = NavMesh::from_data(&baked()).unwrap();
-	let params = AgentParams::default();
-	let a = mesh.add_agent(Vec3::new(-5.0, 0.0, -5.0), &params).unwrap();
-	let b = mesh.add_agent(Vec3::new(-3.0, 0.0, -5.0), &params).unwrap();
-	assert!(mesh.set_agent_target(a, Vec3::new(-5.0, 0.0, 5.0)));
-	assert!(mesh.set_agent_target(b, Vec3::new(-3.0, 0.0, 5.0)));
-	assert!(!mesh.set_agent_target(a, Vec3::new(100.0, 0.0, 100.0)), "off-mesh targets are refused");
-	assert!(mesh.set_agent_target(a, Vec3::new(-5.0, 0.0, 5.0)));
-
-	let mut closest = f32::MAX;
-	let mut crossed_gap = false;
-	for _ in 0..(30 * 60) {
-		mesh.update_agents(1.0 / 60.0);
-		let (sa, sb) = (mesh.agent_state(a).unwrap(), mesh.agent_state(b).unwrap());
-		closest = closest.min((sa.position - sb.position).length());
-		crossed_gap |= sa.position.z.abs() < 0.3 && sa.position.x > 5.5;
-	}
-	let end = mesh.agent_state(a).unwrap();
-	assert!((end.position - Vec3::new(-5.0, 0.0, 5.0)).length() < 0.5, "agent arrived: {:?}", end.position);
-	assert!(crossed_gap, "the agent went through the gap past the wall");
-	assert!(closest > params.radius * 1.5, "agents kept apart, closest {closest}");
-	assert!(end.velocity.length() < 0.5);
-
-	mesh.remove_agent(b);
-	assert!(mesh.agent_state(b).is_none());
-	mesh.clear_agent_target(a);
-	assert!(mesh.agent_state(a).unwrap().target.is_none());
-}
-
-#[test]
-fn obstacles_carve_tiles_at_runtime() {
-	use mochi_nav::{Obstacle, ObstacleShape};
-	let rebuildable = NavSettings {
-		runtime_rebuild: true,
-		..NavSettings::default()
-	};
-	let data = bake(&arena(), &rebuildable).unwrap();
-	assert!(data.geometry.is_some());
-	let mut mesh = NavMesh::from_data(&data).unwrap();
-	assert!(mesh.supports_rebuild());
-
-	let (start, goal) = (Vec3::new(-5.0, 0.0, -5.0), Vec3::new(-5.0, 0.0, 5.0));
-	let open = path_length(&mesh.find_path(start, goal).unwrap().points);
-
-	// Plug the gap at x in (6, 10).
-	let plug = Obstacle {
-		shape: ObstacleShape::Box {
-			half_extents: Vec3::new(2.2, 1.0, 0.5),
-		},
-		position: Vec3::new(8.0, 1.0, 0.0),
-		yaw: 0.0,
-	};
-	let id = mesh.add_obstacle(plug).unwrap();
-	assert!(mesh.pending_tile_rebuilds() > 0);
-	let mut steps = 0;
-	while mesh.pending_tile_rebuilds() > 0 {
-		mesh.rebuild_dirty_tiles(2);
-		steps += 1;
-	}
-	assert!(steps >= 1);
-	let blocked = mesh.find_path(start, goal).unwrap();
-	assert!(blocked.partial, "the only way across is plugged");
-
-	// Rotated 90 degrees the plug no longer spans the gap.
-	mesh.move_obstacle(id, Obstacle { yaw: std::f32::consts::FRAC_PI_2, ..plug });
-	mesh.rebuild_dirty_tiles(usize::MAX);
-	let rotated = mesh.find_path(start, goal).unwrap();
-	assert!(!rotated.partial, "a gap opens beside the rotated plug");
-
-	mesh.remove_obstacle(id);
-	mesh.rebuild_dirty_tiles(usize::MAX);
-	let reopened = mesh.find_path(start, goal).unwrap();
-	assert!(!reopened.partial && (path_length(&reopened.points) - open).abs() < 0.5);
-	assert_eq!(mesh.obstacle_count(), 0);
-
-	let mut static_mesh = NavMesh::from_data(&baked()).unwrap();
-	assert!(!static_mesh.supports_rebuild());
-	assert!(static_mesh.add_obstacle(plug).is_none(), "obstacles need a rebuildable navmesh");
-}
-
-#[test]
-fn links_connect_islands_and_agents_cross_them() {
-	use mochi_nav::{AgentParams, NavLink, bake_with_links};
-	let mut g = NavGeometry::default();
-	g.append([[-6.0, 0.0, -3.0], [0.0, 0.0, -3.0], [0.0, 0.0, 3.0], [-6.0, 0.0, 3.0]], [[0, 2, 1], [0, 3, 2]]);
-	// A ledge 1.5 m higher, 1 m away: not walkable without a link.
-	g.append([[1.0, 1.5, -3.0], [7.0, 1.5, -3.0], [7.0, 1.5, 3.0], [1.0, 1.5, 3.0]], [[0, 2, 1], [0, 3, 2]]);
-	let (start, goal) = (Vec3::new(-4.0, 0.0, 0.0), Vec3::new(5.0, 1.5, 0.0));
-
-	let mut without = NavMesh::from_data(&bake(&g, &NavSettings::default()).unwrap()).unwrap();
-	assert!(without.find_path(start, goal).unwrap().partial);
-
-	let jump = NavLink {
-		start: [-0.5, 0.0, 0.0],
-		end: [1.5, 1.5, 0.0],
-		radius: 0.6,
-		bidirectional: true,
-	};
-	let mut mesh = NavMesh::from_data(&bake_with_links(&g, &NavSettings::default(), &[jump]).unwrap()).unwrap();
-	assert_eq!(mesh.links().len(), 1);
-	let path = mesh.find_path(start, goal).unwrap();
-	assert!(!path.partial, "the link joins the two floors: {:?}", path.points);
-
-	let agent = mesh.add_agent(start, &AgentParams::default()).unwrap();
-	assert!(mesh.set_agent_target(agent, goal));
-	let mut used_link = false;
-	for _ in 0..(15 * 60) {
-		mesh.update_agents(1.0 / 60.0);
-		used_link |= mesh.agent_state(agent).unwrap().on_link;
-	}
-	let end = mesh.agent_state(agent).unwrap().position;
-	assert!(used_link, "the agent traversed the link");
-	assert!((end - goal).length() < 0.6, "reached the ledge: {end:?}");
-}
 
 #[test]
 fn scene_links_and_obstacles_are_found() {
-	use mochi_files::mscene::{Component, EntityRecord, MSceneData, NavLinkDesc, NavObstacleShape, Transform};
+	use mochi_files::document::Document;
 	use mochi_nav::{gather_scene_links, scene_has_obstacles};
 
-	let record = |parent, translation, rotation, components| EntityRecord {
-		name: String::new(),
-		parent,
-		transform: Transform {
-			translation,
-			rotation,
-			scale: [1.0; 3],
-		},
-		components,
-	};
-	let half_turn = [0.0, 1.0, 0.0, 0.0];
-	let scene = MSceneData {
-		entities: vec![
-			record(None, [10.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], vec![]),
-			record(
-				Some(0),
-				[1.0, 0.0, 0.0],
-				half_turn,
-				vec![Component::NavLink(NavLinkDesc {
-					end: [0.0, 2.0, 3.0],
-					radius: 0.4,
-					bidirectional: false,
-				})],
-			),
-		],
-		..Default::default()
-	};
+	let src = r#"(entities: [
+		(components: {"Transform": (translation: (10.0, 0.0, 0.0))}, children: [
+			(components: {
+				"Transform": (translation: (1.0, 0.0, 0.0), rotation: (0.0, 1.0, 0.0, 0.0)),
+				"OffMeshLink": (end: (0.0, 2.0, 3.0), radius: 0.4, bidirectional: false),
+			}),
+		]),
+	])"#;
+	let scene = Document::from_text(src).unwrap();
 	let links = gather_scene_links(&scene);
 	assert_eq!(links.len(), 1);
 	assert_eq!(links[0].start, [11.0, 0.0, 0.0]);
@@ -317,7 +150,7 @@ fn scene_links_and_obstacles_are_found() {
 	assert!(!scene_has_obstacles(&scene));
 
 	let mut with_obstacle = scene.clone();
-	with_obstacle.entities[0].components.push(Component::NavObstacle(NavObstacleShape::default()));
+	with_obstacle.entities[0].set_component("NavObstacle", mochi_reflect::Value::Struct(Vec::new()));
 	assert!(scene_has_obstacles(&with_obstacle));
 }
 

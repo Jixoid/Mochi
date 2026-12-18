@@ -1,179 +1,261 @@
 (
-	name: "Audio Test",
-	settings: (
-		ambient_color: (0.03, 0.035, 0.05, 1.0),
-		post_process: (tonemapper: Aces, bloom_enabled: true, bloom_intensity: 0.08, ssao_enabled: true),
-		sky: (mode: Procedural, sun_elevation_deg: 8.0, sun_azimuth_deg: 220.0, sun_intensity: 6.0),
-	),
-	entities: [
-		(
-			name: "MainCamera",
-			transform: (translation: (0.0, 1.7, 12.0)),
-			components: [
-				Camera(fov_deg: 70.0),
-				AudioListener(),
-				Script(path: "scripts/free_cam.qw"),
-				Script(path: "scripts/audio_control.qw"),
-			],
-		),
-		(
-			name: "Sun",
-			components: [
-				DirectionalLight(color: (0.6, 0.7, 1.0), intensity: 0.6, direction: (0.45, -1.0, 0.35), cast_shadows: true),
-			],
-		),
-		(
-			name: "Ground",
-			transform: (translation: (0.0, -0.5, 0.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (30.0, 0.5, 30.0)), friction: 0.7),
-			],
-			children: [
-				(
-					name: "GroundMesh",
-					transform: (translation: (0.0, 0.5, 0.0), scale: (30.0, 1.0, 30.0)),
-					components: [
-						Mesh(asset: "models/floor.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "Ambience",
-			components: [
-				AudioSource(clip: "audio/room_tone.wav", bus: "Ambience", volume: 0.8, looping: true, autoplay: true, spatial: false, stream: true),
-			],
-		),
-		(
-			name: "PylonLinear",
-			transform: (translation: (-7.0711, 0.0, -7.0711)),
-			children: [
-				(
-					name: "PylonLinearBase",
-					transform: (translation: (0.0, 1.0, 0.0)),
-					components: [
-						Mesh(asset: "models/pylon.masset.ron"),
-					],
-				),
-				(
-					name: "SourceLinear",
-					transform: (translation: (0.0, 2.5, 0.0)),
-					components: [
-						Mesh(asset: "models/emitter_red.masset.ron", cast_shadows: false),
-						AudioSource(clip: "audio/coin_toss.wav", bus: "SFX", volume: 1.0, looping: true, autoplay: false, spatial: true, attenuation: Linear, min_distance: 1.5, max_distance: 18.0),
-					],
-				),
-				(
-					name: "LightLinear",
-					transform: (translation: (0.0, 2.5, 0.0)),
-					components: [
-						PointLight(color: (1.0, 0.9, 0.8), intensity: 0.0, radius: 6.0),
-					],
-				),
-			],
-		),
-		(
-			name: "PylonInverse",
-			transform: (translation: (7.0711, 0.0, -7.0711)),
-			children: [
-				(
-					name: "PylonInverseBase",
-					transform: (translation: (0.0, 1.0, 0.0)),
-					components: [
-						Mesh(asset: "models/pylon.masset.ron"),
-					],
-				),
-				(
-					name: "SourceInverse",
-					transform: (translation: (0.0, 2.5, 0.0)),
-					components: [
-						Mesh(asset: "models/emitter_green.masset.ron", cast_shadows: false),
-						AudioSource(clip: "audio/coin_toss.wav", bus: "SFX", volume: 1.0, looping: true, autoplay: false, spatial: true, attenuation: Inverse, min_distance: 1.5, max_distance: 18.0),
-					],
-				),
-				(
-					name: "LightInverse",
-					transform: (translation: (0.0, 2.5, 0.0)),
-					components: [
-						PointLight(color: (1.0, 0.9, 0.8), intensity: 0.0, radius: 6.0),
-					],
-				),
-			],
-		),
-		(
-			name: "PylonInverseSquare",
-			transform: (translation: (7.0711, 0.0, 7.0711)),
-			children: [
-				(
-					name: "PylonInverseSquareBase",
-					transform: (translation: (0.0, 1.0, 0.0)),
-					components: [
-						Mesh(asset: "models/pylon.masset.ron"),
-					],
-				),
-				(
-					name: "SourceInverseSquare",
-					transform: (translation: (0.0, 2.5, 0.0)),
-					components: [
-						Mesh(asset: "models/emitter_blue.masset.ron", cast_shadows: false),
-						AudioSource(clip: "audio/coin_toss.wav", bus: "SFX", volume: 1.0, looping: true, autoplay: false, spatial: true, attenuation: InverseSquare, min_distance: 1.5, max_distance: 18.0),
-					],
-				),
-				(
-					name: "LightInverseSquare",
-					transform: (translation: (0.0, 2.5, 0.0)),
-					components: [
-						PointLight(color: (1.0, 0.9, 0.8), intensity: 0.0, radius: 6.0),
-					],
-				),
-			],
-		),
-		(
-			name: "PylonNone",
-			transform: (translation: (-7.0711, 0.0, 7.0711)),
-			children: [
-				(
-					name: "PylonNoneBase",
-					transform: (translation: (0.0, 1.0, 0.0)),
-					components: [
-						Mesh(asset: "models/pylon.masset.ron"),
-					],
-				),
-				(
-					name: "SourceNone",
-					transform: (translation: (0.0, 2.5, 0.0)),
-					components: [
-						Mesh(asset: "models/emitter_white.masset.ron", cast_shadows: false),
-						AudioSource(clip: "audio/coin_toss.wav", bus: "SFX", volume: 1.0, looping: true, autoplay: false, spatial: true, attenuation: None, min_distance: 1.5, max_distance: 18.0),
-					],
-				),
-				(
-					name: "LightNone",
-					transform: (translation: (0.0, 2.5, 0.0)),
-					components: [
-						PointLight(color: (1.0, 0.9, 0.8), intensity: 0.0, radius: 6.0),
-					],
-				),
-			],
-		),
-		(
-			name: "OrbitPivot",
-			transform: (translation: (0.0, 1.5, 0.0)),
-			components: [
-				Script(path: "scripts/orbit.qw"),
-			],
-			children: [
-				(
-					name: "Orbiter",
-					transform: (translation: (7.0, 0.0, 0.0)),
-					components: [
-						Mesh(asset: "models/emitter_orbit.masset.ron", cast_shadows: false),
-						AudioSource(clip: "audio/whisper.wav", bus: "SFX", volume: 1.0, looping: true, autoplay: true, spatial: true, attenuation: Inverse, min_distance: 2.0, max_distance: 25.0, doppler: 1.0),
-						PointLight(color: (1.0, 0.6, 0.2), intensity: 4.0, radius: 5.0),
-					],
-				),
-			],
-		),
-	],
+    entities: [
+        (
+            id: Entity(15664541099528582719),
+            components: {
+                "Name": "Environment",
+                "Environment": (),
+                "Physics": (),
+                "AmbientLight": (0.03, 0.035, 0.05, 1.0),
+                "PostProcess": (bloom_intensity: 0.08),
+                "Sky": (sun_elevation_deg: 8.0, sun_azimuth_deg: 220.0, sun_intensity: 6.0),
+                "Fog": (),
+            },
+        ),
+        (
+            id: Entity(9487065391450779868),
+            components: {
+                "Name": "MainCamera",
+                "Transform": (translation: (0.0, 1.7, 12.0)),
+                "Camera": (fov_deg: 70.0, clear_color: (0.04, 0.05, 0.08, 1.0)),
+                "AudioListener": (),
+                "Scripts": (
+                    slots: [
+                        (path: "scripts/free_cam.qw", is_active: true),
+                        (path: "scripts/audio_control.qw", is_active: true),
+                    ],
+                ),
+            },
+        ),
+        (
+            id: Entity(5192105383719708564),
+            components: {
+                "Name": "Sun",
+                "Transform": (),
+                "DirectionalLight": (color: (0.6, 0.7, 1.0), intensity: 0.6, direction: (0.45, -1.0, 0.35)),
+            },
+        ),
+        (
+            id: Entity(9653344875817726953),
+            components: {
+                "Name": "Ground",
+                "Transform": (translation: (0.0, -0.5, 0.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (30.0, 0.5, 30.0), material: (friction: 0.7)),
+            },
+            children: [
+                (
+                    id: Entity(11398318248883371533),
+                    components: {
+                        "Name": "GroundMesh",
+                        "Transform": (translation: (0.0, 0.5, 0.0), scale: (30.0, 1.0, 30.0)),
+                        "Model": (asset: "models/floor.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(9971511059920504936),
+            components: {
+                "Name": "Ambience",
+                "Transform": (),
+                "AudioSource": (
+                    clip: "audio/room_tone.wav",
+                    bus: "Ambience",
+                    volume: 0.8,
+                    looping: true,
+                    spatial: false,
+                    stream: true,
+                ),
+            },
+        ),
+        (
+            id: Entity(13466300137720838232),
+            components: {
+                "Name": "PylonLinear",
+                "Transform": (translation: (-7.0711, 0.0, -7.0711)),
+            },
+            children: [
+                (
+                    id: Entity(17578526592141981237),
+                    components: {
+                        "Name": "PylonLinearBase",
+                        "Transform": (translation: (0.0, 1.0, 0.0)),
+                        "Model": (asset: "models/pylon.masset.ron"),
+                    },
+                ),
+                (
+                    id: Entity(9584263540968179996),
+                    components: {
+                        "Name": "SourceLinear",
+                        "Transform": (translation: (0.0, 2.5, 0.0)),
+                        "Model": (asset: "models/emitter_red.masset.ron", cast_shadows: false),
+                        "AudioSource": (
+                            clip: "audio/coin_toss.wav",
+                            looping: true,
+                            autoplay: false,
+                            attenuation: Linear,
+                            min_distance: 1.5,
+                            max_distance: 18.0,
+                        ),
+                    },
+                ),
+                (
+                    id: Entity(13702644245657873156),
+                    components: {
+                        "Name": "LightLinear",
+                        "Transform": (translation: (0.0, 2.5, 0.0)),
+                        "PointLight": (color: (1.0, 0.9, 0.8), intensity: 0.0, radius: 6.0),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(8231339224947885843),
+            components: {
+                "Name": "PylonInverse",
+                "Transform": (translation: (7.0711, 0.0, -7.0711)),
+            },
+            children: [
+                (
+                    id: Entity(9479863553935717384),
+                    components: {
+                        "Name": "PylonInverseBase",
+                        "Transform": (translation: (0.0, 1.0, 0.0)),
+                        "Model": (asset: "models/pylon.masset.ron"),
+                    },
+                ),
+                (
+                    id: Entity(12591944329077344538),
+                    components: {
+                        "Name": "SourceInverse",
+                        "Transform": (translation: (0.0, 2.5, 0.0)),
+                        "Model": (asset: "models/emitter_green.masset.ron", cast_shadows: false),
+                        "AudioSource": (
+                            clip: "audio/coin_toss.wav",
+                            looping: true,
+                            autoplay: false,
+                            min_distance: 1.5,
+                            max_distance: 18.0,
+                        ),
+                    },
+                ),
+                (
+                    id: Entity(5536104824978214745),
+                    components: {
+                        "Name": "LightInverse",
+                        "Transform": (translation: (0.0, 2.5, 0.0)),
+                        "PointLight": (color: (1.0, 0.9, 0.8), intensity: 0.0, radius: 6.0),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(5238139296248514382),
+            components: {
+                "Name": "PylonInverseSquare",
+                "Transform": (translation: (7.0711, 0.0, 7.0711)),
+            },
+            children: [
+                (
+                    id: Entity(13388903472874897371),
+                    components: {
+                        "Name": "PylonInverseSquareBase",
+                        "Transform": (translation: (0.0, 1.0, 0.0)),
+                        "Model": (asset: "models/pylon.masset.ron"),
+                    },
+                ),
+                (
+                    id: Entity(12928906304442403381),
+                    components: {
+                        "Name": "SourceInverseSquare",
+                        "Transform": (translation: (0.0, 2.5, 0.0)),
+                        "Model": (asset: "models/emitter_blue.masset.ron", cast_shadows: false),
+                        "AudioSource": (
+                            clip: "audio/coin_toss.wav",
+                            looping: true,
+                            autoplay: false,
+                            attenuation: InverseSquare,
+                            min_distance: 1.5,
+                            max_distance: 18.0,
+                        ),
+                    },
+                ),
+                (
+                    id: Entity(14587836904945478147),
+                    components: {
+                        "Name": "LightInverseSquare",
+                        "Transform": (translation: (0.0, 2.5, 0.0)),
+                        "PointLight": (color: (1.0, 0.9, 0.8), intensity: 0.0, radius: 6.0),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(13604958523889437157),
+            components: {
+                "Name": "PylonNone",
+                "Transform": (translation: (-7.0711, 0.0, 7.0711)),
+            },
+            children: [
+                (
+                    id: Entity(4062313410055058507),
+                    components: {
+                        "Name": "PylonNoneBase",
+                        "Transform": (translation: (0.0, 1.0, 0.0)),
+                        "Model": (asset: "models/pylon.masset.ron"),
+                    },
+                ),
+                (
+                    id: Entity(13385503406298174375),
+                    components: {
+                        "Name": "SourceNone",
+                        "Transform": (translation: (0.0, 2.5, 0.0)),
+                        "Model": (asset: "models/emitter_white.masset.ron", cast_shadows: false),
+                        "AudioSource": (
+                            clip: "audio/coin_toss.wav",
+                            looping: true,
+                            autoplay: false,
+                            attenuation: None,
+                            min_distance: 1.5,
+                            max_distance: 18.0,
+                        ),
+                    },
+                ),
+                (
+                    id: Entity(9264122569799045058),
+                    components: {
+                        "Name": "LightNone",
+                        "Transform": (translation: (0.0, 2.5, 0.0)),
+                        "PointLight": (color: (1.0, 0.9, 0.8), intensity: 0.0, radius: 6.0),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(654864118557502062),
+            components: {
+                "Name": "OrbitPivot",
+                "Transform": (translation: (0.0, 1.5, 0.0)),
+                "Scripts": (slots: [(path: "scripts/orbit.qw", is_active: true)]),
+            },
+            children: [
+                (
+                    id: Entity(12900083662201750079),
+                    components: {
+                        "Name": "Orbiter",
+                        "Transform": (translation: (7.0, 0.0, 0.0)),
+                        "Model": (asset: "models/emitter_orbit.masset.ron", cast_shadows: false),
+                        "AudioSource": (
+                            clip: "audio/whisper.wav",
+                            looping: true,
+                            min_distance: 2.0,
+                            max_distance: 25.0,
+                        ),
+                        "PointLight": (color: (1.0, 0.6, 0.2), intensity: 4.0, radius: 5.0),
+                    },
+                ),
+            ],
+        ),
+    ],
 )

@@ -8,6 +8,7 @@
 
 
 use super::*;
+use crate::editor::inspector::reflect_ui::registry;
 
 
 const EXPOSURE_SETTLE_TIME: Duration = Duration::from_secs(4);
@@ -62,6 +63,51 @@ impl ProjectAssets {
 		}
 	}
 
+	/// Cooks a source file a scene refers to (`models/a.masset.ron`, `prefabs/b.mprefab.ron`) when it is stale.
+	/// Prefabs are cooked with the files they refer to.
+	fn cook_source(&self, source: &str, ext: &str) {
+		let cooked = cooked_path(source).to_string();
+		if ext == "mprefab" || cooked.ends_with(".mprefab") {
+			let Ok(text) = std::fs::read_to_string(self.root.join(source)) else {
+				return;
+			};
+			match Document::from_text(&text) {
+				Ok(doc) => {
+					self.cook_document_files(&doc);
+					let out = self.target_dir().join(&cooked);
+					if let Some(p) = out.parent() {
+						let _ = std::fs::create_dir_all(p);
+					}
+					if let Err(e) = std::fs::write(&out, doc.to_bytes(DocumentKind::Prefab)) {
+						mochi_error!("Failed to write {}: {e}", out.display());
+					}
+				}
+				Err(e) => mochi_error!("{source}: {e}"),
+			}
+		} else if cooked.ends_with(".masset") {
+			self.cook_if_stale(&cooked);
+		}
+	}
+
+	fn cook_document_files(&self, doc: &Document) {
+		for (path, ext) in mochi::asset::document_files(registry(), doc) {
+			self.cook_source(&path, ext);
+		}
+	}
+
+	/// Builds the runtime parts of new or changed components.
+	fn resolve(&mut self, ctx: &mut MochiGpuContext) {
+		ctx.engine.device.wait_idle();
+		self.manager.resolve(
+			ctx.engine.device.as_ref(),
+			ctx.engine.alloca.as_ref(),
+			ctx.engine.uploader.as_ref(),
+			&mut ctx.engine.rendering,
+			&mut ctx.engine.scene,
+		);
+		self.record_loaded();
+	}
+
 	/// Frees cached assets whose cooked file changed since they were loaded. The GPU must be idle.
 	fn release_changed(&mut self, device: &dyn MochiDevice, rendering: &mut RenderingSystem) {
 		let changed: Vec<String> = self
@@ -102,7 +148,6 @@ pub(super) fn mochi_render_thread_main(
 	let mut target: [f32; 3] = [0.0, 0.0, 0.0];
 	let mut selected_index: Option<usize> = None;
 	let mut overlays = ViewportOverlayOptions::default();
-	let mut last_hdri_loaded: Option<(String, u32)> = None;
 	let mut active = false;
 	let mut is_playing = false;
 	let mut is_paused = false;
@@ -143,7 +188,7 @@ pub(super) fn mochi_render_thread_main(
 		let had_commands = !batch.is_empty();
 
 		let mut pending_resize: Option<(u32, u32)> = None;
-		let mut pending_scene: Option<(RawScene, Option<PathBuf>, Option<PathBuf>)> = None;
+		let mut pending_scene: Option<(Document, PathBuf)> = None;
 		let mut pending_navmesh: Option<Option<Vec<u8>>> = None;
 		let mut pending_playing: Option<bool> = None;
 		let mut delta_cmds: Vec<RenderCommand> = Vec::new();
@@ -168,18 +213,17 @@ pub(super) fn mochi_render_thread_main(
 					pending_resize = Some((width, height));
 				}
 				RenderCommand::LoadScene {
-					asset,
-					scene_dir,
+					scene,
 					project_root,
 					navmesh_path,
 				} => {
 					active = true;
 					pending_navmesh = Some(
 						navmesh_path
-							.filter(|_| asset.settings.navigation.is_some())
+							.filter(|_| mochi::nav::scene_nav_settings(&scene).is_some())
 							.and_then(|p| std::fs::read(p).ok()),
 					);
-					pending_scene = Some((*asset, scene_dir, project_root));
+					pending_scene = Some((*scene, project_root));
 					if is_playing {
 						is_playing = false;
 						pie_snapshot.clear();
@@ -233,7 +277,7 @@ pub(super) fn mochi_render_thread_main(
 
 		// Lazily initialize Mochi's separate Vulkan device on the background thread
 		if mochi.is_none() {
-			let init_root = pending_scene.as_ref().and_then(|(_, _, root)| root.as_deref());
+			let init_root = pending_scene.as_ref().map(|(_, root)| root.as_path());
 			match MochiGpuContext::new(init_root) {
 				Ok(ctx) => {
 					mochi = Some(ctx);
@@ -277,15 +321,11 @@ pub(super) fn mochi_render_thread_main(
 		}
 
 		// Full scene load (only when opening a new .mscene.ron file)
-		if let Some((asset, scene_dir, project_root)) = pending_scene {
+		if let Some((doc, root)) = pending_scene {
 			ctx.engine.device.wait_idle();
 			ctx.engine.physics.clear();
 			ctx.engine.scene = Scene::new();
 			ctx.entity_map.clear();
-
-			let root = project_root.or_else(|| scene_dir.clone()).unwrap_or_else(|| PathBuf::from("."));
-			let base = scene_dir.unwrap_or_else(|| root.clone());
-			last_hdri_loaded = None;
 
 			if project_assets.as_ref().is_some_and(|pa| pa.root != root)
 				&& let Some(mut old) = project_assets.take()
@@ -293,59 +333,24 @@ pub(super) fn mochi_render_thread_main(
 				old.manager.release_all(ctx.engine.device.as_ref(), &mut ctx.engine.rendering);
 			}
 			let pa = project_assets.get_or_insert_with(|| ProjectAssets::new(&root));
+			pa.cook_document_files(&doc);
+			pa.release_changed(ctx.engine.device.as_ref(), &mut ctx.engine.rendering);
 
-			match asset.compile(&root, &base) {
-				Ok(mscene_bytes) => {
-					// Compile missing binary .masset files on the fly into target/
-					if let Ok(reader) = MSceneReader::load(&mscene_bytes) {
-						let mut assets_to_cook: Vec<String> = reader.data().assets.clone();
-						let hdri_rel = &reader.data().settings.sky.hdri_path;
-						if !hdri_rel.is_empty() {
-							assets_to_cook.push(hdri_rel.clone());
-						}
-						for rec in &reader.data().entities {
-							for comp in &rec.components {
-								if let mochi_files::mscene::Component::ParticleEmitter(desc) = comp
-									&& !desc.texture.is_empty()
-								{
-									assets_to_cook.push(desc.texture.clone());
-								}
-							}
-						}
-						for asset_rel in &assets_to_cook {
-							pa.cook_if_stale(asset_rel);
-						}
+			for entity in &doc.entities {
+				match pa.manager.spawn_entity(entity, None, &mut ctx.engine.scene) {
+					Ok(e) => ctx.entity_map.push(e),
+					Err(err) => {
+						mochi_error!("Failed to spawn entity: {err}");
+						let placeholder = ctx.engine.scene.spawn((LocalTransform::default(),));
+						ctx.entity_map.push(placeholder);
 					}
-
-					pa.release_changed(ctx.engine.device.as_ref(), &mut ctx.engine.rendering);
-					let result = pa.manager.load_scene_bytes_tracked(
-						&mscene_bytes,
-						ctx.engine.device.as_ref(),
-						ctx.engine.alloca.as_ref(),
-						ctx.engine.uploader.as_ref(),
-						&mut ctx.engine.rendering,
-						&mut ctx.engine.scene,
-					);
-					pa.record_loaded();
-					match result {
-						Ok((data, map)) => {
-							ctx.engine.physics.set_gravity(Vec3::new(
-								data.settings.gravity[0],
-								data.settings.gravity[1],
-								data.settings.gravity[2],
-							));
-							ctx.entity_map = map;
-							needs_render = true;
-						}
-						Err(e) => {
-							mochi_error!("Failed to load 3D scene: {e}");
-						}
-					}
-				}
-				Err(e) => {
-					mochi_error!("Failed to compile 3D scene: {e}");
 				}
 			}
+			ctx.engine.scene.propagate_transforms();
+			pa.resolve(ctx);
+			let gravity = mochi::ecs::environment::<mochi::physics::PhysicsSettings>(ctx.engine.scene.world()).gravity;
+			ctx.engine.physics.set_gravity(gravity);
+			needs_render = true;
 		}
 
 		if let Some(bytes) = pending_navmesh.take() {
@@ -363,221 +368,68 @@ pub(super) fn mochi_render_thread_main(
 		// Incremental in-memory ECS delta updates (ZERO disk I/O, ZERO scene reload!)
 		for delta in delta_cmds {
 			match delta {
-				RenderCommand::UpdateTransform { index, transform } => {
-					// Extra submeshes are identity children of the first entity and follow it.
-					if let Some(&entity) = ctx.entity_map.get(index).and_then(|v| v.first()) {
-						if let Ok(mut tc) = ctx.engine.scene.world_mut().get::<&mut LocalTransform>(entity) {
-							tc.0 = raw_to_transform(&transform);
-						}
-						needs_render = true;
+				RenderCommand::SetComponent { index, name, value } => {
+					let (Some(&entity), Some(info)) = (ctx.entity_map.get(index), registry().get(name)) else {
+						continue;
+					};
+					let world = ctx.engine.scene.world_mut();
+					let result = if info.has(world, entity) {
+						info.apply(world, entity, &value)
+					} else {
+						info.insert(world, entity, &value)
+					};
+					if let Err(e) = result {
+						mochi_error!("Component '{name}': {e}");
 					}
-				}
-				RenderCommand::UpdateDirectionalLight {
-					index,
-					color,
-					intensity,
-					direction,
-					cast_shadows,
-				} => {
-					if let Some(entities) = ctx.entity_map.get(index) {
-						let dir = Vec3::new(direction[0], direction[1], direction[2]);
-						let len_sq = dir.x * dir.x + dir.y * dir.y + dir.z * dir.z;
-						let dir_norm = if len_sq > 1e-6 {
-							dir.normalize()
-						} else {
-							Vec3::new(0.0, -1.0, 0.0)
-						};
-						for &entity in entities {
-							if let Ok(mut dl) = ctx.engine.scene.world_mut().get::<&mut DirectionalLight>(entity) {
-								dl.color = Vec3::new(color[0], color[1], color[2]);
-								dl.intensity = intensity;
-								dl.direction = dir_norm;
-								dl.cast_shadows = cast_shadows;
-							}
+					if let Some(pa) = project_assets.as_mut() {
+						let mut files = Vec::new();
+						mochi::asset::asset_paths(&info.type_info(), &value, &mut files);
+						for (path, ext) in files {
+							pa.cook_source(&path, ext);
 						}
-						needs_render = true;
+						pa.resolve(ctx);
 					}
+					needs_render = true;
 				}
-				RenderCommand::UpdatePointLight {
-					index,
-					color,
-					intensity,
-					radius,
-					cast_shadows,
-				} => {
-					if let Some(entities) = ctx.entity_map.get(index) {
-						for &entity in entities {
-							if let Ok(mut pl) = ctx.engine.scene.world_mut().get::<&mut PointLight>(entity) {
-								pl.color = Vec3::new(color[0], color[1], color[2]);
-								pl.intensity = intensity;
-								pl.radius = radius;
-								pl.cast_shadows = cast_shadows;
-							}
-						}
-						needs_render = true;
-					}
-				}
-				RenderCommand::UpdateSpotLight {
-					index,
-					color,
-					intensity,
-					radius,
-					inner_cone_angle_deg,
-					outer_cone_angle_deg,
-					cast_shadows,
-				} => {
-					if let Some(entities) = ctx.entity_map.get(index) {
-						for &entity in entities {
-							if let Ok(mut sl) = ctx.engine.scene.world_mut().get::<&mut SpotLight>(entity) {
-								sl.color = Vec3::new(color[0], color[1], color[2]);
-								sl.intensity = intensity;
-								sl.radius = radius;
-								sl.inner_cone_angle_deg = inner_cone_angle_deg;
-								sl.outer_cone_angle_deg = outer_cone_angle_deg;
-								sl.cast_shadows = cast_shadows;
-							}
-						}
-						needs_render = true;
-					}
-				}
-				RenderCommand::UpdateParticleEmitter { index, desc } => {
-					if let Some(entities) = ctx.entity_map.get(index) {
-						let mut settings = mochi::asset::particle_settings_from_desc(&desc);
-						for &entity in entities {
-							if let Ok(mut emitter) = ctx.engine.scene.world_mut().get::<&mut ParticleEmitter>(entity) {
-								// Texture changes go through a scene reload (cooking + GPU upload)
-								settings.texture = emitter.settings.texture.clone();
-								emitter.settings = settings.clone();
-								if !emitter.is_alive() && emitter.settings.autoplay {
-									emitter.restart();
-								}
-							}
-						}
-						needs_render = true;
-					}
-				}
-				RenderCommand::UpdateCharacterController { index, desc } => {
-					if let Some(entities) = ctx.entity_map.get(index) {
-						for &entity in entities {
-							if let Ok(mut cc) = ctx
-								.engine
-								.scene
-								.world_mut()
-								.get::<&mut mochi::physics::CharacterController>(entity)
-							{
-								*cc = mochi::asset::character_controller_from_desc(&desc);
-							}
+				RenderCommand::RemoveComponent { index, name } => {
+					if let (Some(&entity), Some(info)) = (ctx.entity_map.get(index), registry().get(name)) {
+						info.remove(ctx.engine.scene.world_mut(), entity);
+						if let Some(pa) = project_assets.as_mut() {
+							pa.resolve(ctx);
 						}
 						needs_render = true;
 					}
 				}
 				RenderCommand::RestartParticleEmitter { index } => {
-					if let Some(entities) = ctx.entity_map.get(index) {
-						for &entity in entities {
-							if let Ok(mut emitter) = ctx.engine.scene.world_mut().get::<&mut ParticleEmitter>(entity) {
-								emitter.restart();
-							}
-						}
+					if let Some(&entity) = ctx.entity_map.get(index)
+						&& let Ok(mut emitter) = ctx.engine.scene.world_mut().get::<&mut ParticleEmitter>(entity)
+					{
+						emitter.restart();
 						needs_render = true;
 					}
 				}
-				RenderCommand::UpdateMeshFlags {
-					index,
-					is_visible,
-					cast_shadows,
-				} => {
-					if let Some(entities) = ctx.entity_map.get(index) {
-						for &entity in entities {
-							if let Ok(mut mr) = ctx.engine.scene.world_mut().get::<&mut MeshRenderer>(entity) {
-								mr.is_visible = is_visible;
-								mr.cast_shadows = cast_shadows;
-							}
+				RenderCommand::AddEntity(doc) => {
+					let entity = match project_assets.as_mut() {
+						Some(pa) => {
+							pa.cook_document_files(&Document { entities: vec![(*doc).clone()] });
+							let spawned = pa.manager.spawn_entity(&doc, None, &mut ctx.engine.scene);
+							let entity = spawned.unwrap_or_else(|_| ctx.engine.scene.spawn((LocalTransform::default(),)));
+							pa.resolve(ctx);
+							entity
 						}
-						needs_render = true;
-					}
-				}
-				RenderCommand::AddEntity { transform } => {
-					let entity = ctx.engine.scene.spawn((LocalTransform(raw_to_transform(&transform)),));
-					ctx.entity_map.push(vec![entity]);
+						None => ctx.engine.scene.spawn((LocalTransform::default(),)),
+					};
+					ctx.entity_map.push(entity);
 					needs_render = true;
 				}
 				RenderCommand::RemoveEntity { index } if index < ctx.entity_map.len() => {
 					let removed = ctx.entity_map.remove(index);
-					for entity in removed {
-						let _ = ctx.engine.scene.world_mut().despawn(entity);
-					}
-					needs_render = true;
-				}
-				RenderCommand::UpdatePostProcess(pp) => {
-					let mut resolved = mochi::asset::post_process_from_desc(&pp);
-					if let Some(pa) = project_assets.as_mut() {
-						for stage in &resolved.custom_stages {
-							if !stage.shader_asset.is_empty() {
-								pa.cook_if_stale(&stage.shader_asset);
-							}
-						}
-						pa.manager.resolve_post_process_shaders(&mut resolved);
-					}
-					*mochi::rendering::environment_mut(ctx.engine.scene.world_mut()) = resolved;
-					needs_render = true;
-				}
-				RenderCommand::UpdateFog(fog) => {
-					*mochi::rendering::environment_mut(ctx.engine.scene.world_mut()) = mochi::asset::fog_from_desc(&fog);
+					mochi::ecs::despawn_recursive(ctx.engine.scene.world_mut(), removed);
 					needs_render = true;
 				}
 				RenderCommand::SetNavMesh(bytes) => {
 					let nav = bytes.and_then(|b| mochi::nav::NavMesh::from_bytes(&b).ok());
 					mochi::nav::set_navmesh(&mut ctx.engine.scene, nav);
-					needs_render = true;
-				}
-				RenderCommand::UpdateSky(sky) => {
-					if sky.mode == mochi_files::mscene::SkyMode::Hdri && !sky.hdri_path.is_empty() {
-						if let Some((cached_path, tex_id)) = &last_hdri_loaded
-							&& cached_path == &sky.hdri_path
-						{
-							ctx.engine.rendering.set_hdri_equirect_tex(Some(*tex_id));
-						} else if let Some(pa) = project_assets.as_mut() {
-							pa.cook_if_stale(&sky.hdri_path);
-							let result = pa.manager.load_hdri_texture(
-								&sky.hdri_path,
-								ctx.engine.device.as_ref(),
-								ctx.engine.alloca.as_ref(),
-								ctx.engine.uploader.as_ref(),
-								&mut ctx.engine.rendering,
-							);
-							pa.record_loaded();
-							match result {
-								Ok(tex_id) => {
-									last_hdri_loaded = Some((sky.hdri_path.clone(), tex_id));
-									ctx.engine.rendering.set_hdri_equirect_tex(Some(tex_id));
-								}
-								Err(_) => {
-									ctx.engine.rendering.set_hdri_equirect_tex(None);
-								}
-							}
-						}
-					} else {
-						ctx.engine.rendering.set_hdri_equirect_tex(None);
-					}
-					*mochi::rendering::environment_mut(ctx.engine.scene.world_mut()) = mochi::rendering::SkySettings {
-						mode: match sky.mode {
-							mochi_files::mscene::SkyMode::SolidColor => mochi::rendering::SkyMode::SolidColor,
-							mochi_files::mscene::SkyMode::Procedural => mochi::rendering::SkyMode::Procedural,
-							mochi_files::mscene::SkyMode::Hdri => mochi::rendering::SkyMode::Hdri,
-						},
-						hdri_path: sky.hdri_path.clone(),
-						ibl_intensity: sky.ibl_intensity,
-						sky_intensity: sky.sky_intensity,
-						rotation_deg: sky.rotation_deg,
-						sync_with_directional_light: sky.sync_with_directional_light,
-						sun_elevation_deg: sky.sun_elevation_deg,
-						sun_azimuth_deg: sky.sun_azimuth_deg,
-						sun_intensity: sky.sun_intensity,
-						sun_size_deg: sky.sun_size_deg,
-						rayleigh_scale: sky.rayleigh_scale,
-						mie_scale: sky.mie_scale,
-						ground_color: sky.ground_color,
-					};
 					needs_render = true;
 				}
 				RenderCommand::SetPlayPaused(paused) => {
@@ -689,7 +541,7 @@ pub(super) fn mochi_render_thread_main(
 			.query::<&ParticleEmitter>()
 			.iter()
 			.any(|(_, e)| e.is_alive());
-		exposure_settle_until = if !mochi::rendering::environment::<mochi::rendering::PostProcessSettings>(ctx.engine.scene.world()).auto_exposure_enabled {
+		exposure_settle_until = if !mochi::ecs::environment::<mochi::rendering::PostProcessSettings>(ctx.engine.scene.world()).auto_exposure_enabled {
 			None
 		} else if had_commands {
 			Some(now + EXPOSURE_SETTLE_TIME)
@@ -698,11 +550,11 @@ pub(super) fn mochi_render_thread_main(
 		};
 		let selected_entities = selected_index
 			.and_then(|i| ctx.entity_map.get(i))
-			.map(|v| v.as_slice())
-			.unwrap_or(&[]);
+			.map(|&e| model_parts(ctx.engine.scene.world(), e))
+			.unwrap_or_default();
 		populate_scene_overlays(
 			&ctx.engine.scene,
-			selected_entities,
+			&selected_entities,
 			overlays,
 			ctx.engine.rendering.debug_draw_mut(),
 		);
@@ -775,12 +627,19 @@ fn loop_finished_particle_previews(scene: &mut Scene) {
 }
 
 
-fn raw_to_transform(t: &RawTransform) -> Transform<f32> {
-	Transform {
-		translation: Vec3::new(t.translation[0], t.translation[1], t.translation[2]),
-		rotation: Quat::new(t.rotation[0], t.rotation[1], t.rotation[2], t.rotation[3]),
-		scale: Vec3::new(t.scale[0], t.scale[1], t.scale[2]),
+/// The entity and the submesh children drawing the rest of its model.
+fn model_parts(world: &mochi::ecs::World, entity: Entity) -> Vec<Entity> {
+	let mut parts = vec![entity];
+	if let Ok(children) = world.get::<&mochi::ecs::Children>(entity) {
+		parts.extend(
+			children
+				.as_slice()
+				.iter()
+				.copied()
+				.filter(|&c| world.satisfies::<&mochi::rendering::SubmeshPart>(c).unwrap_or(false)),
+		);
 	}
+	parts
 }
 
 

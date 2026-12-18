@@ -17,8 +17,8 @@ use std::fmt;
 use mochi_except::*;
 pub use mochi_files::mnav::{NavGeometrySource, NavLink, NavMeshData, NavSettings, NavSourceGeometry, NavTile};
 use mochi_math::Vec3;
-pub use agents::{NavAgent, NavAgentRequest, NavObstacle, Navigation, OffMeshLink, set_navmesh, update_navigation};
-pub use scene::{gather_scene_geometry, gather_scene_links, scene_has_obstacles};
+pub use agents::{NavAgent, NavAgentRequest, NavObstacle, Navigation, NavigationSettings, OffMeshLink, set_navmesh, update_navigation};
+pub use scene::{gather_scene_geometry, gather_scene_links, scene_has_obstacles, scene_nav_settings};
 
 
 /// Maximum corners returned by [`NavMesh::find_path`].
@@ -266,10 +266,18 @@ impl TileBuilder {
 
 
 /// Shape of a navmesh obstacle; boxes may be rotated around the vertical axis.
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(mochi_reflect::Reflect, Copy, Clone, Debug, PartialEq)]
 pub enum ObstacleShape {
 	Box { half_extents: Vec3<f32> },
 	Cylinder { radius: f32, height: f32 },
+}
+
+impl Default for ObstacleShape {
+	fn default() -> Self {
+		Self::Box {
+			half_extents: Vec3::new(0.5, 1.0, 0.5),
+		}
+	}
 }
 
 /// A carved obstacle: its position is the shape's center.
@@ -709,4 +717,13 @@ fn v(p: Vec3<f32>) -> [f32; 3] {
 
 fn vec3(a: [f32; 3]) -> Vec3<f32> {
 	Vec3::new(a[0], a[1], a[2])
+}
+
+
+/// Registers the components defined in this crate.
+pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
+	registry.register::<NavAgent>();
+	registry.register::<NavObstacle>();
+	registry.register::<OffMeshLink>();
+	registry.register::<NavigationSettings>();
 }

@@ -7,10 +7,11 @@
 // Copyright Kadir Aydın
 
 
-use std::mem::discriminant;
 use std::sync::{Arc, Mutex};
 
-use mochi_files::mscene_raw::{RawComponent, RawEntity};
+use mochi::ecs::{Component, LocalTransform, Name};
+use mochi::reflect::Value;
+use mochi_files::document::EntityDocument;
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::ui::{Button, ButtonVariant, HBox};
@@ -22,35 +23,28 @@ use super::super::viewport::{sync_gizmo_from_selection, update_header_and_status
 use super::rebuild_inspector;
 
 
-/// Replaces components of the same kind and appends the rest. Scripts stack (an entity may run several),
-/// so only an identical script path is skipped. Returns how many components were applied
-pub(super) fn paste_components(target: &mut RawEntity, comps: &[RawComponent]) -> usize {
-	let mut applied = 0;
-	for comp in comps {
-		if let RawComponent::Script { path, .. } = comp {
-			let duplicate = target
-				.components
-				.iter()
-				.any(|c| matches!(c, RawComponent::Script { path: p, .. } if p == path));
-			if !duplicate {
-				target.components.push(comp.clone());
-				applied += 1;
-			}
-			continue;
-		}
-		match target.components.iter_mut().find(|c| discriminant(*c) == discriminant(comp)) {
-			Some(existing) => *existing = comp.clone(),
-			None => target.components.push(comp.clone()),
-		}
-		applied += 1;
+/// The components an entity's "Copy Components" takes: everything but its identity and placement.
+fn copyable(entity: &EntityDocument) -> Vec<(String, Value)> {
+	entity
+		.components
+		.iter()
+		.filter(|(name, _)| name != Name::NAME && name != LocalTransform::NAME)
+		.cloned()
+		.collect()
+}
+
+/// Replaces components of the same type and adds the rest. Returns how many were applied.
+pub(super) fn paste_components(target: &mut EntityDocument, comps: &[(String, Value)]) -> usize {
+	for (name, value) in comps {
+		target.set_component(name, value.clone());
 	}
-	applied
+	comps.len()
 }
 
 pub(super) fn build_clipboard_row(tree: &mut UiTree, parent: ObjectID, idx: usize, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let (own_count, clip_count) = {
 		let guard = state.lock().unwrap();
-		let own = guard.scene.entities.get(idx).map_or(0, |e| e.components.len());
+		let own = guard.scene.entities.get(idx).map_or(0, |e| copyable(e).len());
 		(own, guard.component_clipboard.len())
 	};
 
@@ -69,7 +63,7 @@ pub(super) fn build_clipboard_row(tree: &mut UiTree, parent: ObjectID, idx: usiz
 				.on_click(move || {
 					let count = {
 						let mut guard = state.lock().unwrap();
-						let comps = guard.scene.entities.get(idx).map(|e| e.components.clone()).unwrap_or_default();
+						let comps = guard.scene.entities.get(idx).map(copyable).unwrap_or_default();
 						let n = comps.len();
 						guard.component_clipboard = comps;
 						n
@@ -127,36 +121,19 @@ pub(super) fn build_clipboard_row(tree: &mut UiTree, parent: ObjectID, idx: usiz
 mod tests {
 	use super::*;
 
-	fn script(path: &str) -> RawComponent {
-		RawComponent::Script {
-			path: path.into(),
-			is_active: true,
-		}
-	}
-
 	#[test]
-	fn paste_replaces_same_kind_appends_new_and_stacks_scripts() {
-		let mut target = RawEntity {
-			components: vec![
-				RawComponent::from_character_controller_desc(&Default::default()),
-				script("scripts/a.qw"),
-			],
+	fn paste_replaces_same_type_and_adds_new() {
+		let height = |h: f64| ("CharacterController".to_string(), Value::Struct(vec![("height".into(), Value::Float(h))]));
+		let mut target = EntityDocument {
+			components: vec![height(1.0), ("Name".into(), Value::String("A".into()))],
 			..Default::default()
 		};
-		let tall = mochi_files::mscene::CharacterControllerDesc {
-			height: 2.5,
-			..Default::default()
-		};
-		let clip = vec![
-			RawComponent::from_character_controller_desc(&tall),
-			script("scripts/a.qw"),
-			script("scripts/b.qw"),
-		];
+		let clip = vec![height(2.5), ("Camera".into(), Value::Struct(Vec::new()))];
 
 		assert_eq!(paste_components(&mut target, &clip), 2);
 		assert_eq!(target.components.len(), 3);
-		let cc = target.components[0].to_character_controller_desc().unwrap();
-		assert_eq!(cc.height, 2.5);
-		assert!(matches!(&target.components[2], RawComponent::Script { path, .. } if path == "scripts/b.qw"));
+		assert_eq!(target.component("CharacterController"), Some(&height(2.5).1));
+		assert_eq!(target.name(), Some("A"));
+		assert!(copyable(&target).iter().all(|(n, _)| n != "Name"));
 	}
 }

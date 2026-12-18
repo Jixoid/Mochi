@@ -399,7 +399,7 @@ impl SceneFrameBuffer {
 		let point_lights_address = self.point_light_buffer.as_ref().map_or(0, |b| b.address());
 		let spot_lights_address = self.spot_light_buffer.as_ref().map_or(0, |b| b.address());
 
-		let amb = crate::environment::<crate::AmbientLight>(scene.world()).0;
+		let amb = mochi_ecs::environment::<crate::AmbientLight>(scene.world()).0;
 		let frame_data = SceneFrameData {
 			view: view.to_array(),
 			proj: proj.to_array(),
@@ -430,7 +430,7 @@ impl SceneFrameBuffer {
 			ibl_ids,
 			ibl_params,
 			ssao_data,
-			fog_params: fog_gpu_params(&crate::environment::<crate::FogSettings>(scene.world())),
+			fog_params: fog_gpu_params(&mochi_ecs::environment::<crate::FogSettings>(scene.world())),
 			point_shadow_view_proj,
 			point_shadow_ids,
 			point_shadow_light_indices,

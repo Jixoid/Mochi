@@ -16,24 +16,18 @@ use mochi_files::masset::{
 	AlphaMode, AnimationInterpolation, AnimationPath, IndexFormat, MAssetReader, Position, SubmeshDesc, TextureDesc, TextureFormat,
 	VertexAttr, VertexSkin, VertexUv1,
 };
-use mochi_files::mprefab::{MPrefabData, MPrefabReader};
-use mochi_files::mscene::{
-	BodyType, ColliderShape, Component, EntityRecord, MSceneData, MSceneReader, ParticleBlendMode, ParticleEmitterDesc,
-	ParticleSimulationSpace,
-};
+use mochi_files::document::{Document, DocumentKind, EntityDocument, cooked_path, navmesh_path_for_scene};
 use mochi_material::{MaterialInstance, PbrProperties, TextureManager};
-use mochi_math::{Quat, Transform, Vec3, Vec4};
+use mochi_math::{Quat, Vec3, Vec4};
 use mochi_rendering::RenderingSystem;
 use mochi_rhi as rhi;
-use mochi_animation::{AnimChannelPath, AnimGraph, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayer, Animator, RigNode, RigSkin, Skeleton, SkeletonRig, mat3x4_to_mat4x4};
-use mochi_audio::{Attenuation, AudioListener, AudioSource};
-use mochi_physics::{
-	BodyKind, BoxCollider, CapsuleCollider, CharacterController, ColliderMaterial, DistanceJoint, FixedJoint, HingeJoint, RigidBody, SphereCollider,
-	SpringJoint,
+use mochi_animation::{
+	AnimChannelPath, AnimGraph, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayer, Animator, AnimatorState, RigNode, RigSkin,
+	Skeleton, SkeletonRig, mat3x4_to_mat4x4,
 };
-use mochi_rendering::{Camera, DirectionalLight, Mesh, MeshRenderer, ParticleEmitter, ParticleEmitterSettings, PointLight, SpotLight, SubmeshPart, Vertex};
-use mochi_ecs::{EntityId, LocalTransform, Name, Scene};
-use mochi_script::{ScriptComponent, ScriptSlot};
+use mochi_ecs::{Children, ComponentRegistry, Entity, EntityId, LocalTransform, Scene};
+use mochi_reflect::Value;
+use mochi_rendering::{Mesh, MeshRenderer, Model, ModelState, ParticleEmitter, SubmeshPart, Vertex};
 
 use crate::source::{AssetError, AssetSource, DirSource, PakSource};
 
@@ -127,6 +121,10 @@ pub struct AssetManager {
 	/// GPU textures uploaded per asset path, so they can be released when the asset is dropped or re-cooked
 	owned_textures: HashMap<String, Vec<u32>>,
 	anim_graphs: HashMap<String, Arc<AnimGraph>>,
+	prefabs: HashMap<String, Arc<Document>>,
+	registry: ComponentRegistry,
+	/// The HDRI currently bound as the sky.
+	hdri: Option<String>,
 }
 
 impl AssetManager {
@@ -155,7 +153,15 @@ impl AssetManager {
 			shaders: std::sync::RwLock::new(HashMap::new()),
 			owned_textures: HashMap::new(),
 			anim_graphs: HashMap::new(),
+			prefabs: HashMap::new(),
+			registry: crate::engine_components(),
+			hdri: None,
 		}
+	}
+
+	/// The components scenes and prefabs can use.
+	pub fn registry(&self) -> &ComponentRegistry {
+		&self.registry
 	}
 
 	pub fn source(&self) -> &dyn AssetSource {
@@ -170,6 +176,8 @@ impl AssetManager {
 		self.models.clear();
 		self.textures.clear();
 		self.anim_graphs.clear();
+		self.prefabs.clear();
+		self.hdri = None;
 		if let Ok(mut s) = self.shaders.write() {
 			s.clear();
 		}
@@ -247,6 +255,9 @@ impl AssetManager {
 
 	/// Drops the cached asset at `path` and frees its GPU textures. The GPU must be idle and no scene may still use it
 	pub fn release(&mut self, path: &str, device: &dyn rhi::Device, rendering: &mut RenderingSystem) {
+		if self.hdri.as_deref().map(cooked_path) == Some(path) {
+			self.hdri = None;
+		}
 		self.models.remove(path);
 		self.textures.remove(path);
 		if let Some(ids) = self.owned_textures.remove(path)
@@ -480,7 +491,8 @@ impl AssetManager {
 			.ok_or_else(|| AssetError::Runtime(format!("Asset '{path}' contains no materials")))
 	}
 
-	/// .mscene
+	/// Loads a cooked scene into `scene` (adding to what is there) with its navmesh, and builds the runtime parts of
+	/// its components. Returns the spawned entities in document order (parents before children).
 	pub fn load_scene(
 		&mut self,
 		path: &str,
@@ -489,91 +501,25 @@ impl AssetManager {
 		uploader: &dyn rhi::Uploader,
 		rendering: &mut RenderingSystem,
 		scene: &mut Scene,
-	) -> Result<MSceneData, AssetError> {
-		let bytes = self.source.read(path)?;
-		let data = self
-			.load_scene_bytes_tracked(&bytes, device, alloc, uploader, rendering, scene)
-			.map(|(data, _)| data)?;
+	) -> Result<Vec<Entity>, AssetError> {
+		let path = cooked_path(path);
+		let doc = Document::from_bytes(DocumentKind::Scene, &self.source.read(path)?).map_err(|e| AssetError::Runtime(format!("'{path}': {e}")))?;
+		let spawned = self.spawn_document(&doc, scene)?;
+		self.resolve(device, alloc, uploader, rendering, scene);
+
 		mochi_nav::set_navmesh(scene, None);
-		if data.settings.navigation.is_some() {
-			let nav_path = mochi_files::mscene::navmesh_path_for_scene(path);
+		if mochi_nav::scene_nav_settings(&doc).is_some() {
+			let nav_path = navmesh_path_for_scene(path);
 			match self.source.read(&nav_path).map(|b| mochi_nav::NavMesh::from_bytes(&b)) {
 				Ok(Ok(nav)) => mochi_nav::set_navmesh(scene, Some(nav)),
 				Ok(Err(e)) => mochi_error!("Navmesh '{nav_path}': {e}"),
 				Err(e) => mochi_warn!("Scene has navigation enabled but '{nav_path}' is missing ({e}); run `mochi compile`"),
 			}
 		}
-		Ok(data)
+		Ok(spawned)
 	}
 
-	/// Bellek içi binary `.mscene` verisini sahneye yükler ve her entity için spawn edilen ECS entity'lerini döndürür.
-	pub fn load_scene_bytes_tracked(
-		&mut self,
-		bytes: &[u8],
-		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		uploader: &dyn rhi::Uploader,
-		rendering: &mut RenderingSystem,
-		scene: &mut Scene,
-	) -> Result<(MSceneData, Vec<Vec<mochi_ecs::Entity>>), AssetError> {
-		let reader = MSceneReader::load(bytes)?;
-		let data = reader.data().clone();
-		*mochi_rendering::environment_mut(scene.world_mut()) = mochi_rendering::AmbientLight(data.settings.ambient_color);
-		let mut pp = post_process_from_desc(&data.settings.post_process);
-		self.resolve_post_process_shaders(&mut pp);
-		*mochi_rendering::environment_mut(scene.world_mut()) = pp;
-		*mochi_rendering::environment_mut(scene.world_mut()) = fog_from_desc(&data.settings.fog);
-
-		let sky = &data.settings.sky;
-		*mochi_rendering::environment_mut(scene.world_mut()) = mochi_rendering::SkySettings {
-			mode: match sky.mode {
-				mochi_files::mscene::SkyMode::SolidColor => mochi_rendering::SkyMode::SolidColor,
-				mochi_files::mscene::SkyMode::Procedural => mochi_rendering::SkyMode::Procedural,
-				mochi_files::mscene::SkyMode::Hdri => mochi_rendering::SkyMode::Hdri,
-			},
-			hdri_path: sky.hdri_path.clone(),
-			ibl_intensity: sky.ibl_intensity,
-			sky_intensity: sky.sky_intensity,
-			rotation_deg: sky.rotation_deg,
-			sync_with_directional_light: sky.sync_with_directional_light,
-			sun_elevation_deg: sky.sun_elevation_deg,
-			sun_azimuth_deg: sky.sun_azimuth_deg,
-			sun_intensity: sky.sun_intensity,
-			sun_size_deg: sky.sun_size_deg,
-			rayleigh_scale: sky.rayleigh_scale,
-			mie_scale: sky.mie_scale,
-			ground_color: sky.ground_color,
-		};
-
-		if sky.mode == mochi_files::mscene::SkyMode::Hdri && !sky.hdri_path.is_empty() {
-			match self.load_hdri_texture(&sky.hdri_path, device, alloc, uploader, rendering) {
-				Ok(tex_id) => rendering.set_hdri_equirect_tex(Some(tex_id)),
-				Err(err) => {
-					mochi_error!("Failed to load HDRI environment '{}': {err}", sky.hdri_path);
-					rendering.set_hdri_equirect_tex(None);
-				}
-			}
-		} else {
-			rendering.set_hdri_equirect_tex(None);
-		}
-
-		let spawned_map = self.spawn_entity_records(
-			&data.assets,
-			&data.scripts,
-			&data.entities,
-			None,
-			device,
-			alloc,
-			uploader,
-			rendering,
-			scene,
-		);
-
-		Ok((data, spawned_map))
-	}
-
-	/// Loads a cooked `.mprefab` from VFS and instantiates it into `scene` at `(position, rotation)`.
-	/// Returns `(root_entity, all_spawned_entities)`.
+	/// Loads a cooked prefab and spawns it at `(position, rotation)`. Returns its root and every spawned entity.
 	#[allow(clippy::too_many_arguments)]
 	pub fn instantiate_prefab(
 		&mut self,
@@ -585,402 +531,349 @@ impl AssetManager {
 		uploader: &dyn rhi::Uploader,
 		rendering: &mut RenderingSystem,
 		scene: &mut Scene,
-	) -> Result<(mochi_ecs::Entity, Vec<mochi_ecs::Entity>), AssetError> {
-		let cooked_path = path
-			.strip_suffix(".mprefab.ron")
-			.map(|s| format!("{s}.mprefab"))
-			.unwrap_or_else(|| path.to_string());
-		let bytes = self.source.read(&cooked_path)?;
-		self.instantiate_prefab_bytes(&bytes, position, rotation, device, alloc, uploader, rendering, scene)
+	) -> Result<(Entity, Vec<Entity>), AssetError> {
+		let instance = Document {
+			entities: vec![EntityDocument {
+				prefab: Some(path.to_string()),
+				..Default::default()
+			}],
+		};
+		let spawned = self.spawn_document(&instance, scene)?;
+		let root = spawned[0];
+		if let Ok(mut t) = scene.world_mut().get::<&mut LocalTransform>(root) {
+			t.translation = position;
+			t.rotation = rotation;
+		}
+		self.resolve(device, alloc, uploader, rendering, scene);
+		let mut all = Vec::new();
+		collect_subtree(scene.world(), root, &mut all);
+		Ok((root, all))
 	}
 
-	/// Instantiates an in-memory binary `.mprefab` into `scene` at `(position, rotation)`.
-	#[allow(clippy::too_many_arguments)]
-	pub fn instantiate_prefab_bytes(
-		&mut self,
-		bytes: &[u8],
-		position: Vec3<f32>,
-		rotation: Quat<f32>,
-		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		uploader: &dyn rhi::Uploader,
-		rendering: &mut RenderingSystem,
-		scene: &mut Scene,
-	) -> Result<(mochi_ecs::Entity, Vec<mochi_ecs::Entity>), AssetError> {
-		let reader = MPrefabReader::load(bytes)?;
-		let data: MPrefabData = reader.data().clone();
-		let spawned_map = self.spawn_entity_records(
-			&data.assets,
-			&data.scripts,
-			&data.entities,
-			Some((position, rotation)),
-			device,
-			alloc,
-			uploader,
-			rendering,
-			scene,
-		);
-
-		let all_entities: Vec<mochi_ecs::Entity> = spawned_map.iter().flatten().copied().collect();
-		let root = spawned_map
-			.first()
-			.and_then(|v| v.first().copied())
-			.ok_or_else(|| AssetError::Runtime(format!("Prefab '{}' spawned no root entity", data.name)))?;
-		Ok((root, all_entities))
-	}
-
-	#[allow(clippy::too_many_arguments)]
-	fn spawn_entity_records(
-		&mut self,
-		assets: &[String],
-		scripts: &[String],
-		entities: &[EntityRecord],
-		root_override: Option<(Vec3<f32>, Quat<f32>)>,
-		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		uploader: &dyn rhi::Uploader,
-		rendering: &mut RenderingSystem,
-		scene: &mut Scene,
-	) -> Vec<Vec<mochi_ecs::Entity>> {
-		// Asset ön-tablosundaki tüm modelleri yükle ve önbelleğe al
-		let mut loaded_assets: Vec<Option<Arc<LoadedModel>>> = Vec::with_capacity(assets.len());
-		for asset_path in assets {
-			match self.load_model(asset_path, device, alloc, uploader, rendering) {
-				Ok(model) => loaded_assets.push(Some(model)),
-				Err(err) => {
-					mochi_error!("Failed to load asset '{asset_path}': {err}");
-					loaded_assets.push(None);
-				}
-			}
-		}
-
-		let mut spawned_map: Vec<Vec<mochi_ecs::Entity>> = Vec::with_capacity(entities.len());
-		let ids: Vec<EntityId> = entities.iter().map(|_| EntityId::new()).collect();
-
-		// Entity'leri sahneye spawn et
-		for (rec_idx, entity_rec) in entities.iter().enumerate() {
-			let mut transform = LocalTransform(Transform {
-				translation: Vec3::new(
-					entity_rec.transform.translation[0],
-					entity_rec.transform.translation[1],
-					entity_rec.transform.translation[2],
-				),
-				rotation: Quat::new(
-					entity_rec.transform.rotation[0],
-					entity_rec.transform.rotation[1],
-					entity_rec.transform.rotation[2],
-					entity_rec.transform.rotation[3],
-				),
-				scale: Vec3::new(
-					entity_rec.transform.scale[0],
-					entity_rec.transform.scale[1],
-					entity_rec.transform.scale[2],
-				),
-			});
-
-			if rec_idx == 0
-				&& let Some((pos, rot)) = root_override
-			{
-				transform.0.translation = pos;
-				transform.0.rotation = rot;
-			}
-
-			let mesh_comp = entity_rec.components.iter().find_map(|c| match *c {
-				Component::MeshRenderer {
-					asset_id,
-					is_visible,
-					cast_shadows,
-					material_override,
-				} => Some((asset_id, is_visible, cast_shadows, material_override)),
-				_ => None,
-			});
-
-			let spawned_entities: Vec<mochi_ecs::Entity> = if let Some((asset_id, is_visible, cast_shadows, material_override)) = mesh_comp {
-				let mut spawned = Vec::new();
-				let override_mat = material_override
-					.and_then(|mat_id| loaded_assets.get(mat_id as usize)?.as_ref())
-					.and_then(|m| m.materials.first().cloned());
-				if let Some(Some(model)) = loaded_assets.get(asset_id as usize) {
-					for (sub_idx, (mesh, mat)) in model.submeshes.iter().enumerate() {
-						let chosen_mat = override_mat.as_ref().unwrap_or(mat);
-						let mut renderer = MeshRenderer::new(Arc::clone(mesh), Arc::clone(chosen_mat));
-						renderer.is_visible = is_visible;
-						renderer.cast_shadows = cast_shadows;
-
-						// Only the first submesh carries the record's transform; the others are identity children of it.
-						let transform = if sub_idx == 0 { transform } else { LocalTransform::default() };
-						let entity = if let (Some(rig), Some(skin_idx)) = (&model.rig, model.submesh_skins.get(sub_idx).copied().flatten()) {
-							let jc = rig.skins.get(skin_idx).map(|s| s.joint_node_indices.len()).unwrap_or(0);
-							let mut skel = Skeleton::new(jc);
-							let mut player = AnimationPlayer::new(Arc::clone(rig), skin_idx);
-							player.evaluate(0.0, &mut skel);
-							scene.spawn((transform, renderer, skel, player))
-						} else if let Some(jc) = model.joint_count {
-							scene.spawn((transform, renderer, Skeleton::new(jc)))
-						} else {
-							scene.spawn((transform, renderer))
-						};
-						if let Some(&owner) = spawned.first() {
-							let _ = scene.world_mut().insert_one(entity, SubmeshPart);
-							scene.set_parent(entity, owner);
-						}
-						spawned.push(entity);
-					}
-				}
-				spawned
-			} else {
-				vec![scene.spawn((transform,))]
-			};
-
-			for (part_idx, &entity) in spawned_entities.iter().enumerate() {
-				if part_idx > 0 {
-					// Skinned parts need their own animator to pose their skeleton; nothing else is duplicated.
-					for comp in &entity_rec.components {
-						if let Component::Animator { graph } = comp
-							&& !graph.is_empty()
-							&& let Some((rig, skin)) = scene
-								.world()
-								.get::<&AnimationPlayer>(entity)
-								.ok()
-								.map(|p| (Arc::clone(&p.rig), p.skin_index))
-							&& let Ok(g) = self.load_anim_graph(graph)
-						{
-							let _ = scene.world_mut().insert_one(entity, Animator::new(g, rig, skin));
-						}
-					}
-					continue;
-				}
-				if !entity_rec.name.is_empty() {
-					let _ = scene.world_mut().insert_one(entity, Name::new(entity_rec.name.clone()));
-				}
-				let _ = scene.world_mut().insert_one(entity, ids[rec_idx]);
-
-				for comp in &entity_rec.components {
-					match comp {
-						Component::Camera {
-							fov_deg,
-							near,
-							far,
-							is_active,
-							clear_color,
-						} => {
-							let mut cam = Camera::new(*fov_deg, *near, *far);
-							cam.is_active = *is_active;
-							cam.clear_color = Vec4::new_with(clear_color[0], clear_color[1], clear_color[2], clear_color[3]);
-							let _ = scene.world_mut().insert_one(entity, cam);
-						}
-						Component::DirectionalLight {
-							color,
-							intensity,
-							direction,
-							cast_shadows,
-						} => {
-							let _ = scene.world_mut().insert_one(
-								entity,
-								DirectionalLight {
-									color: Vec3::new(color[0], color[1], color[2]),
-									intensity: *intensity,
-									direction: Vec3::new(direction[0], direction[1], direction[2]).normalize(),
-									cast_shadows: *cast_shadows,
-								},
-							);
-						}
-						Component::PointLight {
-							color,
-							intensity,
-							radius,
-							cast_shadows,
-						} => {
-							let _ = scene.world_mut().insert_one(
-								entity,
-								PointLight {
-									color: Vec3::new(color[0], color[1], color[2]),
-									intensity: *intensity,
-									radius: *radius,
-									cast_shadows: *cast_shadows,
-								},
-							);
-						}
-						Component::SpotLight {
-							color,
-							intensity,
-							radius,
-							inner_cone_angle_deg,
-							outer_cone_angle_deg,
-							cast_shadows,
-						} => {
-							let _ = scene.world_mut().insert_one(
-								entity,
-								SpotLight {
-									color: Vec3::new(color[0], color[1], color[2]),
-									intensity: *intensity,
-									radius: *radius,
-									inner_cone_angle_deg: *inner_cone_angle_deg,
-									outer_cone_angle_deg: *outer_cone_angle_deg,
-									cast_shadows: *cast_shadows,
-								},
-							);
-						}
-						Component::Script { script_id, is_active } => {
-							if let Some(script_rel) = scripts.get(*script_id as usize) {
-								let script_path = match self.source.root_dir() {
-									Some(root) => root.join(script_rel).to_string_lossy().to_string(),
-									None => script_rel.clone(),
-								};
-								let slot = ScriptSlot {
-									path: script_path,
-									is_active: *is_active,
-								};
-								let world = scene.world_mut();
-								if let Ok(mut existing) = world.get::<&mut ScriptComponent>(entity) {
-									existing.push(slot);
-								} else {
-									let _ = world.insert_one(entity, ScriptComponent { slots: vec![slot] });
-								}
-							}
-						}
-						Component::RigidBody {
-							body_type,
-							mass,
-							linear_damping,
-							angular_damping,
-							gravity_scale,
-							use_ccd,
-						} => {
-							let body = RigidBody {
-								kind: match body_type {
-									BodyType::Static => BodyKind::Static,
-									BodyType::Kinematic => BodyKind::Kinematic,
-									BodyType::Dynamic => BodyKind::Dynamic,
-								},
-								mass: *mass,
-								linear_damping: *linear_damping,
-								angular_damping: *angular_damping,
-								gravity_scale: *gravity_scale,
-								ccd: *use_ccd,
-								..Default::default()
-							};
-							let _ = scene.world_mut().insert_one(entity, body);
-						}
-						Component::Collider {
-							shape,
-							friction,
-							restitution,
-							is_trigger,
-						} => {
-							let material = ColliderMaterial {
-								friction: *friction,
-								restitution: *restitution,
-								..Default::default()
-							};
-							let world = scene.world_mut();
-							let _ = match *shape {
-								ColliderShape::Box { half_extents } => world.insert_one(entity, BoxCollider {
-									half_extents: Vec3::from(half_extents),
-									is_trigger: *is_trigger,
-									material,
-									..Default::default()
-								}),
-								ColliderShape::Sphere { radius } => world.insert_one(entity, SphereCollider {
-									radius,
-									is_trigger: *is_trigger,
-									material,
-									..Default::default()
-								}),
-								ColliderShape::Capsule { radius, height } => world.insert_one(entity, CapsuleCollider {
-									radius,
-									height,
-									is_trigger: *is_trigger,
-									material,
-									..Default::default()
-								}),
-							};
-						}
-						Component::Joint {
-							target_entity,
-							local_anchor_a,
-							local_anchor_b,
-							kind,
-						} => {
-							let target = ids.get(*target_entity as usize).copied();
-							insert_joint(scene.world_mut(), entity, target, Vec3::from(*local_anchor_a), Vec3::from(*local_anchor_b), *kind);
-						}
-						Component::ParticleEmitter(desc) => {
-							let mut emitter = ParticleEmitter::new(particle_settings_from_desc(desc));
-							if !desc.texture.is_empty() {
-								match self.load_texture(&desc.texture, device, alloc, uploader, rendering) {
-									Ok(id) => emitter.texture_id = Some(id),
-									Err(err) => mochi_error!("Failed to load particle texture '{}': {err}", desc.texture),
-								}
-							}
-							let _ = scene.world_mut().insert_one(entity, emitter);
-						}
-						Component::CharacterController(desc) => {
-							let _ = scene.world_mut().insert_one(entity, character_controller_from_desc(desc));
-						}
-						Component::AudioSource(desc) => {
-							let _ = scene.world_mut().insert_one(entity, audio_source_from_desc(desc));
-						}
-						Component::NavAgent(d) => {
-							let _ = scene.world_mut().insert_one(entity, mochi_nav::NavAgent::from_desc(d));
-						}
-						Component::NavObstacle(shape) => {
-							let shape = match *shape {
-								mochi_files::mscene::NavObstacleShape::Box { half_extents } => mochi_nav::ObstacleShape::Box {
-									half_extents: Vec3::new(half_extents[0], half_extents[1], half_extents[2]),
-								},
-								mochi_files::mscene::NavObstacleShape::Cylinder { radius, height } => {
-									mochi_nav::ObstacleShape::Cylinder { radius, height }
-								}
-							};
-							let _ = scene.world_mut().insert_one(entity, mochi_nav::NavObstacle::new(shape));
-						}
-						Component::NavLink(link) => {
-							let _ = scene.world_mut().insert_one(entity, mochi_nav::OffMeshLink {
-								end: Vec3::new(link.end[0], link.end[1], link.end[2]),
-								radius: link.radius,
-								bidirectional: link.bidirectional,
-							});
-						}
-						Component::Animator { graph } if graph.is_empty() => {}
-						Component::Animator { graph } => match self.load_anim_graph(graph) {
-							Ok(g) => {
-								let rig = scene
-									.world()
-									.get::<&AnimationPlayer>(entity)
-									.ok()
-									.map(|p| (Arc::clone(&p.rig), p.skin_index));
-								if let Some((rig, skin)) = rig {
-									let _ = scene.world_mut().insert_one(entity, Animator::new(g, rig, skin));
-								}
-							}
-							Err(err) => mochi_error!("{err}"),
-						},
-						Component::AudioListener(desc) => {
-							let _ = scene
-								.world_mut()
-								.insert_one(entity, AudioListener { active: desc.active });
-						}
-						Component::MeshRenderer { .. } => {}
-					}
-				}
-			}
-
-			spawned_map.push(spawned_entities);
-		}
-
-		// Wire Parent/Children hierarchy from EntityRecord::parent and compute initial GlobalTransformComponents
-		for (idx, entity_rec) in entities.iter().enumerate() {
-			if let Some(parent_idx) = entity_rec.parent
-				&& let Some(parent_entity) = spawned_map.get(parent_idx as usize).and_then(|v| v.first().copied())
-				&& let Some(&owner) = spawned_map.get(idx).and_then(|v| v.first())
-			{
-				scene.set_parent(owner, parent_entity);
-			}
+	/// Spawns the entities of a document, without building runtime parts (see [`AssetManager::resolve`]). Returns one
+	/// entity per document entity in [`Document::flatten`] order; a prefab instance maps to the prefab's root.
+	pub fn spawn_document(&mut self, doc: &Document, scene: &mut Scene) -> Result<Vec<Entity>, AssetError> {
+		let mut spawned = Vec::new();
+		for entity in &doc.entities {
+			self.spawn_entity_at(entity, None, &HashMap::new(), 0, scene, &mut spawned)?;
 		}
 		scene.propagate_transforms();
+		Ok(spawned)
+	}
 
-		spawned_map
+	/// Spawns one document entity (a prefab instance is expanded) and its children under `parent`, without building
+	/// runtime parts. Returns the entity made for `doc`.
+	pub fn spawn_entity(&mut self, doc: &EntityDocument, parent: Option<Entity>, scene: &mut Scene) -> Result<Entity, AssetError> {
+		self.spawn_entity_at(doc, parent, &HashMap::new(), 0, scene, &mut Vec::new())
+	}
+
+	fn spawn_entity_at(
+		&mut self,
+		doc: &EntityDocument,
+		parent: Option<Entity>,
+		id_map: &HashMap<u64, u64>,
+		depth: usize,
+		scene: &mut Scene,
+		spawned: &mut Vec<Entity>,
+	) -> Result<Entity, AssetError> {
+		let entity = match &doc.prefab {
+			Some(path) => {
+				if depth >= MAX_PREFAB_DEPTH {
+					return Err(AssetError::Runtime(format!("prefab '{path}' nests deeper than {MAX_PREFAB_DEPTH} levels")));
+				}
+				let prefab = self.load_prefab(path)?;
+				let root = prefab
+					.entities
+					.first()
+					.ok_or_else(|| AssetError::Runtime(format!("prefab '{path}' has no entities")))?;
+				// Every instance gets its own ids; references inside the prefab follow them.
+				let mut ids = HashMap::new();
+				for (_, e) in prefab.flatten() {
+					if let Some(id) = e.id {
+						ids.insert(id, EntityId::new().raw());
+					}
+				}
+				if let (Some(instance_id), Some(root_id)) = (doc.id, root.id) {
+					ids.insert(root_id, remap_id(instance_id, id_map));
+				}
+				let mut inner = Vec::new();
+				let entity = self.spawn_entity_at(root, parent, &ids, depth + 1, scene, &mut inner)?;
+				self.insert_components(entity, &doc.components, id_map, scene);
+				entity
+			}
+			None => {
+				let entity = scene.spawn((doc.id.map_or_else(EntityId::new, |id| EntityId::from_raw(remap_id(id, id_map))),));
+				if let Some(parent) = parent {
+					scene.set_parent(entity, parent);
+				}
+				self.insert_components(entity, &doc.components, id_map, scene);
+				entity
+			}
+		};
+		spawned.push(entity);
+		for child in &doc.children {
+			self.spawn_entity_at(child, Some(entity), id_map, depth, scene, spawned)?;
+		}
+		Ok(entity)
+	}
+
+	fn insert_components(&self, entity: Entity, components: &[(String, Value)], id_map: &HashMap<u64, u64>, scene: &mut Scene) {
+		let world = scene.world_mut();
+		for (name, value) in components {
+			let Some(info) = self.registry.get(name) else {
+				mochi_warn!("Unknown component '{name}' skipped");
+				continue;
+			};
+			let remapped;
+			let value = if id_map.is_empty() {
+				value
+			} else {
+				remapped = remap_entities(value, id_map);
+				&remapped
+			};
+			let result = if info.has(world, entity) {
+				info.apply(world, entity, value)
+			} else {
+				info.insert(world, entity, value)
+			};
+			if let Err(e) = result {
+				mochi_error!("Component '{name}': {e}");
+			}
+		}
+	}
+
+	fn load_prefab(&mut self, path: &str) -> Result<Arc<Document>, AssetError> {
+		let path = cooked_path(path);
+		if let Some(doc) = self.prefabs.get(path) {
+			return Ok(Arc::clone(doc));
+		}
+		let doc = Document::from_bytes(DocumentKind::Prefab, &self.source.read(path)?).map_err(|e| AssetError::Runtime(format!("'{path}': {e}")))?;
+		let doc = Arc::new(doc);
+		self.prefabs.insert(path.to_string(), Arc::clone(&doc));
+		Ok(doc)
+	}
+
+	/// Builds what components need at runtime and do not save: mesh renderers (and skeletons) for `Model`s, animator
+	/// states for `Animator`s, particle textures, post-process shaders and the sky's HDRI. Only does work for what is
+	/// new or changed, so it can run after every load or edit.
+	pub fn resolve(
+		&mut self,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+		scene: &mut Scene,
+	) {
+		self.resolve_models(device, alloc, uploader, rendering, scene);
+		self.resolve_animators(scene);
+
+		let pending: Vec<(Entity, String)> = scene
+			.world()
+			.query::<&ParticleEmitter>()
+			.iter()
+			.filter(|(_, e)| e.texture_id.is_none() && !e.settings.texture.is_empty())
+			.map(|(entity, e)| (entity, e.settings.texture.clone()))
+			.collect();
+		for (entity, texture) in pending {
+			match self.load_texture(cooked_path(&texture), device, alloc, uploader, rendering) {
+				Ok(id) => {
+					if let Ok(mut e) = scene.world_mut().get::<&mut ParticleEmitter>(entity) {
+						e.texture_id = Some(id);
+					}
+				}
+				Err(err) => mochi_error!("Failed to load particle texture '{texture}': {err}"),
+			}
+		}
+
+		let pp_entities: Vec<Entity> = scene.world().query::<&mochi_rendering::PostProcessSettings>().iter().map(|(e, _)| e).collect();
+		for entity in pp_entities {
+			if let Ok(mut pp) = scene.world_mut().get::<&mut mochi_rendering::PostProcessSettings>(entity)
+				&& pp.custom_stages.iter().any(|s| s.spirv.is_none() && s.dxil.is_none() && !s.shader_asset.is_empty())
+			{
+				self.resolve_post_process_shaders(&mut pp);
+			}
+		}
+
+		let sky = mochi_ecs::environment::<mochi_rendering::SkySettings>(scene.world());
+		let hdri = (sky.mode == mochi_rendering::SkyMode::Hdri && !sky.hdri_path.is_empty()).then_some(sky.hdri_path);
+		if hdri != self.hdri {
+			let tex = hdri.as_deref().and_then(|path| match self.load_hdri_texture(cooked_path(path), device, alloc, uploader, rendering) {
+				Ok(id) => Some(id),
+				Err(err) => {
+					mochi_error!("Failed to load HDRI environment '{path}': {err}");
+					None
+				}
+			});
+			rendering.set_hdri_equirect_tex(tex);
+			self.hdri = hdri;
+		}
+	}
+
+	fn resolve_models(
+		&mut self,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+		scene: &mut Scene,
+	) {
+		let models: Vec<(Entity, Model, Option<ModelState>)> = scene
+			.world()
+			.query::<(&Model, Option<&ModelState>)>()
+			.iter()
+			.map(|(e, (m, s))| (e, m.clone(), s.cloned()))
+			.collect();
+
+		for (entity, model, state) in models {
+			let target = ModelState {
+				asset: model.asset.clone(),
+				material: model.material.clone(),
+			};
+			if state.as_ref() == Some(&target) {
+				// Only the flags may have changed.
+				for part in model_parts(scene.world(), entity) {
+					if let Ok(mut r) = scene.world_mut().get::<&mut MeshRenderer>(part) {
+						r.is_visible = model.visible;
+						r.cast_shadows = model.cast_shadows;
+						r.receive_shadows = model.receive_shadows;
+					}
+				}
+				continue;
+			}
+
+			clear_model(scene, entity);
+			let _ = scene.world_mut().insert_one(entity, target);
+			if model.asset.is_empty() {
+				continue;
+			}
+			let loaded = match self.load_model(cooked_path(&model.asset), device, alloc, uploader, rendering) {
+				Ok(m) => m,
+				Err(err) => {
+					mochi_error!("Failed to load model '{}': {err}", model.asset);
+					continue;
+				}
+			};
+			let material = model.material.as_deref().and_then(|path| match self.load_material(cooked_path(path), device, alloc, uploader, rendering) {
+				Ok(m) => Some(m),
+				Err(err) => {
+					mochi_error!("Failed to load material '{path}': {err}");
+					None
+				}
+			});
+
+			for (index, (mesh, own_material)) in loaded.submeshes.iter().enumerate() {
+				let mut renderer = MeshRenderer::new(Arc::clone(mesh), Arc::clone(material.as_ref().unwrap_or(own_material)));
+				renderer.is_visible = model.visible;
+				renderer.cast_shadows = model.cast_shadows;
+				renderer.receive_shadows = model.receive_shadows;
+
+				// The first submesh is drawn by the entity itself, the others by hidden children.
+				let part = if index == 0 {
+					entity
+				} else {
+					let part = scene.spawn((LocalTransform::default(), SubmeshPart));
+					scene.set_parent(part, entity);
+					part
+				};
+				let world = scene.world_mut();
+				let _ = world.insert_one(part, renderer);
+				if let (Some(rig), Some(skin)) = (&loaded.rig, loaded.submesh_skins.get(index).copied().flatten()) {
+					let joints = rig.skins.get(skin).map_or(0, |s| s.joint_node_indices.len());
+					let mut skeleton = Skeleton::new(joints);
+					let mut player = AnimationPlayer::new(Arc::clone(rig), skin);
+					player.evaluate(0.0, &mut skeleton);
+					let _ = world.insert(part, (skeleton, player));
+				} else if let Some(joints) = loaded.joint_count {
+					let _ = world.insert_one(part, Skeleton::new(joints));
+				}
+			}
+		}
+	}
+
+	fn resolve_animators(&mut self, scene: &mut Scene) {
+		let animators: Vec<(Entity, String)> = scene.world().query::<&Animator>().iter().map(|(e, a)| (e, a.graph.clone())).collect();
+		for (entity, graph_path) in animators {
+			// Rebuilding the model removes the source, so its new parts get animator states too.
+			if scene.world().get::<&AnimatorSource>(entity).is_ok_and(|s| s.0 == graph_path) {
+				continue;
+			}
+			let parts = model_parts(scene.world(), entity);
+			let _ = scene.world_mut().insert_one(entity, AnimatorSource(graph_path.clone()));
+			let graph = if graph_path.is_empty() {
+				None
+			} else {
+				match self.load_anim_graph(cooked_path(&graph_path)) {
+					Ok(g) => Some(g),
+					Err(err) => {
+						mochi_error!("{err}");
+						None
+					}
+				}
+			};
+			for part in parts {
+				let rig = scene.world().get::<&AnimationPlayer>(part).ok().map(|p| (Arc::clone(&p.rig), p.skin_index));
+				let world = scene.world_mut();
+				let _ = world.remove_one::<AnimatorState>(part);
+				if let (Some(graph), Some((rig, skin))) = (&graph, rig) {
+					let _ = world.insert_one(part, AnimatorState::new(Arc::clone(graph), rig, skin));
+				}
+			}
+		}
+	}
+}
+
+
+/// Prefabs instantiating prefabs deeper than this are rejected, which also catches a prefab that contains itself.
+const MAX_PREFAB_DEPTH: usize = 16;
+
+/// The graph an entity's animator states were built from.
+struct AnimatorSource(String);
+
+fn remap_id(id: u64, map: &HashMap<u64, u64>) -> u64 {
+	map.get(&id).copied().unwrap_or(id)
+}
+
+fn remap_entities(value: &Value, map: &HashMap<u64, u64>) -> Value {
+	let fields = |f: &[(String, Value)]| f.iter().map(|(n, v)| (n.clone(), remap_entities(v, map))).collect();
+	match value {
+		Value::Entity(id) => Value::Entity(remap_id(*id, map)),
+		Value::List(items) => Value::List(items.iter().map(|v| remap_entities(v, map)).collect()),
+		Value::Struct(f) => Value::Struct(fields(f)),
+		Value::Variant(name, f) => Value::Variant(name.clone(), fields(f)),
+		other => other.clone(),
+	}
+}
+
+/// The entity and its submesh children: everything that draws its model.
+fn model_parts(world: &mochi_ecs::World, entity: Entity) -> Vec<Entity> {
+	let mut parts = vec![entity];
+	if let Ok(children) = world.get::<&Children>(entity) {
+		parts.extend(children.as_slice().iter().copied().filter(|&c| world.satisfies::<&SubmeshPart>(c).unwrap_or(false)));
+	}
+	parts
+}
+
+/// Removes what a model built, so it can be rebuilt from a changed `Model`.
+fn clear_model(scene: &mut Scene, entity: Entity) {
+	let parts = model_parts(scene.world(), entity);
+	for &part in &parts[1..] {
+		let _ = scene.despawn(part);
+	}
+	let world = scene.world_mut();
+	let _ = world.remove_one::<MeshRenderer>(entity);
+	let _ = world.remove_one::<Skeleton>(entity);
+	let _ = world.remove_one::<AnimationPlayer>(entity);
+	let _ = world.remove_one::<AnimatorState>(entity);
+	let _ = world.remove_one::<ModelState>(entity);
+	let _ = world.remove_one::<AnimatorSource>(entity);
+}
+
+fn collect_subtree(world: &mochi_ecs::World, root: Entity, out: &mut Vec<Entity>) {
+	out.push(root);
+	if let Ok(children) = world.get::<&Children>(root) {
+		for &child in children.as_slice() {
+			collect_subtree(world, child, out);
+		}
 	}
 }
 
@@ -1238,174 +1131,4 @@ fn texture_mip_slices<'a>(tex: &TextureDesc, data: &'a [u8]) -> Vec<&'a [u8]> {
 		}
 	}
 	mips
-}
-
-pub fn post_process_from_desc(pp: &mochi_files::mscene::PostProcessSettings) -> mochi_rendering::PostProcessSettings {
-	mochi_rendering::PostProcessSettings {
-		tonemapper: match pp.tonemapper {
-			mochi_files::mscene::Tonemapper::Aces => mochi_rendering::Tonemapper::Aces,
-			mochi_files::mscene::Tonemapper::Agx => mochi_rendering::Tonemapper::Agx,
-			mochi_files::mscene::Tonemapper::Reinhard => mochi_rendering::Tonemapper::Reinhard,
-			mochi_files::mscene::Tonemapper::Neutral => mochi_rendering::Tonemapper::Neutral,
-			mochi_files::mscene::Tonemapper::None => mochi_rendering::Tonemapper::None,
-		},
-		exposure: pp.exposure,
-		bloom_enabled: pp.bloom_enabled,
-		bloom_threshold: pp.bloom_threshold,
-		bloom_soft_knee: pp.bloom_soft_knee,
-		bloom_intensity: pp.bloom_intensity,
-		bloom_radius: pp.bloom_radius,
-		contrast: pp.contrast,
-		saturation: pp.saturation,
-		temperature: pp.temperature,
-		tint: pp.tint,
-		vignette_intensity: pp.vignette_intensity,
-		vignette_smoothness: pp.vignette_smoothness,
-		ssao_enabled: pp.ssao_enabled,
-		ssao_radius: pp.ssao_radius,
-		ssao_bias: pp.ssao_bias,
-		ssao_intensity: pp.ssao_intensity,
-		auto_exposure_enabled: pp.auto_exposure_enabled,
-		auto_exposure_min_ev: pp.auto_exposure_min_ev,
-		auto_exposure_max_ev: pp.auto_exposure_max_ev,
-		auto_exposure_speed_up: pp.auto_exposure_speed_up,
-		auto_exposure_speed_down: pp.auto_exposure_speed_down,
-		motion_blur_enabled: pp.motion_blur_enabled,
-		motion_blur_intensity: pp.motion_blur_intensity,
-		dof_enabled: pp.dof_enabled,
-		dof_focus_distance: pp.dof_focus_distance,
-		dof_aperture: pp.dof_aperture,
-		dof_max_blur: pp.dof_max_blur,
-		custom_stages: pp
-			.custom_stages
-			.iter()
-			.map(|s| mochi_rendering::CustomPostProcessStage {
-				name: s.name.clone(),
-				shader_asset: s.shader_asset.clone(),
-				injection: match s.injection {
-					mochi_files::mscene::PostProcessInjection::BeforeTonemap => mochi_rendering::PostProcessInjection::BeforeTonemap,
-					mochi_files::mscene::PostProcessInjection::AfterTonemap => mochi_rendering::PostProcessInjection::AfterTonemap,
-				},
-				enabled: s.enabled,
-				params: s.params,
-				spirv: None,
-				dxil: None,
-			})
-			.collect(),
-	}
-}
-
-pub fn fog_from_desc(f: &mochi_files::mscene::FogSettings) -> mochi_rendering::FogSettings {
-	mochi_rendering::FogSettings {
-		enabled: f.enabled,
-		color: f.color,
-		density: f.density,
-		height_falloff: f.height_falloff,
-		base_height: f.base_height,
-		start_distance: f.start_distance,
-		max_opacity: f.max_opacity,
-		use_sky_color: f.use_sky_color,
-		sun_scattering: f.sun_scattering,
-	}
-}
-
-fn insert_joint(
-	world: &mut mochi_ecs::World,
-	entity: mochi_ecs::Entity,
-	target: Option<EntityId>,
-	anchor: Vec3<f32>,
-	target_anchor: Vec3<f32>,
-	kind: mochi_files::mscene::JointKind,
-) {
-	use mochi_files::mscene::JointKind as J;
-	let _ = match kind {
-		J::Spring { rest_length, stiffness, damping } => world.insert_one(entity, SpringJoint {
-			target,
-			anchor,
-			target_anchor,
-			rest_length,
-			stiffness,
-			damping,
-		}),
-		J::Distance { target_distance, stiffness, damping } => world.insert_one(entity, DistanceJoint {
-			target,
-			anchor,
-			target_anchor,
-			distance: target_distance,
-			stiffness,
-			damping,
-		}),
-		J::Fixed => world.insert_one(entity, FixedJoint { target, anchor, target_anchor }),
-		J::Revolute { local_axis_a, local_axis_b, enable_limits, lower_angle_rad, upper_angle_rad } => world.insert_one(entity, HingeJoint {
-			target,
-			anchor,
-			target_anchor,
-			axis: Vec3::from(local_axis_a),
-			target_axis: Vec3::from(local_axis_b),
-			limits: enable_limits,
-			lower_angle_deg: lower_angle_rad.to_degrees(),
-			upper_angle_deg: upper_angle_rad.to_degrees(),
-		}),
-	};
-}
-
-pub fn character_controller_from_desc(d: &mochi_files::mscene::CharacterControllerDesc) -> CharacterController {
-	CharacterController::new(d.height, d.radius, d.max_slope_deg, d.step_height, d.skin_width)
-}
-
-pub fn audio_source_from_desc(d: &mochi_files::mscene::AudioSourceDesc) -> AudioSource {
-	use mochi_files::mscene::AudioAttenuation;
-	AudioSource {
-		clip: d.clip.clone(),
-		bus: d.bus.clone(),
-		volume: d.volume,
-		pitch: d.pitch,
-		looping: d.looping,
-		autoplay: d.autoplay,
-		spatial: d.spatial,
-		attenuation: match d.attenuation {
-			AudioAttenuation::None => Attenuation::None,
-			AudioAttenuation::Linear => Attenuation::Linear,
-			AudioAttenuation::Inverse => Attenuation::Inverse,
-			AudioAttenuation::InverseSquare => Attenuation::InverseSquare,
-		},
-		min_distance: d.min_distance,
-		max_distance: d.max_distance,
-		doppler: d.doppler,
-		stream: d.stream,
-		..Default::default()
-	}
-}
-
-pub fn particle_settings_from_desc(desc: &ParticleEmitterDesc) -> ParticleEmitterSettings {
-	ParticleEmitterSettings {
-		autoplay: desc.autoplay,
-		looping: desc.looping,
-		duration: desc.duration,
-		max_particles: desc.max_particles,
-		spawn_rate: desc.spawn_rate,
-		burst_count: desc.burst_count,
-		lifetime: desc.lifetime,
-		speed: desc.speed,
-		spread_angle_deg: desc.spread_angle_deg,
-		emit_radius: desc.emit_radius,
-		gravity_scale: desc.gravity_scale,
-		drag: desc.drag,
-		start_size: desc.start_size,
-		end_size: desc.end_size,
-		start_color: desc.start_color,
-		end_color: desc.end_color,
-		intensity: desc.intensity,
-		blend_mode: match desc.blend_mode {
-			ParticleBlendMode::Additive => mochi_rendering::ParticleBlendMode::Additive,
-			ParticleBlendMode::AlphaBlend => mochi_rendering::ParticleBlendMode::AlphaBlend,
-		},
-		simulation_space: match desc.simulation_space {
-			ParticleSimulationSpace::World => mochi_rendering::ParticleSimulationSpace::World,
-			ParticleSimulationSpace::Local => mochi_rendering::ParticleSimulationSpace::Local,
-		},
-		soft_fade_distance: desc.soft_fade_distance,
-		texture: desc.texture.clone(),
-		seed: desc.seed,
-	}
 }

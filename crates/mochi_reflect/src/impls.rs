@@ -172,6 +172,25 @@ reflect_array!(2, Vec2, Vec2);
 reflect_array!(3, Vec3, Vec3);
 reflect_array!(4, Vec4, Vec4);
 
+impl Reflect for [f32; 8] {
+	fn type_info() -> TypeInfo {
+		TypeInfo::List(Box::new(TypeInfo::Float))
+	}
+
+	fn to_value(&self) -> Value {
+		Value::List(self.iter().map(|v| Value::Float(f64::from(*v))).collect())
+	}
+
+	fn from_value(value: &Value) -> Result<Self, ReflectError> {
+		let items = Vec::<f32>::from_value(value)?;
+		let mut out = [0.0; 8];
+		for (o, v) in out.iter_mut().zip(items) {
+			*o = v;
+		}
+		Ok(out)
+	}
+}
+
 impl Reflect for Vec2<f32> {
 	fn type_info() -> TypeInfo {
 		TypeInfo::Vec2

@@ -1,1504 +1,1727 @@
 (
-	name: "Post FX - Motion Blur",
-	settings: (
-		ambient_color: (0.04, 0.04, 0.05, 1.0),
-		sky: (mode: Procedural, sun_elevation_deg: 35.0, sun_azimuth_deg: 160.0),
-		post_process: (tonemapper: Aces, bloom_enabled: true, bloom_intensity: 0.05, ssao_enabled: true, motion_blur_enabled: true, motion_blur_intensity: 1.0),
-	),
-	entities: [
-		(
-			name: "MainCamera",
-			transform: (translation: (0.0, 1.7, 4.0)),
-			components: [
-				Camera(fov_deg: 70.0),
-				Script(path: "scripts/free_cam.qw"),
-				Script(path: "scripts/postfx_control.qw"),
-			],
-		),
-		(
-			name: "Sun",
-			components: [
-				DirectionalLight(color: (1.0, 0.95, 0.88), intensity: 2.0, direction: (0.3, -1.0, -0.5), cast_shadows: true),
-			],
-		),
-		(
-			name: "Ground",
-			transform: (translation: (0.0, -0.5, -40.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (6.0, 0.5, 46.0))),
-			],
-			children: [
-				(
-					name: "GroundMesh",
-					transform: (translation: (0.0, 0.5, 0.0), scale: (6.0, 1.0, 46.0)),
-					components: [
-						Mesh(asset: "models/floor.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "Pillar_0_L",
-			transform: (translation: (-4.5, 2.0, 0.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_0_R",
-			transform: (translation: (4.5, 2.0, 0.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_0_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -2.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_0_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -2.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_0_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -2.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_0_1_0.6",
-			transform: (translation: (3.6, 0.6, -2.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_0_1_0.9",
-			transform: (translation: (3.6, 0.9, -2.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_0_1_1.2",
-			transform: (translation: (3.6, 1.2, -2.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_0",
-			transform: (translation: (0.0, 4.2, 0.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_1_L",
-			transform: (translation: (-4.5, 2.0, -4.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_1_R",
-			transform: (translation: (4.5, 2.0, -4.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_1_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -6.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_1_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -6.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_1_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -6.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_1_1_0.6",
-			transform: (translation: (3.6, 0.6, -6.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_1_1_0.9",
-			transform: (translation: (3.6, 0.9, -6.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_1_1_1.2",
-			transform: (translation: (3.6, 1.2, -6.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_1",
-			transform: (translation: (0.0, 4.2, -4.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_2_L",
-			transform: (translation: (-4.5, 2.0, -8.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_2_R",
-			transform: (translation: (4.5, 2.0, -8.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_2_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -10.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_2_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -10.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_2_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -10.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_2_1_0.6",
-			transform: (translation: (3.6, 0.6, -10.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_2_1_0.9",
-			transform: (translation: (3.6, 0.9, -10.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_2_1_1.2",
-			transform: (translation: (3.6, 1.2, -10.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_2",
-			transform: (translation: (0.0, 4.2, -8.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_3_L",
-			transform: (translation: (-4.5, 2.0, -12.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_3_R",
-			transform: (translation: (4.5, 2.0, -12.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_3_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -14.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_3_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -14.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_3_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -14.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_3_1_0.6",
-			transform: (translation: (3.6, 0.6, -14.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_3_1_0.9",
-			transform: (translation: (3.6, 0.9, -14.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_3_1_1.2",
-			transform: (translation: (3.6, 1.2, -14.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_3",
-			transform: (translation: (0.0, 4.2, -12.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_4_L",
-			transform: (translation: (-4.5, 2.0, -16.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_4_R",
-			transform: (translation: (4.5, 2.0, -16.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_4_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -18.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_4_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -18.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_4_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -18.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_4_1_0.6",
-			transform: (translation: (3.6, 0.6, -18.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_4_1_0.9",
-			transform: (translation: (3.6, 0.9, -18.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_4_1_1.2",
-			transform: (translation: (3.6, 1.2, -18.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_4",
-			transform: (translation: (0.0, 4.2, -16.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_5_L",
-			transform: (translation: (-4.5, 2.0, -20.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_5_R",
-			transform: (translation: (4.5, 2.0, -20.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_5_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -22.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_5_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -22.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_5_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -22.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_5_1_0.6",
-			transform: (translation: (3.6, 0.6, -22.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_5_1_0.9",
-			transform: (translation: (3.6, 0.9, -22.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_5_1_1.2",
-			transform: (translation: (3.6, 1.2, -22.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_5",
-			transform: (translation: (0.0, 4.2, -20.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_6_L",
-			transform: (translation: (-4.5, 2.0, -24.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_6_R",
-			transform: (translation: (4.5, 2.0, -24.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_6_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -26.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_6_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -26.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_6_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -26.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_6_1_0.6",
-			transform: (translation: (3.6, 0.6, -26.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_6_1_0.9",
-			transform: (translation: (3.6, 0.9, -26.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_6_1_1.2",
-			transform: (translation: (3.6, 1.2, -26.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_6",
-			transform: (translation: (0.0, 4.2, -24.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_7_L",
-			transform: (translation: (-4.5, 2.0, -28.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_7_R",
-			transform: (translation: (4.5, 2.0, -28.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_7_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -30.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_7_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -30.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_7_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -30.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_7_1_0.6",
-			transform: (translation: (3.6, 0.6, -30.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_7_1_0.9",
-			transform: (translation: (3.6, 0.9, -30.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_7_1_1.2",
-			transform: (translation: (3.6, 1.2, -30.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_7",
-			transform: (translation: (0.0, 4.2, -28.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_8_L",
-			transform: (translation: (-4.5, 2.0, -32.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_8_R",
-			transform: (translation: (4.5, 2.0, -32.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_8_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -34.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_8_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -34.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_8_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -34.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_8_1_0.6",
-			transform: (translation: (3.6, 0.6, -34.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_8_1_0.9",
-			transform: (translation: (3.6, 0.9, -34.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_8_1_1.2",
-			transform: (translation: (3.6, 1.2, -34.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_8",
-			transform: (translation: (0.0, 4.2, -32.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_9_L",
-			transform: (translation: (-4.5, 2.0, -36.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_9_R",
-			transform: (translation: (4.5, 2.0, -36.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_9_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -38.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_9_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -38.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_9_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -38.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_9_1_0.6",
-			transform: (translation: (3.6, 0.6, -38.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_9_1_0.9",
-			transform: (translation: (3.6, 0.9, -38.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_9_1_1.2",
-			transform: (translation: (3.6, 1.2, -38.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_9",
-			transform: (translation: (0.0, 4.2, -36.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_10_L",
-			transform: (translation: (-4.5, 2.0, -40.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_10_R",
-			transform: (translation: (4.5, 2.0, -40.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_10_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -42.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_10_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -42.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_10_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -42.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_10_1_0.6",
-			transform: (translation: (3.6, 0.6, -42.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_10_1_0.9",
-			transform: (translation: (3.6, 0.9, -42.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_10_1_1.2",
-			transform: (translation: (3.6, 1.2, -42.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_10",
-			transform: (translation: (0.0, 4.2, -40.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_11_L",
-			transform: (translation: (-4.5, 2.0, -44.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_11_R",
-			transform: (translation: (4.5, 2.0, -44.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_11_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -46.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_11_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -46.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_11_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -46.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_11_1_0.6",
-			transform: (translation: (3.6, 0.6, -46.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_11_1_0.9",
-			transform: (translation: (3.6, 0.9, -46.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_11_1_1.2",
-			transform: (translation: (3.6, 1.2, -46.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_11",
-			transform: (translation: (0.0, 4.2, -44.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_12_L",
-			transform: (translation: (-4.5, 2.0, -48.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_12_R",
-			transform: (translation: (4.5, 2.0, -48.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_12_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -50.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_12_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -50.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_12_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -50.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_12_1_0.6",
-			transform: (translation: (3.6, 0.6, -50.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_12_1_0.9",
-			transform: (translation: (3.6, 0.9, -50.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_12_1_1.2",
-			transform: (translation: (3.6, 1.2, -50.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_12",
-			transform: (translation: (0.0, 4.2, -48.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_13_L",
-			transform: (translation: (-4.5, 2.0, -52.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_13_R",
-			transform: (translation: (4.5, 2.0, -52.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_13_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -54.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_13_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -54.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_13_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -54.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_13_1_0.6",
-			transform: (translation: (3.6, 0.6, -54.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_13_1_0.9",
-			transform: (translation: (3.6, 0.9, -54.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_13_1_1.2",
-			transform: (translation: (3.6, 1.2, -54.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_13",
-			transform: (translation: (0.0, 4.2, -52.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_14_L",
-			transform: (translation: (-4.5, 2.0, -56.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_14_R",
-			transform: (translation: (4.5, 2.0, -56.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_14_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -58.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_14_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -58.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_14_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -58.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_14_1_0.6",
-			transform: (translation: (3.6, 0.6, -58.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_14_1_0.9",
-			transform: (translation: (3.6, 0.9, -58.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_14_1_1.2",
-			transform: (translation: (3.6, 1.2, -58.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_14",
-			transform: (translation: (0.0, 4.2, -56.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_15_L",
-			transform: (translation: (-4.5, 2.0, -60.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_15_R",
-			transform: (translation: (4.5, 2.0, -60.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_15_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -62.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_15_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -62.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_15_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -62.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_15_1_0.6",
-			transform: (translation: (3.6, 0.6, -62.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_15_1_0.9",
-			transform: (translation: (3.6, 0.9, -62.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_15_1_1.2",
-			transform: (translation: (3.6, 1.2, -62.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_15",
-			transform: (translation: (0.0, 4.2, -60.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_16_L",
-			transform: (translation: (-4.5, 2.0, -64.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_16_R",
-			transform: (translation: (4.5, 2.0, -64.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_16_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -66.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_16_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -66.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_16_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -66.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_16_1_0.6",
-			transform: (translation: (3.6, 0.6, -66.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_16_1_0.9",
-			transform: (translation: (3.6, 0.9, -66.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_16_1_1.2",
-			transform: (translation: (3.6, 1.2, -66.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_16",
-			transform: (translation: (0.0, 4.2, -64.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_17_L",
-			transform: (translation: (-4.5, 2.0, -68.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_17_R",
-			transform: (translation: (4.5, 2.0, -68.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_17_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -70.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_17_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -70.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_17_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -70.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_17_1_0.6",
-			transform: (translation: (3.6, 0.6, -70.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_17_1_0.9",
-			transform: (translation: (3.6, 0.9, -70.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_17_1_1.2",
-			transform: (translation: (3.6, 1.2, -70.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_17",
-			transform: (translation: (0.0, 4.2, -68.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_18_L",
-			transform: (translation: (-4.5, 2.0, -72.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_18_R",
-			transform: (translation: (4.5, 2.0, -72.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_18_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -74.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_18_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -74.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_18_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -74.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_18_1_0.6",
-			transform: (translation: (3.6, 0.6, -74.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_18_1_0.9",
-			transform: (translation: (3.6, 0.9, -74.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_18_1_1.2",
-			transform: (translation: (3.6, 1.2, -74.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_18",
-			transform: (translation: (0.0, 4.2, -72.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_19_L",
-			transform: (translation: (-4.5, 2.0, -76.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_19_R",
-			transform: (translation: (4.5, 2.0, -76.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_19_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -78.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_19_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -78.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_19_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -78.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_19_1_0.6",
-			transform: (translation: (3.6, 0.6, -78.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_19_1_0.9",
-			transform: (translation: (3.6, 0.9, -78.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_19_1_1.2",
-			transform: (translation: (3.6, 1.2, -78.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_19",
-			transform: (translation: (0.0, 4.2, -76.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_20_L",
-			transform: (translation: (-4.5, 2.0, -80.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_20_R",
-			transform: (translation: (4.5, 2.0, -80.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_20_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -82.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_20_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -82.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_20_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -82.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_20_1_0.6",
-			transform: (translation: (3.6, 0.6, -82.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_20_1_0.9",
-			transform: (translation: (3.6, 0.9, -82.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_20_1_1.2",
-			transform: (translation: (3.6, 1.2, -82.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_20",
-			transform: (translation: (0.0, 4.2, -80.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Pillar_21_L",
-			transform: (translation: (-4.5, 2.0, -84.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Pillar_21_R",
-			transform: (translation: (4.5, 2.0, -84.0), scale: (0.5, 4.0, 0.5)),
-			components: [
-				Mesh(asset: "models/pillar.masset.ron"),
-			],
-		),
-		(
-			name: "Rail_21_-1_0.6",
-			transform: (translation: (-3.6, 0.6, -86.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_21_-1_0.9",
-			transform: (translation: (-3.6, 0.9, -86.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_21_-1_1.2",
-			transform: (translation: (-3.6, 1.2, -86.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_21_1_0.6",
-			transform: (translation: (3.6, 0.6, -86.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_21_1_0.9",
-			transform: (translation: (3.6, 0.9, -86.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Rail_21_1_1.2",
-			transform: (translation: (3.6, 1.2, -86.0), scale: (0.02, 0.02, 4.0)),
-			components: [
-				Mesh(asset: "models/rail.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Stripe_21",
-			transform: (translation: (0.0, 4.2, -84.0), scale: (9.0, 0.04, 0.04)),
-			components: [
-				Mesh(asset: "models/stripe.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Fan_0",
-			transform: (translation: (0.0, 2.0, -10.0)),
-			components: [
-				Script(path: "scripts/fan.qw"),
-			],
-			children: [
-				(
-					name: "Fan_0_A",
-					transform: (scale: (3.0, 0.25, 0.08)),
-					components: [
-						Mesh(asset: "models/fan_blade.masset.ron"),
-					],
-				),
-				(
-					name: "Fan_0_B",
-					transform: (scale: (0.25, 3.0, 0.08)),
-					components: [
-						Mesh(asset: "models/fan_blade.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "Fan_1",
-			transform: (translation: (0.0, 2.0, -26.0)),
-			components: [
-				Script(path: "scripts/fan.qw"),
-			],
-			children: [
-				(
-					name: "Fan_1_A",
-					transform: (scale: (3.0, 0.25, 0.08)),
-					components: [
-						Mesh(asset: "models/fan_blade.masset.ron"),
-					],
-				),
-				(
-					name: "Fan_1_B",
-					transform: (scale: (0.25, 3.0, 0.08)),
-					components: [
-						Mesh(asset: "models/fan_blade.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "Fan_2",
-			transform: (translation: (0.0, 2.0, -42.0)),
-			components: [
-				Script(path: "scripts/fan.qw"),
-			],
-			children: [
-				(
-					name: "Fan_2_A",
-					transform: (scale: (3.0, 0.25, 0.08)),
-					components: [
-						Mesh(asset: "models/fan_blade.masset.ron"),
-					],
-				),
-				(
-					name: "Fan_2_B",
-					transform: (scale: (0.25, 3.0, 0.08)),
-					components: [
-						Mesh(asset: "models/fan_blade.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "FocusTarget",
-			transform: (translation: (1.5, 1.2, -6.0)),
-			components: [
-				Mesh(asset: "models/focus_target.masset.ron"),
-			],
-		),
-	],
+    entities: [
+        (
+            id: Entity(10225675083758414164),
+            components: {
+                "Name": "Environment",
+                "Environment": (),
+                "Physics": (),
+                "AmbientLight": (0.04, 0.04, 0.05, 1.0),
+                "PostProcess": (bloom_intensity: 0.05, motion_blur_enabled: true, motion_blur_intensity: 1.0),
+                "Sky": (sun_azimuth_deg: 160.0),
+                "Fog": (),
+            },
+        ),
+        (
+            id: Entity(526311943787330228),
+            components: {
+                "Name": "MainCamera",
+                "Transform": (translation: (0.0, 1.7, 4.0)),
+                "Camera": (fov_deg: 70.0, clear_color: (0.04, 0.05, 0.08, 1.0)),
+                "Scripts": (
+                    slots: [
+                        (path: "scripts/free_cam.qw", is_active: true),
+                        (path: "scripts/postfx_control.qw", is_active: true),
+                    ],
+                ),
+            },
+        ),
+        (
+            id: Entity(2356200381127640524),
+            components: {
+                "Name": "Sun",
+                "Transform": (),
+                "DirectionalLight": (color: (1.0, 0.95, 0.88), intensity: 2.0, direction: (0.3, -1.0, -0.5)),
+            },
+        ),
+        (
+            id: Entity(1087103345457055903),
+            components: {
+                "Name": "Ground",
+                "Transform": (translation: (0.0, -0.5, -40.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (6.0, 0.5, 46.0)),
+            },
+            children: [
+                (
+                    id: Entity(6184179100908424157),
+                    components: {
+                        "Name": "GroundMesh",
+                        "Transform": (translation: (0.0, 0.5, 0.0), scale: (6.0, 1.0, 46.0)),
+                        "Model": (asset: "models/floor.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(12403512232425468308),
+            components: {
+                "Name": "Pillar_0_L",
+                "Transform": (translation: (-4.5, 2.0, 0.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(11831868094060977227),
+            components: {
+                "Name": "Pillar_0_R",
+                "Transform": (translation: (4.5, 2.0, 0.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(17085746521565217759),
+            components: {
+                "Name": "Rail_0_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -2.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(10242725539452262458),
+            components: {
+                "Name": "Rail_0_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -2.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(291412210167541341),
+            components: {
+                "Name": "Rail_0_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -2.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(3902009769171077558),
+            components: {
+                "Name": "Rail_0_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -2.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(16534745442803632286),
+            components: {
+                "Name": "Rail_0_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -2.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(5967185111782848874),
+            components: {
+                "Name": "Rail_0_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -2.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(4840510974574782594),
+            components: {
+                "Name": "Stripe_0",
+                "Transform": (translation: (0.0, 4.2, 0.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(11598685011927047887),
+            components: {
+                "Name": "Pillar_1_L",
+                "Transform": (translation: (-4.5, 2.0, -4.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(9544441417268163702),
+            components: {
+                "Name": "Pillar_1_R",
+                "Transform": (translation: (4.5, 2.0, -4.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(10281293024412974360),
+            components: {
+                "Name": "Rail_1_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -6.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(5218413906496974696),
+            components: {
+                "Name": "Rail_1_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -6.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(17385789337076843384),
+            components: {
+                "Name": "Rail_1_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -6.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(3964635742595211577),
+            components: {
+                "Name": "Rail_1_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -6.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(5972928957350219993),
+            components: {
+                "Name": "Rail_1_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -6.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(1237922751610526293),
+            components: {
+                "Name": "Rail_1_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -6.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(1806238547528589156),
+            components: {
+                "Name": "Stripe_1",
+                "Transform": (translation: (0.0, 4.2, -4.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(7027777665600663186),
+            components: {
+                "Name": "Pillar_2_L",
+                "Transform": (translation: (-4.5, 2.0, -8.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(267218720440615282),
+            components: {
+                "Name": "Pillar_2_R",
+                "Transform": (translation: (4.5, 2.0, -8.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(1780318154700074371),
+            components: {
+                "Name": "Rail_2_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -10.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(15133386182293234518),
+            components: {
+                "Name": "Rail_2_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -10.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(10371125113026214124),
+            components: {
+                "Name": "Rail_2_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -10.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(10061362227570975677),
+            components: {
+                "Name": "Rail_2_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -10.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(13642243973628330786),
+            components: {
+                "Name": "Rail_2_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -10.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(7530653189240434993),
+            components: {
+                "Name": "Rail_2_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -10.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(17886888260805637068),
+            components: {
+                "Name": "Stripe_2",
+                "Transform": (translation: (0.0, 4.2, -8.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(8509945242422581868),
+            components: {
+                "Name": "Pillar_3_L",
+                "Transform": (translation: (-4.5, 2.0, -12.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(11923356058987144520),
+            components: {
+                "Name": "Pillar_3_R",
+                "Transform": (translation: (4.5, 2.0, -12.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(9138221346412066377),
+            components: {
+                "Name": "Rail_3_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -14.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(3121712338192747220),
+            components: {
+                "Name": "Rail_3_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -14.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(481641913292362313),
+            components: {
+                "Name": "Rail_3_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -14.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(1342731004630803405),
+            components: {
+                "Name": "Rail_3_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -14.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(11073118847710235784),
+            components: {
+                "Name": "Rail_3_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -14.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(9397681601480078475),
+            components: {
+                "Name": "Rail_3_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -14.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(13892043622389391640),
+            components: {
+                "Name": "Stripe_3",
+                "Transform": (translation: (0.0, 4.2, -12.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(371704323259861918),
+            components: {
+                "Name": "Pillar_4_L",
+                "Transform": (translation: (-4.5, 2.0, -16.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(12698850832420616576),
+            components: {
+                "Name": "Pillar_4_R",
+                "Transform": (translation: (4.5, 2.0, -16.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(8799599321331210650),
+            components: {
+                "Name": "Rail_4_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -18.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(503416821614787424),
+            components: {
+                "Name": "Rail_4_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -18.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(7382465332644281993),
+            components: {
+                "Name": "Rail_4_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -18.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(4946574846176057564),
+            components: {
+                "Name": "Rail_4_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -18.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(2920509627181040745),
+            components: {
+                "Name": "Rail_4_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -18.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(18219061343224699380),
+            components: {
+                "Name": "Rail_4_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -18.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(15136248465986557147),
+            components: {
+                "Name": "Stripe_4",
+                "Transform": (translation: (0.0, 4.2, -16.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(7352285535228171821),
+            components: {
+                "Name": "Pillar_5_L",
+                "Transform": (translation: (-4.5, 2.0, -20.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(1545768559793828385),
+            components: {
+                "Name": "Pillar_5_R",
+                "Transform": (translation: (4.5, 2.0, -20.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(13390554496326029854),
+            components: {
+                "Name": "Rail_5_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -22.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(9046472033289059890),
+            components: {
+                "Name": "Rail_5_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -22.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(980272618176251314),
+            components: {
+                "Name": "Rail_5_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -22.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(4920462243917428875),
+            components: {
+                "Name": "Rail_5_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -22.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(14022928024821850989),
+            components: {
+                "Name": "Rail_5_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -22.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(5927818624570251723),
+            components: {
+                "Name": "Rail_5_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -22.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(4016672536792590049),
+            components: {
+                "Name": "Stripe_5",
+                "Transform": (translation: (0.0, 4.2, -20.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(10577945931741949298),
+            components: {
+                "Name": "Pillar_6_L",
+                "Transform": (translation: (-4.5, 2.0, -24.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(4745878808073260032),
+            components: {
+                "Name": "Pillar_6_R",
+                "Transform": (translation: (4.5, 2.0, -24.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(8000575267592655311),
+            components: {
+                "Name": "Rail_6_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -26.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(15806583531457698247),
+            components: {
+                "Name": "Rail_6_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -26.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(12074059036157074317),
+            components: {
+                "Name": "Rail_6_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -26.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(218546408703286624),
+            components: {
+                "Name": "Rail_6_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -26.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(8825314489442588368),
+            components: {
+                "Name": "Rail_6_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -26.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(9802877485704825073),
+            components: {
+                "Name": "Rail_6_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -26.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(6168360346829369761),
+            components: {
+                "Name": "Stripe_6",
+                "Transform": (translation: (0.0, 4.2, -24.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(16637606630130172998),
+            components: {
+                "Name": "Pillar_7_L",
+                "Transform": (translation: (-4.5, 2.0, -28.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(2472182760090388143),
+            components: {
+                "Name": "Pillar_7_R",
+                "Transform": (translation: (4.5, 2.0, -28.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(4147415129493015171),
+            components: {
+                "Name": "Rail_7_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -30.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(4027807572654882238),
+            components: {
+                "Name": "Rail_7_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -30.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(10037893001552216439),
+            components: {
+                "Name": "Rail_7_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -30.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(6796080413205641262),
+            components: {
+                "Name": "Rail_7_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -30.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(14817172290515933140),
+            components: {
+                "Name": "Rail_7_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -30.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(1688642198090646190),
+            components: {
+                "Name": "Rail_7_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -30.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(14703833361040326962),
+            components: {
+                "Name": "Stripe_7",
+                "Transform": (translation: (0.0, 4.2, -28.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(17426978536124720724),
+            components: {
+                "Name": "Pillar_8_L",
+                "Transform": (translation: (-4.5, 2.0, -32.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(4544174745711682512),
+            components: {
+                "Name": "Pillar_8_R",
+                "Transform": (translation: (4.5, 2.0, -32.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(17733247367272372736),
+            components: {
+                "Name": "Rail_8_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -34.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(8378032764339538388),
+            components: {
+                "Name": "Rail_8_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -34.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(17438260811472222461),
+            components: {
+                "Name": "Rail_8_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -34.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(2167382650147631154),
+            components: {
+                "Name": "Rail_8_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -34.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(12197814187388105273),
+            components: {
+                "Name": "Rail_8_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -34.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(13932496909078441299),
+            components: {
+                "Name": "Rail_8_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -34.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(6077879399638868988),
+            components: {
+                "Name": "Stripe_8",
+                "Transform": (translation: (0.0, 4.2, -32.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(3595666550389543589),
+            components: {
+                "Name": "Pillar_9_L",
+                "Transform": (translation: (-4.5, 2.0, -36.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(6909879787763636454),
+            components: {
+                "Name": "Pillar_9_R",
+                "Transform": (translation: (4.5, 2.0, -36.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(2015966198996623771),
+            components: {
+                "Name": "Rail_9_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -38.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(11873135691720923115),
+            components: {
+                "Name": "Rail_9_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -38.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(4401633900786487822),
+            components: {
+                "Name": "Rail_9_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -38.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(10775030384167205280),
+            components: {
+                "Name": "Rail_9_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -38.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(3034286600061140528),
+            components: {
+                "Name": "Rail_9_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -38.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(6199671043708118954),
+            components: {
+                "Name": "Rail_9_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -38.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(8177749780492604633),
+            components: {
+                "Name": "Stripe_9",
+                "Transform": (translation: (0.0, 4.2, -36.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(955946307740324083),
+            components: {
+                "Name": "Pillar_10_L",
+                "Transform": (translation: (-4.5, 2.0, -40.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(12578444282129320907),
+            components: {
+                "Name": "Pillar_10_R",
+                "Transform": (translation: (4.5, 2.0, -40.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(8335323043925227847),
+            components: {
+                "Name": "Rail_10_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -42.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(8035995602933776877),
+            components: {
+                "Name": "Rail_10_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -42.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(15155880439303905185),
+            components: {
+                "Name": "Rail_10_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -42.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(4956259863942151366),
+            components: {
+                "Name": "Rail_10_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -42.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(3577623168088391598),
+            components: {
+                "Name": "Rail_10_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -42.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(126579302038644244),
+            components: {
+                "Name": "Rail_10_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -42.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(13857762255507372610),
+            components: {
+                "Name": "Stripe_10",
+                "Transform": (translation: (0.0, 4.2, -40.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(6627774642375492452),
+            components: {
+                "Name": "Pillar_11_L",
+                "Transform": (translation: (-4.5, 2.0, -44.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(12334579205431711538),
+            components: {
+                "Name": "Pillar_11_R",
+                "Transform": (translation: (4.5, 2.0, -44.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(13043529438879700343),
+            components: {
+                "Name": "Rail_11_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -46.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(12838952006896245485),
+            components: {
+                "Name": "Rail_11_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -46.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(2211298611836870971),
+            components: {
+                "Name": "Rail_11_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -46.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(1253693168634048954),
+            components: {
+                "Name": "Rail_11_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -46.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(2550852263488522364),
+            components: {
+                "Name": "Rail_11_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -46.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(3695263457515735031),
+            components: {
+                "Name": "Rail_11_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -46.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(2086515095021845984),
+            components: {
+                "Name": "Stripe_11",
+                "Transform": (translation: (0.0, 4.2, -44.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(5520007441894106825),
+            components: {
+                "Name": "Pillar_12_L",
+                "Transform": (translation: (-4.5, 2.0, -48.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(4673385980921988425),
+            components: {
+                "Name": "Pillar_12_R",
+                "Transform": (translation: (4.5, 2.0, -48.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(2252596999527151986),
+            components: {
+                "Name": "Rail_12_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -50.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(10274201814366887284),
+            components: {
+                "Name": "Rail_12_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -50.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(1846764473338253592),
+            components: {
+                "Name": "Rail_12_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -50.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(5429350385143077803),
+            components: {
+                "Name": "Rail_12_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -50.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(17141047455301853284),
+            components: {
+                "Name": "Rail_12_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -50.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(1488143377504178706),
+            components: {
+                "Name": "Rail_12_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -50.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(9904417224752550949),
+            components: {
+                "Name": "Stripe_12",
+                "Transform": (translation: (0.0, 4.2, -48.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(17245287374618005021),
+            components: {
+                "Name": "Pillar_13_L",
+                "Transform": (translation: (-4.5, 2.0, -52.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(3379297558871017742),
+            components: {
+                "Name": "Pillar_13_R",
+                "Transform": (translation: (4.5, 2.0, -52.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(12285930155746777334),
+            components: {
+                "Name": "Rail_13_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -54.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(13242649862000852081),
+            components: {
+                "Name": "Rail_13_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -54.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(10548257026267568755),
+            components: {
+                "Name": "Rail_13_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -54.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(17526631687506174051),
+            components: {
+                "Name": "Rail_13_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -54.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(3610243048144371470),
+            components: {
+                "Name": "Rail_13_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -54.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(8785904727849252274),
+            components: {
+                "Name": "Rail_13_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -54.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(15302746158717166123),
+            components: {
+                "Name": "Stripe_13",
+                "Transform": (translation: (0.0, 4.2, -52.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(41944847784020202),
+            components: {
+                "Name": "Pillar_14_L",
+                "Transform": (translation: (-4.5, 2.0, -56.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(8029957061271386957),
+            components: {
+                "Name": "Pillar_14_R",
+                "Transform": (translation: (4.5, 2.0, -56.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(14409250003690988505),
+            components: {
+                "Name": "Rail_14_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -58.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(4439522492328849557),
+            components: {
+                "Name": "Rail_14_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -58.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(675983019755355494),
+            components: {
+                "Name": "Rail_14_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -58.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(10999557094477577264),
+            components: {
+                "Name": "Rail_14_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -58.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(7174846135093842379),
+            components: {
+                "Name": "Rail_14_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -58.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(12471965651938362817),
+            components: {
+                "Name": "Rail_14_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -58.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(15135531997922531994),
+            components: {
+                "Name": "Stripe_14",
+                "Transform": (translation: (0.0, 4.2, -56.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(11452761170200604429),
+            components: {
+                "Name": "Pillar_15_L",
+                "Transform": (translation: (-4.5, 2.0, -60.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(14703726551114774373),
+            components: {
+                "Name": "Pillar_15_R",
+                "Transform": (translation: (4.5, 2.0, -60.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(10140063344636670423),
+            components: {
+                "Name": "Rail_15_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -62.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(4451920906336813820),
+            components: {
+                "Name": "Rail_15_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -62.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(13430321326040727877),
+            components: {
+                "Name": "Rail_15_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -62.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(6739707292855514731),
+            components: {
+                "Name": "Rail_15_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -62.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(16186047074927554928),
+            components: {
+                "Name": "Rail_15_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -62.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(4821229784741172119),
+            components: {
+                "Name": "Rail_15_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -62.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(11341474852512051707),
+            components: {
+                "Name": "Stripe_15",
+                "Transform": (translation: (0.0, 4.2, -60.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(13473903452504454186),
+            components: {
+                "Name": "Pillar_16_L",
+                "Transform": (translation: (-4.5, 2.0, -64.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(7767721649074664495),
+            components: {
+                "Name": "Pillar_16_R",
+                "Transform": (translation: (4.5, 2.0, -64.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(6725863604977226554),
+            components: {
+                "Name": "Rail_16_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -66.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(11185502344739253239),
+            components: {
+                "Name": "Rail_16_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -66.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(8532559604935782215),
+            components: {
+                "Name": "Rail_16_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -66.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(1794854165107867595),
+            components: {
+                "Name": "Rail_16_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -66.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(11586552663664341807),
+            components: {
+                "Name": "Rail_16_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -66.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(9913491754810286553),
+            components: {
+                "Name": "Rail_16_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -66.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(15185612158226665242),
+            components: {
+                "Name": "Stripe_16",
+                "Transform": (translation: (0.0, 4.2, -64.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(17720726395632613059),
+            components: {
+                "Name": "Pillar_17_L",
+                "Transform": (translation: (-4.5, 2.0, -68.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(11554666180682534333),
+            components: {
+                "Name": "Pillar_17_R",
+                "Transform": (translation: (4.5, 2.0, -68.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(2664017300472571399),
+            components: {
+                "Name": "Rail_17_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -70.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(9790973667512128996),
+            components: {
+                "Name": "Rail_17_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -70.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(12760609120389023598),
+            components: {
+                "Name": "Rail_17_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -70.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(18201194368589664999),
+            components: {
+                "Name": "Rail_17_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -70.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(3186865170533481550),
+            components: {
+                "Name": "Rail_17_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -70.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(17643139684840457087),
+            components: {
+                "Name": "Rail_17_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -70.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(2724942405377698871),
+            components: {
+                "Name": "Stripe_17",
+                "Transform": (translation: (0.0, 4.2, -68.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(17288825300319917469),
+            components: {
+                "Name": "Pillar_18_L",
+                "Transform": (translation: (-4.5, 2.0, -72.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(12315184367643570703),
+            components: {
+                "Name": "Pillar_18_R",
+                "Transform": (translation: (4.5, 2.0, -72.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(17579547622915149949),
+            components: {
+                "Name": "Rail_18_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -74.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(14250549225971012760),
+            components: {
+                "Name": "Rail_18_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -74.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(5097058715506171757),
+            components: {
+                "Name": "Rail_18_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -74.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(17762365246959615470),
+            components: {
+                "Name": "Rail_18_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -74.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(14371452734282935407),
+            components: {
+                "Name": "Rail_18_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -74.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(13111888169900592454),
+            components: {
+                "Name": "Rail_18_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -74.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(4839411675741284765),
+            components: {
+                "Name": "Stripe_18",
+                "Transform": (translation: (0.0, 4.2, -72.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(12177225181430851278),
+            components: {
+                "Name": "Pillar_19_L",
+                "Transform": (translation: (-4.5, 2.0, -76.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(4332137290846719581),
+            components: {
+                "Name": "Pillar_19_R",
+                "Transform": (translation: (4.5, 2.0, -76.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(16713193046093882707),
+            components: {
+                "Name": "Rail_19_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -78.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(16959420283737799624),
+            components: {
+                "Name": "Rail_19_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -78.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(10864451714589018209),
+            components: {
+                "Name": "Rail_19_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -78.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(9943682868958947888),
+            components: {
+                "Name": "Rail_19_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -78.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(13000916226174224844),
+            components: {
+                "Name": "Rail_19_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -78.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(6921063190385676622),
+            components: {
+                "Name": "Rail_19_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -78.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(17207186729647627719),
+            components: {
+                "Name": "Stripe_19",
+                "Transform": (translation: (0.0, 4.2, -76.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(6396271987857706592),
+            components: {
+                "Name": "Pillar_20_L",
+                "Transform": (translation: (-4.5, 2.0, -80.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(6711085131741740600),
+            components: {
+                "Name": "Pillar_20_R",
+                "Transform": (translation: (4.5, 2.0, -80.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(3211615295965951674),
+            components: {
+                "Name": "Rail_20_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -82.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(18176666504660796930),
+            components: {
+                "Name": "Rail_20_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -82.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(6005056184634740471),
+            components: {
+                "Name": "Rail_20_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -82.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(5468871470676973794),
+            components: {
+                "Name": "Rail_20_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -82.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(17350787217687811665),
+            components: {
+                "Name": "Rail_20_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -82.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(16529390169778540224),
+            components: {
+                "Name": "Rail_20_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -82.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(6434857518412728726),
+            components: {
+                "Name": "Stripe_20",
+                "Transform": (translation: (0.0, 4.2, -80.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(5754412827604037891),
+            components: {
+                "Name": "Pillar_21_L",
+                "Transform": (translation: (-4.5, 2.0, -84.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(15275290702758058273),
+            components: {
+                "Name": "Pillar_21_R",
+                "Transform": (translation: (4.5, 2.0, -84.0), scale: (0.5, 4.0, 0.5)),
+                "Model": (asset: "models/pillar.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(320869367470146113),
+            components: {
+                "Name": "Rail_21_-1_0.6",
+                "Transform": (translation: (-3.6, 0.6, -86.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(18135943403274653854),
+            components: {
+                "Name": "Rail_21_-1_0.9",
+                "Transform": (translation: (-3.6, 0.9, -86.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(13870322209923285679),
+            components: {
+                "Name": "Rail_21_-1_1.2",
+                "Transform": (translation: (-3.6, 1.2, -86.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(10017021602406017019),
+            components: {
+                "Name": "Rail_21_1_0.6",
+                "Transform": (translation: (3.6, 0.6, -86.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(16832515385626848157),
+            components: {
+                "Name": "Rail_21_1_0.9",
+                "Transform": (translation: (3.6, 0.9, -86.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(14272673711942855349),
+            components: {
+                "Name": "Rail_21_1_1.2",
+                "Transform": (translation: (3.6, 1.2, -86.0), scale: (0.02, 0.02, 4.0)),
+                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(3458329460367847305),
+            components: {
+                "Name": "Stripe_21",
+                "Transform": (translation: (0.0, 4.2, -84.0), scale: (9.0, 0.04, 0.04)),
+                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(16015715017558336177),
+            components: {
+                "Name": "Fan_0",
+                "Transform": (translation: (0.0, 2.0, -10.0)),
+                "Scripts": (slots: [(path: "scripts/fan.qw", is_active: true)]),
+            },
+            children: [
+                (
+                    id: Entity(13629458907399035248),
+                    components: {
+                        "Name": "Fan_0_A",
+                        "Transform": (scale: (3.0, 0.25, 0.08)),
+                        "Model": (asset: "models/fan_blade.masset.ron"),
+                    },
+                ),
+                (
+                    id: Entity(4466908995263760632),
+                    components: {
+                        "Name": "Fan_0_B",
+                        "Transform": (scale: (0.25, 3.0, 0.08)),
+                        "Model": (asset: "models/fan_blade.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(8857531500257294322),
+            components: {
+                "Name": "Fan_1",
+                "Transform": (translation: (0.0, 2.0, -26.0)),
+                "Scripts": (slots: [(path: "scripts/fan.qw", is_active: true)]),
+            },
+            children: [
+                (
+                    id: Entity(18119261845397230403),
+                    components: {
+                        "Name": "Fan_1_A",
+                        "Transform": (scale: (3.0, 0.25, 0.08)),
+                        "Model": (asset: "models/fan_blade.masset.ron"),
+                    },
+                ),
+                (
+                    id: Entity(16762735973838882161),
+                    components: {
+                        "Name": "Fan_1_B",
+                        "Transform": (scale: (0.25, 3.0, 0.08)),
+                        "Model": (asset: "models/fan_blade.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(16352584154174276727),
+            components: {
+                "Name": "Fan_2",
+                "Transform": (translation: (0.0, 2.0, -42.0)),
+                "Scripts": (slots: [(path: "scripts/fan.qw", is_active: true)]),
+            },
+            children: [
+                (
+                    id: Entity(5539402460399305938),
+                    components: {
+                        "Name": "Fan_2_A",
+                        "Transform": (scale: (3.0, 0.25, 0.08)),
+                        "Model": (asset: "models/fan_blade.masset.ron"),
+                    },
+                ),
+                (
+                    id: Entity(14384215199182695711),
+                    components: {
+                        "Name": "Fan_2_B",
+                        "Transform": (scale: (0.25, 3.0, 0.08)),
+                        "Model": (asset: "models/fan_blade.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(819926697265934025),
+            components: {
+                "Name": "FocusTarget",
+                "Transform": (translation: (1.5, 1.2, -6.0)),
+                "Model": (asset: "models/focus_target.masset.ron"),
+            },
+        ),
+    ],
 )

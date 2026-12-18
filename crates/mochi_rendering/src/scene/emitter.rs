@@ -9,7 +9,9 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use mochi_ecs::Component;
 use mochi_math::{Mat4x4, Vec3};
+use mochi_reflect::{Reflect, ReflectError, TypeInfo, Value};
 
 
 pub const MAX_PARTICLES_PER_EMITTER: u32 = 4096;
@@ -17,21 +19,14 @@ pub const MAX_PARTICLES_PER_EMITTER: u32 = 4096;
 const GRAVITY_Y: f32 = -9.81;
 
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Reflect, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ParticleBlendMode {
 	#[default]
 	Additive,
 	AlphaBlend,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ParticleSimulationSpace {
-	#[default]
-	World,
-	Local,
-}
-
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Reflect, Debug, Clone, PartialEq)]
 pub struct ParticleEmitterSettings {
 	pub autoplay: bool,
 	pub looping: bool,
@@ -47,13 +42,16 @@ pub struct ParticleEmitterSettings {
 	pub drag: f32,
 	pub start_size: f32,
 	pub end_size: f32,
+	#[reflect(color)]
 	pub start_color: [f32; 4],
+	#[reflect(color)]
 	pub end_color: [f32; 4],
 	pub intensity: f32,
 	pub blend_mode: ParticleBlendMode,
-	pub simulation_space: ParticleSimulationSpace,
 	pub soft_fade_distance: f32,
+	#[reflect(asset = "masset")]
 	pub texture: String,
+	/// 0 picks a different seed for every emitter.
 	pub seed: u32,
 }
 
@@ -78,7 +76,6 @@ impl Default for ParticleEmitterSettings {
 			end_color: [1.0, 1.0, 1.0, 0.0],
 			intensity: 1.0,
 			blend_mode: ParticleBlendMode::Additive,
-			simulation_space: ParticleSimulationSpace::World,
 			soft_fade_distance: 0.25,
 			texture: String::new(),
 			seed: 0,
@@ -107,6 +104,7 @@ impl Particle {
 }
 
 
+/// A particle system. It is saved and edited as its [`ParticleEmitterSettings`]; the live particles are runtime state.
 #[derive(Debug, Clone)]
 pub struct ParticleEmitter {
 	pub settings: ParticleEmitterSettings,
@@ -119,6 +117,39 @@ pub struct ParticleEmitter {
 	pending_burst: u32,
 	rng: u32,
 	emitter_matrix: Mat4x4<f32>,
+}
+
+impl Default for ParticleEmitter {
+	fn default() -> Self {
+		Self::new(ParticleEmitterSettings::default())
+	}
+}
+
+impl Reflect for ParticleEmitter {
+	fn type_info() -> TypeInfo {
+		ParticleEmitterSettings::type_info()
+	}
+
+	fn to_value(&self) -> Value {
+		self.settings.to_value()
+	}
+
+	fn from_value(value: &Value) -> Result<Self, ReflectError> {
+		ParticleEmitterSettings::from_value(value).map(Self::new)
+	}
+
+	fn apply(&mut self, value: &Value) -> Result<(), ReflectError> {
+		let texture = self.settings.texture.clone();
+		self.settings.apply(value)?;
+		if self.settings.texture != texture {
+			self.texture_id = None;
+		}
+		Ok(())
+	}
+}
+
+impl Component for ParticleEmitter {
+	const NAME: &'static str = "ParticleEmitter";
 }
 
 impl ParticleEmitter {
@@ -186,11 +217,9 @@ impl ParticleEmitter {
 		self.emitter_matrix
 	}
 
+	/// Particles live in the emitter's local space, so they move with it.
 	pub fn world_position(&self, p: &Particle) -> Vec3<f32> {
-		match self.settings.simulation_space {
-			ParticleSimulationSpace::World => p.position,
-			ParticleSimulationSpace::Local => self.emitter_matrix * p.position,
-		}
+		self.emitter_matrix * p.position
 	}
 
 	pub fn particle_size(&self, p: &Particle) -> f32 {
@@ -255,15 +284,10 @@ impl ParticleEmitter {
 
 	fn integrate(&mut self, dt: f32) {
 		let s = &self.settings;
-		let gravity = match s.simulation_space {
-			ParticleSimulationSpace::World => Vec3::new(0.0, GRAVITY_Y * s.gravity_scale, 0.0),
-			ParticleSimulationSpace::Local => {
-				// Express world gravity in the emitter's (normalized) local basis.
-				let (x, y, z) = basis(&self.emitter_matrix);
-				let g = Vec3::new(0.0, GRAVITY_Y * s.gravity_scale, 0.0);
-				Vec3::new(g.dot(&x), g.dot(&y), g.dot(&z))
-			}
-		};
+		// World gravity expressed in the emitter's (normalized) local basis.
+		let (x, y, z) = basis(&self.emitter_matrix);
+		let g = Vec3::new(0.0, GRAVITY_Y * s.gravity_scale, 0.0);
+		let gravity = Vec3::new(g.dot(&x), g.dot(&y), g.dot(&z));
 		let damping = 1.0 / (1.0 + s.drag.max(0.0) * dt);
 
 		let mut i = 0;
@@ -286,7 +310,6 @@ impl ParticleEmitter {
 		let (speed_lo, speed_hi) = ordered(s.speed);
 		let spread = s.spread_angle_deg.clamp(0.0, 180.0).to_radians();
 		let emit_radius = s.emit_radius.max(0.0);
-		let space = s.simulation_space;
 
 		let lifetime = lerp(lifetime_lo, lifetime_hi, self.next_f32()).max(1e-3);
 		let speed = lerp(speed_lo, speed_hi, self.next_f32());
@@ -302,18 +325,9 @@ impl ParticleEmitter {
 		let a = self.next_f32() * std::f32::consts::TAU;
 		let local_pos = Vec3::new(r * a.cos(), 0.0, r * a.sin());
 
-		let (position, velocity) = match space {
-			ParticleSimulationSpace::Local => (local_pos, local_dir * speed),
-			ParticleSimulationSpace::World => {
-				let (x, y, z) = basis(&self.emitter_matrix);
-				let dir = x * local_dir.x + y * local_dir.y + z * local_dir.z;
-				(self.emitter_matrix * local_pos, dir * speed)
-			}
-		};
-
 		Particle {
-			position,
-			velocity,
+			position: local_pos,
+			velocity: local_dir * speed,
 			age: 0.0,
 			lifetime,
 		}

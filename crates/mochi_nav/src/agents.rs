@@ -8,7 +8,7 @@
 
 
 use std::collections::{HashMap, HashSet};
-use mochi_ecs::{Entity, World};
+use mochi_ecs::{Component, Entity, World};
 use mochi_math::{Quat, Rad, Vec3};
 use crate::{AgentId, AgentParams, NavMesh, Obstacle, ObstacleId, ObstacleShape};
 use mochi_ecs::{LocalTransform, Scene, WorldTransform};
@@ -35,7 +35,7 @@ pub enum NavAgentRequest {
 
 /// An entity steered over the scene's navmesh by the crowd: path following, local avoidance and separation.
 /// Moves through its `CharacterController` when it has one, otherwise sets its position directly.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Component, Clone, Debug, PartialEq)]
 pub struct NavAgent {
 	pub radius: f32,
 	pub height: f32,
@@ -43,6 +43,7 @@ pub struct NavAgent {
 	pub max_acceleration: f32,
 	pub separation_weight: f32,
 	/// 0 (cheap) to 3 (best).
+	#[reflect(range(0, 3))]
 	pub avoidance_quality: u8,
 	/// Distance from the target at which the agent stops and reports arrival.
 	pub stopping_distance: f32,
@@ -50,20 +51,30 @@ pub struct NavAgent {
 	pub face_movement: bool,
 
 	/// Pending command, consumed by [`update_navigation`].
+	#[reflect(skip)]
 	pub request: Option<NavAgentRequest>,
 
 	// Runtime state owned by the navigation system.
+	#[reflect(skip)]
 	pub agent: Option<AgentId>,
+	#[reflect(skip)]
 	pub target: Option<Vec3<f32>>,
+	#[reflect(skip)]
 	pub velocity: Vec3<f32>,
+	#[reflect(skip)]
 	pub arrived: bool,
 	/// The path ends short of the target.
+	#[reflect(skip)]
 	pub partial: bool,
 	/// The last target was off the mesh or had no path.
+	#[reflect(skip)]
 	pub unreachable: bool,
 	/// Currently crossing an off-mesh link (jump, ladder).
+	#[reflect(skip)]
 	pub on_link: bool,
+	#[reflect(skip)]
 	synced_params: Option<AgentParams>,
+	#[reflect(skip)]
 	last_position: Option<Vec3<f32>>,
 }
 
@@ -94,20 +105,6 @@ impl Default for NavAgent {
 }
 
 impl NavAgent {
-	pub fn from_desc(d: &mochi_files::mscene::NavAgentDesc) -> Self {
-		Self {
-			radius: d.radius,
-			height: d.height,
-			max_speed: d.max_speed,
-			max_acceleration: d.max_acceleration,
-			separation_weight: d.separation_weight,
-			avoidance_quality: d.avoidance_quality,
-			stopping_distance: d.stopping_distance,
-			face_movement: d.face_movement,
-			..Default::default()
-		}
-	}
-
 	pub fn move_to(&mut self, target: Vec3<f32>) {
 		self.request = Some(NavAgentRequest::MoveTo(target));
 	}
@@ -156,10 +153,12 @@ impl NavAgent {
 
 /// Carves its shape out of the scene's navmesh and follows the entity (position and yaw).
 /// Needs a navmesh baked with `runtime_rebuild`, which baking enables when a scene has obstacles.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct NavObstacle {
 	pub shape: ObstacleShape,
+	#[reflect(skip)]
 	handle: Option<ObstacleId>,
+	#[reflect(skip)]
 	placed: Option<(Vec3<f32>, f32)>,
 }
 
@@ -183,13 +182,28 @@ impl NavObstacle {
 	}
 }
 
-/// Editor-facing description of a baked off-mesh link (from the entity to `end`, entity-local).
-#[derive(Copy, Clone, Debug, PartialEq)]
+/// An off-mesh link baked into the navmesh, from the entity to `end` (entity-local): jumps, ladders, drops.
+#[derive(Component, Copy, Clone, Debug, PartialEq)]
 pub struct OffMeshLink {
 	pub end: Vec3<f32>,
 	pub radius: f32,
 	pub bidirectional: bool,
 }
+
+impl Default for OffMeshLink {
+	fn default() -> Self {
+		Self {
+			end: Vec3::new(0.0, 0.0, 2.0),
+			radius: 0.5,
+			bidirectional: true,
+		}
+	}
+}
+
+/// Navmesh bake settings of the scene, on the `Environment` entity; `mochi compile` bakes scenes that have it.
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+#[component(name = "Navigation")]
+pub struct NavigationSettings(pub mochi_files::mnav::NavSettings);
 
 
 /// Crowd and obstacle bookkeeping of a scene.

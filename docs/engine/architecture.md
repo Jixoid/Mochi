@@ -99,15 +99,31 @@ pub struct Health {
 ```
 
 The derive also implements `Reflect` ([`mochi_reflect`](../../crates/mochi_reflect/src/lib.rs)): the type describes
-its fields (`TypeInfo`, with editor hints from `#[reflect(...)]`: `range`, `step`, `label`, `color`, `hidden`, `skip`)
-and converts to and from a dynamic `Value`. A struct value may name only some fields, so a single field can be changed
-by path (`set_path(&mut c, "material.friction", v)`); fields a value does not know are ignored. The supported field
-types are in [`impls.rs`](../../crates/mochi_reflect/src/impls.rs); nested structs and unit enums derive `Reflect`.
+its fields (`TypeInfo`, with editor hints from `#[reflect(...)]`: `range`, `step`, `label`, `color`, `hidden`, `skip`,
+and `asset = "ext"` for project file paths) and converts to and from a dynamic `Value`. A struct value may name only
+some fields, so a single field can be changed by path (`set_path(&mut c, "material.friction", v)`); fields a value does
+not know are ignored. The supported field types are in [`impls.rs`](../../crates/mochi_reflect/src/impls.rs); nested
+structs and enums (unit variants and variants with named fields) derive `Reflect`. `Value` has a text form (a RON
+subset, [`text.rs`](../../crates/mochi_reflect/src/text.rs)) and a compact binary form
+([`binary.rs`](../../crates/mochi_reflect/src/binary.rs)).
 
 Each crate registers its components in a `ComponentRegistry` from a `register(&mut ComponentRegistry)` function
-(see `mochi_ecs::register`). The registry reads, applies, inserts and removes components by name on any entity,
-without knowing their types; this is what Studio's inspector and the scene format are built on. Backend handles and
-other runtime-only state are not components: keep them in plain structs the owning system inserts.
+(see `mochi_ecs::register`); [`mochi_asset::engine_components`](../../crates/mochi_asset/src/components.rs) collects
+them all. The registry reads, applies, inserts and removes components by name on any entity, without knowing their
+types; this is what Studio's inspector and the scene format are built on. Backend handles and other runtime-only state
+are not components: keep them in plain structs the owning system inserts. When a component needs GPU resources or
+loaded files, it stores only what a user picks (a path, a flag) and the loader builds the runtime part next to it:
+`Model` (saved) becomes `MeshRenderer`s, `Animator` becomes `AnimatorState`s (see
+[`AssetManager::resolve`](../../crates/mochi_asset/src/manager.rs)).
+
+**Scene and prefab files.** A scene (`.mscene.ron`) or prefab (`.mprefab.ron`) is a
+[`Document`](../../crates/mochi_files/src/document.rs): a tree of entities, each with an optional `id` (an `EntityId`),
+an optional `prefab` path and a map from component name to value. Nothing is special-cased: the transform, the name and
+scene settings are components like any other, and a value lists only what differs from the component's default. The
+cooked `.mscene`/`.mprefab` is the same document in the binary `Value` form. `mochi compile` checks every component
+name, value and asset path against the registry. An entity with `prefab` is an instance: the loader spawns the
+prefab's entities with fresh ids (references inside the prefab follow them), applies the instance's components on top
+of the prefab root and appends the instance's children.
 
 **Transforms.** An entity has two transforms:
 
@@ -121,7 +137,8 @@ other runtime-only state are not components: keep them in plain structs the owni
 a feature crate, such as `mochi_nav::Navigation` (navmesh and crowd) or `mochi_script::TweenSystem`. Each crate updates
 its own part through a function (`mochi_animation::update_animations`, `mochi_nav::update_navigation`, ...), called in
 order by the frame loop. Scene-wide settings that should be saved, like post-processing, sky, fog and ambient light,
-are components on an `Environment` entity instead; `mochi_rendering::environment` and `environment_mut` reach them.
+are components on the entity marked with `Environment` instead (`PostProcess`, `Sky`, `Fog`, `AmbientLight`,
+`Physics` for gravity, `Navigation` for navmesh baking); `mochi_ecs::environment` and `environment_mut` reach them.
 
 **Physics.** Physics is described only by components; [`mochi_physics::Physics`](../../crates/mochi_physics/src/physics.rs)
 owns the backend world and the entity ↔ body/collider/joint maps. `Physics::sync` runs before every step: it creates

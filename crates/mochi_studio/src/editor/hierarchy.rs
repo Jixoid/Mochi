@@ -33,7 +33,7 @@ pub fn rebuild_hierarchy(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 					.color(color)
 			})
 			.collect();
-		(ids, guard.scene.name.clone(), items, guard.selected_index)
+		(ids, guard.entry.title.clone(), items, guard.selected_index)
 	};
 
 	if let Some(tv) = tree.get_widget_mut::<TreeView>(ids.hierarchy_tree) {

@@ -1,343 +1,190 @@
 (
-    name: "PbrGalleryScene",
-    settings: (
-        gravity: (0.0, -9.81, 0.0),
-        ambient_color: (0.03, 0.03, 0.03, 1.0),
-        post_process: (
-            tonemapper: Aces,
-            exposure: 1.0,
-            bloom_enabled: true,
-            bloom_threshold: 1.0,
-            bloom_soft_knee: 0.5,
-            bloom_intensity: 0.04,
-            bloom_radius: 1.0,
-            contrast: 1.0,
-            saturation: 1.0,
-            temperature: 0.0,
-            tint: 0.0,
-            vignette_intensity: 0.0,
-            vignette_smoothness: 0.5,
-            ssao_enabled: true,
-            ssao_radius: 0.5,
-            ssao_bias: 0.025,
-            ssao_intensity: 1.2,
-        ),
-        sky: (
-            mode: Procedural,
-            hdri_path: "",
-            ibl_intensity: 1.0,
-            sky_intensity: 1.0,
-            rotation_deg: 0.0,
-            sync_with_directional_light: true,
-            sun_elevation_deg: 35.0,
-            sun_azimuth_deg: 135.0,
-            sun_intensity: 20.0,
-            sun_size_deg: 1.5,
-            rayleigh_scale: 1.0,
-            mie_scale: 1.0,
-            ground_color: (0.15, 0.14, 0.13),
-        ),
-    ),
     entities: [
         (
-            name: "MainCamera",
-            transform: (
-                translation: (0.0, 2.2, 6.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                Camera(
-                    fov_deg: 60.0,
-                    near: 0.1,
-                    far: 1000.0,
-                    is_active: true,
-                    clear_color: (0.04, 0.05, 0.08, 1.0),
-                ),
-                Script(
-                    path: "scripts/free_cam.qw",
-                    is_active: true,
-                ),
-                Script(
-                    path: "scripts/hud.qw",
-                    is_active: true,
-                ),
-            ],
-            children: [],
+            id: Entity(3409427539399690892),
+            components: {
+                "Name": "Environment",
+                "Environment": (),
+                "Physics": (),
+                "AmbientLight": (0.03, 0.03, 0.03, 1.0),
+                "PostProcess": (),
+                "Sky": (),
+                "Fog": (),
+            },
         ),
         (
-            name: "SunLight",
-            transform: (
-                translation: (0.0, 15.0, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                DirectionalLight(
-                    color: (1.0, 0.95, 0.88),
-                    intensity: 4.0,
-                    direction: (0.5, -1.0, 0.3),
-                    cast_shadows: true,
+            id: Entity(13962258786422345250),
+            components: {
+                "Name": "MainCamera",
+                "Transform": (translation: (0.0, 2.2, 6.0)),
+                "Camera": (clear_color: (0.04, 0.05, 0.08, 1.0)),
+                "Scripts": (
+                    slots: [
+                        (path: "scripts/free_cam.qw", is_active: true),
+                        (path: "scripts/hud.qw", is_active: true),
+                    ],
                 ),
-            ],
-            children: [],
+            },
         ),
         (
-            name: "SecondarySunLight",
-            transform: (
-                translation: (0.0, 15.0, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                DirectionalLight(
-                    color: (0.7, 0.85, 1.0),
-                    intensity: 0.8,
-                    direction: (-0.6, -0.9, -0.4),
-                    cast_shadows: true,
-                ),
-            ],
-            children: [],
+            id: Entity(4269704260063003961),
+            components: {
+                "Name": "SunLight",
+                "Transform": (translation: (0.0, 15.0, 0.0)),
+                "DirectionalLight": (color: (1.0, 0.95, 0.88), intensity: 4.0, direction: (0.5, -1.0, 0.3)),
+            },
         ),
         (
-            name: "Floor",
-            transform: (
-                translation: (0.0, 0.0, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (20.0, 1.0, 20.0),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/floor.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-            ],
-            children: [],
+            id: Entity(3610223877967793133),
+            components: {
+                "Name": "SecondarySunLight",
+                "Transform": (translation: (0.0, 15.0, 0.0)),
+                "DirectionalLight": (color: (0.7, 0.85, 1.0), intensity: 0.8, direction: (-0.6, -0.9, -0.4)),
+            },
         ),
         (
-            name: "HelmetPedestal",
-            transform: (
-                translation: (0.0, 0.4, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.5, 0.8, 1.5),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/pedestal.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-            ],
-            children: [],
+            id: Entity(7807093980936449920),
+            components: {
+                "Name": "Floor",
+                "Transform": (scale: (20.0, 1.0, 20.0)),
+                "Model": (asset: "models/floor.masset.ron"),
+            },
         ),
         (
-            name: "Helmet",
-            transform: (
-                translation: (0.0, 1.45, 0.0),
-                rotation: (-0.0, 0.8660254, 0.5, -0.0),
-                scale: (0.65, 0.65, 0.65),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/helmet.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-            ],
-            children: [],
+            id: Entity(10549071507121018891),
+            components: {
+                "Name": "HelmetPedestal",
+                "Transform": (translation: (0.0, 0.4, 0.0), scale: (1.5, 0.8, 1.5)),
+                "Model": (asset: "models/pedestal.masset.ron"),
+            },
         ),
         (
-            name: "CarPedestal",
-            transform: (
-                translation: (-3.5, 0.25, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (2.4, 0.5, 3.8),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/pedestal.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
+            id: Entity(11247089233208765893),
+            components: {
+                "Name": "Helmet",
+                "Transform": (
+                    translation: (0.0, 1.45, 0.0),
+                    rotation: (-0.0, 0.8660254, 0.5, -0.0),
+                    scale: (0.65, 0.65, 0.65),
                 ),
-            ],
-            children: [],
+                "Model": (asset: "models/helmet.masset.ron"),
+            },
         ),
         (
-            name: "ToyCar",
-            transform: (
-                translation: (-3.5, 0.43, 0.0),
-                rotation: (-0.0, 0.7071068, 0.7071068, -0.0),
-                scale: (0.007, 0.007, 0.007),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/toy_car.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-            ],
-            children: [],
+            id: Entity(11974777525983697642),
+            components: {
+                "Name": "CarPedestal",
+                "Transform": (translation: (-3.5, 0.25, 0.0), scale: (2.4, 0.5, 3.8)),
+                "Model": (asset: "models/pedestal.masset.ron"),
+            },
         ),
         (
-            name: "DuckPedestal",
-            transform: (
-                translation: (3.5, 0.4, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.5, 0.8, 1.5),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/pedestal.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
+            id: Entity(4230656170545342174),
+            components: {
+                "Name": "ToyCar",
+                "Transform": (
+                    translation: (-3.5, 0.43, 0.0),
+                    rotation: (-0.0, 0.7071068, 0.7071068, -0.0),
+                    scale: (0.007, 0.007, 0.007),
                 ),
-            ],
-            children: [],
+                "Model": (asset: "models/toy_car.masset.ron"),
+            },
         ),
         (
-            name: "Duck",
-            transform: (
-                translation: (3.5, 0.74, 0.0),
-                rotation: (-0.0, 0.5, 0.0, 0.8660254),
-                scale: (0.006, 0.006, 0.006),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/duck.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-            ],
-            children: [],
+            id: Entity(8737157707622024419),
+            components: {
+                "Name": "DuckPedestal",
+                "Transform": (translation: (3.5, 0.4, 0.0), scale: (1.5, 0.8, 1.5)),
+                "Model": (asset: "models/pedestal.masset.ron"),
+            },
         ),
         (
-            name: "GoldPedestal",
-            transform: (
-                translation: (1.6, 0.3, 2.2),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (0.8, 0.6, 0.8),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/pedestal.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
+            id: Entity(7352248218321851057),
+            components: {
+                "Name": "Duck",
+                "Transform": (
+                    translation: (3.5, 0.74, 0.0),
+                    rotation: (-0.0, 0.5, 0.0, 0.8660254),
+                    scale: (0.006, 0.006, 0.006),
                 ),
-            ],
-            children: [],
+                "Model": (asset: "models/duck.masset.ron"),
+            },
         ),
         (
-            name: "GoldSphere",
-            transform: (
-                translation: (1.6, 0.9, 2.2),
-                rotation: (-0.0, 1.0, 0.0, -0.0),
-                scale: (0.3, 0.3, 0.3),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/gold_sphere.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-            ],
-            children: [],
+            id: Entity(4551911439485917023),
+            components: {
+                "Name": "GoldPedestal",
+                "Transform": (translation: (1.6, 0.3, 2.2), scale: (0.8, 0.6, 0.8)),
+                "Model": (asset: "models/pedestal.masset.ron"),
+            },
         ),
         (
-            name: "RubyPedestal",
-            transform: (
-                translation: (-1.6, 0.3, 2.2),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (0.8, 0.6, 0.8),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/pedestal.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
+            id: Entity(14397120016819745284),
+            components: {
+                "Name": "GoldSphere",
+                "Transform": (
+                    translation: (1.6, 0.9, 2.2),
+                    rotation: (-0.0, 1.0, 0.0, -0.0),
+                    scale: (0.3, 0.3, 0.3),
                 ),
-            ],
-            children: [],
+                "Model": (asset: "models/gold_sphere.masset.ron"),
+            },
         ),
         (
-            name: "RubySphere",
-            transform: (
-                translation: (-1.6, 0.9, 2.2),
-                rotation: (-0.0, 1.0, 0.0, -0.0),
-                scale: (0.3, 0.3, 0.3),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/ruby_sphere.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-            ],
-            children: [],
+            id: Entity(12050113728497468681),
+            components: {
+                "Name": "RubyPedestal",
+                "Transform": (translation: (-1.6, 0.3, 2.2), scale: (0.8, 0.6, 0.8)),
+                "Model": (asset: "models/pedestal.masset.ron"),
+            },
         ),
         (
-            name: "ChromePedestal",
-            transform: (
-                translation: (0.0, 0.25, 3.2),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (0.8, 0.5, 0.8),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/pedestal.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
+            id: Entity(10904573004460550978),
+            components: {
+                "Name": "RubySphere",
+                "Transform": (
+                    translation: (-1.6, 0.9, 2.2),
+                    rotation: (-0.0, 1.0, 0.0, -0.0),
+                    scale: (0.3, 0.3, 0.3),
                 ),
-            ],
-            children: [],
+                "Model": (asset: "models/ruby_sphere.masset.ron"),
+            },
         ),
         (
-            name: "ChromeSphere",
-            transform: (
-                translation: (0.0, 0.8, 3.2),
-                rotation: (-0.0, 1.0, 0.0, -0.0),
-                scale: (0.3, 0.3, 0.3),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/chrome_sphere.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-            ],
-            children: [],
+            id: Entity(17829761006756836432),
+            components: {
+                "Name": "ChromePedestal",
+                "Transform": (translation: (0.0, 0.25, 3.2), scale: (0.8, 0.5, 0.8)),
+                "Model": (asset: "models/pedestal.masset.ron"),
+            },
         ),
         (
-            name: "CesiumManPedestal",
-            transform: (
-                translation: (5.5, 0.25, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.5, 0.5, 1.5),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/pedestal.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
+            id: Entity(14258965057840769209),
+            components: {
+                "Name": "ChromeSphere",
+                "Transform": (
+                    translation: (0.0, 0.8, 3.2),
+                    rotation: (-0.0, 1.0, 0.0, -0.0),
+                    scale: (0.3, 0.3, 0.3),
                 ),
-            ],
-            children: [],
+                "Model": (asset: "models/chrome_sphere.masset.ron"),
+            },
         ),
         (
-            name: "CesiumMan",
-            transform: (
-                translation: (5.5, 0.5, 0.0),
-                rotation: (-0.0, 1.0, 0.0, -0.0),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/cesium_man.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-            ],
-            children: [],
+            id: Entity(2658063713726355207),
+            components: {
+                "Name": "CesiumManPedestal",
+                "Transform": (translation: (5.5, 0.25, 0.0), scale: (1.5, 0.5, 1.5)),
+                "Model": (asset: "models/pedestal.masset.ron"),
+            },
+        ),
+        (
+            id: Entity(11406886420027037275),
+            components: {
+                "Name": "CesiumMan",
+                "Transform": (translation: (5.5, 0.5, 0.0), rotation: (-0.0, 1.0, 0.0, -0.0)),
+                "Model": (asset: "models/cesium_man.masset.ron"),
+            },
         ),
     ],
 )

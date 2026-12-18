@@ -9,166 +9,38 @@
 
 use std::sync::{Arc, Mutex};
 
-use mochi_files::mnav::{NavGeometrySource, NavSettings};
-use mochi_files::mscene::MSceneReader;
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
-use nimbus::ui::{Button, ButtonVariant, ComboBox, FloatSpinBox, Switch};
+use nimbus::ui::{Button, ButtonVariant};
 
 use super::super::console::push_console_log;
 use super::super::state::EditorState;
-use super::super::viewport::update_header_and_status;
-use super::fields::{insert_label, insert_section};
-use super::rebuild_inspector;
+use super::fields::insert_label;
 
 
-const SOURCES: [(NavGeometrySource, &str); 3] = [
-	(NavGeometrySource::Both, "Mesh + Collider"),
-	(NavGeometrySource::Meshes, "Meshes Only"),
-	(NavGeometrySource::Colliders, "Colliders Only"),
-];
-
-
-fn edit_nav(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, edit: impl FnOnce(&mut NavSettings)) {
-	{
-		let mut guard = state.lock().unwrap();
-		if let Some(nav) = guard.scene.settings.navigation.as_mut() {
-			edit(nav);
-			guard.dirty = true;
-		}
-	}
-	let state_inner = Arc::clone(state);
-	tasks.push_tree(move |tree| update_header_and_status(tree, &state_inner, None));
-}
-
-/// Scene-level navigation settings (shown when no entity is selected).
-pub(super) fn build_scene_navigation_section(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let (settings, baked) = {
-		let guard = state.lock().unwrap();
-		(guard.scene.settings.navigation.clone(), guard.navmesh_path().is_file())
-	};
-	let sec = insert_section(tree, parent, "Navigation (NavMesh)", false);
-
-	{
-		let state = Arc::clone(state);
-		let tasks = tasks.clone();
-		let id = tree.insert_child(
-			sec,
-			Switch::builder()
-				.text("NavMesh Enabled")
-				.checked(settings.is_some())
-				.on_changed(move |on: bool| {
-					{
-						let mut guard = state.lock().unwrap();
-						guard.scene.settings.navigation = on.then(NavSettings::default);
-						guard.dirty = true;
-					}
-					let state_inner = Arc::clone(&state);
-					let tasks_inner = tasks.clone();
-					tasks.push_tree(move |tree| {
-						update_header_and_status(tree, &state_inner, None);
-						rebuild_inspector(tree, &state_inner, &tasks_inner);
-					});
-				})
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::TopFill));
-	}
-
-	let Some(nav) = settings else {
-		insert_label(tree, sec, "When enabled, `mochi compile` bakes a navmesh from static geometry.");
-		return;
-	};
-
-	let float = |tree: &mut UiTree, label: &str, value: f32, range: (f64, f64, f64), suffix: &str, set: fn(&mut NavSettings, f32)| {
-		let state = Arc::clone(state);
-		let tasks = tasks.clone();
-		let id = tree.insert_child(
-			sec,
-			FloatSpinBox::builder()
-				.title(label)
-				.value(value as f64)
-				.range(range.0, range.1)
-				.step(range.2)
-				.decimals(2)
-				.suffix(suffix)
-				.on_changed(move |v: f64| edit_nav(&state, &tasks, |n| set(n, v as f32)))
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::TopFill));
-	};
-	float(tree, "Agent Radius", nav.agent_radius, (0.05, 5.0, 0.05), " m", |n, v| n.agent_radius = v);
-	float(tree, "Agent Height", nav.agent_height, (0.2, 10.0, 0.1), " m", |n, v| n.agent_height = v);
-	float(tree, "Max Climb", nav.agent_max_climb, (0.0, 5.0, 0.05), " m", |n, v| n.agent_max_climb = v);
-	float(tree, "Max Slope", nav.agent_max_slope_deg, (0.0, 89.0, 1.0), "°", |n, v| n.agent_max_slope_deg = v);
-	float(tree, "Cell Size", nav.cell_size, (0.05, 2.0, 0.05), " m", |n, v| n.cell_size = v);
-	float(tree, "Cell Height", nav.cell_height, (0.05, 2.0, 0.05), " m", |n, v| n.cell_height = v);
-
-	{
-		let state = Arc::clone(state);
-		let tasks = tasks.clone();
-		let id = tree.insert_child(
-			sec,
-			ComboBox::builder()
-				.title("Geometry Source")
-				.items(SOURCES.iter().map(|(_, l)| *l))
-				.selected(SOURCES.iter().position(|(s, _)| *s == nav.source).unwrap_or(0))
-				.on_changed(move |i: usize, _: String| {
-					if let Some(&(source, _)) = SOURCES.get(i) {
-						edit_nav(&state, &tasks, |n| n.source = source);
-					}
-				})
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::TopFill));
-	}
-
-	{
-		let state = Arc::clone(state);
-		let tasks = tasks.clone();
-		let id = tree.insert_child(
-			sec,
-			Switch::builder()
-				.text("Runtime Rebuild")
-				.checked(nav.runtime_rebuild)
-				.on_changed(move |on: bool| edit_nav(&state, &tasks, |n| n.runtime_rebuild = on))
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::TopFill));
-	}
-	insert_label(tree, sec, "Stores geometry in .mnav (automatically enabled in scenes with NavMesh Obstacles).");
-
-	{
-		let state = Arc::clone(state);
-		let tasks = tasks.clone();
-		let id = tree.insert_child(
-			sec,
-			Button::builder()
-				.text("Bake NavMesh")
-				.variant(ButtonVariant::Filled)
-				.on_click(move || bake_navmesh(&state, &tasks))
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::TopFill));
-	}
-	insert_label(
-		tree,
-		sec,
-		if baked { "Baked navmesh available (target/)." } else { "Not baked yet." },
+/// The bake button and state under the `Navigation` component.
+pub(super) fn build_bake_row(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+	let baked = state.lock().unwrap().navmesh_path().is_file();
+	let state = Arc::clone(state);
+	let tasks = tasks.clone();
+	let id = tree.insert_child(
+		parent,
+		Button::builder()
+			.text("Bake NavMesh")
+			.variant(ButtonVariant::Filled)
+			.on_click(move || bake_navmesh(&state, &tasks))
+			.build(),
 	);
+	tree.set_anchor(id, Some(Anchor::TopFill));
+	insert_label(tree, parent, if baked { "Baked navmesh available (target/)." } else { "Not baked yet." });
 }
 
 
 /// Bakes the open scene's navmesh on a worker thread from its in-memory state and shows it in the viewport.
 /// Uses the cooked assets in `target/` (the viewport cooks them when the scene opens).
 pub fn bake_navmesh(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let (scene, project_dir, scene_dir, out_path) = {
+	let (scene, project_dir, out_path) = {
 		let guard = state.lock().unwrap();
-		(
-			guard.scene.clone(),
-			guard.entry.project_dir.clone(),
-			guard.entry.scene_path.parent().map(|p| p.to_path_buf()).unwrap_or_default(),
-			guard.navmesh_path(),
-		)
+		(guard.scene.clone(), guard.entry.project_dir.clone(), guard.navmesh_path())
 	};
 	let state = Arc::clone(state);
 	let tasks = tasks.clone();
@@ -178,18 +50,12 @@ pub fn bake_navmesh(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	}
 	std::thread::spawn(move || {
 		let result = (|| -> Result<(Vec<u8>, usize, usize), String> {
-			let cooked = scene.compile(&project_dir, &scene_dir).map_err(|e| format!("Failed to compile scene: {e}"))?;
-			let reader = MSceneReader::load(&cooked).map_err(|e| format!("Failed to read scene: {e:?}"))?;
-			let mut settings = reader
-				.data()
-				.settings
-				.navigation
-				.clone()
-				.ok_or_else(|| "Navigation is disabled in this scene".to_string())?;
-			settings.runtime_rebuild |= mochi::nav::scene_has_obstacles(reader.data());
+			let mut settings = mochi::nav::scene_nav_settings(&scene)
+				.ok_or_else(|| "Add a Navigation component to the Environment entity to bake a navmesh".to_string())?;
+			settings.runtime_rebuild |= mochi::nav::scene_has_obstacles(&scene);
 			let target = project_dir.join("target");
-			let geometry = mochi::nav::gather_scene_geometry(reader.data(), settings.source, |p| std::fs::read(target.join(p)).ok());
-			let links = mochi::nav::gather_scene_links(reader.data());
+			let geometry = mochi::nav::gather_scene_geometry(&scene, settings.source, |p| std::fs::read(target.join(p)).ok());
+			let links = mochi::nav::gather_scene_links(&scene);
 			let data = mochi::nav::bake_with_links(&geometry, &settings, &links).map_err(|e| match e {
 				mochi::nav::NavError::NoGeometry => "No static walkable geometry found (add a static mesh or collider)".to_string(),
 				e => format!("Failed to bake NavMesh: {e}"),

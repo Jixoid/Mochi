@@ -23,6 +23,8 @@ pub enum Value {
 	Entity(u64),
 	/// Unit enum variant name.
 	Enum(String),
+	/// Enum variant with named fields.
+	Variant(String, Vec<(String, Value)>),
 	List(Vec<Value>),
 	Struct(Vec<(String, Value)>),
 }
@@ -39,7 +41,7 @@ impl Value {
 			Self::Vec3(_) => "vec3",
 			Self::Vec4(_) => "vec4",
 			Self::Entity(_) => "entity",
-			Self::Enum(_) => "enum",
+			Self::Enum(_) | Self::Variant(..) => "enum",
 			Self::List(_) => "list",
 			Self::Struct(_) => "struct",
 		}
@@ -47,7 +49,7 @@ impl Value {
 
 	pub fn field(&self, name: &str) -> Option<&Value> {
 		match self {
-			Self::Struct(entries) => entries.iter().find(|(n, _)| n == name).map(|(_, v)| v),
+			Self::Struct(entries) | Self::Variant(_, entries) => entries.iter().find(|(n, _)| n == name).map(|(_, v)| v),
 			_ => None,
 		}
 	}
@@ -57,12 +59,47 @@ impl Value {
 		let mut current = self;
 		for segment in path.split('.').filter(|s| !s.is_empty()) {
 			current = match current {
-				Self::Struct(_) => current.field(segment)?,
+				Self::Struct(_) | Self::Variant(..) => current.field(segment)?,
 				Self::List(items) => items.get(segment.parse::<usize>().ok()?)?,
 				_ => return None,
 			};
 		}
 		Some(current)
+	}
+
+	/// The parts of `self` that differ from `base`, or `None` when they are equal: struct fields and fields of the same
+	/// enum variant are compared one by one, anything else as a whole. Floats are compared at `f32` precision.
+	pub fn changes_from(&self, base: &Value) -> Option<Value> {
+		let fields_changed = |fields: &[(String, Value)], base: &[(String, Value)]| -> Vec<(String, Value)> {
+			fields
+				.iter()
+				.filter_map(|(name, v)| match base.iter().find(|(n, _)| n == name) {
+					Some((_, b)) => v.changes_from(b).map(|c| (name.clone(), c)),
+					None => Some((name.clone(), v.clone())),
+				})
+				.collect()
+		};
+		match (self, base) {
+			(Self::Struct(fields), Self::Struct(base)) => {
+				let changed = fields_changed(fields, base);
+				(!changed.is_empty()).then_some(Self::Struct(changed))
+			}
+			(Self::Variant(name, fields), Self::Variant(base_name, base)) if name == base_name => {
+				let changed = fields_changed(fields, base);
+				(!changed.is_empty()).then(|| Self::Variant(name.clone(), changed))
+			}
+			(Self::Float(a), Self::Float(b)) => (*a as f32 != *b as f32).then_some(Self::Float(*a)),
+			(a, b) => (a != b).then(|| a.clone()),
+		}
+	}
+
+	/// `self` without what matches `default`, for writing files: applying the result to the default gives `self` back.
+	pub fn minimal(&self, default: &Value) -> Value {
+		match self.changes_from(default) {
+			Some(changes) => changes,
+			None if matches!(self, Self::Struct(_)) => Self::Struct(Vec::new()),
+			None => self.clone(),
+		}
 	}
 
 	/// Wraps `value` in nested partial structs, one per path segment, so applying the result changes only that field.

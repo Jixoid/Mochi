@@ -21,3 +21,18 @@ pub use emitter::*;
 pub use mesh::*;
 pub use settings::*;
 pub(crate) use skin::SkinCache;
+
+
+/// Registers the scene components defined in this crate.
+pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
+	registry.register::<Model>();
+	registry.register::<Camera>();
+	registry.register::<DirectionalLight>();
+	registry.register::<PointLight>();
+	registry.register::<SpotLight>();
+	registry.register::<ParticleEmitter>();
+	registry.register::<PostProcessSettings>();
+	registry.register::<SkySettings>();
+	registry.register::<FogSettings>();
+	registry.register::<AmbientLight>();
+}

@@ -7,7 +7,7 @@
 // Copyright Kadir Aydın
 
 
-use mochi_files::mscene_raw::RawScene;
+use mochi_files::document::Document;
 use serde::{Deserialize, Serialize};
 
 use super::state::OrbitCameraState;
@@ -86,7 +86,7 @@ impl CameraViewPreset {
 
 
 pub fn pick_entities_in_rect(
-	scene: &RawScene,
+	scene: &Document,
 	cam: &OrbitCameraState,
 	rect_min: [f32; 2],
 	rect_max: [f32; 2],
@@ -112,11 +112,7 @@ pub fn pick_entities_in_rect(
 
 	let mut selected = Vec::new();
 	for (idx, entity) in scene.entities.iter().enumerate() {
-		let pos = mochi::math::Vec3::new(
-			entity.transform.translation[0],
-			entity.transform.translation[1],
-			entity.transform.translation[2],
-		);
+		let pos = super::scene_doc::transform(entity).translation;
 		let rel = pos - eye;
 		let z = rel.dot(&fwd);
 		if z <= 0.05 {
@@ -139,7 +135,8 @@ pub fn pick_entities_in_rect(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use mochi_files::mscene_raw::{RawEntity, RawTransform};
+	use crate::editor::scene_doc::new_entity;
+	use mochi::math::Vec3;
 
 	#[test]
 	fn marquee_selection_picks_entities_inside_screen_box() {
@@ -151,27 +148,11 @@ mod tests {
 			..Default::default()
 		};
 
-		let scene = RawScene {
-			name: "Marquee".into(),
+		let scene = Document {
 			entities: vec![
-				RawEntity {
-					name: "Center".into(),
-					transform: RawTransform {
-						translation: [0.0, 0.0, 0.0],
-						..Default::default()
-					},
-					..Default::default()
-				},
-				RawEntity {
-					name: "FarRight".into(),
-					transform: RawTransform {
-						translation: [30.0, 0.0, 0.0],
-						..Default::default()
-					},
-					..Default::default()
-				},
+				new_entity("Center", Vec3::ZERO, Vec::new()),
+				new_entity("FarRight", Vec3::new(30.0, 0.0, 0.0), Vec::new()),
 			],
-			..Default::default()
 		};
 
 		let hits = pick_entities_in_rect(&scene, &cam, [300.0, 200.0], [500.0, 400.0], 800.0, 600.0);

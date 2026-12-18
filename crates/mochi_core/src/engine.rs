@@ -335,6 +335,13 @@ impl Engine {
 		self.pipeline_initialized = true;
 	}
 
+	/// Takes the scene's gravity and creates its physics bodies.
+	pub fn apply_scene_physics(&mut self) {
+		let settings = mochi_ecs::environment::<mochi_physics::PhysicsSettings>(self.scene.world());
+		self.physics.set_gravity(settings.gravity);
+		self.physics.sync(self.scene.world());
+	}
+
 	pub fn load_start_scene(&mut self) {
 		if let Some(cb) = self.setup_cb.take() {
 			cb(&mut self.scene, self.alloca.as_ref(), self.uploader.as_ref(), &mut self.rendering);
@@ -357,14 +364,9 @@ impl Engine {
 				&mut self.rendering,
 				&mut self.scene,
 			) {
-				Ok(scene_data) => {
-					mochi_log!("Loaded compiled scene '{}' from '{}'", scene_data.name, start_scene_rel);
-					self.physics.set_gravity(mochi_math::Vec3::new(
-						scene_data.settings.gravity[0],
-						scene_data.settings.gravity[1],
-						scene_data.settings.gravity[2],
-					));
-					self.physics.sync(self.scene.world());
+				Ok(_) => {
+					mochi_log!("Loaded scene '{start_scene_rel}'");
+					self.apply_scene_physics();
 				}
 				Err(err) => {
 					mochi_error!("Could not load scene '{start_scene_rel}': {err}");
@@ -552,14 +554,14 @@ impl Engine {
 
 		for req_pp in mochi_script::api::take_requested_post_process() {
 			match req_pp {
-				mochi_script::api::PostProcessRequest::Tonemapper(t) => mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut()).tonemapper = t,
-				mochi_script::api::PostProcessRequest::Exposure(e) => mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut()).exposure = e,
+				mochi_script::api::PostProcessRequest::Tonemapper(t) => mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut()).tonemapper = t,
+				mochi_script::api::PostProcessRequest::Exposure(e) => mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut()).exposure = e,
 				mochi_script::api::PostProcessRequest::Bloom {
 					enabled,
 					threshold,
 					intensity,
 				} => {
-					let pp = mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
+					let pp = mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
 					pp.bloom_enabled = enabled;
 					pp.bloom_threshold = threshold;
 					pp.bloom_intensity = intensity;
@@ -570,25 +572,25 @@ impl Engine {
 					temperature,
 					tint,
 				} => {
-					let pp = mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
+					let pp = mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
 					pp.contrast = contrast;
 					pp.saturation = saturation;
 					pp.temperature = temperature;
 					pp.tint = tint;
 				}
 				mochi_script::api::PostProcessRequest::Vignette { intensity, smoothness } => {
-					let pp = mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
+					let pp = mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
 					pp.vignette_intensity = intensity;
 					pp.vignette_smoothness = smoothness;
 				}
-				mochi_script::api::PostProcessRequest::SkyMode(mode) => mochi_rendering::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut()).mode = mode,
-				mochi_script::api::PostProcessRequest::IblIntensity(i) => mochi_rendering::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut()).ibl_intensity = i,
-				mochi_script::api::PostProcessRequest::SkyRotation(deg) => mochi_rendering::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut()).rotation_deg = deg,
+				mochi_script::api::PostProcessRequest::SkyMode(mode) => mochi_ecs::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut()).mode = mode,
+				mochi_script::api::PostProcessRequest::IblIntensity(i) => mochi_ecs::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut()).ibl_intensity = i,
+				mochi_script::api::PostProcessRequest::SkyRotation(deg) => mochi_ecs::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut()).rotation_deg = deg,
 				mochi_script::api::PostProcessRequest::SunAngles {
 					elevation_deg,
 					azimuth_deg,
 				} => {
-					let sky = mochi_rendering::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut());
+					let sky = mochi_ecs::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut());
 					sky.sync_with_directional_light = false;
 					sky.sun_elevation_deg = elevation_deg;
 					sky.sun_azimuth_deg = azimuth_deg;
@@ -598,7 +600,7 @@ impl Engine {
 					radius,
 					intensity,
 				} => {
-					let pp = mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
+					let pp = mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
 					pp.ssao_enabled = enabled;
 					pp.ssao_radius = radius;
 					pp.ssao_intensity = intensity;
@@ -609,17 +611,17 @@ impl Engine {
 					height_falloff,
 					base_height,
 				} => {
-					let fog = mochi_rendering::environment_mut::<mochi_rendering::FogSettings>(self.scene.world_mut());
+					let fog = mochi_ecs::environment_mut::<mochi_rendering::FogSettings>(self.scene.world_mut());
 					fog.enabled = enabled;
 					fog.density = density;
 					fog.height_falloff = height_falloff;
 					fog.base_height = base_height;
 				}
 				mochi_script::api::PostProcessRequest::FogColor(color) => {
-					mochi_rendering::environment_mut::<mochi_rendering::FogSettings>(self.scene.world_mut()).color = color;
+					mochi_ecs::environment_mut::<mochi_rendering::FogSettings>(self.scene.world_mut()).color = color;
 				}
 				mochi_script::api::PostProcessRequest::AutoExposure { enabled, min_ev, max_ev } => {
-					let pp = mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
+					let pp = mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
 					pp.auto_exposure_enabled = enabled;
 					pp.auto_exposure_min_ev = min_ev;
 					pp.auto_exposure_max_ev = max_ev;
@@ -668,14 +670,9 @@ impl Engine {
 						&mut self.rendering,
 						&mut self.scene,
 					) {
-						Ok(scene_data) => {
-							mochi_log!("Loaded scene '{}' from '{}'", scene_data.name, scene_rel);
-							self.physics.set_gravity(mochi_math::Vec3::new(
-								scene_data.settings.gravity[0],
-								scene_data.settings.gravity[1],
-								scene_data.settings.gravity[2],
-							));
-							self.physics.sync(self.scene.world());
+						Ok(_) => {
+							mochi_log!("Loaded scene '{scene_rel}'");
+							self.apply_scene_physics();
 						}
 						Err(err) => {
 							mochi_error!("Could not load scene '{scene_rel}': {err}");

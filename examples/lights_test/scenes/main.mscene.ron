@@ -1,1335 +1,1539 @@
 (
-	name: "Lights Test",
-	settings: (
-		ambient_color: (0.004, 0.004, 0.006, 1.0),
-		post_process: (tonemapper: Aces, exposure: 1.0, bloom_enabled: true, bloom_intensity: 0.06, ssao_enabled: true),
-		sky: (mode: Procedural, ibl_intensity: 0.02, sky_intensity: 0.05, sync_with_directional_light: false, sun_elevation_deg: -10.0, sun_intensity: 0.0),
-	),
-	entities: [
-		(
-			name: "MainCamera",
-			transform: (translation: (0.0, 7.5, 11.0), rotation: (-0.2756, 0.0, 0.0, 0.9613)),
-			components: [
-				Camera(fov_deg: 70.0),
-				Script(path: "scripts/free_cam.qw"),
-				Script(path: "scripts/lights_control.qw"),
-			],
-		),
-		(
-			name: "Ground",
-			transform: (translation: (0.0, -0.5, 0.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (12.0, 0.5, 12.0)), friction: 0.7),
-			],
-			children: [
-				(
-					name: "GroundMesh",
-					transform: (translation: (0.0, 0.5, 0.0), scale: (12.0, 1.0, 12.0)),
-					components: [
-						Mesh(asset: "models/floor.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "WallNorth",
-			transform: (translation: (0.0, 2.0, -12.25)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (12.5, 2.0, 0.25)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "WallNorthMesh",
-					transform: (scale: (25.0, 4.0, 0.5)),
-					components: [
-						Mesh(asset: "models/wall.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "WallSouth",
-			transform: (translation: (0.0, 2.0, 12.25)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (12.5, 2.0, 0.25)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "WallSouthMesh",
-					transform: (scale: (25.0, 4.0, 0.5)),
-					components: [
-						Mesh(asset: "models/wall.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "WallEast",
-			transform: (translation: (12.25, 2.0, 0.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (0.25, 2.0, 12.0)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "WallEastMesh",
-					transform: (scale: (0.5, 4.0, 24.0)),
-					components: [
-						Mesh(asset: "models/wall.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "WallWest",
-			transform: (translation: (-12.25, 2.0, 0.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (0.25, 2.0, 12.0)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "WallWestMesh",
-					transform: (scale: (0.5, 4.0, 24.0)),
-					components: [
-						Mesh(asset: "models/wall.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "GridLight_0",
-			transform: (translation: (-11.0, 0.35, 1.5)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_1",
-			transform: (translation: (-9.5333, 0.35, 1.5)),
-			components: [
-				PointLight(color: (0.15, 0.3982, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_2",
-			transform: (translation: (-8.0667, 0.35, 1.5)),
-			components: [
-				PointLight(color: (0.6464, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_3",
-			transform: (translation: (-6.6, 0.35, 1.5)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.8946), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_4",
-			transform: (translation: (-5.1333, 0.35, 1.5)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.8572), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_5",
-			transform: (translation: (-3.6667, 0.35, 1.5)),
-			components: [
-				PointLight(color: (1.0, 0.609, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_6",
-			transform: (translation: (-2.2, 0.35, 1.5)),
-			components: [
-				PointLight(color: (0.3608, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_7",
-			transform: (translation: (-0.7333, 0.35, 1.5)),
-			components: [
-				PointLight(color: (0.1874, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_8",
-			transform: (translation: (0.7333, 0.35, 1.5)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.4356), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_9",
-			transform: (translation: (2.2, 0.35, 1.5)),
-			components: [
-				PointLight(color: (0.15, 0.6838, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_10",
-			transform: (translation: (3.6667, 0.35, 1.5)),
-			components: [
-				PointLight(color: (0.932, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_11",
-			transform: (translation: (5.1333, 0.35, 1.5)),
-			components: [
-				PointLight(color: (0.8198, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_12",
-			transform: (translation: (6.6, 0.35, 1.5)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.5716), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_13",
-			transform: (translation: (8.0667, 0.35, 1.5)),
-			components: [
-				PointLight(color: (1.0, 0.3234, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_14",
-			transform: (translation: (9.5333, 0.35, 1.5)),
-			components: [
-				PointLight(color: (0.15, 0.2248, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_15",
-			transform: (translation: (11.0, 0.35, 1.5)),
-			components: [
-				PointLight(color: (0.473, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_16",
-			transform: (translation: (-11.0, 0.35, 2.85)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.7212), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_17",
-			transform: (translation: (-9.5333, 0.35, 2.85)),
-			components: [
-				PointLight(color: (0.15, 0.9694, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_18",
-			transform: (translation: (-8.0667, 0.35, 2.85)),
-			components: [
-				PointLight(color: (1.0, 0.7824, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_19",
-			transform: (translation: (-6.6, 0.35, 2.85)),
-			components: [
-				PointLight(color: (0.5342, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_20",
-			transform: (translation: (-5.1333, 0.35, 2.85)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.286), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_21",
-			transform: (translation: (-3.6667, 0.35, 2.85)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.2622), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_22",
-			transform: (translation: (-2.2, 0.35, 2.85)),
-			components: [
-				PointLight(color: (0.15, 0.5104, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_23",
-			transform: (translation: (-0.7333, 0.35, 2.85)),
-			components: [
-				PointLight(color: (0.7586, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_24",
-			transform: (translation: (0.7333, 0.35, 2.85)),
-			components: [
-				PointLight(color: (0.9932, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_25",
-			transform: (translation: (2.2, 0.35, 2.85)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.745), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_26",
-			transform: (translation: (3.6667, 0.35, 2.85)),
-			components: [
-				PointLight(color: (1.0, 0.4968, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_27",
-			transform: (translation: (5.1333, 0.35, 2.85)),
-			components: [
-				PointLight(color: (0.2486, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_28",
-			transform: (translation: (6.6, 0.35, 2.85)),
-			components: [
-				PointLight(color: (0.2996, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_29",
-			transform: (translation: (8.0667, 0.35, 2.85)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.5478), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_30",
-			transform: (translation: (9.5333, 0.35, 2.85)),
-			components: [
-				PointLight(color: (0.15, 0.796, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_31",
-			transform: (translation: (11.0, 0.35, 2.85)),
-			components: [
-				PointLight(color: (1.0, 0.9558, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_32",
-			transform: (translation: (-11.0, 0.35, 4.2)),
-			components: [
-				PointLight(color: (0.7076, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_33",
-			transform: (translation: (-9.5333, 0.35, 4.2)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.4594), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_34",
-			transform: (translation: (-8.0667, 0.35, 4.2)),
-			components: [
-				PointLight(color: (1.0, 0.2112, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_35",
-			transform: (translation: (-6.6, 0.35, 4.2)),
-			components: [
-				PointLight(color: (0.15, 0.337, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_36",
-			transform: (translation: (-5.1333, 0.35, 4.2)),
-			components: [
-				PointLight(color: (0.5852, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_37",
-			transform: (translation: (-3.6667, 0.35, 4.2)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.8334), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_38",
-			transform: (translation: (-2.2, 0.35, 4.2)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.9184), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_39",
-			transform: (translation: (-0.7333, 0.35, 4.2)),
-			components: [
-				PointLight(color: (1.0, 0.6702, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_40",
-			transform: (translation: (0.7333, 0.35, 4.2)),
-			components: [
-				PointLight(color: (0.422, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_41",
-			transform: (translation: (2.2, 0.35, 4.2)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.1738), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_42",
-			transform: (translation: (3.6667, 0.35, 4.2)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.3744), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_43",
-			transform: (translation: (5.1333, 0.35, 4.2)),
-			components: [
-				PointLight(color: (0.15, 0.6226, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_44",
-			transform: (translation: (6.6, 0.35, 4.2)),
-			components: [
-				PointLight(color: (0.8708, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_45",
-			transform: (translation: (8.0667, 0.35, 4.2)),
-			components: [
-				PointLight(color: (0.881, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_46",
-			transform: (translation: (9.5333, 0.35, 4.2)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.6328), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_47",
-			transform: (translation: (11.0, 0.35, 4.2)),
-			components: [
-				PointLight(color: (1.0, 0.3846, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_48",
-			transform: (translation: (-11.0, 0.35, 5.55)),
-			components: [
-				PointLight(color: (0.15, 0.1636, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_49",
-			transform: (translation: (-9.5333, 0.35, 5.55)),
-			components: [
-				PointLight(color: (0.4118, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_50",
-			transform: (translation: (-8.0667, 0.35, 5.55)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.66), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_51",
-			transform: (translation: (-6.6, 0.35, 5.55)),
-			components: [
-				PointLight(color: (0.15, 0.9082, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_52",
-			transform: (translation: (-5.1333, 0.35, 5.55)),
-			components: [
-				PointLight(color: (1.0, 0.8436, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_53",
-			transform: (translation: (-3.6667, 0.35, 5.55)),
-			components: [
-				PointLight(color: (0.5954, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_54",
-			transform: (translation: (-2.2, 0.35, 5.55)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.3472), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_55",
-			transform: (translation: (-0.7333, 0.35, 5.55)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.201), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_56",
-			transform: (translation: (0.7333, 0.35, 5.55)),
-			components: [
-				PointLight(color: (0.15, 0.4492, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_57",
-			transform: (translation: (2.2, 0.35, 5.55)),
-			components: [
-				PointLight(color: (0.6974, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_58",
-			transform: (translation: (3.6667, 0.35, 5.55)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.9456), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_59",
-			transform: (translation: (5.1333, 0.35, 5.55)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.8062), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_60",
-			transform: (translation: (6.6, 0.35, 5.55)),
-			components: [
-				PointLight(color: (1.0, 0.558, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_61",
-			transform: (translation: (8.0667, 0.35, 5.55)),
-			components: [
-				PointLight(color: (0.3098, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_62",
-			transform: (translation: (9.5333, 0.35, 5.55)),
-			components: [
-				PointLight(color: (0.2384, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_63",
-			transform: (translation: (11.0, 0.35, 5.55)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.4866), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_64",
-			transform: (translation: (-11.0, 0.35, 6.9)),
-			components: [
-				PointLight(color: (0.15, 0.7348, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_65",
-			transform: (translation: (-9.5333, 0.35, 6.9)),
-			components: [
-				PointLight(color: (0.983, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_66",
-			transform: (translation: (-8.0667, 0.35, 6.9)),
-			components: [
-				PointLight(color: (0.7688, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_67",
-			transform: (translation: (-6.6, 0.35, 6.9)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.5206), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_68",
-			transform: (translation: (-5.1333, 0.35, 6.9)),
-			components: [
-				PointLight(color: (1.0, 0.2724, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_69",
-			transform: (translation: (-3.6667, 0.35, 6.9)),
-			components: [
-				PointLight(color: (0.15, 0.2758, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_70",
-			transform: (translation: (-2.2, 0.35, 6.9)),
-			components: [
-				PointLight(color: (0.524, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_71",
-			transform: (translation: (-0.7333, 0.35, 6.9)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.7722), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_72",
-			transform: (translation: (0.7333, 0.35, 6.9)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.9796), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_73",
-			transform: (translation: (2.2, 0.35, 6.9)),
-			components: [
-				PointLight(color: (1.0, 0.7314, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_74",
-			transform: (translation: (3.6667, 0.35, 6.9)),
-			components: [
-				PointLight(color: (0.4832, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_75",
-			transform: (translation: (5.1333, 0.35, 6.9)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.235), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_76",
-			transform: (translation: (6.6, 0.35, 6.9)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.3132), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_77",
-			transform: (translation: (8.0667, 0.35, 6.9)),
-			components: [
-				PointLight(color: (0.15, 0.5614, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_78",
-			transform: (translation: (9.5333, 0.35, 6.9)),
-			components: [
-				PointLight(color: (0.8096, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_79",
-			transform: (translation: (11.0, 0.35, 6.9)),
-			components: [
-				PointLight(color: (0.9422, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_80",
-			transform: (translation: (-11.0, 0.35, 8.25)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.694), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_81",
-			transform: (translation: (-9.5333, 0.35, 8.25)),
-			components: [
-				PointLight(color: (1.0, 0.4458, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_82",
-			transform: (translation: (-8.0667, 0.35, 8.25)),
-			components: [
-				PointLight(color: (0.1976, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_83",
-			transform: (translation: (-6.6, 0.35, 8.25)),
-			components: [
-				PointLight(color: (0.3506, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_84",
-			transform: (translation: (-5.1333, 0.35, 8.25)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.5988), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_85",
-			transform: (translation: (-3.6667, 0.35, 8.25)),
-			components: [
-				PointLight(color: (0.15, 0.847, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_86",
-			transform: (translation: (-2.2, 0.35, 8.25)),
-			components: [
-				PointLight(color: (1.0, 0.9048, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_87",
-			transform: (translation: (-0.7333, 0.35, 8.25)),
-			components: [
-				PointLight(color: (0.6566, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_88",
-			transform: (translation: (0.7333, 0.35, 8.25)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.4084), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_89",
-			transform: (translation: (2.2, 0.35, 8.25)),
-			components: [
-				PointLight(color: (1.0, 0.1602, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_90",
-			transform: (translation: (3.6667, 0.35, 8.25)),
-			components: [
-				PointLight(color: (0.15, 0.388, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_91",
-			transform: (translation: (5.1333, 0.35, 8.25)),
-			components: [
-				PointLight(color: (0.6362, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_92",
-			transform: (translation: (6.6, 0.35, 8.25)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.8844), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_93",
-			transform: (translation: (8.0667, 0.35, 8.25)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.8674), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_94",
-			transform: (translation: (9.5333, 0.35, 8.25)),
-			components: [
-				PointLight(color: (1.0, 0.6192, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_95",
-			transform: (translation: (11.0, 0.35, 8.25)),
-			components: [
-				PointLight(color: (0.371, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_96",
-			transform: (translation: (-11.0, 0.35, 9.6)),
-			components: [
-				PointLight(color: (0.1772, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_97",
-			transform: (translation: (-9.5333, 0.35, 9.6)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.4254), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_98",
-			transform: (translation: (-8.0667, 0.35, 9.6)),
-			components: [
-				PointLight(color: (0.15, 0.6736, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_99",
-			transform: (translation: (-6.6, 0.35, 9.6)),
-			components: [
-				PointLight(color: (0.9218, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_100",
-			transform: (translation: (-5.1333, 0.35, 9.6)),
-			components: [
-				PointLight(color: (0.83, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_101",
-			transform: (translation: (-3.6667, 0.35, 9.6)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.5818), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_102",
-			transform: (translation: (-2.2, 0.35, 9.6)),
-			components: [
-				PointLight(color: (1.0, 0.3336, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_103",
-			transform: (translation: (-0.7333, 0.35, 9.6)),
-			components: [
-				PointLight(color: (0.15, 0.2146, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_104",
-			transform: (translation: (0.7333, 0.35, 9.6)),
-			components: [
-				PointLight(color: (0.4628, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_105",
-			transform: (translation: (2.2, 0.35, 9.6)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.711), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_106",
-			transform: (translation: (3.6667, 0.35, 9.6)),
-			components: [
-				PointLight(color: (0.15, 0.9592, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_107",
-			transform: (translation: (5.1333, 0.35, 9.6)),
-			components: [
-				PointLight(color: (1.0, 0.7926, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_108",
-			transform: (translation: (6.6, 0.35, 9.6)),
-			components: [
-				PointLight(color: (0.5444, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_109",
-			transform: (translation: (8.0667, 0.35, 9.6)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.2962), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_110",
-			transform: (translation: (9.5333, 0.35, 9.6)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.252), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_111",
-			transform: (translation: (11.0, 0.35, 9.6)),
-			components: [
-				PointLight(color: (0.15, 0.5002, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_112",
-			transform: (translation: (-11.0, 0.35, 10.95)),
-			components: [
-				PointLight(color: (0.7484, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_113",
-			transform: (translation: (-9.5333, 0.35, 10.95)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.9966), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_114",
-			transform: (translation: (-8.0667, 0.35, 10.95)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.7552), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_115",
-			transform: (translation: (-6.6, 0.35, 10.95)),
-			components: [
-				PointLight(color: (1.0, 0.507, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_116",
-			transform: (translation: (-5.1333, 0.35, 10.95)),
-			components: [
-				PointLight(color: (0.2588, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_117",
-			transform: (translation: (-3.6667, 0.35, 10.95)),
-			components: [
-				PointLight(color: (0.2894, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_118",
-			transform: (translation: (-2.2, 0.35, 10.95)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.5376), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_119",
-			transform: (translation: (-0.7333, 0.35, 10.95)),
-			components: [
-				PointLight(color: (0.15, 0.7858, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_120",
-			transform: (translation: (0.7333, 0.35, 10.95)),
-			components: [
-				PointLight(color: (1.0, 0.966, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_121",
-			transform: (translation: (2.2, 0.35, 10.95)),
-			components: [
-				PointLight(color: (0.7178, 0.15, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_122",
-			transform: (translation: (3.6667, 0.35, 10.95)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.4696), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_123",
-			transform: (translation: (5.1333, 0.35, 10.95)),
-			components: [
-				PointLight(color: (1.0, 0.2214, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_124",
-			transform: (translation: (6.6, 0.35, 10.95)),
-			components: [
-				PointLight(color: (0.15, 0.3268, 1.0), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_125",
-			transform: (translation: (8.0667, 0.35, 10.95)),
-			components: [
-				PointLight(color: (0.575, 1.0, 0.15), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_126",
-			transform: (translation: (9.5333, 0.35, 10.95)),
-			components: [
-				PointLight(color: (1.0, 0.15, 0.8232), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "GridLight_127",
-			transform: (translation: (11.0, 0.35, 10.95)),
-			components: [
-				PointLight(color: (0.15, 1.0, 0.9286), intensity: 2.5, radius: 2.2),
-				Script(path: "scripts/pulse.qw"),
-			],
-		),
-		(
-			name: "Pillar0",
-			transform: (translation: (-7.0, 1.5, -8.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (0.35, 1.5, 0.35)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "Pillar0Mesh",
-					transform: (scale: (0.7, 3.0, 0.7)),
-					components: [
-						Mesh(asset: "models/pillar.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "Pillar1",
-			transform: (translation: (-2.5, 1.5, -5.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (0.35, 1.5, 0.35)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "Pillar1Mesh",
-					transform: (scale: (0.7, 3.0, 0.7)),
-					components: [
-						Mesh(asset: "models/pillar.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "Pillar2",
-			transform: (translation: (2.5, 1.5, -8.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (0.35, 1.5, 0.35)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "Pillar2Mesh",
-					transform: (scale: (0.7, 3.0, 0.7)),
-					components: [
-						Mesh(asset: "models/pillar.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "Pillar3",
-			transform: (translation: (7.0, 1.5, -5.0)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (0.35, 1.5, 0.35)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "Pillar3Mesh",
-					transform: (scale: (0.7, 3.0, 0.7)),
-					components: [
-						Mesh(asset: "models/pillar.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "Pillar4",
-			transform: (translation: (-5.0, 1.5, -1.5)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (0.35, 1.5, 0.35)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "Pillar4Mesh",
-					transform: (scale: (0.7, 3.0, 0.7)),
-					components: [
-						Mesh(asset: "models/pillar.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "Pillar5",
-			transform: (translation: (5.0, 1.5, -1.5)),
-			components: [
-				RigidBody(body_type: Static, mass: 0.0),
-				Collider(shape: Box(half_extents: (0.35, 1.5, 0.35)), friction: 0.6),
-			],
-			children: [
-				(
-					name: "Pillar5Mesh",
-					transform: (scale: (0.7, 3.0, 0.7)),
-					components: [
-						Mesh(asset: "models/pillar.masset.ron"),
-					],
-				),
-			],
-		),
-		(
-			name: "StaticShadowLightA",
-			transform: (translation: (-4.5, 2.6, -6.5)),
-			components: [
-				PointLight(color: (1.0, 0.85, 0.6), intensity: 18.0, radius: 9.0, cast_shadows: true),
-				Mesh(asset: "models/bulb.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "StaticShadowLightB",
-			transform: (translation: (4.5, 2.6, -6.5)),
-			components: [
-				PointLight(color: (0.6, 0.8, 1.0), intensity: 18.0, radius: 9.0, cast_shadows: true),
-				Mesh(asset: "models/bulb.masset.ron", cast_shadows: false),
-			],
-		),
-		(
-			name: "Spinner",
-			transform: (translation: (4.5, 1.2, -4.2), scale: (1.2, 0.3, 0.3)),
-			components: [
-				Mesh(asset: "models/spinner.masset.ron"),
-				Script(path: "scripts/spin.qw"),
-			],
-		),
-		(
-			name: "OrbitPivot",
-			transform: (translation: (0.0, 1.8, -6.0)),
-			components: [
-				Script(path: "scripts/spin.qw"),
-			],
-			children: [
-				(
-					name: "OrbitLight",
-					transform: (translation: (3.2, 0.0, 0.0)),
-					components: [
-						PointLight(color: (1.0, 0.3, 0.3), intensity: 14.0, radius: 7.0, cast_shadows: true),
-						Mesh(asset: "models/bulb.masset.ron", cast_shadows: false),
-					],
-				),
-			],
-		),
-		(
-			name: "SpotPivot0",
-			transform: (translation: (-11.5, 3.6, -11.5), rotation: (0.0, -0.8793, 0.0, 0.4763)),
-			components: [
-				Script(path: "scripts/sweep.qw"),
-			],
-			children: [
-				(
-					name: "Spot0",
-					transform: (rotation: (-0.2588, 0.0, 0.0, 0.9659)),
-					components: [
-						SpotLight(color: (1.0, 0.9, 0.5), intensity: 40.0, radius: 18.0, inner_cone_angle_deg: 18.0, outer_cone_angle_deg: 32.0, cast_shadows: true),
-					],
-				),
-			],
-		),
-		(
-			name: "SpotPivot1",
-			transform: (translation: (11.5, 3.6, -11.5), rotation: (0.0, 0.8793, 0.0, 0.4763)),
-			components: [
-				Script(path: "scripts/sweep.qw"),
-			],
-			children: [
-				(
-					name: "Spot1",
-					transform: (rotation: (-0.2588, 0.0, 0.0, 0.9659)),
-					components: [
-						SpotLight(color: (0.5, 1.0, 0.7), intensity: 40.0, radius: 18.0, inner_cone_angle_deg: 18.0, outer_cone_angle_deg: 32.0, cast_shadows: true),
-					],
-				),
-			],
-		),
-		(
-			name: "SpotPivot2",
-			transform: (translation: (-11.5, 3.6, 0.0), rotation: (0.0, -0.5794, 0.0, 0.815)),
-			components: [
-				Script(path: "scripts/sweep.qw"),
-			],
-			children: [
-				(
-					name: "Spot2",
-					transform: (rotation: (-0.2588, 0.0, 0.0, 0.9659)),
-					components: [
-						SpotLight(color: (0.7, 0.6, 1.0), intensity: 40.0, radius: 18.0, inner_cone_angle_deg: 18.0, outer_cone_angle_deg: 32.0, cast_shadows: true),
-					],
-				),
-			],
-		),
-		(
-			name: "SpotPivot3",
-			transform: (translation: (11.5, 3.6, 0.0), rotation: (0.0, 0.5794, 0.0, 0.815)),
-			components: [
-				Script(path: "scripts/sweep.qw"),
-			],
-			children: [
-				(
-					name: "Spot3",
-					transform: (rotation: (-0.2588, 0.0, 0.0, 0.9659)),
-					components: [
-						SpotLight(color: (1.0, 0.6, 0.8), intensity: 40.0, radius: 18.0, inner_cone_angle_deg: 18.0, outer_cone_angle_deg: 32.0, cast_shadows: true),
-					],
-				),
-			],
-		),
-	],
+    entities: [
+        (
+            id: Entity(3111393186211868338),
+            components: {
+                "Name": "Environment",
+                "Environment": (),
+                "Physics": (),
+                "AmbientLight": (0.004, 0.004, 0.006, 1.0),
+                "PostProcess": (bloom_intensity: 0.06),
+                "Sky": (
+                    ibl_intensity: 0.02,
+                    sky_intensity: 0.05,
+                    sync_with_directional_light: false,
+                    sun_elevation_deg: -10.0,
+                    sun_intensity: 0.0,
+                ),
+                "Fog": (),
+            },
+        ),
+        (
+            id: Entity(17060083185511681758),
+            components: {
+                "Name": "MainCamera",
+                "Transform": (translation: (0.0, 7.5, 11.0), rotation: (-0.2756, 0.0, 0.0, 0.9613)),
+                "Camera": (fov_deg: 70.0, clear_color: (0.04, 0.05, 0.08, 1.0)),
+                "Scripts": (
+                    slots: [
+                        (path: "scripts/free_cam.qw", is_active: true),
+                        (path: "scripts/lights_control.qw", is_active: true),
+                    ],
+                ),
+            },
+        ),
+        (
+            id: Entity(12733362467559149881),
+            components: {
+                "Name": "Ground",
+                "Transform": (translation: (0.0, -0.5, 0.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (12.0, 0.5, 12.0), material: (friction: 0.7)),
+            },
+            children: [
+                (
+                    id: Entity(16642603779241539028),
+                    components: {
+                        "Name": "GroundMesh",
+                        "Transform": (translation: (0.0, 0.5, 0.0), scale: (12.0, 1.0, 12.0)),
+                        "Model": (asset: "models/floor.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(17392284172649398506),
+            components: {
+                "Name": "WallNorth",
+                "Transform": (translation: (0.0, 2.0, -12.25)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (12.5, 2.0, 0.25), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(4576907596582812304),
+                    components: {
+                        "Name": "WallNorthMesh",
+                        "Transform": (scale: (25.0, 4.0, 0.5)),
+                        "Model": (asset: "models/wall.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(7397208978477512908),
+            components: {
+                "Name": "WallSouth",
+                "Transform": (translation: (0.0, 2.0, 12.25)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (12.5, 2.0, 0.25), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(9885562587141055109),
+                    components: {
+                        "Name": "WallSouthMesh",
+                        "Transform": (scale: (25.0, 4.0, 0.5)),
+                        "Model": (asset: "models/wall.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(1571490106007157075),
+            components: {
+                "Name": "WallEast",
+                "Transform": (translation: (12.25, 2.0, 0.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (0.25, 2.0, 12.0), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(17891929537796978716),
+                    components: {
+                        "Name": "WallEastMesh",
+                        "Transform": (scale: (0.5, 4.0, 24.0)),
+                        "Model": (asset: "models/wall.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(5658444375345757867),
+            components: {
+                "Name": "WallWest",
+                "Transform": (translation: (-12.25, 2.0, 0.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (0.25, 2.0, 12.0), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(3450555607367056450),
+                    components: {
+                        "Name": "WallWestMesh",
+                        "Transform": (scale: (0.5, 4.0, 24.0)),
+                        "Model": (asset: "models/wall.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(2005058056720837780),
+            components: {
+                "Name": "GridLight_0",
+                "Transform": (translation: (-11.0, 0.35, 1.5)),
+                "PointLight": (color: (1.0, 0.15, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(8024779362926117205),
+            components: {
+                "Name": "GridLight_1",
+                "Transform": (translation: (-9.5333, 0.35, 1.5)),
+                "PointLight": (color: (0.15, 0.3982, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(2836851095337864288),
+            components: {
+                "Name": "GridLight_2",
+                "Transform": (translation: (-8.0667, 0.35, 1.5)),
+                "PointLight": (color: (0.6464, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(8562961730922784812),
+            components: {
+                "Name": "GridLight_3",
+                "Transform": (translation: (-6.6, 0.35, 1.5)),
+                "PointLight": (color: (1.0, 0.15, 0.8946), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(12547079772109182806),
+            components: {
+                "Name": "GridLight_4",
+                "Transform": (translation: (-5.1333, 0.35, 1.5)),
+                "PointLight": (color: (0.15, 1.0, 0.8572), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(15941060062811515887),
+            components: {
+                "Name": "GridLight_5",
+                "Transform": (translation: (-3.6667, 0.35, 1.5)),
+                "PointLight": (color: (1.0, 0.609, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(5200800323372219875),
+            components: {
+                "Name": "GridLight_6",
+                "Transform": (translation: (-2.2, 0.35, 1.5)),
+                "PointLight": (color: (0.3608, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(4835458113720918729),
+            components: {
+                "Name": "GridLight_7",
+                "Transform": (translation: (-0.7333, 0.35, 1.5)),
+                "PointLight": (color: (0.1874, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(4891678649154611981),
+            components: {
+                "Name": "GridLight_8",
+                "Transform": (translation: (0.7333, 0.35, 1.5)),
+                "PointLight": (color: (1.0, 0.15, 0.4356), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(2059252614114785439),
+            components: {
+                "Name": "GridLight_9",
+                "Transform": (translation: (2.2, 0.35, 1.5)),
+                "PointLight": (color: (0.15, 0.6838, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(4864934591156211130),
+            components: {
+                "Name": "GridLight_10",
+                "Transform": (translation: (3.6667, 0.35, 1.5)),
+                "PointLight": (color: (0.932, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(7403125757362185315),
+            components: {
+                "Name": "GridLight_11",
+                "Transform": (translation: (5.1333, 0.35, 1.5)),
+                "PointLight": (color: (0.8198, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(14981009203655067887),
+            components: {
+                "Name": "GridLight_12",
+                "Transform": (translation: (6.6, 0.35, 1.5)),
+                "PointLight": (color: (0.15, 1.0, 0.5716), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9572087503415158297),
+            components: {
+                "Name": "GridLight_13",
+                "Transform": (translation: (8.0667, 0.35, 1.5)),
+                "PointLight": (color: (1.0, 0.3234, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(3404287687738848039),
+            components: {
+                "Name": "GridLight_14",
+                "Transform": (translation: (9.5333, 0.35, 1.5)),
+                "PointLight": (color: (0.15, 0.2248, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(10298624218631947669),
+            components: {
+                "Name": "GridLight_15",
+                "Transform": (translation: (11.0, 0.35, 1.5)),
+                "PointLight": (color: (0.473, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17719467735651836866),
+            components: {
+                "Name": "GridLight_16",
+                "Transform": (translation: (-11.0, 0.35, 2.85)),
+                "PointLight": (color: (1.0, 0.15, 0.7212), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(7474109140861375299),
+            components: {
+                "Name": "GridLight_17",
+                "Transform": (translation: (-9.5333, 0.35, 2.85)),
+                "PointLight": (color: (0.15, 0.9694, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(16227368149091602573),
+            components: {
+                "Name": "GridLight_18",
+                "Transform": (translation: (-8.0667, 0.35, 2.85)),
+                "PointLight": (color: (1.0, 0.7824, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(2816945299337288841),
+            components: {
+                "Name": "GridLight_19",
+                "Transform": (translation: (-6.6, 0.35, 2.85)),
+                "PointLight": (color: (0.5342, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(4727415174354567726),
+            components: {
+                "Name": "GridLight_20",
+                "Transform": (translation: (-5.1333, 0.35, 2.85)),
+                "PointLight": (color: (0.15, 1.0, 0.286), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(16527000243650264237),
+            components: {
+                "Name": "GridLight_21",
+                "Transform": (translation: (-3.6667, 0.35, 2.85)),
+                "PointLight": (color: (1.0, 0.15, 0.2622), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17271750307215020835),
+            components: {
+                "Name": "GridLight_22",
+                "Transform": (translation: (-2.2, 0.35, 2.85)),
+                "PointLight": (color: (0.15, 0.5104, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(7939377418782960542),
+            components: {
+                "Name": "GridLight_23",
+                "Transform": (translation: (-0.7333, 0.35, 2.85)),
+                "PointLight": (color: (0.7586, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17194429090548581391),
+            components: {
+                "Name": "GridLight_24",
+                "Transform": (translation: (0.7333, 0.35, 2.85)),
+                "PointLight": (color: (0.9932, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(14544096673799371344),
+            components: {
+                "Name": "GridLight_25",
+                "Transform": (translation: (2.2, 0.35, 2.85)),
+                "PointLight": (color: (0.15, 1.0, 0.745), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(6036980652203087041),
+            components: {
+                "Name": "GridLight_26",
+                "Transform": (translation: (3.6667, 0.35, 2.85)),
+                "PointLight": (color: (1.0, 0.4968, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(12060862721645387287),
+            components: {
+                "Name": "GridLight_27",
+                "Transform": (translation: (5.1333, 0.35, 2.85)),
+                "PointLight": (color: (0.2486, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(11668265760074933550),
+            components: {
+                "Name": "GridLight_28",
+                "Transform": (translation: (6.6, 0.35, 2.85)),
+                "PointLight": (color: (0.2996, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9133380248085856414),
+            components: {
+                "Name": "GridLight_29",
+                "Transform": (translation: (8.0667, 0.35, 2.85)),
+                "PointLight": (color: (1.0, 0.15, 0.5478), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(15083457204808640391),
+            components: {
+                "Name": "GridLight_30",
+                "Transform": (translation: (9.5333, 0.35, 2.85)),
+                "PointLight": (color: (0.15, 0.796, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17562141727507066192),
+            components: {
+                "Name": "GridLight_31",
+                "Transform": (translation: (11.0, 0.35, 2.85)),
+                "PointLight": (color: (1.0, 0.9558, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9653947957600807420),
+            components: {
+                "Name": "GridLight_32",
+                "Transform": (translation: (-11.0, 0.35, 4.2)),
+                "PointLight": (color: (0.7076, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(11587905692300602584),
+            components: {
+                "Name": "GridLight_33",
+                "Transform": (translation: (-9.5333, 0.35, 4.2)),
+                "PointLight": (color: (0.15, 1.0, 0.4594), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(15775489283282284810),
+            components: {
+                "Name": "GridLight_34",
+                "Transform": (translation: (-8.0667, 0.35, 4.2)),
+                "PointLight": (color: (1.0, 0.2112, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(14432858306096133027),
+            components: {
+                "Name": "GridLight_35",
+                "Transform": (translation: (-6.6, 0.35, 4.2)),
+                "PointLight": (color: (0.15, 0.337, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(10823180741929949562),
+            components: {
+                "Name": "GridLight_36",
+                "Transform": (translation: (-5.1333, 0.35, 4.2)),
+                "PointLight": (color: (0.5852, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9687256325043506351),
+            components: {
+                "Name": "GridLight_37",
+                "Transform": (translation: (-3.6667, 0.35, 4.2)),
+                "PointLight": (color: (1.0, 0.15, 0.8334), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(15013281704586810919),
+            components: {
+                "Name": "GridLight_38",
+                "Transform": (translation: (-2.2, 0.35, 4.2)),
+                "PointLight": (color: (0.15, 1.0, 0.9184), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9507114020372542956),
+            components: {
+                "Name": "GridLight_39",
+                "Transform": (translation: (-0.7333, 0.35, 4.2)),
+                "PointLight": (color: (1.0, 0.6702, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17090588859474169867),
+            components: {
+                "Name": "GridLight_40",
+                "Transform": (translation: (0.7333, 0.35, 4.2)),
+                "PointLight": (color: (0.422, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(912386401596346761),
+            components: {
+                "Name": "GridLight_41",
+                "Transform": (translation: (2.2, 0.35, 4.2)),
+                "PointLight": (color: (0.15, 1.0, 0.1738), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(13148570750754432044),
+            components: {
+                "Name": "GridLight_42",
+                "Transform": (translation: (3.6667, 0.35, 4.2)),
+                "PointLight": (color: (1.0, 0.15, 0.3744), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(12125546834736066100),
+            components: {
+                "Name": "GridLight_43",
+                "Transform": (translation: (5.1333, 0.35, 4.2)),
+                "PointLight": (color: (0.15, 0.6226, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(8011281520015930936),
+            components: {
+                "Name": "GridLight_44",
+                "Transform": (translation: (6.6, 0.35, 4.2)),
+                "PointLight": (color: (0.8708, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(8523203136749810979),
+            components: {
+                "Name": "GridLight_45",
+                "Transform": (translation: (8.0667, 0.35, 4.2)),
+                "PointLight": (color: (0.881, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(14579105013062651567),
+            components: {
+                "Name": "GridLight_46",
+                "Transform": (translation: (9.5333, 0.35, 4.2)),
+                "PointLight": (color: (0.15, 1.0, 0.6328), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(14850589368947780486),
+            components: {
+                "Name": "GridLight_47",
+                "Transform": (translation: (11.0, 0.35, 4.2)),
+                "PointLight": (color: (1.0, 0.3846, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(11412717292504277215),
+            components: {
+                "Name": "GridLight_48",
+                "Transform": (translation: (-11.0, 0.35, 5.55)),
+                "PointLight": (color: (0.15, 0.1636, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(7496439112493378743),
+            components: {
+                "Name": "GridLight_49",
+                "Transform": (translation: (-9.5333, 0.35, 5.55)),
+                "PointLight": (color: (0.4118, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(1666670291625162334),
+            components: {
+                "Name": "GridLight_50",
+                "Transform": (translation: (-8.0667, 0.35, 5.55)),
+                "PointLight": (color: (1.0, 0.15, 0.66), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(2234847715293523562),
+            components: {
+                "Name": "GridLight_51",
+                "Transform": (translation: (-6.6, 0.35, 5.55)),
+                "PointLight": (color: (0.15, 0.9082, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9107952578580834276),
+            components: {
+                "Name": "GridLight_52",
+                "Transform": (translation: (-5.1333, 0.35, 5.55)),
+                "PointLight": (color: (1.0, 0.8436, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(15934121997590428970),
+            components: {
+                "Name": "GridLight_53",
+                "Transform": (translation: (-3.6667, 0.35, 5.55)),
+                "PointLight": (color: (0.5954, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(4758329746591663378),
+            components: {
+                "Name": "GridLight_54",
+                "Transform": (translation: (-2.2, 0.35, 5.55)),
+                "PointLight": (color: (0.15, 1.0, 0.3472), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(4826733926658406959),
+            components: {
+                "Name": "GridLight_55",
+                "Transform": (translation: (-0.7333, 0.35, 5.55)),
+                "PointLight": (color: (1.0, 0.15, 0.201), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(852181612209048991),
+            components: {
+                "Name": "GridLight_56",
+                "Transform": (translation: (0.7333, 0.35, 5.55)),
+                "PointLight": (color: (0.15, 0.4492, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9063095221349234640),
+            components: {
+                "Name": "GridLight_57",
+                "Transform": (translation: (2.2, 0.35, 5.55)),
+                "PointLight": (color: (0.6974, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(3057046203942956301),
+            components: {
+                "Name": "GridLight_58",
+                "Transform": (translation: (3.6667, 0.35, 5.55)),
+                "PointLight": (color: (1.0, 0.15, 0.9456), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(15006481659364002907),
+            components: {
+                "Name": "GridLight_59",
+                "Transform": (translation: (5.1333, 0.35, 5.55)),
+                "PointLight": (color: (0.15, 1.0, 0.8062), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(10244795187477415348),
+            components: {
+                "Name": "GridLight_60",
+                "Transform": (translation: (6.6, 0.35, 5.55)),
+                "PointLight": (color: (1.0, 0.558, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9562950226475111047),
+            components: {
+                "Name": "GridLight_61",
+                "Transform": (translation: (8.0667, 0.35, 5.55)),
+                "PointLight": (color: (0.3098, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17783167827307950111),
+            components: {
+                "Name": "GridLight_62",
+                "Transform": (translation: (9.5333, 0.35, 5.55)),
+                "PointLight": (color: (0.2384, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(18415062967908318958),
+            components: {
+                "Name": "GridLight_63",
+                "Transform": (translation: (11.0, 0.35, 5.55)),
+                "PointLight": (color: (1.0, 0.15, 0.4866), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(13196165997903189722),
+            components: {
+                "Name": "GridLight_64",
+                "Transform": (translation: (-11.0, 0.35, 6.9)),
+                "PointLight": (color: (0.15, 0.7348, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(3308889165636189284),
+            components: {
+                "Name": "GridLight_65",
+                "Transform": (translation: (-9.5333, 0.35, 6.9)),
+                "PointLight": (color: (0.983, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(5331958750507346665),
+            components: {
+                "Name": "GridLight_66",
+                "Transform": (translation: (-8.0667, 0.35, 6.9)),
+                "PointLight": (color: (0.7688, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(8257206152661210695),
+            components: {
+                "Name": "GridLight_67",
+                "Transform": (translation: (-6.6, 0.35, 6.9)),
+                "PointLight": (color: (0.15, 1.0, 0.5206), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(1762181447361727734),
+            components: {
+                "Name": "GridLight_68",
+                "Transform": (translation: (-5.1333, 0.35, 6.9)),
+                "PointLight": (color: (1.0, 0.2724, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(16278564509059000298),
+            components: {
+                "Name": "GridLight_69",
+                "Transform": (translation: (-3.6667, 0.35, 6.9)),
+                "PointLight": (color: (0.15, 0.2758, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(10607278037320614258),
+            components: {
+                "Name": "GridLight_70",
+                "Transform": (translation: (-2.2, 0.35, 6.9)),
+                "PointLight": (color: (0.524, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(15768154210310915748),
+            components: {
+                "Name": "GridLight_71",
+                "Transform": (translation: (-0.7333, 0.35, 6.9)),
+                "PointLight": (color: (1.0, 0.15, 0.7722), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(16596414494704845027),
+            components: {
+                "Name": "GridLight_72",
+                "Transform": (translation: (0.7333, 0.35, 6.9)),
+                "PointLight": (color: (0.15, 1.0, 0.9796), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(4345329241686948847),
+            components: {
+                "Name": "GridLight_73",
+                "Transform": (translation: (2.2, 0.35, 6.9)),
+                "PointLight": (color: (1.0, 0.7314, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(13319224955208786748),
+            components: {
+                "Name": "GridLight_74",
+                "Transform": (translation: (3.6667, 0.35, 6.9)),
+                "PointLight": (color: (0.4832, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(14127823367931898259),
+            components: {
+                "Name": "GridLight_75",
+                "Transform": (translation: (5.1333, 0.35, 6.9)),
+                "PointLight": (color: (0.15, 1.0, 0.235), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(7787575591916928908),
+            components: {
+                "Name": "GridLight_76",
+                "Transform": (translation: (6.6, 0.35, 6.9)),
+                "PointLight": (color: (1.0, 0.15, 0.3132), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(4236394747680323529),
+            components: {
+                "Name": "GridLight_77",
+                "Transform": (translation: (8.0667, 0.35, 6.9)),
+                "PointLight": (color: (0.15, 0.5614, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(11798501435023990994),
+            components: {
+                "Name": "GridLight_78",
+                "Transform": (translation: (9.5333, 0.35, 6.9)),
+                "PointLight": (color: (0.8096, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(2777017231234333817),
+            components: {
+                "Name": "GridLight_79",
+                "Transform": (translation: (11.0, 0.35, 6.9)),
+                "PointLight": (color: (0.9422, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(1255365813852573962),
+            components: {
+                "Name": "GridLight_80",
+                "Transform": (translation: (-11.0, 0.35, 8.25)),
+                "PointLight": (color: (0.15, 1.0, 0.694), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9930402020707890110),
+            components: {
+                "Name": "GridLight_81",
+                "Transform": (translation: (-9.5333, 0.35, 8.25)),
+                "PointLight": (color: (1.0, 0.4458, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(7723403251588455915),
+            components: {
+                "Name": "GridLight_82",
+                "Transform": (translation: (-8.0667, 0.35, 8.25)),
+                "PointLight": (color: (0.1976, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17121250515114089681),
+            components: {
+                "Name": "GridLight_83",
+                "Transform": (translation: (-6.6, 0.35, 8.25)),
+                "PointLight": (color: (0.3506, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(124383680982381273),
+            components: {
+                "Name": "GridLight_84",
+                "Transform": (translation: (-5.1333, 0.35, 8.25)),
+                "PointLight": (color: (1.0, 0.15, 0.5988), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(4485020844213125461),
+            components: {
+                "Name": "GridLight_85",
+                "Transform": (translation: (-3.6667, 0.35, 8.25)),
+                "PointLight": (color: (0.15, 0.847, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17778824079318151062),
+            components: {
+                "Name": "GridLight_86",
+                "Transform": (translation: (-2.2, 0.35, 8.25)),
+                "PointLight": (color: (1.0, 0.9048, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(8506647899553256997),
+            components: {
+                "Name": "GridLight_87",
+                "Transform": (translation: (-0.7333, 0.35, 8.25)),
+                "PointLight": (color: (0.6566, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(12901774649389366925),
+            components: {
+                "Name": "GridLight_88",
+                "Transform": (translation: (0.7333, 0.35, 8.25)),
+                "PointLight": (color: (0.15, 1.0, 0.4084), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17501525978272619301),
+            components: {
+                "Name": "GridLight_89",
+                "Transform": (translation: (2.2, 0.35, 8.25)),
+                "PointLight": (color: (1.0, 0.1602, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(10222870500536007985),
+            components: {
+                "Name": "GridLight_90",
+                "Transform": (translation: (3.6667, 0.35, 8.25)),
+                "PointLight": (color: (0.15, 0.388, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(13989181031269677162),
+            components: {
+                "Name": "GridLight_91",
+                "Transform": (translation: (5.1333, 0.35, 8.25)),
+                "PointLight": (color: (0.6362, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(13271873305552405627),
+            components: {
+                "Name": "GridLight_92",
+                "Transform": (translation: (6.6, 0.35, 8.25)),
+                "PointLight": (color: (1.0, 0.15, 0.8844), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17376215077490670165),
+            components: {
+                "Name": "GridLight_93",
+                "Transform": (translation: (8.0667, 0.35, 8.25)),
+                "PointLight": (color: (0.15, 1.0, 0.8674), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(6424952507903501590),
+            components: {
+                "Name": "GridLight_94",
+                "Transform": (translation: (9.5333, 0.35, 8.25)),
+                "PointLight": (color: (1.0, 0.6192, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9859522082038564720),
+            components: {
+                "Name": "GridLight_95",
+                "Transform": (translation: (11.0, 0.35, 8.25)),
+                "PointLight": (color: (0.371, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(10091544798559089794),
+            components: {
+                "Name": "GridLight_96",
+                "Transform": (translation: (-11.0, 0.35, 9.6)),
+                "PointLight": (color: (0.1772, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(11617142489075169871),
+            components: {
+                "Name": "GridLight_97",
+                "Transform": (translation: (-9.5333, 0.35, 9.6)),
+                "PointLight": (color: (1.0, 0.15, 0.4254), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(10409488028845556902),
+            components: {
+                "Name": "GridLight_98",
+                "Transform": (translation: (-8.0667, 0.35, 9.6)),
+                "PointLight": (color: (0.15, 0.6736, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(15670103166575577476),
+            components: {
+                "Name": "GridLight_99",
+                "Transform": (translation: (-6.6, 0.35, 9.6)),
+                "PointLight": (color: (0.9218, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(2083530214367140793),
+            components: {
+                "Name": "GridLight_100",
+                "Transform": (translation: (-5.1333, 0.35, 9.6)),
+                "PointLight": (color: (0.83, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(18224627416438158541),
+            components: {
+                "Name": "GridLight_101",
+                "Transform": (translation: (-3.6667, 0.35, 9.6)),
+                "PointLight": (color: (0.15, 1.0, 0.5818), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(1810476510343840593),
+            components: {
+                "Name": "GridLight_102",
+                "Transform": (translation: (-2.2, 0.35, 9.6)),
+                "PointLight": (color: (1.0, 0.3336, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(10491188307042718083),
+            components: {
+                "Name": "GridLight_103",
+                "Transform": (translation: (-0.7333, 0.35, 9.6)),
+                "PointLight": (color: (0.15, 0.2146, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(11635818093083508660),
+            components: {
+                "Name": "GridLight_104",
+                "Transform": (translation: (0.7333, 0.35, 9.6)),
+                "PointLight": (color: (0.4628, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(16672271295894785557),
+            components: {
+                "Name": "GridLight_105",
+                "Transform": (translation: (2.2, 0.35, 9.6)),
+                "PointLight": (color: (1.0, 0.15, 0.711), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9479105329316229191),
+            components: {
+                "Name": "GridLight_106",
+                "Transform": (translation: (3.6667, 0.35, 9.6)),
+                "PointLight": (color: (0.15, 0.9592, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(5095519474794422183),
+            components: {
+                "Name": "GridLight_107",
+                "Transform": (translation: (5.1333, 0.35, 9.6)),
+                "PointLight": (color: (1.0, 0.7926, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17698167326249885633),
+            components: {
+                "Name": "GridLight_108",
+                "Transform": (translation: (6.6, 0.35, 9.6)),
+                "PointLight": (color: (0.5444, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17554930281384731581),
+            components: {
+                "Name": "GridLight_109",
+                "Transform": (translation: (8.0667, 0.35, 9.6)),
+                "PointLight": (color: (0.15, 1.0, 0.2962), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17939626042582062147),
+            components: {
+                "Name": "GridLight_110",
+                "Transform": (translation: (9.5333, 0.35, 9.6)),
+                "PointLight": (color: (1.0, 0.15, 0.252), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(4667672527220465190),
+            components: {
+                "Name": "GridLight_111",
+                "Transform": (translation: (11.0, 0.35, 9.6)),
+                "PointLight": (color: (0.15, 0.5002, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(6683353379822348369),
+            components: {
+                "Name": "GridLight_112",
+                "Transform": (translation: (-11.0, 0.35, 10.95)),
+                "PointLight": (color: (0.7484, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(2341452179565301322),
+            components: {
+                "Name": "GridLight_113",
+                "Transform": (translation: (-9.5333, 0.35, 10.95)),
+                "PointLight": (color: (1.0, 0.15, 0.9966), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(11209522462858074851),
+            components: {
+                "Name": "GridLight_114",
+                "Transform": (translation: (-8.0667, 0.35, 10.95)),
+                "PointLight": (color: (0.15, 1.0, 0.7552), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(17879201226229078224),
+            components: {
+                "Name": "GridLight_115",
+                "Transform": (translation: (-6.6, 0.35, 10.95)),
+                "PointLight": (color: (1.0, 0.507, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(12047725429209095296),
+            components: {
+                "Name": "GridLight_116",
+                "Transform": (translation: (-5.1333, 0.35, 10.95)),
+                "PointLight": (color: (0.2588, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(13430120794288387038),
+            components: {
+                "Name": "GridLight_117",
+                "Transform": (translation: (-3.6667, 0.35, 10.95)),
+                "PointLight": (color: (0.2894, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9111311796217302116),
+            components: {
+                "Name": "GridLight_118",
+                "Transform": (translation: (-2.2, 0.35, 10.95)),
+                "PointLight": (color: (1.0, 0.15, 0.5376), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(16840306319414072828),
+            components: {
+                "Name": "GridLight_119",
+                "Transform": (translation: (-0.7333, 0.35, 10.95)),
+                "PointLight": (color: (0.15, 0.7858, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(14150655736552482630),
+            components: {
+                "Name": "GridLight_120",
+                "Transform": (translation: (0.7333, 0.35, 10.95)),
+                "PointLight": (color: (1.0, 0.966, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(8208950232608405520),
+            components: {
+                "Name": "GridLight_121",
+                "Transform": (translation: (2.2, 0.35, 10.95)),
+                "PointLight": (color: (0.7178, 0.15, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(994698448486948014),
+            components: {
+                "Name": "GridLight_122",
+                "Transform": (translation: (3.6667, 0.35, 10.95)),
+                "PointLight": (color: (0.15, 1.0, 0.4696), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9499736106766225795),
+            components: {
+                "Name": "GridLight_123",
+                "Transform": (translation: (5.1333, 0.35, 10.95)),
+                "PointLight": (color: (1.0, 0.2214, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(6659825145760448163),
+            components: {
+                "Name": "GridLight_124",
+                "Transform": (translation: (6.6, 0.35, 10.95)),
+                "PointLight": (color: (0.15, 0.3268, 1.0), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(7227462188215912428),
+            components: {
+                "Name": "GridLight_125",
+                "Transform": (translation: (8.0667, 0.35, 10.95)),
+                "PointLight": (color: (0.575, 1.0, 0.15), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(7763132106463298596),
+            components: {
+                "Name": "GridLight_126",
+                "Transform": (translation: (9.5333, 0.35, 10.95)),
+                "PointLight": (color: (1.0, 0.15, 0.8232), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(9406159794124594837),
+            components: {
+                "Name": "GridLight_127",
+                "Transform": (translation: (11.0, 0.35, 10.95)),
+                "PointLight": (color: (0.15, 1.0, 0.9286), intensity: 2.5, radius: 2.2),
+                "Scripts": (slots: [(path: "scripts/pulse.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(18384946910877653063),
+            components: {
+                "Name": "Pillar0",
+                "Transform": (translation: (-7.0, 1.5, -8.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (0.35, 1.5, 0.35), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(8341922000608122541),
+                    components: {
+                        "Name": "Pillar0Mesh",
+                        "Transform": (scale: (0.7, 3.0, 0.7)),
+                        "Model": (asset: "models/pillar.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(697562806057645423),
+            components: {
+                "Name": "Pillar1",
+                "Transform": (translation: (-2.5, 1.5, -5.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (0.35, 1.5, 0.35), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(11361538776205505363),
+                    components: {
+                        "Name": "Pillar1Mesh",
+                        "Transform": (scale: (0.7, 3.0, 0.7)),
+                        "Model": (asset: "models/pillar.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(13331682625055587942),
+            components: {
+                "Name": "Pillar2",
+                "Transform": (translation: (2.5, 1.5, -8.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (0.35, 1.5, 0.35), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(11019558934381759612),
+                    components: {
+                        "Name": "Pillar2Mesh",
+                        "Transform": (scale: (0.7, 3.0, 0.7)),
+                        "Model": (asset: "models/pillar.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(18309859060391889232),
+            components: {
+                "Name": "Pillar3",
+                "Transform": (translation: (7.0, 1.5, -5.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (0.35, 1.5, 0.35), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(3885174388020736332),
+                    components: {
+                        "Name": "Pillar3Mesh",
+                        "Transform": (scale: (0.7, 3.0, 0.7)),
+                        "Model": (asset: "models/pillar.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(11158355225022998005),
+            components: {
+                "Name": "Pillar4",
+                "Transform": (translation: (-5.0, 1.5, -1.5)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (0.35, 1.5, 0.35), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(8890987979272777544),
+                    components: {
+                        "Name": "Pillar4Mesh",
+                        "Transform": (scale: (0.7, 3.0, 0.7)),
+                        "Model": (asset: "models/pillar.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(8827498749432248192),
+            components: {
+                "Name": "Pillar5",
+                "Transform": (translation: (5.0, 1.5, -1.5)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (0.35, 1.5, 0.35), material: (friction: 0.6)),
+            },
+            children: [
+                (
+                    id: Entity(374823037660482332),
+                    components: {
+                        "Name": "Pillar5Mesh",
+                        "Transform": (scale: (0.7, 3.0, 0.7)),
+                        "Model": (asset: "models/pillar.masset.ron"),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(8103886882213468299),
+            components: {
+                "Name": "StaticShadowLightA",
+                "Transform": (translation: (-4.5, 2.6, -6.5)),
+                "PointLight": (color: (1.0, 0.85, 0.6), intensity: 18.0, radius: 9.0, cast_shadows: true),
+                "Model": (asset: "models/bulb.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(14068347156131342995),
+            components: {
+                "Name": "StaticShadowLightB",
+                "Transform": (translation: (4.5, 2.6, -6.5)),
+                "PointLight": (color: (0.6, 0.8, 1.0), intensity: 18.0, radius: 9.0, cast_shadows: true),
+                "Model": (asset: "models/bulb.masset.ron", cast_shadows: false),
+            },
+        ),
+        (
+            id: Entity(16120029136551038211),
+            components: {
+                "Name": "Spinner",
+                "Transform": (translation: (4.5, 1.2, -4.2), scale: (1.2, 0.3, 0.3)),
+                "Model": (asset: "models/spinner.masset.ron"),
+                "Scripts": (slots: [(path: "scripts/spin.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(5139663283329670692),
+            components: {
+                "Name": "OrbitPivot",
+                "Transform": (translation: (0.0, 1.8, -6.0)),
+                "Scripts": (slots: [(path: "scripts/spin.qw", is_active: true)]),
+            },
+            children: [
+                (
+                    id: Entity(18113570968635875907),
+                    components: {
+                        "Name": "OrbitLight",
+                        "Transform": (translation: (3.2, 0.0, 0.0)),
+                        "PointLight": (color: (1.0, 0.3, 0.3), intensity: 14.0, radius: 7.0, cast_shadows: true),
+                        "Model": (asset: "models/bulb.masset.ron", cast_shadows: false),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(11587448410941151983),
+            components: {
+                "Name": "SpotPivot0",
+                "Transform": (translation: (-11.5, 3.6, -11.5), rotation: (0.0, -0.8793, 0.0, 0.4763)),
+                "Scripts": (slots: [(path: "scripts/sweep.qw", is_active: true)]),
+            },
+            children: [
+                (
+                    id: Entity(4932506942746302364),
+                    components: {
+                        "Name": "Spot0",
+                        "Transform": (rotation: (-0.2588, 0.0, 0.0, 0.9659)),
+                        "SpotLight": (
+                            color: (1.0, 0.9, 0.5),
+                            intensity: 40.0,
+                            radius: 18.0,
+                            inner_cone_angle_deg: 18.0,
+                            outer_cone_angle_deg: 32.0,
+                        ),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(2486767977627967254),
+            components: {
+                "Name": "SpotPivot1",
+                "Transform": (translation: (11.5, 3.6, -11.5), rotation: (0.0, 0.8793, 0.0, 0.4763)),
+                "Scripts": (slots: [(path: "scripts/sweep.qw", is_active: true)]),
+            },
+            children: [
+                (
+                    id: Entity(18251635424405274579),
+                    components: {
+                        "Name": "Spot1",
+                        "Transform": (rotation: (-0.2588, 0.0, 0.0, 0.9659)),
+                        "SpotLight": (
+                            color: (0.5, 1.0, 0.7),
+                            intensity: 40.0,
+                            radius: 18.0,
+                            inner_cone_angle_deg: 18.0,
+                            outer_cone_angle_deg: 32.0,
+                        ),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(15025079564386811907),
+            components: {
+                "Name": "SpotPivot2",
+                "Transform": (translation: (-11.5, 3.6, 0.0), rotation: (0.0, -0.5794, 0.0, 0.815)),
+                "Scripts": (slots: [(path: "scripts/sweep.qw", is_active: true)]),
+            },
+            children: [
+                (
+                    id: Entity(124529164225497634),
+                    components: {
+                        "Name": "Spot2",
+                        "Transform": (rotation: (-0.2588, 0.0, 0.0, 0.9659)),
+                        "SpotLight": (
+                            color: (0.7, 0.6, 1.0),
+                            intensity: 40.0,
+                            radius: 18.0,
+                            inner_cone_angle_deg: 18.0,
+                            outer_cone_angle_deg: 32.0,
+                        ),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(18149986441249019947),
+            components: {
+                "Name": "SpotPivot3",
+                "Transform": (translation: (11.5, 3.6, 0.0), rotation: (0.0, 0.5794, 0.0, 0.815)),
+                "Scripts": (slots: [(path: "scripts/sweep.qw", is_active: true)]),
+            },
+            children: [
+                (
+                    id: Entity(13587690384467050952),
+                    components: {
+                        "Name": "Spot3",
+                        "Transform": (rotation: (-0.2588, 0.0, 0.0, 0.9659)),
+                        "SpotLight": (
+                            color: (1.0, 0.6, 0.8),
+                            intensity: 40.0,
+                            radius: 18.0,
+                            inner_cone_angle_deg: 18.0,
+                            outer_cone_angle_deg: 32.0,
+                        ),
+                    },
+                ),
+            ],
+        ),
+    ],
 )

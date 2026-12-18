@@ -20,13 +20,14 @@ pub mod material_editor;
 pub mod profiler;
 pub mod project_settings;
 pub mod shader_builder;
+pub mod scene_doc;
 pub mod state;
 pub mod viewport;
 pub mod viewport_modes;
 
 use std::sync::{Arc, Mutex};
 
-use mochi_files::mscene_raw::{RawScene, RawTransform};
+use mochi_files::document::Document;
 use nimbus::core::{MethodTable, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{Monet, RadiusTokens, Theme};
@@ -69,17 +70,14 @@ pub fn open_editor(
 ) {
 	let (scene, initial_status) = match std::fs::read_to_string(&entry.scene_path)
 		.map_err(|e| format!("{e}"))
-		.and_then(|s| ron::from_str::<RawScene>(&s).map_err(|e| format!("{e}")))
+		.and_then(|s| Document::from_text(&s).map_err(|e| format!("{e}")))
 	{
 		Ok(asset) => {
 			let msg = format!("Loaded: {} ({} entities)", entry.display_path, asset.entities.len());
 			(asset, msg)
 		}
 		Err(err) => {
-			let fallback = RawScene {
-				name: entry.title.clone(),
-				..Default::default()
-			};
+			let fallback = Document::default();
 			(fallback, format!("Scene load error: {err}"))
 		}
 	};
@@ -429,7 +427,7 @@ mod tests {
 				display_path: "test.mscene.ron".to_string(),
 			},
 			project_config: mochi::core::ProjectConfig::default(),
-			scene: RawScene::default(),
+			scene: Document::default(),
 			selected_index: None,
 			dirty: false,
 			is_playing: false,

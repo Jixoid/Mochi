@@ -15,7 +15,7 @@ use clap::ValueEnum;
 use mochi::core::ProjectConfig;
 use mochi_files::masset_raw::TextureCompression;
 use mochi_files::mpak::MPakWriter;
-use mochi_files::mscene::MSceneReader;
+use mochi_files::document::{Document, DocumentKind, cooked_path};
 use owo_colors::OwoColorize;
 
 use crate::compile::{CompileInfo, ScriptTarget};
@@ -315,28 +315,31 @@ fn build_android_mpak(project_dir: &Path, target_dir: &Path, scene_rel: &str) ->
 
 	let scene_path = target_dir.join(scene_rel);
 	let scene_bytes = fs::read(&scene_path).unwrap_or_else(|e| exit_panic!("could not read compiled scene `{}`: {e}", scene_path.display()));
-	let reader = MSceneReader::load(&scene_bytes).unwrap_or_else(|e| exit_panic!("invalid compiled scene `{}`: {e}", scene_path.display()));
+	let doc = Document::from_bytes(DocumentKind::Scene, &scene_bytes)
+		.unwrap_or_else(|e| exit_panic!("invalid compiled scene `{}`: {e}", scene_path.display()));
 
-	for asset_rel in &reader.data().assets {
-		let full = target_dir.join(asset_rel);
-		let bytes = fs::read(&full).unwrap_or_else(|e| exit_panic!("could not read compiled asset `{}`: {e}", full.display()));
-		mpak.push_huge(asset_rel.replace('\\', "/"), bytes);
-	}
-
-	for script_rel in &reader.data().scripts {
-		let compiled_rel = Path::new(script_rel).with_extension("so");
-		let full = target_dir.join(&compiled_rel);
+	for (path, ext) in mochi::asset::document_files(&mochi::asset::engine_components(), &doc) {
+		if ext == "qw" {
+			let compiled_rel = Path::new(&path).with_extension("so");
+			let full = target_dir.join(&compiled_rel);
+			if full.is_file() {
+				let bytes = fs::read(&full).unwrap_or_else(|e| exit_panic!("could not read compiled Android script `{}`: {e}", full.display()));
+				mpak.push(compiled_rel.to_string_lossy().replace('\\', "/"), bytes);
+				script_libs.push((mochi::script::ScriptSystem::android_script_lib_name(&path), full));
+			} else {
+				eprintln!(
+					"{:>12} compiled Android script `{}` not found, skipping",
+					"Warning".yellow().bold(),
+					full.display()
+				);
+			}
+			continue;
+		}
+		let cooked = cooked_path(&path);
+		let full = target_dir.join(cooked);
 		if full.is_file() {
-			let bytes = fs::read(&full).unwrap_or_else(|e| exit_panic!("could not read compiled Android script `{}`: {e}", full.display()));
-			mpak.push(compiled_rel.to_string_lossy().replace('\\', "/"), bytes);
-			let lib_name = mochi::script::ScriptSystem::android_script_lib_name(script_rel);
-			script_libs.push((lib_name, full));
-		} else {
-			eprintln!(
-				"{:>12} compiled Android script `{}` not found, skipping",
-				"Warning".yellow().bold(),
-				full.display()
-			);
+			let bytes = fs::read(&full).unwrap_or_else(|e| exit_panic!("could not read compiled asset `{}`: {e}", full.display()));
+			mpak.push_huge(cooked.replace('\\', "/"), bytes);
 		}
 	}
 

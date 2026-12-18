@@ -73,7 +73,7 @@ mochi debug my_game
 ```
 my_game/
   mochi.ron                project settings
-  scenes/main.mscene.ron   start scene: a camera and a directional light
+  scenes/main.mscene.ron   start scene: environment, a camera and a directional light
   scripts/main.qw          script attached to the camera
   .gitignore               ignores target/ (skip git with --no-git)
 ```
@@ -103,28 +103,33 @@ Optional fields set the audio bus layout and pick default backends (`rhi`, `phi`
 
 ### Scenes
 
-A scene is a list of entities. Each entity has a name, a transform and components:
+A scene is a tree of entities. An entity has an id, a map of components (name to value) and optional children; a
+component lists only the fields that differ from its defaults:
 
 ```ron
 (
-	name: "DirectionalLight",
-	transform: (
-		translation: (0.0, 10.0, 0.0),
-	),
-	components: [
-		DirectionalLight(
-			color: (1.0, 0.95, 0.9),
-			intensity: 1.0,
-			direction: (0.5, -1.0, 0.3),
-			cast_shadows: true,
+	entities: [
+		(
+			id: Entity(1),
+			components: {
+				"Name": "Sun",
+				"Transform": (translation: (0.0, 10.0, 0.0)),
+				"DirectionalLight": (color: (1.0, 0.95, 0.9), direction: (0.5, -1.0, 0.3)),
+			},
 		),
 	],
 )
 ```
 
-Paths inside scene files (models, scripts, audio) are relative to the project root. Every component and its fields are
-defined in [`crates/mochi_files/src/mscene_raw.rs`](../../crates/mochi_files/src/mscene_raw.rs). You can also edit
-scenes in Mochi Studio instead of by hand.
+Scene settings (sky, fog, post-processing, ambient light, gravity, navigation) are components of the entity that has
+the `Environment` component. An entity with `prefab: "prefabs/crate.mprefab.ron"` places a copy of that prefab; its own
+components are applied on top of the prefab's root.
+
+Paths inside scene files (models, scripts, audio) are relative to the project root. Components and their fields are the
+`#[derive(Component)]` types listed in
+[`crates/mochi_asset/src/components.rs`](../../crates/mochi_asset/src/components.rs); `mochi compile` reports unknown
+components, bad values and missing files. You can also edit scenes in Mochi Studio instead of by hand: its inspector
+shows every component the same way.
 
 ### Scripts
 

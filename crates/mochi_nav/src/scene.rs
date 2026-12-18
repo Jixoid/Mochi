@@ -8,136 +8,121 @@
 
 
 use std::collections::HashMap;
+use mochi_ecs::{Component, LocalTransform};
 use mochi_except::*;
+use mochi_files::document::{Document, EntityDocument, cooked_path};
 use mochi_files::masset::{IndexFormat, MAssetReader};
-use mochi_files::mnav::{NavGeometrySource, NavLink};
-use mochi_files::mscene::{BodyType, ColliderShape, Component, MSceneData};
-use mochi_math::{Mat4x4, Quat, Transform, Vec3, Vec4};
-use crate::{NavGeometry, box_corners};
+use mochi_files::mnav::{NavGeometrySource, NavLink, NavSettings};
+use mochi_math::{Mat4x4, Vec3, Vec4};
+use mochi_physics::{BodyKind, BoxCollider, CapsuleCollider, CharacterController, CylinderCollider, RigidBody, SphereCollider};
+use mochi_reflect::Value;
+use crate::{NavAgent, NavObstacle, NavigationSettings, OffMeshLink, NavGeometry, box_corners};
 
 
-/// Collects the static walkable geometry of a cooked scene. `read_asset` returns cooked `.masset` bytes by path.
+/// An entity of a scene document with its world matrix, and whether it moves at runtime.
+struct Placed<'a> {
+	entity: &'a EntityDocument,
+	world: Mat4x4<f32>,
+	moving: bool,
+}
+
+fn component<T: Component>(entity: &EntityDocument) -> Option<T> {
+	entity.component(T::NAME).and_then(|v| T::from_value(v).ok())
+}
+
+/// Whether the entity moves at runtime, so its geometry (and its children's) must stay out of the bake. Obstacles are
+/// carved at runtime instead of baked.
+fn moves(entity: &EntityDocument) -> bool {
+	component::<RigidBody>(entity).is_some_and(|b| b.kind != BodyKind::Static)
+		|| entity.has(CharacterController::NAME)
+		|| entity.has(NavAgent::NAME)
+		|| entity.has(NavObstacle::NAME)
+}
+
+fn placed(scene: &Document) -> Vec<Placed<'_>> {
+	let flat = scene.flatten();
+	let mut out: Vec<Placed> = Vec::with_capacity(flat.len());
+	for (parent, entity) in flat {
+		let local = component::<LocalTransform>(entity).unwrap_or_default().0.to_mat4();
+		let (world, moving) = match parent {
+			Some(p) => (out[p].world * local, out[p].moving || moves(entity)),
+			None => (local, moves(entity)),
+		};
+		out.push(Placed { entity, world, moving });
+	}
+	out
+}
+
+/// The scene's navmesh bake settings, if it has navigation.
+pub fn scene_nav_settings(scene: &Document) -> Option<NavSettings> {
+	scene.flatten().into_iter().find_map(|(_, e)| component::<NavigationSettings>(e)).map(|n| n.0)
+}
+
+/// Collects the static walkable geometry of a scene document. `read_asset` returns cooked `.masset` bytes by path.
+/// Entities instantiated from prefabs are not included.
 pub fn gather_scene_geometry(
-	scene: &MSceneData,
+	scene: &Document,
 	source: NavGeometrySource,
 	mut read_asset: impl FnMut(&str) -> Option<Vec<u8>>,
 ) -> NavGeometry {
 	let mut geometry = NavGeometry::default();
-	let mut world = vec![None; scene.entities.len()];
-	let mut meshes: HashMap<u32, Option<MeshTris>> = HashMap::new();
+	let mut meshes: HashMap<String, Option<MeshTris>> = HashMap::new();
 	let (use_meshes, use_colliders) = match source {
 		NavGeometrySource::Meshes => (true, false),
 		NavGeometrySource::Colliders => (false, true),
 		NavGeometrySource::Both => (true, true),
 	};
 
-	let mut moving = vec![None; scene.entities.len()];
-	for (i, record) in scene.entities.iter().enumerate() {
-		if is_moving(scene, i, &mut moving, 0) {
-			continue;
+	for p in placed(scene).into_iter().filter(|p| !p.moving) {
+		let m = p.world;
+		if use_meshes && let Some(Value::String(asset)) = p.entity.component("Model").and_then(|v| v.field("asset")) {
+			let tris = meshes.entry(asset.clone()).or_insert_with(|| {
+				let path = cooked_path(asset);
+				let bytes = read_asset(path)?;
+				load_mesh(path, &bytes)
+			});
+			if let Some(t) = tris {
+				geometry.append(t.vertices.iter().map(|&v| transform(&m, v)), t.triangles.iter().copied());
+			}
 		}
-		let m = world_matrix(scene, i, &mut world, 0);
-		for comp in &record.components {
-			match comp {
-				Component::MeshRenderer { asset_id, .. } if use_meshes => {
-					let tris = meshes.entry(*asset_id).or_insert_with(|| {
-						let path = scene.assets.get(*asset_id as usize)?;
-						let bytes = read_asset(path)?;
-						load_mesh(path, &bytes)
-					});
-					if let Some(t) = tris {
-						geometry.append(t.vertices.iter().map(|&p| transform(&m, p)), t.triangles.iter().copied());
-					}
-				}
-				Component::Collider {
-					shape, is_trigger: false, ..
-				} if use_colliders => {
-					let half = match *shape {
-						ColliderShape::Box { half_extents } => half_extents,
-						ColliderShape::Sphere { radius } => [radius; 3],
-						ColliderShape::Capsule { radius, height } => [radius, height * 0.5 + radius, radius],
-					};
-					geometry.append_box(box_corners(half).map(|p| transform(&m, p)));
-				}
-				_ => {}
+		if use_colliders {
+			let boxes = [
+				component::<BoxCollider>(p.entity).filter(|c| !c.is_trigger).map(|c| (c.center, c.half_extents)),
+				component::<SphereCollider>(p.entity).filter(|c| !c.is_trigger).map(|c| (c.center, Vec3::new(c.radius, c.radius, c.radius))),
+				component::<CapsuleCollider>(p.entity)
+					.filter(|c| !c.is_trigger)
+					.map(|c| (c.center, Vec3::new(c.radius, c.height * 0.5 + c.radius, c.radius))),
+				component::<CylinderCollider>(p.entity)
+					.filter(|c| !c.is_trigger)
+					.map(|c| (c.center, Vec3::new(c.radius, c.height * 0.5, c.radius))),
+			];
+			for (center, half) in boxes.into_iter().flatten() {
+				geometry.append_box(box_corners([half.x, half.y, half.z]).map(|v| transform(&m, [v[0] + center.x, v[1] + center.y, v[2] + center.z])));
 			}
 		}
 	}
 	geometry
 }
 
-/// Off-mesh links of a cooked scene, in world space.
-pub fn gather_scene_links(scene: &MSceneData) -> Vec<NavLink> {
-	let mut world = vec![None; scene.entities.len()];
-	let mut links = Vec::new();
-	for (i, record) in scene.entities.iter().enumerate() {
-		for comp in &record.components {
-			if let Component::NavLink(link) = comp {
-				let m = world_matrix(scene, i, &mut world, 0);
-				links.push(NavLink {
-					start: transform(&m, [0.0; 3]),
-					end: transform(&m, link.end),
-					radius: link.radius,
-					bidirectional: link.bidirectional,
-				});
-			}
-		}
-	}
-	links
+/// Off-mesh links of a scene document, in world space.
+pub fn gather_scene_links(scene: &Document) -> Vec<NavLink> {
+	placed(scene)
+		.into_iter()
+		.filter_map(|p| {
+			let link = component::<OffMeshLink>(p.entity)?;
+			Some(NavLink {
+				start: transform(&p.world, [0.0; 3]),
+				end: transform(&p.world, [link.end.x, link.end.y, link.end.z]),
+				radius: link.radius,
+				bidirectional: link.bidirectional,
+			})
+		})
+		.collect()
 }
 
 /// Whether the scene has `NavObstacle`s, which need a rebuildable navmesh.
-pub fn scene_has_obstacles(scene: &MSceneData) -> bool {
-	scene
-		.entities
-		.iter()
-		.flat_map(|e| &e.components)
-		.any(|c| matches!(c, Component::NavObstacle(_)))
-}
-
-/// Whether the entity moves at runtime, so its geometry must stay out of the bake. Applies to the whole subtree:
-/// the mesh child of a dynamic body or an agent moves with it. Obstacles are carved at runtime instead of baked.
-fn is_moving(scene: &MSceneData, i: usize, cache: &mut [Option<bool>], depth: usize) -> bool {
-	if let Some(m) = cache[i] {
-		return m;
-	}
-	let record = &scene.entities[i];
-	let moving = record.components.iter().any(moves_entity)
-		|| match record.parent {
-			Some(p) if (p as usize) < scene.entities.len() && depth < scene.entities.len() => is_moving(scene, p as usize, cache, depth + 1),
-			_ => false,
-		};
-	cache[i] = Some(moving);
-	moving
-}
-
-fn moves_entity(c: &Component) -> bool {
-	match c {
-		Component::RigidBody { body_type, .. } => *body_type != BodyType::Static,
-		Component::CharacterController(_) | Component::NavAgent(_) | Component::NavObstacle(_) => true,
-		_ => false,
-	}
-}
-
-fn world_matrix(scene: &MSceneData, i: usize, cache: &mut [Option<Mat4x4<f32>>], depth: usize) -> Mat4x4<f32> {
-	if let Some(m) = cache[i] {
-		return m;
-	}
-	let t = &scene.entities[i].transform;
-	let local = Transform::new(
-		Vec3::new(t.translation[0], t.translation[1], t.translation[2]),
-		Quat::new(t.rotation[0], t.rotation[1], t.rotation[2], t.rotation[3]),
-		Vec3::new(t.scale[0], t.scale[1], t.scale[2]),
-	)
-	.to_mat4();
-	let m = match scene.entities[i].parent {
-		Some(p) if (p as usize) < scene.entities.len() && depth < scene.entities.len() => {
-			world_matrix(scene, p as usize, cache, depth + 1) * local
-		}
-		_ => local,
-	};
-	cache[i] = Some(m);
-	m
+pub fn scene_has_obstacles(scene: &Document) -> bool {
+	scene.flatten().iter().any(|(_, e)| e.has(NavObstacle::NAME))
 }
 
 fn transform(m: &Mat4x4<f32>, p: [f32; 3]) -> [f32; 3] {

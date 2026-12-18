@@ -466,7 +466,7 @@ impl EnvironmentManager {
 			self.brdf_lut_baked = true;
 		}
 
-		let sky = crate::environment::<crate::SkySettings>(scene.world());
+		let sky = mochi_ecs::environment::<crate::SkySettings>(scene.world());
 		if sky.mode == SkyMode::SolidColor {
 			return;
 		}

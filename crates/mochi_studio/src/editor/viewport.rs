@@ -23,7 +23,7 @@ pub fn update_header_and_status(tree: &mut UiTree, state: &Arc<Mutex<EditorState
 		let guard = state.lock().unwrap();
 		let Some(ids) = guard.ids else { return };
 		let star = if guard.dirty { " *" } else { "" };
-		(ids, format!("{}{}", guard.scene.name, star), guard.backend_summary())
+		(ids, format!("{}{}", guard.entry.title, star), guard.backend_summary())
 	};
 
 	if let Some(tb) = tree.get_widget_mut::<TitleBar>(ids.titlebar) {
@@ -96,7 +96,7 @@ pub fn sync_gizmo_from_selection(tree: &mut UiTree, state: &Arc<Mutex<EditorStat
 		let tf_opt = guard
 			.selected_index
 			.and_then(|idx| guard.scene.entities.get(idx))
-			.map(|e| e.transform.clone());
+			.map(super::scene_doc::transform);
 		(ids, tf_opt)
 	};
 
@@ -105,9 +105,9 @@ pub fn sync_gizmo_from_selection(tree: &mut UiTree, state: &Arc<Mutex<EditorStat
 			tree.set_visible(ids.transform_gizmo, true);
 			if let Some(tg) = tree.get_widget_mut::<TransformGizmo>(ids.transform_gizmo) {
 				tg.transform = GizmoTransform {
-					translation: GizmoVec3::new(tf.translation[0], tf.translation[1], tf.translation[2]),
-					rotation: GizmoQuat::new(tf.rotation[0], tf.rotation[1], tf.rotation[2], tf.rotation[3]),
-					scale: GizmoVec3::new(tf.scale[0], tf.scale[1], tf.scale[2]),
+					translation: GizmoVec3::new(tf.translation.x, tf.translation.y, tf.translation.z),
+					rotation: GizmoQuat::new(tf.rotation.x, tf.rotation.y, tf.rotation.z, tf.rotation.w),
+					scale: GizmoVec3::new(tf.scale.x, tf.scale.y, tf.scale.z),
 				};
 			}
 		}
@@ -164,7 +164,10 @@ pub fn focus_selected_entity(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>)
 		let target_pos = guard
 			.selected_index
 			.and_then(|i| guard.scene.entities.get(i))
-			.map(|e| e.transform.translation)
+			.map(|e| {
+				let t = super::scene_doc::transform(e).translation;
+				[t.x, t.y, t.z]
+			})
 			.unwrap_or([0.0, 0.0, 0.0]);
 		guard.camera.target = target_pos;
 		guard.camera.distance = guard.camera.distance.clamp(3.5, 8.0);

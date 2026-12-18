@@ -20,11 +20,11 @@ use mochi::except::mochi_error;
 use mochi::math::{Quat, Rad, Transform, Vec3, Vec4};
 use mochi::rendering::{DrawStats, GpuPassTimings, RenderingSystem};
 use mochi::rhi::{Device as MochiDevice, ExternalMemoryHandle as MochiExternalMemoryHandle, Format as MochiFormat, MsaaSamples};
-use mochi::rendering::{Camera, DirectionalLight, MeshRenderer, ParticleEmitter, PointLight, SpotLight};
-use mochi::ecs::{Entity, Scene, LocalTransform};
+use mochi::rendering::{Camera, ParticleEmitter};
+use mochi::ecs::{Component, Entity, LocalTransform, Scene};
+use mochi::reflect::{Reflect, Value};
+use mochi_files::document::{Document, DocumentKind, EntityDocument, cooked_path};
 use mochi_files::masset_raw::{RawAsset, TextureCompression};
-use mochi_files::mscene::MSceneReader;
-use mochi_files::mscene_raw::{RawScene, RawTransform};
 use nimbus::core::{ObjectID, TaskQueue, Window};
 use nimbus::rhi::{
 	CommandManager as NimbusCommandManager, Device as NimbusDevice, ExternalMemoryHandle as NimbusExternalMemoryHandle,
@@ -47,9 +47,8 @@ pub enum RenderCommand {
 		height: u32,
 	},
 	LoadScene {
-		asset: Box<RawScene>,
-		scene_dir: Option<PathBuf>,
-		project_root: Option<PathBuf>,
+		scene: Box<Document>,
+		project_root: PathBuf,
 		/// Baked `.mnav` to show, if the scene has navigation enabled.
 		navmesh_path: Option<PathBuf>,
 	},
@@ -61,62 +60,26 @@ pub enum RenderCommand {
 		distance: f32,
 		target: [f32; 3],
 	},
-	UpdateTransform {
+	/// Inserts or changes a component of a top-level entity.
+	SetComponent {
 		index: usize,
-		transform: RawTransform,
+		name: &'static str,
+		value: Value,
 	},
-	UpdateDirectionalLight {
+	RemoveComponent {
 		index: usize,
-		color: [f32; 3],
-		intensity: f32,
-		direction: [f32; 3],
-		cast_shadows: bool,
-	},
-	UpdatePointLight {
-		index: usize,
-		color: [f32; 3],
-		intensity: f32,
-		radius: f32,
-		cast_shadows: bool,
-	},
-	UpdateSpotLight {
-		index: usize,
-		color: [f32; 3],
-		intensity: f32,
-		radius: f32,
-		inner_cone_angle_deg: f32,
-		outer_cone_angle_deg: f32,
-		cast_shadows: bool,
-	},
-	UpdateMeshFlags {
-		index: usize,
-		is_visible: bool,
-		cast_shadows: bool,
-	},
-	/// Live emitter settings edit; the texture and the live particle pool are kept.
-	UpdateParticleEmitter {
-		index: usize,
-		desc: mochi_files::mscene::ParticleEmitterDesc,
-	},
-	UpdateCharacterController {
-		index: usize,
-		desc: mochi_files::mscene::CharacterControllerDesc,
+		name: &'static str,
 	},
 	RestartParticleEmitter {
 		index: usize,
 	},
-	AddEntity {
-		transform: RawTransform,
-	},
+	AddEntity(Box<EntityDocument>),
 	RemoveEntity {
 		index: usize,
 	},
 	SetSelection {
 		index: Option<usize>,
 	},
-	UpdatePostProcess(mochi_files::mscene::PostProcessSettings),
-	UpdateSky(mochi_files::mscene::SkySettings),
-	UpdateFog(mochi_files::mscene::FogSettings),
 	SetOverlays(ViewportOverlayOptions),
 	SetPlaying(bool),
 	SetPlayPaused(bool),
@@ -194,10 +157,9 @@ impl ViewportController {
 		}
 	}
 
-	pub fn load_scene(&self, asset: RawScene, scene_dir: Option<PathBuf>, project_root: Option<PathBuf>, navmesh_path: Option<PathBuf>) {
+	pub fn load_scene(&self, scene: Document, project_root: PathBuf, navmesh_path: Option<PathBuf>) {
 		let _ = self.cmd_tx.send(RenderCommand::LoadScene {
-			asset: Box::new(asset),
-			scene_dir,
+			scene: Box::new(scene),
 			project_root,
 			navmesh_path,
 		});
@@ -216,74 +178,24 @@ impl ViewportController {
 		});
 	}
 
-	pub fn update_transform(&self, index: usize, transform: RawTransform) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdateTransform { index, transform });
+	pub fn set_component(&self, index: usize, name: &'static str, value: Value) {
+		let _ = self.cmd_tx.send(RenderCommand::SetComponent { index, name, value });
 	}
 
-	pub fn update_directional_light(&self, index: usize, color: [f32; 3], intensity: f32, direction: [f32; 3], cast_shadows: bool) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdateDirectionalLight {
-			index,
-			color,
-			intensity,
-			direction,
-			cast_shadows,
-		});
+	pub fn remove_component(&self, index: usize, name: &'static str) {
+		let _ = self.cmd_tx.send(RenderCommand::RemoveComponent { index, name });
 	}
 
-	pub fn update_point_light(&self, index: usize, color: [f32; 3], intensity: f32, radius: f32, cast_shadows: bool) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdatePointLight {
-			index,
-			color,
-			intensity,
-			radius,
-			cast_shadows,
-		});
-	}
-
-	#[allow(clippy::too_many_arguments)]
-	pub fn update_spot_light(
-		&self,
-		index: usize,
-		color: [f32; 3],
-		intensity: f32,
-		radius: f32,
-		inner_cone_angle_deg: f32,
-		outer_cone_angle_deg: f32,
-		cast_shadows: bool,
-	) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdateSpotLight {
-			index,
-			color,
-			intensity,
-			radius,
-			inner_cone_angle_deg,
-			outer_cone_angle_deg,
-			cast_shadows,
-		});
-	}
-
-	pub fn update_mesh_flags(&self, index: usize, is_visible: bool, cast_shadows: bool) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdateMeshFlags {
-			index,
-			is_visible,
-			cast_shadows,
-		});
-	}
-
-	pub fn update_character_controller(&self, index: usize, desc: mochi_files::mscene::CharacterControllerDesc) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdateCharacterController { index, desc });
-	}
-
-	pub fn update_particle_emitter(&self, index: usize, desc: mochi_files::mscene::ParticleEmitterDesc) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdateParticleEmitter { index, desc });
+	pub fn set_transform(&self, index: usize, transform: &LocalTransform) {
+		self.set_component(index, LocalTransform::NAME, transform.to_value());
 	}
 
 	pub fn restart_particle_emitter(&self, index: usize) {
 		let _ = self.cmd_tx.send(RenderCommand::RestartParticleEmitter { index });
 	}
 
-	pub fn add_entity(&self, transform: RawTransform) {
-		let _ = self.cmd_tx.send(RenderCommand::AddEntity { transform });
+	pub fn add_entity(&self, entity: EntityDocument) {
+		let _ = self.cmd_tx.send(RenderCommand::AddEntity(Box::new(entity)));
 	}
 
 	pub fn remove_entity(&self, index: usize) {
@@ -296,18 +208,6 @@ impl ViewportController {
 
 	pub fn set_overlays(&self, overlays: ViewportOverlayOptions) {
 		let _ = self.cmd_tx.send(RenderCommand::SetOverlays(overlays));
-	}
-
-	pub fn update_post_process(&self, settings: mochi_files::mscene::PostProcessSettings) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdatePostProcess(settings));
-	}
-
-	pub fn update_fog(&self, settings: mochi_files::mscene::FogSettings) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdateFog(settings));
-	}
-
-	pub fn update_sky(&self, settings: mochi_files::mscene::SkySettings) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdateSky(settings));
 	}
 
 	pub fn set_playing(&self, playing: bool) {

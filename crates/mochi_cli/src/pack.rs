@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use mochi::core::ProjectConfig;
 use mochi_files::mpak::MPakWriter;
-use mochi_files::mscene::MSceneReader;
+use mochi_files::document::{Document, DocumentKind, cooked_path, navmesh_path_for_scene};
 use owo_colors::OwoColorize;
 
 use crate::compile::CompileInfo;
@@ -97,35 +97,22 @@ fn pack_compiled_scene(mpak: &mut MPakWriter, target_dir: &Path, scene_rel: &str
 	let scene_path = target_dir.join(scene_rel);
 	let scene_bytes = fs::read(&scene_path).unwrap_or_else(|e| exit_panic!("could not read compiled scene `{}`: {e}", scene_path.display()));
 
-	let reader = MSceneReader::load(&scene_bytes).unwrap_or_else(|e| exit_panic!("invalid compiled scene `{}`: {e}", scene_path.display()));
+	let doc = Document::from_bytes(DocumentKind::Scene, &scene_bytes)
+		.unwrap_or_else(|e| exit_panic!("invalid compiled scene `{}`: {e}", scene_path.display()));
 
-	for asset_rel in &reader.data().assets {
-		push_file(mpak, target_dir, Path::new(asset_rel), true);
+	for (path, ext) in mochi::asset::document_files(&mochi::asset::engine_components(), &doc) {
+		let cooked = if ext == "qw" {
+			mochi::script::ScriptSystem::compiled_script_key(&path)
+		} else {
+			cooked_path(&path).to_string()
+		};
+		if target_dir.join(&cooked).is_file() {
+			push_file(mpak, target_dir, Path::new(&cooked), ext == "masset");
+		}
 	}
 
-	let mut graphs: Vec<&str> = reader
-		.data()
-		.entities
-		.iter()
-		.flat_map(|e| &e.components)
-		.filter_map(|c| match c {
-			mochi_files::mscene::Component::Animator { graph } if !graph.is_empty() => Some(graph.as_str()),
-			_ => None,
-		})
-		.collect();
-	graphs.sort_unstable();
-	graphs.dedup();
-	for graph in graphs {
-		push_file(mpak, target_dir, Path::new(graph), false);
-	}
-
-	for script_rel in &reader.data().scripts {
-		let compiled_rel = mochi::script::ScriptSystem::compiled_script_key(script_rel);
-		push_file(mpak, target_dir, Path::new(&compiled_rel), false);
-	}
-
-	if reader.data().settings.navigation.is_some() {
-		let nav_rel = mochi_files::mscene::navmesh_path_for_scene(scene_rel);
+	if mochi_nav::scene_nav_settings(&doc).is_some() {
+		let nav_rel = navmesh_path_for_scene(scene_rel);
 		if target_dir.join(&nav_rel).is_file() {
 			push_file(mpak, target_dir, Path::new(&nav_rel), false);
 		}

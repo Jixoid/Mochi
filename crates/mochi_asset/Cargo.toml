@@ -9,6 +9,7 @@ mochi_files = { path = "../mochi_files" }
 mochi_nav = { path = "../mochi_nav" }
 mochi_audio = { path = "../mochi_audio" }
 mochi_ecs = { path = "../mochi_ecs" }
+mochi_reflect = { path = "../mochi_reflect" }
 mochi_animation = { path = "../mochi_animation" }
 mochi_physics = { path = "../mochi_physics" }
 mochi_material = { path = "../mochi_material" }

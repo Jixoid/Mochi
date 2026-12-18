@@ -15,6 +15,7 @@
 extern crate self as mochi_ecs;
 
 mod component;
+mod environment;
 mod hierarchy;
 mod id;
 mod meta;
@@ -27,6 +28,7 @@ pub use mochi_reflect as reflect;
 pub use mochi_reflect_derive::Component;
 
 pub use component::{Component, ComponentError, ComponentInfo, ComponentRegistry};
+pub use environment::{Environment, environment, environment_mut};
 pub use hierarchy::{Children, Parent, despawn_recursive, propagate_transforms, remove_parent, set_parent, world_pose};
 pub use id::EntityId;
 pub use meta::{Name, Tag};
@@ -37,6 +39,7 @@ pub use transform::{LocalTransform, WorldTransform};
 /// Registers the components defined in this crate.
 pub fn register(registry: &mut ComponentRegistry) {
 	registry.register::<Name>();
+	registry.register::<Environment>();
 	registry.register::<Tag>();
 	registry.register::<LocalTransform>();
 }

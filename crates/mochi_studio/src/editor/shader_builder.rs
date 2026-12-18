@@ -12,7 +12,6 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 
 use mochi_files::masset_raw::{AssetSource, CookOptions, RawAsset};
-use mochi_files::mscene::PostProcessSettings;
 use mochi_files::shader_graph::{ShaderGraph, ShaderGraphLink, ShaderGraphNode, ShaderKind, ShaderNodeCategory, ShaderNodeKind};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::ext::dock::{DockArea, DockPane, DockZone};
@@ -211,13 +210,9 @@ fn sync_graph_from_view(tree: &UiTree, state: &Arc<Mutex<EditorState>>) {
 fn save_and_compile_graph(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 	sync_graph_from_view(tree, state);
 
-	let (project_dir, graph, pp_desc) = {
+	let (project_dir, graph) = {
 		let guard = state.lock().unwrap();
-		(
-			guard.entry.project_dir.clone(),
-			guard.shader_builder.graph.clone(),
-			PostProcessSettings::from(&guard.scene.settings.post_process),
-		)
+		(guard.entry.project_dir.clone(), guard.shader_builder.graph.clone())
 	};
 
 	let safe_name: String = graph
@@ -299,14 +294,7 @@ fn save_and_compile_graph(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 				Toast::builder().title("Shader Error").message(msg).kind(ToastKind::Error).show(tree);
 				return;
 			}
-			{
-				let guard = state.lock().unwrap();
-				if graph.kind == ShaderKind::PostProcess {
-					guard.vp_ctrl.update_post_process(pp_desc);
-				} else {
-					guard.reload_viewport_scene();
-				}
-			}
+			state.lock().unwrap().reload_viewport_scene();
 			let msg = format!("Shader compiled: shaders/{safe_name}.masset ({} B)", compiled_bytes.len());
 			push_console_log(tree, state, "SHADER", &msg);
 			update_header_and_status(tree, state, Some(msg.clone()));

@@ -17,7 +17,7 @@ const HEADER_LEN: usize = 34;
 
 
 /// Which scene geometry the navmesh is baked from.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(mochi_reflect::Reflect, Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum NavGeometrySource {
 	/// Static mesh renderers.
 	Meshes,
@@ -28,7 +28,7 @@ pub enum NavGeometrySource {
 }
 
 /// Navmesh bake settings (Recast). Distances in meters, slope in degrees.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(mochi_reflect::Reflect, Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(default)]
 pub struct NavSettings {
 	pub agent_radius: f32,

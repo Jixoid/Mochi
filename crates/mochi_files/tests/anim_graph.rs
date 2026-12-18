@@ -106,28 +106,3 @@ fn validation_reports_bad_references() {
 	assert!(matches!(parse("AnimGraph(layers: [(name: \"L\", states: [])])"), Err(AnimGraphError::EmptyLayer(_))));
 }
 
-#[test]
-fn animator_component_cooks_to_the_binary_graph_path() {
-	use mochi_files::mscene::{Component, MSceneReader};
-	use mochi_files::mscene_raw::RawScene;
-
-	let dir = std::env::temp_dir().join(format!("mochi_animgraph_cook_{}", std::process::id()));
-	std::fs::create_dir_all(dir.join("scenes")).unwrap();
-	let scene = r#"RawScene(name: "A", entities: [(name: "Hero", components: [Animator(graph: "anims/hero.manimgraph.ron")])])"#;
-	let bytes = RawScene::compile_str(&dir, dir.join("scenes"), scene).unwrap();
-	let reader = MSceneReader::load(&bytes).unwrap();
-	assert_eq!(
-		reader.data().entities[0].components,
-		vec![Component::Animator {
-			graph: "anims/hero.manimgraph".into()
-		}]
-	);
-	let empty = r#"RawScene(name: "B", entities: [(name: "Hero", components: [Animator(graph: "")])])"#;
-	let bytes = RawScene::compile_str(&dir, dir.join("scenes"), empty).unwrap();
-	assert_eq!(
-		MSceneReader::load(&bytes).unwrap().data().entities[0].components,
-		vec![Component::Animator { graph: String::new() }],
-		"an unset graph cooks fine and is ignored at load"
-	);
-	let _ = std::fs::remove_dir_all(dir);
-}

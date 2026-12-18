@@ -62,6 +62,9 @@ pub struct ComponentInfo {
 	get: fn(&World, Entity) -> Option<Value>,
 	apply: fn(&World, Entity, &Value) -> Result<(), ComponentError>,
 	insert: fn(&mut World, Entity, &Value) -> Result<(), ComponentError>,
+	insert_default: fn(&mut World, Entity) -> Result<(), ComponentError>,
+	default_value: fn() -> Value,
+	complete: fn(&Value) -> Result<Value, ComponentError>,
 	remove: fn(&mut World, Entity) -> bool,
 }
 
@@ -84,6 +87,13 @@ impl ComponentInfo {
 				let mut c = T::default();
 				c.apply(value)?;
 				world.insert_one(entity, c).map_err(|_| ComponentError::NoSuchEntity)
+			},
+			insert_default: |world, entity| world.insert_one(entity, T::default()).map_err(|_| ComponentError::NoSuchEntity),
+			default_value: || T::default().to_value(),
+			complete: |value| {
+				let mut c = T::default();
+				c.apply(value)?;
+				Ok(c.to_value())
 			},
 			remove: |world, entity| world.remove_one::<T>(entity).is_ok(),
 		}
@@ -120,7 +130,17 @@ impl ComponentInfo {
 	}
 
 	pub fn insert_default(&self, world: &mut World, entity: Entity) -> Result<(), ComponentError> {
-		(self.insert)(world, entity, &Value::Struct(Vec::new()))
+		(self.insert_default)(world, entity)
+	}
+
+	/// The value of a default-constructed component.
+	pub fn default_value(&self) -> Value {
+		(self.default_value)()
+	}
+
+	/// The full value of a component built from the default with `value` applied (which may list only some fields).
+	pub fn complete(&self, value: &Value) -> Result<Value, ComponentError> {
+		(self.complete)(value)
 	}
 
 	pub fn remove(&self, world: &mut World, entity: Entity) -> bool {

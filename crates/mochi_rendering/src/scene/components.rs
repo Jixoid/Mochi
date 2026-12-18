@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use mochi_ecs::{Entity, LocalTransform, World};
+use mochi_ecs::{Component, Entity, LocalTransform, World};
 use mochi_material::MaterialInstance;
 use mochi_math::{Mat4x4, Transform, Vec3, Vec4};
 
@@ -18,15 +18,61 @@ use super::Mesh;
 
 /// Extra submesh of a multi-submesh model, spawned as a child of the entity that owns the model.
 /// It carries only rendering/skinning state; the owner holds every other component.
+/// Marks the extra entities a [`Model`] spawns for its second and later submeshes. They are rebuilt from the model,
+/// never saved.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct SubmeshPart;
 
-#[derive(Copy, Clone, Debug)]
+/// Draws a model asset. The asset manager loads it and adds the [`MeshRenderer`]s (one per submesh) and, for skinned
+/// models, the skeleton and animation player.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct Model {
+	#[reflect(asset = "masset")]
+	pub asset: String,
+	/// Asset whose first material is used instead of the model's own materials.
+	#[reflect(asset = "masset")]
+	pub material: Option<String>,
+	pub visible: bool,
+	pub cast_shadows: bool,
+	pub receive_shadows: bool,
+}
+
+impl Default for Model {
+	fn default() -> Self {
+		Self {
+			asset: String::new(),
+			material: None,
+			visible: true,
+			cast_shadows: true,
+			receive_shadows: true,
+		}
+	}
+}
+
+/// What the asset manager built the entity's renderers from; differs from the [`Model`] after it is edited.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelState {
+	pub asset: String,
+	pub material: Option<String>,
+}
+
+impl Model {
+	pub fn new(asset: impl Into<String>) -> Self {
+		Self {
+			asset: asset.into(),
+			..Self::default()
+		}
+	}
+}
+
+#[derive(Component, Copy, Clone, Debug)]
 pub struct Camera {
+	#[reflect(range(1.0, 179.0))]
 	pub fov_deg: f32,
 	pub near: f32,
 	pub far: f32,
 	pub is_active: bool,
+	#[reflect(color)]
 	pub clear_color: Vec4<f32>,
 }
 
@@ -65,8 +111,9 @@ impl Camera {
 	}
 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Component, Copy, Clone, Debug)]
 pub struct DirectionalLight {
+	#[reflect(color)]
 	pub color: Vec3<f32>,
 	pub intensity: f32,
 	pub direction: Vec3<f32>,
@@ -84,8 +131,9 @@ impl Default for DirectionalLight {
 	}
 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Component, Copy, Clone, Debug)]
 pub struct PointLight {
+	#[reflect(color)]
 	pub color: Vec3<f32>,
 	pub intensity: f32,
 	pub radius: f32,
@@ -103,12 +151,15 @@ impl Default for PointLight {
 	}
 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Component, Copy, Clone, Debug)]
 pub struct SpotLight {
+	#[reflect(color)]
 	pub color: Vec3<f32>,
 	pub intensity: f32,
 	pub radius: f32,
+	#[reflect(range(0.0, 90.0))]
 	pub inner_cone_angle_deg: f32,
+	#[reflect(range(0.0, 90.0))]
 	pub outer_cone_angle_deg: f32,
 	pub cast_shadows: bool,
 }
@@ -126,6 +177,7 @@ impl Default for SpotLight {
 	}
 }
 
+/// A mesh drawn with a material, added by the asset manager from a [`Model`].
 pub struct MeshRenderer {
 	pub mesh: Arc<Mesh>,
 	pub material: Arc<MaterialInstance>,

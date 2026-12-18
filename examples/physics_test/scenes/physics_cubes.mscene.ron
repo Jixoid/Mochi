@@ -1,500 +1,200 @@
 (
-    name: "PhysicsCubesScene",
-    settings: (
-        gravity: (0.0, -9.81, 0.0),
-        ambient_color: (0.03, 0.03, 0.03, 1.0),
-        post_process: (
-            tonemapper: Aces,
-            exposure: 1.0,
-            bloom_enabled: true,
-            bloom_threshold: 1.0,
-            bloom_soft_knee: 0.5,
-            bloom_intensity: 0.04,
-            bloom_radius: 1.0,
-            contrast: 1.0,
-            saturation: 1.0,
-            temperature: 0.0,
-            tint: 0.0,
-            vignette_intensity: 0.0,
-            vignette_smoothness: 0.5,
-            ssao_enabled: true,
-            ssao_radius: 0.5,
-            ssao_bias: 0.025,
-            ssao_intensity: 1.2,
-        ),
-        sky: (
-            mode: Procedural,
-            hdri_path: "",
-            ibl_intensity: 1.0,
-            sky_intensity: 1.0,
-            rotation_deg: 0.0,
-            sync_with_directional_light: true,
-            sun_elevation_deg: 35.0,
-            sun_azimuth_deg: 135.0,
-            sun_intensity: 20.0,
-            sun_size_deg: 1.5,
-            rayleigh_scale: 1.0,
-            mie_scale: 1.0,
-            ground_color: (0.15, 0.14, 0.13),
-        ),
-    ),
     entities: [
         (
-            name: "MainCamera",
-            transform: (
-                translation: (0.0, 6.0, 16.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                Camera(
-                    fov_deg: 60.0,
-                    near: 0.1,
-                    far: 1000.0,
-                    is_active: true,
-                    clear_color: (0.04, 0.05, 0.08, 1.0),
-                ),
-                Script(
-                    path: "scripts/free_cam.qw",
-                    is_active: true,
-                ),
-                Script(
-                    path: "scripts/hud.qw",
-                    is_active: true,
-                ),
-            ],
-            children: [],
+            id: Entity(7940717447372349603),
+            components: {
+                "Name": "Environment",
+                "Environment": (),
+                "Physics": (),
+                "AmbientLight": (0.03, 0.03, 0.03, 1.0),
+                "PostProcess": (),
+                "Sky": (),
+                "Fog": (),
+            },
         ),
         (
-            name: "SunLight",
-            transform: (
-                translation: (0.0, 25.0, 0.0),
-                rotation: (0.09904576, 0.8923991, 0.23911761, 0.36964384),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                DirectionalLight(
-                    color: (1.0, 0.96, 0.9),
-                    intensity: 1.2,
-                    direction: (0.5, -1.0, 0.4),
-                    cast_shadows: true,
+            id: Entity(5256849989743988867),
+            components: {
+                "Name": "MainCamera",
+                "Transform": (translation: (0.0, 6.0, 16.0)),
+                "Camera": (clear_color: (0.04, 0.05, 0.08, 1.0)),
+                "Scripts": (
+                    slots: [
+                        (path: "scripts/free_cam.qw", is_active: true),
+                        (path: "scripts/hud.qw", is_active: true),
+                    ],
                 ),
-            ],
-            children: [],
+            },
         ),
         (
-            name: "SpotLight",
-            transform: (
-                translation: (0.0, 17.381742, 7.998519),
-                rotation: (-0.47608167, 0.0, 0.0, 0.87940115),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                SpotLight(
+            id: Entity(1825609995339368743),
+            components: {
+                "Name": "SunLight",
+                "Transform": (
+                    translation: (0.0, 25.0, 0.0),
+                    rotation: (0.09904576, 0.8923991, 0.23911761, 0.36964384),
+                ),
+                "DirectionalLight": (color: (1.0, 0.96, 0.9), intensity: 1.2, direction: (0.5, -1.0, 0.4)),
+            },
+        ),
+        (
+            id: Entity(1773080233998677005),
+            components: {
+                "Name": "SpotLight",
+                "Transform": (
+                    translation: (0.0, 17.381742, 7.998519),
+                    rotation: (-0.47608167, 0.0, 0.0, 0.87940115),
+                ),
+                "SpotLight": (
                     color: (1.0, 0.92, 0.8),
                     intensity: 3.5,
                     radius: 35.0,
                     inner_cone_angle_deg: 30.0,
                     outer_cone_angle_deg: 60.0,
-                    cast_shadows: true,
                 ),
-            ],
-            children: [],
+            },
         ),
         (
-            name: "FloorVisual",
-            transform: (
-                translation: (0.0, 0.0, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (25.0, 1.0, 25.0),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/floor.masset.ron",
-                    is_visible: true,
-                    cast_shadows: false,
-                ),
-            ],
-            children: [],
+            id: Entity(18182720386212399023),
+            components: {
+                "Name": "FloorVisual",
+                "Transform": (scale: (25.0, 1.0, 25.0)),
+                "Model": (asset: "models/floor.masset.ron", cast_shadows: false),
+            },
         ),
         (
-            name: "FloorCollider",
-            transform: (
-                translation: (0.0, -0.5, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                RigidBody(
-                    body_type: Static,
-                    mass: 0.0,
-                    linear_damping: 0.05,
-                    angular_damping: 0.1,
-                    gravity_scale: 1.0,
-                    use_ccd: false,
-                ),
-                Collider(
-                    shape: Box(
-                        half_extents: (25.0, 0.5, 25.0),
-                    ),
-                    friction: 0.6,
-                    restitution: 0.1,
-                    is_trigger: false,
-                ),
-            ],
-            children: [],
+            id: Entity(12070716525962788797),
+            components: {
+                "Name": "FloorCollider",
+                "Transform": (translation: (0.0, -0.5, 0.0)),
+                "RigidBody": (kind: Static, mass: 0.0),
+                "BoxCollider": (half_extents: (25.0, 0.5, 25.0), material: (friction: 0.6, restitution: 0.1)),
+            },
         ),
         (
-            name: "Cube_Center_1",
-            transform: (
-                translation: (0.0, 4.0, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/cube.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-                RigidBody(
-                    body_type: Dynamic,
-                    mass: 1.0,
-                    linear_damping: 0.05,
-                    angular_damping: 0.1,
-                    gravity_scale: 1.0,
-                    use_ccd: true,
-                ),
-                Collider(
-                    shape: Box(
-                        half_extents: (0.6, 0.6, 0.6),
-                    ),
-                    friction: 0.5,
-                    restitution: 0.1,
-                    is_trigger: false,
-                ),
-            ],
-            children: [],
+            id: Entity(5604740185171905127),
+            components: {
+                "Name": "Cube_Center_1",
+                "Transform": (translation: (0.0, 4.0, 0.0)),
+                "Model": (asset: "models/cube.masset.ron"),
+                "RigidBody": (ccd: true),
+                "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
+            },
         ),
         (
-            name: "Cube_Center_2",
-            transform: (
-                translation: (0.0, 7.0, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/cube.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-                RigidBody(
-                    body_type: Dynamic,
-                    mass: 1.0,
-                    linear_damping: 0.05,
-                    angular_damping: 0.1,
-                    gravity_scale: 1.0,
-                    use_ccd: true,
-                ),
-                Collider(
-                    shape: Box(
-                        half_extents: (0.6, 0.6, 0.6),
-                    ),
-                    friction: 0.5,
-                    restitution: 0.1,
-                    is_trigger: false,
-                ),
-            ],
-            children: [],
+            id: Entity(7335317852800763168),
+            components: {
+                "Name": "Cube_Center_2",
+                "Transform": (translation: (0.0, 7.0, 0.0)),
+                "Model": (asset: "models/cube.masset.ron"),
+                "RigidBody": (ccd: true),
+                "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
+            },
         ),
         (
-            name: "Cube_Center_3",
-            transform: (
-                translation: (0.0, 10.0, 0.0),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/cube.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-                RigidBody(
-                    body_type: Dynamic,
-                    mass: 1.0,
-                    linear_damping: 0.05,
-                    angular_damping: 0.1,
-                    gravity_scale: 1.0,
-                    use_ccd: true,
-                ),
-                Collider(
-                    shape: Box(
-                        half_extents: (0.6, 0.6, 0.6),
-                    ),
-                    friction: 0.5,
-                    restitution: 0.1,
-                    is_trigger: false,
-                ),
-            ],
-            children: [],
+            id: Entity(17878262423192585057),
+            components: {
+                "Name": "Cube_Center_3",
+                "Transform": (translation: (0.0, 10.0, 0.0)),
+                "Model": (asset: "models/cube.masset.ron"),
+                "RigidBody": (ccd: true),
+                "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
+            },
         ),
         (
-            name: "Cube_Left_1",
-            transform: (
-                translation: (-2.5, 5.0, 0.5),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/cube.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-                RigidBody(
-                    body_type: Dynamic,
-                    mass: 1.0,
-                    linear_damping: 0.05,
-                    angular_damping: 0.1,
-                    gravity_scale: 1.0,
-                    use_ccd: true,
-                ),
-                Collider(
-                    shape: Box(
-                        half_extents: (0.6, 0.6, 0.6),
-                    ),
-                    friction: 0.5,
-                    restitution: 0.1,
-                    is_trigger: false,
-                ),
-            ],
-            children: [],
+            id: Entity(2909092722765039897),
+            components: {
+                "Name": "Cube_Left_1",
+                "Transform": (translation: (-2.5, 5.0, 0.5)),
+                "Model": (asset: "models/cube.masset.ron"),
+                "RigidBody": (ccd: true),
+                "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
+            },
         ),
         (
-            name: "Cube_Left_2",
-            transform: (
-                translation: (-2.5, 8.5, 0.5),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/cube.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-                RigidBody(
-                    body_type: Dynamic,
-                    mass: 1.0,
-                    linear_damping: 0.05,
-                    angular_damping: 0.1,
-                    gravity_scale: 1.0,
-                    use_ccd: true,
-                ),
-                Collider(
-                    shape: Box(
-                        half_extents: (0.6, 0.6, 0.6),
-                    ),
-                    friction: 0.5,
-                    restitution: 0.1,
-                    is_trigger: false,
-                ),
-            ],
-            children: [],
+            id: Entity(18314417265877838026),
+            components: {
+                "Name": "Cube_Left_2",
+                "Transform": (translation: (-2.5, 8.5, 0.5)),
+                "Model": (asset: "models/cube.masset.ron"),
+                "RigidBody": (ccd: true),
+                "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
+            },
         ),
         (
-            name: "Cube_Right_1",
-            transform: (
-                translation: (2.5, 6.0, -0.5),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/cube.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-                RigidBody(
-                    body_type: Dynamic,
-                    mass: 1.0,
-                    linear_damping: 0.05,
-                    angular_damping: 0.1,
-                    gravity_scale: 1.0,
-                    use_ccd: true,
-                ),
-                Collider(
-                    shape: Box(
-                        half_extents: (0.6, 0.6, 0.6),
-                    ),
-                    friction: 0.5,
-                    restitution: 0.1,
-                    is_trigger: false,
-                ),
-            ],
-            children: [],
+            id: Entity(14335228399440217154),
+            components: {
+                "Name": "Cube_Right_1",
+                "Transform": (translation: (2.5, 6.0, -0.5)),
+                "Model": (asset: "models/cube.masset.ron"),
+                "RigidBody": (ccd: true),
+                "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
+            },
         ),
         (
-            name: "Cube_Right_2",
-            transform: (
-                translation: (2.5, 9.5, -0.5),
-                rotation: (0.0, 0.0, 0.0, 1.0),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/cube.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
-                ),
-                RigidBody(
-                    body_type: Dynamic,
-                    mass: 1.0,
-                    linear_damping: 0.05,
-                    angular_damping: 0.1,
-                    gravity_scale: 1.0,
-                    use_ccd: true,
-                ),
-                Collider(
-                    shape: Box(
-                        half_extents: (0.6, 0.6, 0.6),
-                    ),
-                    friction: 0.5,
-                    restitution: 0.1,
-                    is_trigger: false,
-                ),
-            ],
-            children: [],
+            id: Entity(17520721557591079659),
+            components: {
+                "Name": "Cube_Right_2",
+                "Transform": (translation: (2.5, 9.5, -0.5)),
+                "Model": (asset: "models/cube.masset.ron"),
+                "RigidBody": (ccd: true),
+                "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
+            },
         ),
         (
-            name: "Cube_High_Tumbler",
-            transform: (
-                translation: (0.1, 13.0, 0.1),
-                rotation: (0.1464466, 0.3535534, 0.3535534, 0.8535534),
-                scale: (1.0, 1.0, 1.0),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/cube.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
+            id: Entity(17484037382404184900),
+            components: {
+                "Name": "Cube_High_Tumbler",
+                "Transform": (
+                    translation: (0.1, 13.0, 0.1),
+                    rotation: (0.1464466, 0.3535534, 0.3535534, 0.8535534),
                 ),
-                RigidBody(
-                    body_type: Dynamic,
-                    mass: 1.2,
-                    linear_damping: 0.05,
-                    angular_damping: 0.1,
-                    gravity_scale: 1.0,
-                    use_ccd: true,
-                ),
-                Collider(
-                    shape: Box(
-                        half_extents: (0.6, 0.6, 0.6),
-                    ),
-                    friction: 0.5,
-                    restitution: 0.2,
-                    is_trigger: false,
-                ),
-            ],
-            children: [],
+                "Model": (asset: "models/cube.masset.ron"),
+                "RigidBody": (mass: 1.2, ccd: true),
+                "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.2)),
+            },
         ),
         (
-            name: "Physics_DamagedHelmet",
-            transform: (
-                translation: (0.0, 16.0, 0.0),
-                rotation: (-0.0, 1.0, 0.0, -0.0),
-                scale: (0.8, 0.8, 0.8),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/helmet.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
+            id: Entity(304485421608249266),
+            components: {
+                "Name": "Physics_DamagedHelmet",
+                "Transform": (
+                    translation: (0.0, 16.0, 0.0),
+                    rotation: (-0.0, 1.0, 0.0, -0.0),
+                    scale: (0.8, 0.8, 0.8),
                 ),
-                RigidBody(
-                    body_type: Dynamic,
-                    mass: 2.0,
-                    linear_damping: 0.05,
-                    angular_damping: 0.1,
-                    gravity_scale: 1.0,
-                    use_ccd: true,
-                ),
-                Collider(
-                    shape: Sphere(
-                        radius: 0.8,
-                    ),
-                    friction: 0.4,
-                    restitution: 0.25,
-                    is_trigger: false,
-                ),
-            ],
-            children: [],
+                "Model": (asset: "models/helmet.masset.ron"),
+                "RigidBody": (mass: 2.0, ccd: true),
+                "SphereCollider": (radius: 0.8, material: (restitution: 0.25)),
+            },
         ),
         (
-            name: "Physics_Duck",
-            transform: (
-                translation: (-2.5, 12.0, 0.5),
-                rotation: (-0.0, 1.0, 0.0, -0.0),
-                scale: (0.015, 0.015, 0.015),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/duck.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
+            id: Entity(18022086585715164299),
+            components: {
+                "Name": "Physics_Duck",
+                "Transform": (
+                    translation: (-2.5, 12.0, 0.5),
+                    rotation: (-0.0, 1.0, 0.0, -0.0),
+                    scale: (0.015, 0.015, 0.015),
                 ),
-                RigidBody(
-                    body_type: Dynamic,
-                    mass: 0.5,
-                    linear_damping: 0.05,
-                    angular_damping: 0.1,
-                    gravity_scale: 1.0,
-                    use_ccd: true,
-                ),
-                Collider(
-                    shape: Box(
-                        half_extents: (0.5, 0.5, 0.5),
-                    ),
-                    friction: 0.6,
-                    restitution: 0.3,
-                    is_trigger: false,
-                ),
-            ],
-            children: [],
+                "Model": (asset: "models/duck.masset.ron"),
+                "RigidBody": (mass: 0.5, ccd: true),
+                "BoxCollider": (material: (friction: 0.6, restitution: 0.3)),
+            },
         ),
         (
-            name: "Physics_GoldSphere",
-            transform: (
-                translation: (2.5, 13.5, -0.5),
-                rotation: (-0.0, 1.0, 0.0, -0.0),
-                scale: (0.7, 0.7, 0.7),
-            ),
-            components: [
-                Mesh(
-                    asset: "models/gold_sphere.masset.ron",
-                    is_visible: true,
-                    cast_shadows: true,
+            id: Entity(10005215391029233538),
+            components: {
+                "Name": "Physics_GoldSphere",
+                "Transform": (
+                    translation: (2.5, 13.5, -0.5),
+                    rotation: (-0.0, 1.0, 0.0, -0.0),
+                    scale: (0.7, 0.7, 0.7),
                 ),
-                RigidBody(
-                    body_type: Dynamic,
-                    mass: 3.0,
-                    linear_damping: 0.05,
-                    angular_damping: 0.1,
-                    gravity_scale: 1.0,
-                    use_ccd: true,
-                ),
-                Collider(
-                    shape: Sphere(
-                        radius: 0.7,
-                    ),
-                    friction: 0.3,
-                    restitution: 0.4,
-                    is_trigger: false,
-                ),
-            ],
-            children: [],
+                "Model": (asset: "models/gold_sphere.masset.ron"),
+                "RigidBody": (mass: 3.0, ccd: true),
+                "SphereCollider": (radius: 0.7, material: (friction: 0.3, restitution: 0.4)),
+            },
         ),
     ],
 )

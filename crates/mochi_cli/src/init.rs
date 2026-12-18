@@ -11,7 +11,12 @@ use std::{fs, path::PathBuf, process::Command};
 use owo_colors::OwoColorize;
 
 use mochi::core::ProjectConfig;
-use mochi_files::mscene_raw::{RawComponent, RawEntity, RawScene, RawTransform};
+use mochi::ecs::{Component, EntityId, Environment, LocalTransform, Name};
+use mochi::math::Vec3;
+use mochi::reflect::Value;
+use mochi::rendering::{Camera, DirectionalLight};
+use mochi::script::ScriptComponent;
+use mochi_files::document::{Document, EntityDocument};
 
 use crate::exit_panic;
 
@@ -75,52 +80,7 @@ impl InitInfo {
 		let scenes_dir = self.path.join("scenes");
 		fs::create_dir_all(&scenes_dir).map_err(|e| format!("the 'scenes/' directory could not be created: {e}"))?;
 
-		let main_scene = ron::ser::to_string_pretty(
-			&RawScene {
-				name: "MainScene".into(),
-				entities: vec![
-					RawEntity {
-						name: "MainCamera".into(),
-						transform: RawTransform {
-							translation: [0.0, 1.5, 4.0],
-							..Default::default()
-						},
-						components: vec![
-							RawComponent::Camera {
-								fov_deg: 60.0,
-								near: 0.1,
-								far: 1000.0,
-								is_active: true,
-								clear_color: [0.04, 0.05, 0.08, 1.0],
-							},
-							RawComponent::Script {
-								path: "scripts/main.qw".into(),
-								is_active: true,
-							},
-						],
-						..Default::default()
-					},
-					RawEntity {
-						name: "DirectionalLight".into(),
-						transform: RawTransform {
-							translation: [0.0, 10.0, 0.0],
-							..Default::default()
-						},
-						components: vec![RawComponent::DirectionalLight {
-							color: [1.0, 0.95, 0.9],
-							intensity: 1.0,
-							direction: [0.5, -1.0, 0.3],
-							cast_shadows: true,
-						}],
-						..Default::default()
-					},
-				],
-				..Default::default()
-			},
-			ron::ser::PrettyConfig::default(),
-		)
-		.map_err(|e| format!("cannot serialize scene for '{}': {e}", self.path.display()))?;
-
+		let main_scene = starter_scene().to_text();
 		fs::write(scenes_dir.join("main.mscene.ron"), main_scene)
 			.map_err(|e| format!("the 'scenes/main.mscene.ron' file could not be written: {e}"))?;
 
@@ -185,5 +145,42 @@ pub fun on_update(this: &mut Main, entity: u64, dt: f32) {
 		}
 
 		eprintln!("{:>12}", "Finished".green().bold());
+	}
+}
+
+
+fn component<T: Component>(c: T) -> (String, Value) {
+	(T::NAME.to_string(), c.to_value().minimal(&T::default().to_value()))
+}
+
+fn entity(components: Vec<(String, Value)>) -> EntityDocument {
+	EntityDocument {
+		id: Some(EntityId::new().raw()),
+		components,
+		..Default::default()
+	}
+}
+
+/// The scene of a new project: environment, a camera running `scripts/main.qw`, and a sun.
+fn starter_scene() -> Document {
+	Document {
+		entities: vec![
+			entity(vec![component(Name::new("Environment")), component(Environment)]),
+			entity(vec![
+				component(Name::new("MainCamera")),
+				component(LocalTransform::new(Vec3::new(0.0, 1.5, 4.0))),
+				component(Camera::default()),
+				component(ScriptComponent::new("scripts/main.qw")),
+			]),
+			entity(vec![
+				component(Name::new("Sun")),
+				component(LocalTransform::new(Vec3::new(0.0, 10.0, 0.0))),
+				component(DirectionalLight {
+					color: Vec3::new(1.0, 0.95, 0.9),
+					direction: Vec3::new(0.5, -1.0, 0.3),
+					..Default::default()
+				}),
+			]),
+		],
 	}
 }

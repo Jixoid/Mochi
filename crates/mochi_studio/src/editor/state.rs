@@ -11,8 +11,13 @@ use std::sync::{Arc, Mutex};
 
 use mochi::core::ProjectConfig;
 use mochi::math::{Quat, Rad, Vec3};
-use mochi_files::mscene::{BodyType, ColliderShape};
-use mochi_files::mscene_raw::{RawComponent, RawEntity, RawScene, RawTransform};
+use mochi::asset::read_component;
+use mochi::ecs::Component;
+use mochi::physics::{BodyKind, BoxCollider, CapsuleCollider, CylinderCollider, RigidBody, SphereCollider};
+use mochi::rendering::{Camera, DirectionalLight, Model, ParticleEmitter, PointLight, SpotLight};
+use mochi_files::document::{Document, EntityDocument};
+
+use super::scene_doc::{component, new_entity, transform};
 use nimbus::core::{ObjectID, UiTree, WindowHandle};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole, Theme};
@@ -248,36 +253,19 @@ impl OrbitCameraState {
 }
 
 
-pub fn pick_entity_from_scene(scene: &RawScene, origin: Vec3<f32>, dir: Vec3<f32>) -> Option<usize> {
+pub fn pick_entity_from_scene(scene: &Document, origin: Vec3<f32>, dir: Vec3<f32>) -> Option<usize> {
 	let mut best: Option<(usize, f32)> = None;
 
 	for (idx, entity) in scene.entities.iter().enumerate() {
-		let base_half = entity
-			.components
-			.iter()
-			.find_map(|c| match c {
-				RawComponent::Collider { shape, .. } => Some(match shape {
-					ColliderShape::Box { half_extents } => *half_extents,
-					ColliderShape::Sphere { radius } => [*radius, *radius, *radius],
-					ColliderShape::Capsule { height, radius } => [*radius, *height * 0.5 + *radius, *radius],
-				}),
-				_ => None,
-			})
-			.unwrap_or_else(|| {
-				if entity.components.iter().any(|c| matches!(c, RawComponent::Mesh { .. })) {
-					[0.75, 0.75, 0.75]
-				} else {
-					[0.45, 0.45, 0.45]
-				}
-			});
+		let base_half = collider_half_extents(entity).unwrap_or(if entity.has(Model::NAME) { [0.75; 3] } else { [0.45; 3] });
 
-		let scale = entity.transform.scale;
-		let hx = (base_half[0] * scale[0].abs()).max(0.2);
-		let hy = (base_half[1] * scale[1].abs()).max(0.2);
-		let hz = (base_half[2] * scale[2].abs()).max(0.2);
-		let center = entity.transform.translation;
-		let min = [center[0] - hx, center[1] - hy, center[2] - hz];
-		let max = [center[0] + hx, center[1] + hy, center[2] + hz];
+		let t = transform(entity);
+		let hx = (base_half[0] * t.scale.x.abs()).max(0.2);
+		let hy = (base_half[1] * t.scale.y.abs()).max(0.2);
+		let hz = (base_half[2] * t.scale.z.abs()).max(0.2);
+		let center = t.translation;
+		let min = [center.x - hx, center.y - hy, center.z - hz];
+		let max = [center.x + hx, center.y + hy, center.z + hz];
 
 		if let Some(t) = ray_aabb_intersect([origin.x, origin.y, origin.z], [dir.x, dir.y, dir.z], min, max)
 			&& best.is_none_or(|(_, best_t)| t < best_t)
@@ -287,6 +275,19 @@ pub fn pick_entity_from_scene(scene: &RawScene, origin: Vec3<f32>, dir: Vec3<f32
 	}
 
 	best.map(|(idx, _)| idx)
+}
+
+fn collider_half_extents(entity: &EntityDocument) -> Option<[f32; 3]> {
+	if let Some(c) = read_component::<BoxCollider>(entity) {
+		return Some([c.half_extents.x, c.half_extents.y, c.half_extents.z]);
+	}
+	if let Some(c) = read_component::<SphereCollider>(entity) {
+		return Some([c.radius; 3]);
+	}
+	if let Some(c) = read_component::<CapsuleCollider>(entity) {
+		return Some([c.radius, c.height * 0.5 + c.radius, c.radius]);
+	}
+	read_component::<CylinderCollider>(entity).map(|c| [c.radius, c.height * 0.5, c.radius])
 }
 
 
@@ -322,7 +323,7 @@ const MERGE_WINDOW_MS: u64 = 600;
 
 #[derive(Clone)]
 pub struct HistorySnapshot {
-	pub scene: RawScene,
+	pub scene: Document,
 	pub selected_index: Option<usize>,
 	pub label: String,
 }
@@ -336,7 +337,7 @@ pub struct HistoryStack {
 }
 
 impl HistoryStack {
-	pub fn push_snapshot(&mut self, scene: &RawScene, selected_index: Option<usize>, label: impl Into<String>) {
+	pub fn push_snapshot(&mut self, scene: &Document, selected_index: Option<usize>, label: impl Into<String>) {
 		self.last_merge = None;
 		if self.active_transaction.is_some() {
 			return;
@@ -354,7 +355,7 @@ impl HistoryStack {
 
 	pub fn push_merged_snapshot(
 		&mut self,
-		scene: &RawScene,
+		scene: &Document,
 		selected_index: Option<usize>,
 		merge_key: impl Into<String>,
 		label: impl Into<String>,
@@ -383,7 +384,7 @@ impl HistoryStack {
 		self.last_merge = Some((key, now));
 	}
 
-	pub fn begin_transaction(&mut self, scene: &RawScene, selected_index: Option<usize>, label: impl Into<String>) {
+	pub fn begin_transaction(&mut self, scene: &Document, selected_index: Option<usize>, label: impl Into<String>) {
 		if self.active_transaction.is_none() {
 			self.active_transaction = Some(HistorySnapshot {
 				scene: scene.clone(),
@@ -427,113 +428,63 @@ pub enum EntityPreset {
 }
 
 impl EntityPreset {
-	pub fn build_entity(self, index: usize) -> RawEntity {
+	pub fn build_entity(self, index: usize) -> EntityDocument {
 		match self {
-			Self::Empty => RawEntity {
-				name: format!("Entity_{index:02}"),
-				transform: RawTransform::default(),
-				..Default::default()
-			},
-			Self::DirectionalLight => RawEntity {
-				name: format!("DirectionalLight_{index:02}"),
-				transform: RawTransform {
-					translation: [0.0, 6.0, 0.0],
-					..Default::default()
-				},
-				components: vec![RawComponent::DirectionalLight {
-					color: [1.0, 0.96, 0.90],
+			Self::Empty => new_entity(format!("Entity_{index:02}"), Vec3::ZERO, Vec::new()),
+			Self::DirectionalLight => new_entity(
+				format!("DirectionalLight_{index:02}"),
+				Vec3::new(0.0, 6.0, 0.0),
+				vec![component(DirectionalLight {
+					color: Vec3::new(1.0, 0.96, 0.90),
 					intensity: 2.5,
-					direction: [0.4, -1.0, 0.3],
-					cast_shadows: true,
-				}],
-				..Default::default()
-			},
-			Self::PointLight => RawEntity {
-				name: format!("PointLight_{index:02}"),
-				transform: RawTransform {
-					translation: [0.0, 3.0, 0.0],
+					direction: Vec3::new(0.4, -1.0, 0.3),
 					..Default::default()
-				},
-				components: vec![RawComponent::PointLight {
-					color: [1.0, 0.85, 0.65],
+				})],
+			),
+			Self::PointLight => new_entity(
+				format!("PointLight_{index:02}"),
+				Vec3::new(0.0, 3.0, 0.0),
+				vec![component(PointLight {
+					color: Vec3::new(1.0, 0.85, 0.65),
 					intensity: 4.0,
 					radius: 12.0,
-					cast_shadows: false,
-				}],
-				..Default::default()
-			},
-			Self::SpotLight => RawEntity {
-				name: format!("SpotLight_{index:02}"),
-				transform: RawTransform {
-					translation: [0.0, 4.0, 2.0],
 					..Default::default()
-				},
-				components: vec![RawComponent::SpotLight {
-					color: [1.0, 0.95, 0.85],
+				})],
+			),
+			Self::SpotLight => new_entity(
+				format!("SpotLight_{index:02}"),
+				Vec3::new(0.0, 4.0, 2.0),
+				vec![component(SpotLight {
 					intensity: 6.0,
 					radius: 18.0,
-					inner_cone_angle_deg: 20.0,
-					outer_cone_angle_deg: 35.0,
-					cast_shadows: true,
-				}],
-				..Default::default()
-			},
-			Self::Camera => RawEntity {
-				name: format!("Camera_{index:02}"),
-				transform: RawTransform {
-					translation: [0.0, 2.0, 6.0],
 					..Default::default()
-				},
-				components: vec![RawComponent::Camera {
-					fov_deg: 60.0,
-					near: 0.1,
-					far: 1000.0,
+				})],
+			),
+			Self::Camera => new_entity(
+				format!("Camera_{index:02}"),
+				Vec3::new(0.0, 2.0, 6.0),
+				vec![component(Camera {
 					is_active: false,
-					clear_color: [0.04, 0.05, 0.08, 1.0],
-				}],
-				..Default::default()
-			},
-			Self::ParticleEmitter => RawEntity {
-				name: format!("ParticleEmitter_{index:02}"),
-				transform: RawTransform {
-					translation: [0.0, 0.5, 0.0],
 					..Default::default()
-				},
-				components: vec![RawComponent::default_particle_emitter()],
-				..Default::default()
-			},
-			Self::PhysicsCube => RawEntity {
-				name: format!("PhysicsCube_{index:02}"),
-				transform: RawTransform {
-					translation: [0.0, 3.0, 0.0],
-					..Default::default()
-				},
-				components: vec![
-					RawComponent::Mesh {
-						asset: "models/cube.masset.ron".to_string(),
-						is_visible: true,
-						cast_shadows: true,
-						material_override: None,
-					},
-					RawComponent::RigidBody {
-						body_type: BodyType::Dynamic,
-						mass: 1.0,
-						linear_damping: 0.05,
-						angular_damping: 0.1,
-						gravity_scale: 1.0,
-						use_ccd: false,
-					},
-					RawComponent::Collider {
-						shape: ColliderShape::Box {
-							half_extents: [0.5, 0.5, 0.5],
-						},
-						friction: 0.4,
-						restitution: 0.0,
-						is_trigger: false,
-					},
+				})],
+			),
+			Self::ParticleEmitter => new_entity(
+				format!("ParticleEmitter_{index:02}"),
+				Vec3::new(0.0, 0.5, 0.0),
+				vec![component(ParticleEmitter::default())],
+			),
+			Self::PhysicsCube => new_entity(
+				format!("PhysicsCube_{index:02}"),
+				Vec3::new(0.0, 3.0, 0.0),
+				vec![
+					component(Model::new("models/cube.masset.ron")),
+					component(RigidBody {
+						kind: BodyKind::Dynamic,
+						..Default::default()
+					}),
+					component(BoxCollider::default()),
 				],
-				..Default::default()
-			},
+			),
 		}
 	}
 }
@@ -541,7 +492,7 @@ impl EntityPreset {
 
 pub struct OpenSceneTab {
 	pub entry: SceneEntry,
-	pub scene: RawScene,
+	pub scene: Document,
 	pub selected_index: Option<usize>,
 	pub dirty: bool,
 	pub history: HistoryStack,
@@ -553,7 +504,7 @@ pub struct EditorState {
 	pub ids: Option<EditorIds>,
 	pub entry: SceneEntry,
 	pub project_config: ProjectConfig,
-	pub scene: RawScene,
+	pub scene: Document,
 	pub selected_index: Option<usize>,
 	pub dirty: bool,
 	pub is_playing: bool,
@@ -570,7 +521,7 @@ pub struct EditorState {
 	pub active_scene_tab: usize,
 	pub open_material_tabs: Vec<OpenMaterialTab>,
 	pub profiler: super::profiler::FrameProfiler,
-	pub component_clipboard: Vec<RawComponent>,
+	pub component_clipboard: Vec<(String, mochi::reflect::Value)>,
 	pub shader_builder: super::shader_builder::ShaderBuilderState,
 	pub last_saved_dock_layout: String,
 }
@@ -612,12 +563,31 @@ impl EditorState {
 	}
 
 	pub fn reload_viewport_scene(&self) {
-		self.vp_ctrl.load_scene(
-			self.scene.clone(),
-			self.entry.scene_path.parent().map(|p| p.to_path_buf()),
-			Some(self.entry.project_dir.clone()),
-			Some(self.navmesh_path()),
-		);
+		self
+			.vp_ctrl
+			.load_scene(self.scene.clone(), self.entry.project_dir.clone(), Some(self.navmesh_path()));
+	}
+
+	/// Index of the scene's Environment entity; one is added when the scene has none.
+	pub fn environment_index(&mut self) -> usize {
+		if let Some(i) = self.scene.entities.iter().position(|e| e.has(mochi::ecs::Environment::NAME)) {
+			return i;
+		}
+		let entity = new_entity("Environment", Vec3::ZERO, vec![component(mochi::ecs::Environment)]);
+		self.scene.entities.push(entity.clone());
+		self.vp_ctrl.add_entity(entity);
+		self.scene.entities.len() - 1
+	}
+
+	/// Changes the scene setting `T` (a component of the Environment entity) and shows it in the viewport.
+	pub fn edit_environment<T: Component>(&mut self, edit: impl FnOnce(&mut T)) {
+		let index = self.environment_index();
+		let entity = &mut self.scene.entities[index];
+		let mut settings: T = read_component(entity).unwrap_or_default();
+		edit(&mut settings);
+		mochi::asset::write_component(entity, &settings);
+		self.dirty = true;
+		self.vp_ctrl.set_component(index, T::NAME, settings.to_value());
 	}
 
 	/// Where `mochi compile` (and the editor's bake) writes this scene's navmesh.
@@ -629,7 +599,7 @@ impl EditorState {
 			.unwrap_or(&self.entry.scene_path)
 			.to_string_lossy()
 			.replace('\\', "/");
-		self.entry.project_dir.join("target").join(mochi_files::mscene::navmesh_path_for_scene(&rel))
+		self.entry.project_dir.join("target").join(mochi_files::document::navmesh_path_for_scene(&rel))
 	}
 
 	pub fn sync_active_tab_from_live(&mut self) {
@@ -684,12 +654,8 @@ impl EditorState {
 		}
 
 		let raw_txt = std::fs::read_to_string(&scene_path).map_err(|e| format!("Failed to read scene: {e}"))?;
-		let parsed: RawScene = ron::from_str(&raw_txt).map_err(|e| format!("Invalid .mscene.ron: {e}"))?;
-		let title = if parsed.name.trim().is_empty() {
-			scene_path.file_stem().and_then(|s| s.to_str()).unwrap_or("Scene").to_string()
-		} else {
-			parsed.name.clone()
-		};
+		let parsed = Document::from_text(&raw_txt).map_err(|e| format!("Invalid .mscene.ron: {e}"))?;
+		let title = scene_title(&scene_path);
 		let display_path = scene_path
 			.strip_prefix(&self.entry.project_dir)
 			.unwrap_or(&scene_path)
@@ -741,32 +707,35 @@ pub fn clear_children(tree: &mut UiTree, parent_id: ObjectID) {
 }
 
 
-pub fn entity_display_name(entity: &RawEntity, index: usize) -> String {
-	if entity.name.trim().is_empty() {
-		format!("Entity #{index}")
-	} else {
-		entity.name.clone()
+/// A scene's title: its file name without the extensions.
+pub fn scene_title(path: &std::path::Path) -> String {
+	let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("Scene");
+	name.split('.').next().unwrap_or(name).to_string()
+}
+
+
+pub fn entity_display_name(entity: &EntityDocument, index: usize) -> String {
+	match entity.name() {
+		Some(name) if !name.trim().is_empty() => name.to_string(),
+		_ => format!("Entity #{index}"),
 	}
 }
 
 
-pub fn entity_badge_and_color(entity: &RawEntity) -> (&'static str, DColor) {
-	if entity.components.iter().any(|c| matches!(c, RawComponent::Camera { .. })) {
+pub fn entity_badge_and_color(entity: &EntityDocument) -> (&'static str, DColor) {
+	if entity.prefab.is_some() {
+		("Prefab", DColor::from(Color::new(0.45, 0.80, 0.85, 1.0)))
+	} else if entity.has(Camera::NAME) {
 		("Cam", DColor::from(Color::new(0.73, 0.53, 0.98, 1.0)))
-	} else if entity.components.iter().any(|c| {
-		matches!(
-			c,
-			RawComponent::DirectionalLight { .. } | RawComponent::PointLight { .. } | RawComponent::SpotLight { .. }
-		)
-	}) {
+	} else if [DirectionalLight::NAME, PointLight::NAME, SpotLight::NAME].iter().any(|n| entity.has(n)) {
 		("Light", DColor::from(Color::new(0.95, 0.79, 0.30, 1.0)))
-	} else if entity.components.iter().any(|c| matches!(c, RawComponent::ParticleEmitter { .. })) {
+	} else if entity.has(ParticleEmitter::NAME) {
 		("FX", DColor::from(Color::new(0.98, 0.56, 0.24, 1.0)))
-	} else if entity.components.iter().any(|c| matches!(c, RawComponent::RigidBody { .. })) {
+	} else if entity.has(RigidBody::NAME) {
 		("Phys", DColor::from(Color::new(0.32, 0.72, 0.41, 1.0)))
-	} else if entity.components.iter().any(|c| matches!(c, RawComponent::Mesh { .. })) {
+	} else if entity.has(Model::NAME) {
 		("Mesh", DColor::from(Color::new(0.39, 0.66, 0.94, 1.0)))
-	} else if entity.components.iter().any(|c| matches!(c, RawComponent::Script { .. })) {
+	} else if entity.has(mochi::script::ScriptComponent::NAME) {
 		("Script", DColor::from(Color::new(0.94, 0.56, 0.32, 1.0)))
 	} else {
 		("Node", DColor::from(MonetRole::OnSurfaceVariant))
@@ -843,27 +812,11 @@ mod tests {
 			target: [0.0, 0.0, 0.0],
 			..Default::default()
 		};
-		let scene = RawScene {
-			name: "PickTest".to_string(),
+		let scene = Document {
 			entities: vec![
-				RawEntity {
-					name: "Far".to_string(),
-					transform: RawTransform {
-						translation: [0.0, 0.0, -4.0],
-						..Default::default()
-					},
-					..Default::default()
-				},
-				RawEntity {
-					name: "Near".to_string(),
-					transform: RawTransform {
-						translation: [0.0, 0.0, 2.0],
-						..Default::default()
-					},
-					..Default::default()
-				},
+				new_entity("Far", Vec3::new(0.0, 0.0, -4.0), Vec::new()),
+				new_entity("Near", Vec3::new(0.0, 0.0, 2.0), Vec::new()),
 			],
-			..Default::default()
 		};
 
 		let (origin, dir) = cam.screen_ray(400.0, 300.0, 800.0, 600.0).unwrap();
@@ -877,33 +830,33 @@ mod tests {
 	#[test]
 	fn history_stack_merges_continuous_edits_and_supports_transactions() {
 		let mut stack = HistoryStack::default();
-		let mut scene = RawScene {
-			name: "Initial".to_string(),
-			..Default::default()
+		let named = |name: &str| Document {
+			entities: vec![new_entity(name, Vec3::ZERO, Vec::new())],
 		};
+		let mut scene = named("Initial");
 
 		// Three rapid slider updates with the same key must coalesce into a single undo entry
 		stack.push_merged_snapshot(&scene, Some(0), "vec3:0:Pos", "Pos");
-		scene.name = "Drag1".to_string();
+		scene = named("Drag1");
 		stack.push_merged_snapshot(&scene, Some(0), "vec3:0:Pos", "Pos");
-		scene.name = "Drag2".to_string();
+		scene = named("Drag2");
 		stack.push_merged_snapshot(&scene, Some(0), "vec3:0:Pos", "Pos");
 		assert_eq!(stack.undo.len(), 1);
-		assert_eq!(stack.undo[0].scene.name, "Initial");
+		assert_eq!(stack.undo[0].scene.entities[0].name(), Some("Initial"));
 
 		// A different key starts a new undo entry
 		stack.push_merged_snapshot(&scene, Some(0), "vec3:0:Rot", "Rot");
 		assert_eq!(stack.undo.len(), 2);
 
 		// Explicit transaction absorbs nested pushes until commit
-		scene.name = "BeforeTx".to_string();
+		scene = named("BeforeTx");
 		stack.begin_transaction(&scene, Some(0), "Gizmo Drag");
-		scene.name = "MidTx".to_string();
+		scene = named("MidTx");
 		stack.push_snapshot(&scene, Some(0), "Nested");
 		stack.push_merged_snapshot(&scene, Some(0), "k", "NestedMerged");
 		assert_eq!(stack.undo.len(), 2);
 		stack.commit_transaction();
 		assert_eq!(stack.undo.len(), 3);
-		assert_eq!(stack.undo[2].scene.name, "BeforeTx");
+		assert_eq!(stack.undo[2].scene.entities[0].name(), Some("BeforeTx"));
 	}
 }

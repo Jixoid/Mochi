@@ -17,7 +17,7 @@ mod joint;
 mod physics;
 
 
-pub use body::{AxisLock, BodyKind, RigidBody};
+pub use body::{AxisLock, BodyKind, PhysicsSettings, RigidBody};
 pub use character::CharacterController;
 pub use collider::{BoxCollider, CapsuleCollider, ColliderMaterial, CollisionLayers, CylinderCollider, SphereCollider};
 pub use joint::{DistanceJoint, FixedJoint, HingeJoint, SpringJoint};
@@ -27,6 +27,7 @@ pub use physics::Physics;
 
 /// Registers the components defined in this crate.
 pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
+	registry.register::<PhysicsSettings>();
 	registry.register::<RigidBody>();
 	registry.register::<BoxCollider>();
 	registry.register::<SphereCollider>();

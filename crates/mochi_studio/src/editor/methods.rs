@@ -621,19 +621,19 @@ pub(super) fn build_editor_methods(
 				if parsed.rel.ends_with(".mprefab.ron") {
 					let spawn_res: Result<String, String> = std::fs::read_to_string(&os_path)
 						.map_err(|e| format!("Failed to read prefab: {e}"))
-						.and_then(|src| {
-							ron::from_str::<mochi_files::mprefab_raw::RawPrefab>(&src)
-								.map_err(|e| format!("Invalid .mprefab.ron: {e}"))
-						})
-						.map(|prefab| {
-							let label = prefab.name.clone();
+						.and_then(|src| mochi_files::document::Document::from_text(&src).map_err(|e| format!("Invalid .mprefab.ron: {e}")))
+						.map(|_| {
+							let label = super::state::scene_title(std::path::Path::new(&parsed.rel));
 							let mut guard = state.lock().unwrap();
 							guard.record_undo(format!("Add Prefab: {label}"));
 							let new_idx = guard.scene.entities.len();
-							guard.scene.entities.push(prefab.root);
+							let mut instance = super::scene_doc::new_entity(label.clone(), mochi::math::Vec3::ZERO, Vec::new());
+							instance.prefab = Some(parsed.rel.clone());
+							guard.scene.entities.push(instance.clone());
 							guard.selected_index = Some(new_idx);
 							guard.dirty = true;
-							guard.reload_viewport_scene();
+							guard.vp_ctrl.add_entity(instance);
+							guard.vp_ctrl.set_selection(guard.selected_index);
 							label
 						});
 					let st = Arc::clone(&state);
@@ -996,20 +996,20 @@ pub(super) fn build_editor_methods(
 					return;
 				};
 
-				let new_tf = RawTransform {
-					translation: [new_gtf.translation.x, new_gtf.translation.y, new_gtf.translation.z],
-					rotation: [new_gtf.rotation.x, new_gtf.rotation.y, new_gtf.rotation.z, new_gtf.rotation.w],
-					scale: [new_gtf.scale.x, new_gtf.scale.y, new_gtf.scale.z],
-				};
+				let new_tf = mochi::ecs::LocalTransform(mochi::math::Transform {
+					translation: mochi::math::Vec3::new(new_gtf.translation.x, new_gtf.translation.y, new_gtf.translation.z),
+					rotation: mochi::math::Quat::new(new_gtf.rotation.x, new_gtf.rotation.y, new_gtf.rotation.z, new_gtf.rotation.w),
+					scale: mochi::math::Vec3::new(new_gtf.scale.x, new_gtf.scale.y, new_gtf.scale.z),
+				});
 
 				{
 					let mut guard = state_inner.lock().unwrap();
 					if let Some(idx) = guard.selected_index {
 						if let Some(entity) = guard.scene.entities.get_mut(idx) {
-							entity.transform = new_tf.clone();
+							super::scene_doc::set_transform(entity, &new_tf);
 							guard.dirty = true;
 						}
-						guard.vp_ctrl.update_transform(idx, new_tf);
+						guard.vp_ctrl.set_transform(idx, &new_tf);
 					}
 				}
 				update_header_and_status(tree, &state_inner, None);

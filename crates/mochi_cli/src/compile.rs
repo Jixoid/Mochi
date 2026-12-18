@@ -15,9 +15,7 @@ use std::time::{Instant, SystemTime};
 use clap::ValueEnum;
 use mochi::core::ProjectConfig;
 use mochi_files::masset_raw::{RawAsset, TextureCompression};
-use mochi_files::mprefab_raw::RawPrefab;
-use mochi_files::mscene::{MSceneReader, navmesh_path_for_scene};
-use mochi_files::mscene_raw::RawScene;
+use mochi_files::document::{Document, DocumentKind, cooked_path, navmesh_path_for_scene};
 use mochi_nav::gather_scene_geometry;
 use owo_colors::OwoColorize;
 
@@ -124,8 +122,9 @@ impl CompileInfo {
 				let up_to_date = is_up_to_date(&src, &out_path)
 					&& match kind {
 						JobKind::Asset => compression.matches_cooked_file(&out_path),
-						JobKind::Scene => cooked_scene_is_current(&out_path),
-						JobKind::Prefab | JobKind::AnimGraph => true,
+						JobKind::Scene => cooked_document_is_current(&out_path, DocumentKind::Scene),
+						JobKind::Prefab => cooked_document_is_current(&out_path, DocumentKind::Prefab),
+						JobKind::AnimGraph => true,
 						JobKind::Script => match script_target {
 							ScriptTarget::Android { runtime_so, .. } => is_up_to_date(runtime_so, &out_path),
 							ScriptTarget::Host => true,
@@ -269,10 +268,10 @@ fn run_job(job: &Job, project_dir: &Path, compression: TextureCompression, scrip
 		JobKind::Asset => RawAsset::compile_file_with_compression(project_dir, &job.src, compression)
 			.map_err(|e| format!("failed to compile asset `{rel}`: {e}"))
 			.and_then(|bytes| write_output(&job.out_path, &bytes)),
-		JobKind::Scene => RawScene::compile_file(project_dir, &job.src)
+		JobKind::Scene => cook_document(project_dir, &job.src, DocumentKind::Scene)
 			.map_err(|e| format!("failed to compile scene `{rel}`: {e}"))
 			.and_then(|bytes| write_output(&job.out_path, &bytes)),
-		JobKind::Prefab => RawPrefab::compile_file(project_dir, &job.src)
+		JobKind::Prefab => cook_document(project_dir, &job.src, DocumentKind::Prefab)
 			.map_err(|e| format!("failed to compile prefab `{rel}`: {e}"))
 			.and_then(|bytes| write_output(&job.out_path, &bytes)),
 		JobKind::AnimGraph => fs::read_to_string(&job.src)
@@ -295,6 +294,27 @@ fn run_job(job: &Job, project_dir: &Path, compression: TextureCompression, scrip
 	}
 }
 
+/// Reads a scene or prefab document, checks it against the engine's components and the project's files, and returns
+/// the cooked bytes.
+fn cook_document(project_dir: &Path, src: &Path, kind: DocumentKind) -> Result<Vec<u8>, String> {
+	let text = fs::read_to_string(src).map_err(|e| format!("could not read: {e}"))?;
+	let doc = Document::from_text(&text).map_err(|e| e.to_string())?;
+	let registry = mochi::asset::engine_components();
+	let problems = mochi::asset::check_document(&registry, &doc, |p| is_project_file(project_dir, p));
+	if !problems.is_empty() {
+		return Err(problems.join("\n"));
+	}
+	Ok(doc.to_bytes(kind))
+}
+
+/// Whether `rel` names a file inside the project (no absolute paths or `..` escapes).
+fn is_project_file(project_dir: &Path, rel: &str) -> bool {
+	let path = Path::new(rel);
+	path.is_relative()
+		&& path.components().all(|c| matches!(c, std::path::Component::Normal(_)))
+		&& project_dir.join(path).is_file()
+}
+
 /// Bakes `<scene>.mnav` for every cooked scene with navigation settings whose navmesh is missing or older than the
 /// scene or any asset it uses. Returns how many were baked.
 fn bake_navmeshes(project_dir: &Path, target_dir: &Path, scenes: &[PathBuf], force: bool, progress: &Progress) -> usize {
@@ -307,18 +327,25 @@ fn bake_navmeshes(project_dir: &Path, target_dir: &Path, scenes: &[PathBuf], for
 		let Ok(bytes) = fs::read(&cooked) else {
 			continue;
 		};
-		let Ok(reader) = MSceneReader::load(&bytes) else {
+		let Ok(data) = Document::from_bytes(DocumentKind::Scene, &bytes) else {
 			continue;
 		};
-		let data = reader.data();
-		let Some(mut settings) = data.settings.navigation.clone() else {
+		let data = &data;
+		let Some(mut settings) = mochi_nav::scene_nav_settings(data) else {
 			continue;
 		};
 		settings.runtime_rebuild |= mochi_nav::scene_has_obstacles(data);
 		let out_rel = navmesh_path_for_scene(&rel.to_string_lossy().replace('\\', "/"));
 		let out_path = target_dir.join(&out_rel);
-		let inputs_older = is_up_to_date(&cooked, &out_path)
-			&& data.assets.iter().all(|a| is_up_to_date(&target_dir.join(a), &out_path));
+		let models: Vec<String> = data
+			.flatten()
+			.iter()
+			.filter_map(|(_, e)| match e.component("Model")?.field("asset")? {
+				mochi::reflect::Value::String(a) => Some(cooked_path(a).to_string()),
+				_ => None,
+			})
+			.collect();
+		let inputs_older = is_up_to_date(&cooked, &out_path) && models.iter().all(|a| is_up_to_date(&target_dir.join(a), &out_path));
 		if !force && inputs_older {
 			continue;
 		}
@@ -424,10 +451,10 @@ fn is_up_to_date(src: &Path, out: &Path) -> bool {
 	out_mtime >= src_mtime && out_mtime <= SystemTime::now()
 }
 
-fn cooked_scene_is_current(out: &Path) -> bool {
+fn cooked_document_is_current(out: &Path, kind: DocumentKind) -> bool {
 	use std::io::Read;
 	let mut header = [0u8; 34];
-	fs::File::open(out).and_then(|mut f| f.read_exact(&mut header)).is_ok() && mochi_files::mscene::is_current_format(&header)
+	fs::File::open(out).and_then(|mut f| f.read_exact(&mut header)).is_ok() && mochi_files::document::is_current_format(kind, &header)
 }
 
 fn write_output(out_path: &Path, bytes: &[u8]) -> Result<(), String> {

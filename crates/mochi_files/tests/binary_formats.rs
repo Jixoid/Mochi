@@ -9,7 +9,7 @@
 
 use mochi_files::masset::{MAssetError, MAssetReader, MAssetWriter, Position, SubmeshInput, TextureFormat, VertexAttr};
 use mochi_files::mpak::{MPakReader, MPakWriter};
-use mochi_files::mscene::{Component, EntityRecord, MSceneError, MSceneReader, MSceneWriter, Transform};
+use mochi_files::document::{Document, DocumentError, DocumentKind};
 
 
 #[test]
@@ -92,70 +92,19 @@ fn masset_rejects_bad_magic_version_truncation_and_oob_meta_without_panicking() 
 }
 
 #[test]
-fn mscene_rejects_truncation_and_invalid_entity_asset_script_references() {
-	let mut writer = MSceneWriter::new("ValidScene");
-	let asset_id = writer.intern_asset("models/cube.masset");
-	writer.add_entity(EntityRecord {
-		name: "Box".into(),
-		parent: None,
-		transform: Transform::default(),
-		components: vec![Component::MeshRenderer {
-			asset_id,
-			cast_shadows: true,
-			is_visible: true,
-			material_override: None,
-		}],
-	});
-	let valid = writer.save();
-
-	// Every truncated prefix must fail cleanly
-	for len in 0..valid.len() {
-		assert!(
-			MSceneReader::load(&valid[..len]).is_err(),
-			"truncated mscene of length {len} unexpectedly succeeded"
-		);
+fn documents_reject_wrong_kind_truncation_and_garbage_without_panicking() {
+	let doc = Document::from_text(r#"(entities: [(id: Entity(7), components: {"Name": "A"}, children: [(components: {"Camera": ()})])])"#).unwrap();
+	let bytes = doc.to_bytes(DocumentKind::Scene);
+	assert_eq!(Document::from_bytes(DocumentKind::Scene, &bytes).unwrap(), doc);
+	assert!(matches!(Document::from_bytes(DocumentKind::Prefab, &bytes), Err(DocumentError::Header)));
+	for len in 0..bytes.len() {
+		assert!(Document::from_bytes(DocumentKind::Scene, &bytes[..len]).is_err(), "truncated to {len} bytes");
 	}
-
-	// Out-of-range asset_id
-	let mut bad_asset = MSceneWriter::new("BadAsset");
-	bad_asset.add_entity(EntityRecord {
-		name: "Broken".into(),
-		parent: None,
-		transform: Transform::default(),
-		components: vec![Component::MeshRenderer {
-			asset_id: 42,
-			cast_shadows: true,
-			is_visible: true,
-			material_override: None,
-		}],
-	});
-	assert!(matches!(MSceneReader::load(&bad_asset.save()), Err(MSceneError::InvalidReference)));
-
-	// Self-parenting entity (cycle of length 1)
-	let mut self_parent = MSceneWriter::new("SelfParent");
-	self_parent.add_entity(EntityRecord {
-		name: "Cycle".into(),
-		parent: Some(0),
-		transform: Transform::default(),
-		components: vec![],
-	});
-	assert!(matches!(
-		MSceneReader::load(&self_parent.save()),
-		Err(MSceneError::InvalidReference)
-	));
-
-	// Out-of-range script_id
-	let mut bad_script = MSceneWriter::new("BadScript");
-	bad_script.add_entity(EntityRecord {
-		name: "Scripted".into(),
-		parent: None,
-		transform: Transform::default(),
-		components: vec![Component::Script {
-			script_id: 7,
-			is_active: true,
-		}],
-	});
-	assert!(matches!(MSceneReader::load(&bad_script.save()), Err(MSceneError::InvalidReference)));
+	let mut garbage = bytes.clone();
+	for b in garbage.iter_mut().skip(16) {
+		*b = 0xFF;
+	}
+	assert!(Document::from_bytes(DocumentKind::Scene, &garbage).is_err());
 }
 
 #[test]

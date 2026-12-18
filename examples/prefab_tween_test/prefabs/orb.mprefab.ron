@@ -1,11 +1,30 @@
-RawPrefab(
-	name: "Orb",
-	root: (
-		name: "Orb",
-		components: [Script(path: "scripts/orb.qw")],
-		children: [
-			(name: "OrbMesh", components: [Mesh(asset: "models/orb.masset.ron", cast_shadows: false)]),
-			(name: "OrbLight", components: [PointLight(color: (0.3, 0.8, 1.0), intensity: 3.0, radius: 4.0)]),
-		],
-	),
+(
+    entities: [
+        (
+            id: Entity(7610106686224562688),
+            components: {
+                "Name": "Orb",
+                "Transform": (),
+                "Scripts": (slots: [(path: "scripts/orb.qw", is_active: true)]),
+            },
+            children: [
+                (
+                    id: Entity(13424058430626637226),
+                    components: {
+                        "Name": "OrbMesh",
+                        "Transform": (),
+                        "Model": (asset: "models/orb.masset.ron", cast_shadows: false),
+                    },
+                ),
+                (
+                    id: Entity(16714361166634285612),
+                    components: {
+                        "Name": "OrbLight",
+                        "Transform": (),
+                        "PointLight": (color: (0.3, 0.8, 1.0), intensity: 3.0, radius: 4.0),
+                    },
+                ),
+            ],
+        ),
+    ],
 )

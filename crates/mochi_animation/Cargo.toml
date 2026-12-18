@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 mochi_ecs = { path = "../mochi_ecs" }
+mochi_reflect = { path = "../mochi_reflect" }
 mochi_math = { path = "../mochi_math" }
 mochi_except = { path = "../mochi_except" }
 mochi_files = { path = "../mochi_files" }

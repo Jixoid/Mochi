@@ -15,6 +15,7 @@ use nimbus::ui::{Toast, ToastKind};
 use super::console::push_console_log;
 use super::hierarchy::rebuild_hierarchy;
 use super::inspector::rebuild_inspector;
+use super::scene_doc::{reassign_ids, set_name, set_transform, transform};
 use super::state::{EditorState, EntityPreset, HistorySnapshot, entity_display_name};
 use super::viewport::{sync_gizmo_from_selection, update_header_and_status, update_viewport_hud};
 
@@ -23,9 +24,7 @@ pub fn save_scene(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let res = {
 		let mut guard = state.lock().unwrap();
 		let path = guard.entry.scene_path.clone();
-		let res_write = ron::ser::to_string_pretty(&guard.scene, ron::ser::PrettyConfig::default())
-			.map_err(|e| format!("{e}"))
-			.and_then(|s| std::fs::write(&path, s).map_err(|e| format!("{e}")));
+		let res_write = std::fs::write(&path, guard.scene.to_text()).map_err(|e| format!("{e}"));
 		match res_write {
 			Ok(()) => {
 				guard.dirty = false;
@@ -54,17 +53,11 @@ pub fn add_entity_preset(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, pre
 		let idx = guard.scene.entities.len() + 1;
 		let entity = preset.build_entity(idx);
 		let name = entity_display_name(&entity, idx - 1);
-		let is_empty_only = matches!(preset, EntityPreset::Empty);
-		let tf = entity.transform.clone();
-		guard.scene.entities.push(entity);
+		guard.scene.entities.push(entity.clone());
 		guard.selected_index = Some(guard.scene.entities.len() - 1);
 		guard.dirty = true;
+		guard.vp_ctrl.add_entity(entity);
 		guard.vp_ctrl.set_selection(guard.selected_index);
-		if is_empty_only {
-			guard.vp_ctrl.add_entity(tf);
-		} else {
-			guard.reload_viewport_scene();
-		}
 		name
 	};
 
@@ -94,13 +87,16 @@ pub fn duplicate_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQu
 		guard.record_undo("Duplicate Entity");
 		let base = entity_display_name(&cloned, idx);
 		let new_name = format!("{base}_Copy");
-		cloned.name = new_name.clone();
-		cloned.transform.translation[0] += 1.0;
-		guard.scene.entities.push(cloned);
+		set_name(&mut cloned, &new_name);
+		let mut tf = transform(&cloned);
+		tf.translation.x += 1.0;
+		set_transform(&mut cloned, &tf);
+		reassign_ids(&mut cloned);
+		guard.scene.entities.push(cloned.clone());
 		guard.selected_index = Some(guard.scene.entities.len() - 1);
 		guard.dirty = true;
+		guard.vp_ctrl.add_entity(cloned);
 		guard.vp_ctrl.set_selection(guard.selected_index);
-		guard.reload_viewport_scene();
 		new_name
 	};
 
