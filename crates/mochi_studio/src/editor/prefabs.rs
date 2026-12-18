@@ -26,7 +26,7 @@ use mochi_files::mmaterial::Material;
 use mochi_files::mmesh::MeshFile;
 use mochi_files::prefab::{MAX_PREFAB_DEPTH, expand_instance, instance_ids, patch_components, remap_entities};
 
-use super::inspector::reflect_ui::registry;
+use super::inspector::reflect_ui::{holds_scene_settings, registry};
 use super::state::EditorState;
 
 
@@ -464,6 +464,9 @@ impl EditorState {
 		let entity = entity_at(&self.scene, path).cloned().ok_or("no such entity")?;
 		if entity.prefab.is_some() {
 			return Err("this entity is already a prefab instance".into());
+		}
+		if holds_scene_settings(&entity) {
+			return Err("prefabs cannot hold the Environment entity or scene settings".into());
 		}
 		let stem: String = entity
 			.name()

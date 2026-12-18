@@ -58,6 +58,8 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	};
 	let source = node.source.clone();
 	let top_level = source == NodeSource::Own(vec![idx]);
+	let environment = top_level && node.entity.prefab.is_none() && node.entity.has(Environment::NAME);
+	let settings_allowed = environment && !state.lock().unwrap().editing_prefab();
 
 	let gen_sec = insert_section(tree, ids.inspector_content, "General", true);
 	if source != NodeSource::ReadOnly {
@@ -84,7 +86,10 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		);
 		tree.set_anchor(edit_id, Some(Anchor::TopFill));
 	}
-	if top_level {
+	if environment {
+		insert_label(tree, gen_sec, "The scene's settings: only this entity holds scene-wide components such as sky, fog and physics.");
+	}
+	if top_level && !environment {
 		let state_dup = Arc::clone(state);
 		let tasks_dup = tasks.clone();
 		insert_button(tree, gen_sec, "Duplicate Entity", move || duplicate_selected_entity(&state_dup, &tasks_dup));
@@ -93,6 +98,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 
 	match (&source, &node.entity.prefab) {
 		(NodeSource::Own(path), Some(prefab)) => build_instance_section(tree, ids.inspector_content, path, prefab, state, tasks),
+		(NodeSource::Own(_), None) if environment => {}
 		(NodeSource::Own(path), None) => {
 			let (state, tasks, path) = (Arc::clone(state), tasks.clone(), path.clone());
 			insert_button(tree, gen_sec, "Save as Prefab", move || {
@@ -163,7 +169,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	}
 
 	if source != NodeSource::ReadOnly {
-		build_add_component_section(tree, ids.inspector_content, &node.entity, &source, state, tasks);
+		build_add_component_section(tree, ids.inspector_content, &node.entity, &source, settings_allowed, state, tasks);
 	}
 
 	tree.needs_layout = true;
@@ -279,6 +285,7 @@ fn build_add_component_section(
 	parent: ObjectID,
 	entity: &mochi_files::document::EntityDocument,
 	source: &NodeSource,
+	settings_allowed: bool,
 	state: &Arc<Mutex<EditorState>>,
 	tasks: &TaskQueue,
 ) {
@@ -286,6 +293,7 @@ fn build_add_component_section(
 	// The Environment marker belongs to one entity per scene; it is added with the scene, not by hand.
 	let mut missing: Vec<&'static str> = registry()
 		.iter()
+		.filter(|info| settings_allowed || !info.is_scene_setting())
 		.map(|info| info.name())
 		.filter(|name| !entity.has(name) && *name != Name::NAME && *name != Environment::NAME)
 		.collect();

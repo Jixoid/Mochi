@@ -573,26 +573,41 @@ impl EditorState {
 			.load_scene(self.scene.clone(), self.entry.project_dir.clone(), Some(self.navmesh_path()));
 	}
 
+	/// Whether the open tab is a prefab, which may not hold an Environment entity or scene settings.
+	pub fn editing_prefab(&self) -> bool {
+		self.entry.scene_path.to_string_lossy().ends_with(".mprefab.ron")
+	}
+
 	/// Index of the scene's Environment entity; one is added when the scene has none.
-	pub fn environment_index(&mut self) -> usize {
+	pub fn environment_index(&mut self) -> Result<usize, String> {
+		if self.editing_prefab() {
+			return Err("Prefabs have no scene settings; open a scene to change them".into());
+		}
 		if let Some(i) = self.scene.entities.iter().position(|e| e.has(mochi::ecs::Environment::NAME)) {
-			return i;
+			return Ok(i);
 		}
 		let entity = new_entity("Environment", Vec3::ZERO, vec![component(mochi::ecs::Environment)]);
 		self.scene.entities.push(entity.clone());
 		self.vp_ctrl.add_entity(entity);
-		self.scene.entities.len() - 1
+		Ok(self.scene.entities.len() - 1)
 	}
 
 	/// Changes the scene setting `T` (a component of the Environment entity) and shows it in the viewport.
-	pub fn edit_environment<T: Component>(&mut self, edit: impl FnOnce(&mut T)) {
-		let index = self.environment_index();
+	pub fn edit_environment<T: Component>(&mut self, edit: impl FnOnce(&mut T)) -> Result<(), String> {
+		let index = self.environment_index()?;
 		let entity = &mut self.scene.entities[index];
 		let mut settings: T = read_component(entity).unwrap_or_default();
 		edit(&mut settings);
 		mochi::asset::write_component(entity, &settings);
 		self.dirty = true;
 		self.vp_ctrl.set_component(index, T::NAME, settings.to_value());
+		Ok(())
+	}
+
+	/// Whether the top-level entity at `index` is the scene's Environment, which is never deleted, duplicated or
+	/// turned into a prefab.
+	pub fn is_environment(&self, index: usize) -> bool {
+		self.scene.entities.get(index).is_some_and(|e| e.has(mochi::ecs::Environment::NAME))
 	}
 
 	/// Where `mochi compile` (and the editor's bake) writes this scene's navmesh.

@@ -7,7 +7,7 @@
 // Copyright Kadir Aydın
 
 
-use mochi_ecs::{Component, ComponentRegistry, World};
+use mochi_ecs::{Component, ComponentRegistry, Environment, World};
 use mochi_files::asset_path::{AssetKind, cooked_path, split_label};
 use mochi_files::document::{Document, DocumentKind, EntityDocument};
 use mochi_files::mmaterial::Material;
@@ -16,16 +16,41 @@ use mochi_files::prefab::unknown_targets;
 use mochi_reflect::{FieldInfo, TypeInfo, Value};
 
 
-/// Problems in a scene or prefab document: unknown components, values that do not fit their component, and asset or
-/// prefab paths for which `exists` returns false. Each message names the entity.
-pub fn check_document(registry: &ComponentRegistry, doc: &Document, exists: impl Fn(&str) -> bool) -> Vec<String> {
+/// Problems in a scene or prefab document: unknown components, values that do not fit their component, misplaced
+/// scene settings, and asset or prefab paths for which `exists` returns false. Each message names the entity.
+pub fn check_document(registry: &ComponentRegistry, doc: &Document, kind: DocumentKind, exists: impl Fn(&str) -> bool) -> Vec<String> {
 	let mut problems = Vec::new();
 	let mut world = World::new();
+	let mut environments = 0;
 	for (index, (_, entity)) in doc.flatten().into_iter().enumerate() {
 		let who = entity.name().map_or_else(|| format!("entity #{index}"), |n| format!("entity '{n}'"));
 		check_entity(registry, entity, &who, &exists, &mut world, &mut problems);
+		environments += usize::from(entity.has(Environment::NAME));
+		check_scene_settings(registry, kind, entity, &who, &mut problems);
+	}
+	if environments > 1 {
+		problems.push(format!("the scene has {environments} `{}` entities; it may have one", Environment::NAME));
 	}
 	problems
+}
+
+/// Scene settings and the [`Environment`] marker belong to one plain entity of a scene: never in prefabs or instances.
+fn check_scene_settings(registry: &ComponentRegistry, kind: DocumentKind, entity: &EntityDocument, who: &str, problems: &mut Vec<String>) {
+	let is_setting = |name: &str| name == Environment::NAME || registry.get(name).is_some_and(|i| i.is_scene_setting());
+	let own = entity.components.iter().map(|(n, _)| n.as_str()).filter(|n| is_setting(n));
+	let overridden = entity.overrides.iter().flat_map(|o| &o.components).map(|(n, _)| n.as_str()).filter(|n| is_setting(n));
+	for name in own.chain(overridden) {
+		let problem = if kind == DocumentKind::Prefab {
+			"prefabs cannot hold scene settings"
+		} else if entity.prefab.is_some() {
+			"prefab instances cannot hold scene settings"
+		} else if name != Environment::NAME && !entity.has(Environment::NAME) {
+			"scene settings belong on the `Environment` entity"
+		} else {
+			continue;
+		};
+		problems.push(format!("{who}: component '{name}': {problem}"));
+	}
 }
 
 fn check_entity(

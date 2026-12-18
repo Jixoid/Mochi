@@ -100,7 +100,7 @@ fn cli_init_creates_valid_project_and_rejects_non_empty_dir() {
 	assert!(proj.join("mochi.ron").is_file());
 	let scene = fs::read_to_string(proj.join("scenes/main.mscene.ron")).unwrap();
 	let scene = mochi_files::document::Document::from_text(&scene).expect("init writes a valid scene");
-	let problems = mochi::asset::check_document(&mochi::asset::engine_components(), &scene, |p| proj.join(p).is_file());
+	let problems = mochi::asset::check_document(&mochi::asset::engine_components(), &scene, mochi_files::document::DocumentKind::Scene, |p| proj.join(p).is_file());
 	assert!(problems.is_empty(), "{problems:?}");
 	assert!(proj.join("scripts/main.qw").is_file());
 

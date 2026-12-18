@@ -30,6 +30,16 @@ pub fn registry() -> &'static ComponentRegistry {
 	REGISTRY.get_or_init(mochi::asset::engine_components)
 }
 
+/// Whether `name` may only be on a scene's Environment entity: the marker itself or a scene setting.
+pub(crate) fn is_scene_setting(name: &str) -> bool {
+	name == mochi::ecs::Environment::NAME || registry().get(name).is_some_and(|i| i.is_scene_setting())
+}
+
+/// Whether `entity` or one of its children holds scene settings: such a subtree is never copied or saved as a prefab.
+pub(crate) fn holds_scene_settings(entity: &mochi_files::document::EntityDocument) -> bool {
+	entity.components.iter().any(|(name, _)| is_scene_setting(name)) || entity.children.iter().any(holds_scene_settings)
+}
+
 
 #[derive(Clone, Debug, PartialEq)]
 enum Seg {

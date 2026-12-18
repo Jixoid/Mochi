@@ -9,8 +9,8 @@
 
 use mochi_ecs::reflect::Value;
 use mochi_ecs::{
-	Component, ComponentError, ComponentRegistry, EntityId, LocalTransform, Name, Parent, World, WorldTransform, despawn_recursive,
-	propagate_transforms, set_parent,
+	Component, ComponentError, ComponentRegistry, EntityId, Environment, LocalTransform, Name, Parent, World, WorldTransform,
+	despawn_recursive, environment, environment_mut, propagate_transforms, set_parent,
 };
 use mochi_math::{Quat, Rad, Transform, Vec3};
 
@@ -21,6 +21,10 @@ struct Health {
 	current: f32,
 	max: f32,
 }
+
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+#[component(scene_setting)]
+struct Gravity(f32);
 
 
 fn registry() -> ComponentRegistry {
@@ -103,4 +107,23 @@ fn entity_ids_are_unique_and_findable() {
 	let e = world.spawn((a,));
 	assert_eq!(a.find(&world), Some(e));
 	assert_eq!(b.find(&world), None);
+}
+
+#[test]
+fn scene_settings_are_read_only_from_the_environment_entity() {
+	let mut reg = registry();
+	reg.register::<Gravity>();
+	assert!(reg.get_type::<Gravity>().unwrap().is_scene_setting());
+	assert!(!reg.get_type::<Health>().unwrap().is_scene_setting());
+
+	let mut world = World::new();
+	world.spawn((Gravity(3.0),));
+	assert_eq!(environment::<Gravity>(&world), Gravity(0.0), "a copy outside the Environment entity is ignored");
+
+	environment_mut::<Gravity>(&mut world).0 = 9.8;
+	assert_eq!(environment::<Gravity>(&world), Gravity(9.8));
+	assert_eq!(world.query::<&Environment>().iter().count(), 1, "environment_mut spawns the Environment entity once");
+	environment_mut::<Gravity>(&mut world).0 = 1.6;
+	assert_eq!(world.query::<&Environment>().iter().count(), 1);
+	assert_eq!(environment::<Gravity>(&world), Gravity(1.6));
 }

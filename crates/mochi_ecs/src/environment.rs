@@ -17,22 +17,20 @@ use crate::{Component, Name};
 #[derive(Component, Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Environment;
 
-/// The scene's setting of type `T`, or its default when the scene has none.
-pub fn environment<T: Clone + Default + Send + Sync + 'static>(world: &World) -> T {
-	world.query::<&T>().iter().next().map(|(_, v)| v.clone()).unwrap_or_default()
+/// The scene's setting of type `T` (a [`Component::SCENE_SETTING`]), read from the [`Environment`] entity, or its default
+/// when the scene has none. Copies on other entities are ignored; `mochi compile` rejects them.
+pub fn environment<T: Component + Clone>(world: &World) -> T {
+	let mut query = world.query::<(&Environment, &T)>();
+	query.iter().next().map(|(_, (_, v))| v.clone()).unwrap_or_default()
 }
 
 /// The scene's setting of type `T`, created on the [`Environment`] entity (spawned if needed) when missing.
-pub fn environment_mut<T: Default + Send + Sync + 'static>(world: &mut World) -> &mut T {
-	let entity = match world.query_mut::<&T>().into_iter().next() {
-		Some((e, _)) => e,
-		None => {
-			let env = environment_entity(world);
-			let _ = world.insert_one(env, T::default());
-			env
-		}
-	};
-	world.query_one_mut::<&mut T>(entity).expect("environment entity holds the setting")
+pub fn environment_mut<T: Component>(world: &mut World) -> &mut T {
+	let env = environment_entity(world);
+	if !world.satisfies::<&T>(env).unwrap_or(false) {
+		let _ = world.insert_one(env, T::default());
+	}
+	world.query_one_mut::<&mut T>(env).expect("environment entity holds the setting")
 }
 
 fn environment_entity(world: &mut World) -> Entity {

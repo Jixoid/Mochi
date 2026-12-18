@@ -202,7 +202,7 @@ impl Default for OffMeshLink {
 
 /// Navmesh bake settings of the scene, on the `Environment` entity; `mochi compile` bakes scenes that have it.
 #[derive(Component, Clone, Debug, Default, PartialEq)]
-#[component(name = "Navigation")]
+#[component(name = "Navigation", scene_setting)]
 pub struct NavigationSettings(pub mochi_files::mnav::NavSettings);
 
 

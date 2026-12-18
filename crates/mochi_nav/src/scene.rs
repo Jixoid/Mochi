@@ -8,7 +8,7 @@
 
 
 use std::collections::HashMap;
-use mochi_ecs::{Component, LocalTransform};
+use mochi_ecs::{Component, Environment, LocalTransform};
 use mochi_except::*;
 use mochi_files::document::{Document, EntityDocument};
 use mochi_files::mmesh::{IndexFormat, MeshFile};
@@ -54,9 +54,14 @@ fn placed(scene: &Document) -> Vec<Placed<'_>> {
 	out
 }
 
-/// The scene's navmesh bake settings, if it has navigation.
+/// The navmesh bake settings on the scene's Environment entity, if it has navigation.
 pub fn scene_nav_settings(scene: &Document) -> Option<NavSettings> {
-	scene.flatten().into_iter().find_map(|(_, e)| component::<NavigationSettings>(e)).map(|n| n.0)
+	scene
+		.flatten()
+		.into_iter()
+		.filter(|(_, e)| e.has(Environment::NAME))
+		.find_map(|(_, e)| component::<NavigationSettings>(e))
+		.map(|n| n.0)
 }
 
 /// Collects the static walkable geometry of a scene document. `read_asset` returns cooked `.mmesh` bytes by cooked

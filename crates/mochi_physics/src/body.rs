@@ -110,7 +110,7 @@ impl RigidBody {
 
 /// Scene-wide physics settings, on the `Environment` entity.
 #[derive(Component, Copy, Clone, Debug, PartialEq)]
-#[component(name = "Physics")]
+#[component(name = "Physics", scene_setting)]
 pub struct PhysicsSettings {
 	/// m/s².
 	pub gravity: Vec3<f32>,

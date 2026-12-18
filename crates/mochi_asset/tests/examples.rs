@@ -40,10 +40,10 @@ fn example_scenes_and_prefabs_are_valid_and_round_trip() {
 			let rel = file.strip_prefix(&project).unwrap().display().to_string();
 			let text = std::fs::read_to_string(&file).unwrap();
 			let doc = Document::from_text(&text).unwrap_or_else(|e| panic!("{rel}: {e}"));
-			let problems = check_document(&registry, &doc, |p| project.join(p).is_file());
+			let kind = DocumentKind::of_path(&rel).unwrap();
+			let problems = check_document(&registry, &doc, kind, |p| project.join(p).is_file());
 			assert!(problems.is_empty(), "{}/{rel}:\n{}", project.display(), problems.join("\n"));
 
-			let kind = DocumentKind::of_path(&rel).unwrap();
 			assert_eq!(Document::from_bytes(kind, &doc.to_bytes(kind)).unwrap(), doc, "{rel}");
 			assert_eq!(Document::from_text(&doc.to_text()).unwrap().to_text(), doc.to_text(), "{rel}");
 			let _ = document_files(&registry, &doc);
@@ -166,7 +166,7 @@ fn checks_report_overrides_of_missing_prefab_entities() {
 			overrides: [(target: Entity(2), components: {"PointLight": (intensity: "bright")})], removed: [Entity(9)])])"#,
 	)
 	.unwrap();
-	let problems = check_document(&engine_components(), &scene, |_| true);
+	let problems = check_document(&engine_components(), &scene, DocumentKind::Scene, |_| true);
 	assert_eq!(problems.len(), 1, "{problems:?}");
 	assert!(problems[0].contains("override of 2") && problems[0].contains("PointLight"), "{problems:?}");
 	let problems = mochi_asset::check_instances(&scene, |_| Some(prefab.clone()));
@@ -174,5 +174,29 @@ fn checks_report_overrides_of_missing_prefab_entities() {
 	assert!(problems[0].contains("no entity 9"), "{problems:?}");
 
 	let plain = Document::from_text(r#"(entities: [(components: {"Name": None})])"#).unwrap();
-	assert!(check_document(&engine_components(), &plain, |_| true)[0].contains("only removes components of prefab instances"));
+	assert!(check_document(&engine_components(), &plain, DocumentKind::Scene, |_| true)[0].contains("only removes components of prefab instances"));
+}
+
+#[test]
+fn scene_settings_live_only_on_the_one_environment_entity_of_a_scene() {
+	let registry = engine_components();
+	let check = |text: &str, kind| check_document(&registry, &Document::from_text(text).unwrap(), kind, |_| true);
+
+	let ok = r#"(entities: [(components: {"Environment": (), "Fog": (density: 0.1), "Physics": ()})])"#;
+	assert!(check(ok, DocumentKind::Scene).is_empty());
+
+	let stray = check(r#"(entities: [(components: {"Environment": ()}), (components: {"Name": "Crate", "Sky": ()})])"#, DocumentKind::Scene);
+	assert!(stray.len() == 1 && stray[0].contains("'Crate'") && stray[0].contains("Environment"), "{stray:?}");
+
+	let two = check(r#"(entities: [(components: {"Environment": ()}), (components: {"Environment": ()})])"#, DocumentKind::Scene);
+	assert!(two.len() == 1 && two[0].contains("2 `Environment` entities"), "{two:?}");
+
+	let prefab = check(r#"(entities: [(components: {"Environment": (), "Fog": ()})])"#, DocumentKind::Prefab);
+	assert!(prefab.len() == 2 && prefab.iter().all(|p| p.contains("prefabs cannot")), "{prefab:?}");
+
+	let instance = check(
+		r#"(entities: [(prefab: "p.mprefab.ron", components: {}, overrides: [(target: Entity(2), components: {"PostProcess": ()})])])"#,
+		DocumentKind::Scene,
+	);
+	assert!(instance.len() == 1 && instance[0].contains("instances cannot"), "{instance:?}");
 }

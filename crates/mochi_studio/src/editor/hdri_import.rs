@@ -21,16 +21,19 @@ use super::state::EditorState;
 use super::viewport::update_header_and_status;
 
 
-fn apply_hdri(state: &Arc<Mutex<EditorState>>, hdr_rel: &str) -> String {
+fn apply_hdri(state: &Arc<Mutex<EditorState>>, hdr_rel: &str) -> Result<String, String> {
 	let hdr_rel = hdr_rel.trim_start_matches('/').to_string();
 	let mut guard = state.lock().unwrap();
+	if guard.editing_prefab() {
+		return Err("Open a scene to apply an HDRI sky: prefabs have no scene settings".into());
+	}
 	guard.record_undo(format!("Apply HDRI: {hdr_rel}"));
 	let path = hdr_rel.clone();
 	guard.edit_environment(|sky: &mut SkySettings| {
 		sky.mode = SkyMode::Hdri;
 		sky.hdri_path = path;
-	});
-	hdr_rel
+	})?;
+	Ok(hdr_rel)
 }
 
 pub fn open_hdri_import_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, hdr_rel: String) {
@@ -106,15 +109,18 @@ pub fn open_hdri_import_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>
 			Button::builder()
 				.text("Apply")
 				.on_click(move || {
-					let hdri = apply_hdri(&state, &hdr_rel);
+					let result = apply_hdri(&state, &hdr_rel);
 					on_done();
 					let st = Arc::clone(&state);
 					let tk = tasks.clone();
 					tasks.push_tree(move |tree| {
-						let msg = format!("Applied HDRI sky: {hdri}");
+						let (level, msg) = match result {
+							Ok(hdri) => ("INFO", format!("Applied HDRI sky: {hdri}")),
+							Err(e) => ("ERROR", e),
+						};
 						rebuild_inspector(tree, &st, &tk);
 						update_header_and_status(tree, &st, Some(msg.clone()));
-						push_console_log(tree, &st, "INFO", &msg);
+						push_console_log(tree, &st, level, &msg);
 					});
 				})
 				.build(),

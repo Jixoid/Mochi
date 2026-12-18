@@ -80,7 +80,7 @@ impl Default for CustomPostProcessStage {
 
 /// Scene-wide post-processing, on the `Environment` entity.
 #[derive(Component, Debug, Clone, PartialEq)]
-#[component(name = "PostProcess")]
+#[component(name = "PostProcess", scene_setting)]
 pub struct PostProcessSettings {
 	pub tonemapper: Tonemapper,
 	pub exposure: f32,
@@ -197,7 +197,7 @@ impl SkyMode {
 
 /// Scene-wide sky and image-based lighting, on the `Environment` entity.
 #[derive(Component, Debug, Clone, PartialEq)]
-#[component(name = "Sky")]
+#[component(name = "Sky", scene_setting)]
 pub struct SkySettings {
 	pub mode: SkyMode,
 	#[reflect(asset = "texture")]
@@ -239,7 +239,7 @@ impl Default for SkySettings {
 
 /// Scene-wide height fog, on the `Environment` entity.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
-#[component(name = "Fog")]
+#[component(name = "Fog", scene_setting)]
 pub struct FogSettings {
 	pub enabled: bool,
 	#[reflect(color)]
@@ -272,6 +272,7 @@ impl Default for FogSettings {
 
 /// Light added to every surface regardless of direction (RGB + intensity in `a`), on the `Environment` entity.
 #[derive(Component, Copy, Clone, Debug, PartialEq)]
+#[component(scene_setting)]
 pub struct AmbientLight(pub [f32; 4]);
 
 impl Default for AmbientLight {

@@ -442,6 +442,7 @@ impl AssetManager {
 		let path = &cooked_path(path);
 		let doc = Document::from_bytes(DocumentKind::Scene, &self.source.read(path)?).map_err(|e| AssetError::Runtime(format!("'{path}': {e}")))?;
 		let spawned = self.spawn_document(&doc, scene)?;
+		self.warn_misplaced_settings(path, scene);
 		self.resolve(device, alloc, uploader, rendering, scene);
 
 		mochi_nav::set_navmesh(scene, None);
@@ -454,6 +455,21 @@ impl AssetManager {
 			}
 		}
 		Ok(spawned)
+	}
+
+	/// Scenes cooked by `mochi compile` never trip this; it covers scenes written by other tools.
+	fn warn_misplaced_settings(&self, path: &str, scene: &Scene) {
+		let world = scene.world();
+		let environments = world.query::<&mochi_ecs::Environment>().iter().count();
+		if environments > 1 {
+			mochi_warn!("'{path}' has {environments} Environment entities; scene settings are read from one of them");
+		}
+		for info in self.registry.iter().filter(|i| i.is_scene_setting()) {
+			let stray = world.iter().filter(|e| info.has(world, e.entity()) && !e.has::<mochi_ecs::Environment>()).count();
+			if stray > 0 {
+				mochi_warn!("'{path}': {stray} {} component(s) outside the Environment entity are ignored", info.name());
+			}
+		}
 	}
 
 	/// Loads a cooked prefab and spawns it at `(position, rotation)`. Returns its root and every spawned entity.

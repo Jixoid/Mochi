@@ -46,13 +46,17 @@ fn expand_component(input: &DeriveInput) -> syn::Result<TokenStream2> {
 	let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
 	let mut name = LitStr::new(&ident.to_string(), ident.span());
+	let mut scene_setting = false;
 	for attr in input.attrs.iter().filter(|a| a.path().is_ident("component")) {
 		attr.parse_nested_meta(|meta| {
 			if meta.path.is_ident("name") {
 				name = meta.value()?.parse()?;
 				Ok(())
+			} else if meta.path.is_ident("scene_setting") {
+				scene_setting = true;
+				Ok(())
 			} else {
-				Err(meta.error("unknown component attribute, expected `name`"))
+				Err(meta.error("unknown component attribute, expected `name` or `scene_setting`"))
 			}
 		})?;
 	}
@@ -62,6 +66,7 @@ fn expand_component(input: &DeriveInput) -> syn::Result<TokenStream2> {
 
 		impl #impl_generics ::mochi_ecs::Component for #ident #ty_generics #where_clause {
 			const NAME: &'static str = #name;
+			const SCENE_SETTING: bool = #scene_setting;
 		}
 	})
 }

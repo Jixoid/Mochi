@@ -9,7 +9,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use mochi::ecs::{Component, LocalTransform, Name};
+use mochi::ecs::{Component, Environment, LocalTransform, Name};
 use mochi::reflect::Value;
 use mochi_files::document::EntityDocument;
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
@@ -21,6 +21,7 @@ use super::super::hierarchy::rebuild_hierarchy;
 use super::super::state::EditorState;
 use super::super::viewport::{sync_gizmo_from_selection, update_header_and_status};
 use super::rebuild_inspector;
+use super::reflect_ui::is_scene_setting;
 
 
 /// The components an entity's "Copy Components" takes: everything but its identity and placement.
@@ -28,17 +29,21 @@ fn copyable(entity: &EntityDocument) -> Vec<(String, Value)> {
 	entity
 		.components
 		.iter()
-		.filter(|(name, _)| name != Name::NAME && name != LocalTransform::NAME)
+		.filter(|(name, _)| name != Name::NAME && name != LocalTransform::NAME && name != Environment::NAME)
 		.cloned()
 		.collect()
 }
 
-/// Replaces components of the same type and adds the rest. Returns how many were applied.
+/// Replaces components of the same type and adds the rest; scene settings go only onto an Environment entity. Returns
+/// how many were applied.
 pub(super) fn paste_components(target: &mut EntityDocument, comps: &[(String, Value)]) -> usize {
-	for (name, value) in comps {
+	let environment = target.has(Environment::NAME);
+	let mut applied = 0;
+	for (name, value) in comps.iter().filter(|(name, _)| environment || !is_scene_setting(name)) {
 		target.set_component(name, value.clone());
+		applied += 1;
 	}
-	comps.len()
+	applied
 }
 
 pub(super) fn build_clipboard_row(tree: &mut UiTree, parent: ObjectID, idx: usize, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
@@ -134,6 +139,11 @@ mod tests {
 		assert_eq!(target.components.len(), 3);
 		assert_eq!(target.component("CharacterController"), Some(&height(2.5).1));
 		assert_eq!(target.name(), Some("A"));
+
+		let fog = vec![("Fog".to_string(), Value::Struct(Vec::new()))];
+		assert_eq!(paste_components(&mut target, &fog), 0, "scene settings stay off ordinary entities");
+		let mut environment = EntityDocument { components: vec![("Environment".into(), Value::Struct(Vec::new()))], ..Default::default() };
+		assert_eq!(paste_components(&mut environment, &fog), 1);
 		assert!(copyable(&target).iter().all(|(n, _)| n != "Name"));
 	}
 }

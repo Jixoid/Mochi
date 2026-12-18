@@ -121,7 +121,9 @@ loaded files, it stores only what a user picks (a path, a flag) and the loader b
 an optional `prefab` path and a map from component name to value. Nothing is special-cased: the transform, the name and
 scene settings are components like any other, and a value lists only what differs from the component's default. The
 cooked `.mscene`/`.mprefab` is the same document in the binary `Value` form. `mochi compile` checks every component
-name, value and asset path against the registry. An entity with `prefab` is an instance:
+name, value and asset path against the registry. A component marked `#[component(scene_setting)]` is a scene setting:
+it may only be on the scene's single `Environment` entity (never in a prefab or instance), and
+[`environment::<T>()`](../../crates/mochi_ecs/src/environment.rs) reads it from there alone. An entity with `prefab` is an instance:
 [`mochi_files::prefab::instantiate`](../../crates/mochi_files/src/prefab.rs) turns it into the prefab's entity tree with
 the instance's components, `overrides` (changes to prefab entities by their id in the prefab) and `removed` entities
 applied, and the instance's children appended. Prefab entities get ids derived from the instance's id, so they are the

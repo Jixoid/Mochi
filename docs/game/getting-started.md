@@ -122,7 +122,9 @@ component lists only the fields that differ from its defaults:
 ```
 
 Scene settings (sky, fog, post-processing, ambient light, gravity, navigation) are components of the entity that has
-the `Environment` component.
+the `Environment` component. A scene has at most one such entity, and only it can hold scene settings: `mochi compile`
+rejects them on other entities, in prefabs and in prefab instances. Studio offers them only on the Environment entity,
+and does not delete, duplicate or save that entity as a prefab.
 
 An entity with `prefab: "prefabs/crate.mprefab.ron"` places a copy (an instance) of that prefab. Its own components change
 the prefab's root, `overrides` change the prefab's other entities by their id in the prefab, `removed` leaves entities

@@ -15,6 +15,7 @@ use nimbus::ui::{Toast, ToastKind};
 use super::console::push_console_log;
 use super::hierarchy::rebuild_hierarchy;
 use super::inspector::rebuild_inspector;
+use super::inspector::reflect_ui::holds_scene_settings;
 use super::scene_doc::{reassign_ids, set_name, set_transform, transform};
 use super::state::{EditorState, EntityPreset, HistorySnapshot, entity_display_name};
 use super::viewport::{sync_gizmo_from_selection, update_header_and_status, update_viewport_hud};
@@ -84,6 +85,11 @@ pub fn duplicate_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQu
 		let Some(mut cloned) = guard.scene.entities.get(idx).cloned() else {
 			return;
 		};
+		if holds_scene_settings(&cloned) {
+			drop(guard);
+			refuse(state, tasks, "The Environment entity holds the scene settings; a scene has only one");
+			return;
+		}
 		guard.record_undo("Duplicate Entity");
 		let base = entity_display_name(&cloned, idx);
 		let new_name = format!("{base}_Copy");
@@ -114,9 +120,23 @@ pub fn duplicate_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQu
 }
 
 
+/// Tells the user why an action on the selection did nothing.
+fn refuse(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, reason: &'static str) {
+	let state = Arc::clone(state);
+	tasks.push_tree(move |tree| {
+		push_console_log(tree, &state, "WARN", reason);
+		update_header_and_status(tree, &state, Some(reason.to_string()));
+	});
+}
+
 pub fn delete_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let removed_name = {
 		let mut guard = state.lock().unwrap();
+		if guard.selected_node().is_some_and(|n| holds_scene_settings(&n.entity)) {
+			drop(guard);
+			refuse(state, tasks, "The Environment entity holds the scene settings and cannot be deleted");
+			return;
+		}
 		if !guard.selected_positions().is_empty() {
 			let removable = guard.selected_node().filter(|n| n.source != super::prefabs::NodeSource::ReadOnly);
 			removable.and_then(|child| {
