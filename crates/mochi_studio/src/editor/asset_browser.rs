@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use mochi::asset::{Vfs, VfsPath};
 use mochi_nimbus::AssetKind;
-use nimbus::core::UiTree;
+use nimbus::core::{TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};
 use nimbus::ui::{TreeItem, TreeView};
@@ -44,7 +44,7 @@ fn collect_assets_recursive(root: &Path, dir: &Path, filter_kind: Option<AssetKi
 	for entry in rd.flatten() {
 		let path = entry.path();
 		let name = entry.file_name().to_string_lossy().to_string();
-		if name.starts_with('.') || name == "target" || name == "build" || name.ends_with(".meta") {
+		if name.starts_with('.') || name == "target" || name == "build" || name.ends_with(".meta") || name.ends_with(".meta.ron") {
 			continue;
 		}
 		if path.is_dir() {
@@ -125,7 +125,7 @@ fn build_vfs_tree_children(root: &Path, dir: &Path) -> Vec<TreeItem> {
 	for entry in rd.flatten() {
 		let path = entry.path();
 		let name = entry.file_name().to_string_lossy().to_string();
-		if name.starts_with('.') || name == "target" || name == "build" || name.ends_with(".meta") {
+		if name.starts_with('.') || name == "target" || name == "build" || name.ends_with(".meta") || name.ends_with(".meta.ron") {
 			continue;
 		}
 		if path.is_dir() {
@@ -205,4 +205,25 @@ pub fn handle_vfs_selection(project_dir: &Path, item_id: &str) -> Option<String>
 		}
 		_ => Some(format!("Selected VFS asset: {vfs_uri} [{}]", kind.badge())),
 	}
+}
+
+
+/// Shows the outcome of an action that may change project files and the scene: refreshes the asset browser, the
+/// hierarchy and the inspector, and logs `result`.
+pub fn refresh_after(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, result: Result<String, String>) {
+	let state = Arc::clone(state);
+	let tasks_inner = tasks.clone();
+	tasks.push_tree(move |tree| {
+		populate_asset_browser(tree, &state);
+		super::hierarchy::rebuild_hierarchy(tree, &state);
+		super::inspector::rebuild_inspector(tree, &state, &tasks_inner);
+		super::viewport::sync_gizmo_from_selection(tree, &state);
+		match result {
+			Ok(msg) => {
+				super::console::push_console_log(tree, &state, "INFO", &msg);
+				super::viewport::update_header_and_status(tree, &state, Some(msg));
+			}
+			Err(err) => super::console::push_console_log(tree, &state, "ERROR", &err),
+		}
+	});
 }

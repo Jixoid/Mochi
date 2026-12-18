@@ -102,3 +102,77 @@ fn prefab_instances_expand_with_their_own_ids() {
 		assert_eq!(world.get::<&FixedJoint>(root).unwrap().target, Some(lid_id), "references follow the new ids");
 	}
 }
+
+#[test]
+fn instances_override_and_remove_prefab_entities_and_variants_expand() {
+	use mochi_ecs::{Children, EntityId, Name, Scene};
+	use mochi_files::prefab::instance_entity_id;
+	use mochi_rendering::PointLight;
+
+	let dir = std::env::temp_dir().join(format!("mochi_prefab_overrides_{}", std::process::id()));
+	std::fs::create_dir_all(dir.join("prefabs")).unwrap();
+	let write = |path: &str, text: &str| {
+		let doc = Document::from_text(text).unwrap();
+		std::fs::write(dir.join(path), doc.to_bytes(DocumentKind::Prefab)).unwrap();
+	};
+	write(
+		"prefabs/lamp.mprefab",
+		r#"(entities: [(id: Entity(1), components: {"Name": "Lamp"}, children: [
+			(id: Entity(2), components: {"Name": "Bulb", "PointLight": (intensity: 2.0, radius: 3.0)}),
+			(id: Entity(3), components: {"Name": "Shade"}),
+		])])"#,
+	);
+	// A variant: its root is an instance of the lamp.
+	write(
+		"prefabs/red_lamp.mprefab",
+		r#"(entities: [(id: Entity(10), prefab: "prefabs/lamp.mprefab.ron", components: {"Name": "Red Lamp"},
+			overrides: [(target: Entity(2), components: {"PointLight": (color: (1.0, 0.0, 0.0))})])])"#,
+	);
+	let scene_doc = Document::from_text(
+		r#"(entities: [
+			(id: Entity(100), prefab: "prefabs/lamp.mprefab.ron", components: {},
+				overrides: [(target: Entity(2), components: {"PointLight": (intensity: 8.0), "Name": None})],
+				removed: [Entity(3)]),
+			(id: Entity(200), prefab: "prefabs/red_lamp.mprefab.ron", components: {}),
+		])"#,
+	)
+	.unwrap();
+
+	let mut manager = mochi_asset::AssetManager::from_dir(&dir);
+	let mut scene = Scene::new();
+	let spawned = manager.spawn_document(&scene_doc, &mut scene).unwrap();
+	let _ = std::fs::remove_dir_all(&dir);
+	let world = scene.world();
+
+	let children: Vec<_> = world.get::<&Children>(spawned[0]).unwrap().as_slice().to_vec();
+	assert_eq!(children.len(), 1, "the shade is removed");
+	let bulb = children[0];
+	assert_eq!(*world.get::<&EntityId>(bulb).unwrap(), EntityId::from_raw(instance_entity_id(100, 2)));
+	let light = world.get::<&PointLight>(bulb).unwrap();
+	assert_eq!((light.intensity, light.radius), (8.0, 3.0), "overrides patch the prefab's values");
+	assert!(world.get::<&Name>(bulb).is_err(), "None removes a component");
+
+	assert_eq!(world.get::<&Name>(spawned[1]).unwrap().0, "Red Lamp");
+	let red_bulb = world.get::<&Children>(spawned[1]).unwrap().as_slice()[0];
+	let light = world.get::<&PointLight>(red_bulb).unwrap();
+	assert_eq!((light.color.x, light.color.y, light.intensity), (1.0, 0.0, 2.0), "a variant's overrides apply");
+}
+
+#[test]
+fn checks_report_overrides_of_missing_prefab_entities() {
+	let prefab = Document::from_text(r#"(entities: [(id: Entity(1), components: {}, children: [(id: Entity(2), components: {})])])"#).unwrap();
+	let scene = Document::from_text(
+		r#"(entities: [(prefab: "p.mprefab.ron", components: {"Name": None},
+			overrides: [(target: Entity(2), components: {"PointLight": (intensity: "bright")})], removed: [Entity(9)])])"#,
+	)
+	.unwrap();
+	let problems = check_document(&engine_components(), &scene, |_| true);
+	assert_eq!(problems.len(), 1, "{problems:?}");
+	assert!(problems[0].contains("override of 2") && problems[0].contains("PointLight"), "{problems:?}");
+	let problems = mochi_asset::check_instances(&scene, |_| Some(prefab.clone()));
+	assert_eq!(problems.len(), 1, "{problems:?}");
+	assert!(problems[0].contains("no entity 9"), "{problems:?}");
+
+	let plain = Document::from_text(r#"(entities: [(components: {"Name": None})])"#).unwrap();
+	assert!(check_document(&engine_components(), &plain, |_| true)[0].contains("only removes components of prefab instances"));
+}

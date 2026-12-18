@@ -18,6 +18,7 @@ use mochi_files::mmaterial::{AlphaMode, Material};
 use mochi_files::mmesh::{AnimationInterpolation, AnimationPath, IndexFormat, MeshFile, Position, SubmeshDesc, VertexAttr, VertexSkin, VertexUv1};
 use mochi_files::mshader::ShaderFile;
 use mochi_files::mtexture::{TextureFile, TextureFormat};
+use mochi_files::prefab::{MAX_PREFAB_DEPTH, expand_instance, unknown_targets};
 use mochi_files::primitive::{MeshSource, decode_oct_snorm16};
 use mochi_material::{MaterialInstance, PbrProperties};
 use mochi_math::{Quat, Vec3, Vec4};
@@ -28,7 +29,6 @@ use mochi_animation::{
 	Skeleton, SkeletonRig, mat3x4_to_mat4x4,
 };
 use mochi_ecs::{Children, ComponentRegistry, Entity, EntityId, LocalTransform, Scene};
-use mochi_reflect::Value;
 use mochi_rendering::{Mesh, MeshRenderer, Model, ModelState, ParticleEmitter, SubmeshPart, Vertex};
 
 use crate::source::{AssetError, AssetSource, DirSource, PakSource};
@@ -199,6 +199,7 @@ impl AssetManager {
 		}
 		self.meshes.remove(path);
 		self.materials.remove(path);
+		self.prefabs.remove(path);
 		if let Ok(mut cache) = self.shaders.write() {
 			cache.remove(path);
 		}
@@ -232,6 +233,7 @@ impl AssetManager {
 			.meshes
 			.keys()
 			.chain(self.materials.keys())
+			.chain(self.prefabs.keys())
 			.chain(self.textures.keys().map(|(p, _)| p))
 			.filter(|p| !p.starts_with(SHAPE_KEY))
 			.cloned()
@@ -490,7 +492,7 @@ impl AssetManager {
 	pub fn spawn_document(&mut self, doc: &Document, scene: &mut Scene) -> Result<Vec<Entity>, AssetError> {
 		let mut spawned = Vec::new();
 		for entity in &doc.entities {
-			self.spawn_entity_at(entity, None, &HashMap::new(), 0, scene, &mut spawned)?;
+			self.spawn_entity_at(entity, None, 0, scene, &mut spawned)?;
 		}
 		scene.propagate_transforms();
 		Ok(spawned)
@@ -499,82 +501,67 @@ impl AssetManager {
 	/// Spawns one document entity (a prefab instance is expanded) and its children under `parent`, without building
 	/// runtime parts. Returns the entity made for `doc`.
 	pub fn spawn_entity(&mut self, doc: &EntityDocument, parent: Option<Entity>, scene: &mut Scene) -> Result<Entity, AssetError> {
-		self.spawn_entity_at(doc, parent, &HashMap::new(), 0, scene, &mut Vec::new())
+		self.spawn_entity_at(doc, parent, 0, scene, &mut Vec::new())
 	}
 
 	fn spawn_entity_at(
 		&mut self,
 		doc: &EntityDocument,
 		parent: Option<Entity>,
-		id_map: &HashMap<u64, u64>,
 		depth: usize,
 		scene: &mut Scene,
 		spawned: &mut Vec<Entity>,
 	) -> Result<Entity, AssetError> {
-		let entity = match &doc.prefab {
-			Some(path) => {
-				if depth >= MAX_PREFAB_DEPTH {
-					return Err(AssetError::Runtime(format!("prefab '{path}' nests deeper than {MAX_PREFAB_DEPTH} levels")));
-				}
-				let prefab = self.load_prefab(path)?;
-				let root = prefab
-					.entities
-					.first()
-					.ok_or_else(|| AssetError::Runtime(format!("prefab '{path}' has no entities")))?;
-				// Every instance gets its own ids; references inside the prefab follow them.
-				let mut ids = HashMap::new();
-				for (_, e) in prefab.flatten() {
-					if let Some(id) = e.id {
-						ids.insert(id, EntityId::new().raw());
-					}
-				}
-				if let (Some(instance_id), Some(root_id)) = (doc.id, root.id) {
-					ids.insert(root_id, remap_id(instance_id, id_map));
-				}
-				let mut inner = Vec::new();
-				let entity = self.spawn_entity_at(root, parent, &ids, depth + 1, scene, &mut inner)?;
-				self.insert_components(entity, &doc.components, id_map, scene);
-				entity
+		if let Some(path) = &doc.prefab {
+			if depth >= MAX_PREFAB_DEPTH {
+				return Err(AssetError::Runtime(format!("prefab '{path}' nests deeper than {MAX_PREFAB_DEPTH} levels")));
 			}
-			None => {
-				let entity = scene.spawn((doc.id.map_or_else(EntityId::new, |id| EntityId::from_raw(remap_id(id, id_map))),));
-				if let Some(parent) = parent {
-					scene.set_parent(entity, parent);
+			let instance_id = doc.id.unwrap_or_else(|| EntityId::new().raw());
+			if let Ok(prefab) = self.load_prefab(path) {
+				for target in unknown_targets(doc, &prefab) {
+					mochi_warn!("Instance of '{path}': no entity {target} in the prefab");
 				}
-				self.insert_components(entity, &doc.components, id_map, scene);
-				entity
 			}
-		};
+			let expanded = expand_instance(doc, instance_id, |p| self.load_prefab(p).map_err(|e| e.to_string())).map_err(AssetError::Runtime)?;
+			// The instance's own children come last; they are document entities, the prefab's are not.
+			let own = doc.children.len();
+			let inner = expanded.children.len() - own;
+			let entity = self.spawn_plain(&expanded, parent, scene);
+			spawned.push(entity);
+			for (i, child) in expanded.children.iter().enumerate() {
+				if i < inner {
+					self.spawn_entity_at(child, Some(entity), depth + 1, scene, &mut Vec::new())?;
+				} else {
+					self.spawn_entity_at(child, Some(entity), depth, scene, spawned)?;
+				}
+			}
+			return Ok(entity);
+		}
+		let entity = self.spawn_plain(doc, parent, scene);
 		spawned.push(entity);
 		for child in &doc.children {
-			self.spawn_entity_at(child, Some(entity), id_map, depth, scene, spawned)?;
+			self.spawn_entity_at(child, Some(entity), depth, scene, spawned)?;
 		}
 		Ok(entity)
 	}
 
-	fn insert_components(&self, entity: Entity, components: &[(String, Value)], id_map: &HashMap<u64, u64>, scene: &mut Scene) {
+	/// Spawns one entity with its components, without its children.
+	fn spawn_plain(&self, doc: &EntityDocument, parent: Option<Entity>, scene: &mut Scene) -> Entity {
+		let entity = scene.spawn((doc.id.map_or_else(EntityId::new, EntityId::from_raw),));
+		if let Some(parent) = parent {
+			scene.set_parent(entity, parent);
+		}
 		let world = scene.world_mut();
-		for (name, value) in components {
+		for (name, value) in &doc.components {
 			let Some(info) = self.registry.get(name) else {
 				mochi_warn!("Unknown component '{name}' skipped");
 				continue;
 			};
-			let remapped;
-			let value = if id_map.is_empty() {
-				value
-			} else {
-				remapped = remap_entities(value, id_map);
-				&remapped
-			};
-			let result = if info.has(world, entity) {
-				info.apply(world, entity, value)
-			} else {
-				info.insert(world, entity, value)
-			};
-			if let Err(e) = result {
+			if let Err(e) = info.insert(world, entity, value) {
 				mochi_error!("Component '{name}': {e}");
 			}
 		}
+		entity
 	}
 
 	fn load_prefab(&mut self, path: &str) -> Result<Arc<Document>, AssetError> {
@@ -782,26 +769,9 @@ impl AssetManager {
 }
 
 
-/// Prefabs instantiating prefabs deeper than this are rejected, which also catches a prefab that contains itself.
-const MAX_PREFAB_DEPTH: usize = 16;
 
 /// The graph an entity's animator states were built from.
 struct AnimatorSource(String);
-
-fn remap_id(id: u64, map: &HashMap<u64, u64>) -> u64 {
-	map.get(&id).copied().unwrap_or(id)
-}
-
-fn remap_entities(value: &Value, map: &HashMap<u64, u64>) -> Value {
-	let fields = |f: &[(String, Value)]| f.iter().map(|(n, v)| (n.clone(), remap_entities(v, map))).collect();
-	match value {
-		Value::Entity(id) => Value::Entity(remap_id(*id, map)),
-		Value::List(items) => Value::List(items.iter().map(|v| remap_entities(v, map)).collect()),
-		Value::Struct(f) => Value::Struct(fields(f)),
-		Value::Variant(name, f) => Value::Variant(name.clone(), fields(f)),
-		other => other.clone(),
-	}
-}
 
 /// The entity and its submesh children: everything that draws its model.
 fn model_parts(world: &mochi_ecs::World, entity: Entity) -> Vec<Entity> {

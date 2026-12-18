@@ -117,7 +117,13 @@ pub fn duplicate_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQu
 pub fn delete_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let removed_name = {
 		let mut guard = state.lock().unwrap();
-		if let Some(idx) = guard.selected_index
+		if !guard.selected_positions().is_empty() {
+			let removable = guard.selected_node().filter(|n| n.source != super::prefabs::NodeSource::ReadOnly);
+			removable.and_then(|child| {
+				guard.record_undo("Delete Entity");
+				guard.remove_selected_child().then(|| entity_display_name(&child.entity, 0))
+			})
+		} else if let Some(idx) = guard.selected_index
 			&& idx < guard.scene.entities.len()
 		{
 			guard.record_undo("Delete Entity");

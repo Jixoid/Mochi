@@ -19,6 +19,7 @@ pub mod mnav;
 pub mod mpak;
 pub mod mshader;
 pub mod mtexture;
+pub mod prefab;
 pub mod primitive;
 pub mod shader_graph;
 

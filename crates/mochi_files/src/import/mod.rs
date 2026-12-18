@@ -30,8 +30,11 @@ use crate::primitive::encode_oct_snorm16;
 
 
 mod gltf;
+mod rename;
 mod shader;
 mod texture;
+
+pub use rename::{MoveReport, move_asset, rename_references};
 
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]

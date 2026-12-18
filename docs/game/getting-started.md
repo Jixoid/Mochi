@@ -122,8 +122,26 @@ component lists only the fields that differ from its defaults:
 ```
 
 Scene settings (sky, fog, post-processing, ambient light, gravity, navigation) are components of the entity that has
-the `Environment` component. An entity with `prefab: "prefabs/crate.mprefab.ron"` places a copy of that prefab; its own
-components are applied on top of the prefab's root.
+the `Environment` component.
+
+An entity with `prefab: "prefabs/crate.mprefab.ron"` places a copy (an instance) of that prefab. Its own components change
+the prefab's root, `overrides` change the prefab's other entities by their id in the prefab, `removed` leaves entities
+out, and its children are added to the root. In a change, a value lists only the fields it changes, and `None` removes the
+component:
+
+```ron
+(
+	id: Entity(9264418023351760127),
+	prefab: "prefabs/crate.mprefab.ron",
+	components: {"Name": "RedCrate", "Transform": (translation: (4.0, 0.4, -4.0))},
+	overrides: [
+		(target: Entity(88194331308270382), components: {"PointLight": (color: (1.0, 0.2, 0.2))}),
+	],
+)
+```
+
+A prefab whose root is itself an instance is a variant of that prefab. In Studio, edits to an instance's entities become
+overrides automatically; the inspector marks them and can revert them, apply them to the prefab or unpack the instance.
 
 Paths inside scene files (models, scripts, audio) are relative to the project root. A `Model` draws a mesh file or a
 built-in shape, with optional materials per slot (unset slots keep the file's own material):
@@ -190,6 +208,7 @@ are the best place to see the API in use.
 | `mochi pack -o game.mpak [path]` | Compile and pack the project into one `.mpak` archive. |
 | `mochi run game.mpak` | Run a packed game. |
 | `mochi unpack game.mpak --tree` | List or extract the files in an archive. |
+| `mochi mv <from> <to>` | Move or rename a project file or folder and update every reference to it (scenes, prefabs, materials, sidecars, scripts). |
 | `mochi export -o game.apk [path]` | Build an Android APK. |
 | `mochi studio` | Open the editor. |
 

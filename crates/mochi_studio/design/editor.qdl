@@ -366,6 +366,12 @@ root qstd::vbox {
           }
 
           node qstd::button {
+            text: "Move"
+            variant: "outlined"
+            on_click: "OnVfsMove"
+          }
+
+          node qstd::button {
             text: "Folder"
             variant: "outlined"
             on_click: "OnVfsReveal"

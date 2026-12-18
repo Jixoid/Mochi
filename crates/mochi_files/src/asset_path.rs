@@ -128,6 +128,29 @@ pub fn cooked_path(path: &str) -> String {
 	}
 }
 
+/// The project path a cooked file comes from, the inverse of [`cooked_path`] for scenes, prefabs, materials, meshes,
+/// textures, shaders and animation graphs (`models/car.glb.image0.mtexture` -> `models/car.glb#image0`).
+pub fn source_path(cooked: &str) -> String {
+	for model in MODEL_EXTENSIONS {
+		let marker = format!(".{model}.");
+		if let Some(at) = cooked.to_ascii_lowercase().rfind(&marker) {
+			let (file, rest) = cooked.split_at(at + marker.len() - 1);
+			return match rest[1..].split_once('.') {
+				Some((label, _)) => format!("{file}#{label}"),
+				None => file.to_string(),
+			};
+		}
+	}
+	for ext in [".mtexture", ".mmesh", ".mshader"] {
+		if let Some(source) = cooked.strip_suffix(ext)
+			&& AssetKind::of(source).is_some()
+		{
+			return source.to_string();
+		}
+	}
+	format!("{cooked}.ron")
+}
+
 /// The optional import settings file of an imported file (`models/car.glb.meta.ron`).
 pub fn sidecar_path(path: &str) -> String {
 	format!("{}.meta.ron", split_label(path).0)
@@ -164,6 +187,9 @@ mod tests {
 		for (path, kind, cooked) in cases {
 			assert_eq!(AssetKind::of(path), kind, "{path}");
 			assert_eq!(cooked_path(path), cooked, "{path}");
+			if !matches!(kind, None | Some(AssetKind::Script | AssetKind::Audio)) {
+				assert_eq!(source_path(cooked), path, "{cooked}");
+			}
 		}
 		assert_eq!(sidecar_path("models/car.glb#material0"), "models/car.glb.meta.ron");
 		assert_eq!(navmesh_path_for_scene("scenes/main.mscene.ron"), "scenes/main.mnav");

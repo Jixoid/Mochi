@@ -17,6 +17,8 @@ pub mod hierarchy;
 pub mod hot_reload;
 pub mod inspector;
 pub mod material_editor;
+pub mod move_asset;
+pub mod prefabs;
 pub mod profiler;
 pub mod project_settings;
 pub mod shader_builder;
@@ -101,6 +103,8 @@ pub fn open_editor(
 		project_config,
 		scene,
 		selected_index: initial_selection,
+		selected_child: None,
+		prefabs: Default::default(),
 		dirty: false,
 		is_playing: false,
 		viewport_size: (0, 0),
@@ -119,6 +123,7 @@ pub fn open_editor(
 		component_clipboard: Vec::new(),
 		shader_builder: Default::default(),
 		last_saved_dock_layout: String::new(),
+		vfs_selection: None,
 	}));
 
 	let methods = build_editor_methods(Arc::clone(&state), tasks.clone(), app_tasks, on_back);
@@ -388,11 +393,62 @@ fn extract_editor_ids(scene: &nimbus::qdl::QdlScene) -> Result<EditorIds, String
 }
 
 
+/// An editor state without a window or viewport, for tests.
+#[cfg(test)]
+pub(crate) fn test_state(project_dir: std::path::PathBuf, scene: Document) -> EditorState {
+	use nimbus::theme::{ElevationTokens, StrokeTokens};
+	let monet = Monet::new(
+		Color::from_oklch(0.675, 0.138, 65.0),
+		Color::from_oklch(0.563, 0.038, 65.0),
+		Color::from_oklch(0.517, 0.052, 300.0),
+		true,
+	);
+	let theme = Theme {
+		elevation: ElevationTokens::default(),
+		radius: RadiusTokens::default(),
+		stroke: StrokeTokens::default(),
+		monet,
+	};
+	EditorState {
+		ids: None,
+		entry: SceneEntry {
+			title: "Test".to_string(),
+			project_dir,
+			scene_path: std::path::PathBuf::from("test.mscene.ron"),
+			display_path: "test.mscene.ron".to_string(),
+		},
+		project_config: mochi::core::ProjectConfig::default(),
+		scene,
+		selected_index: None,
+		selected_child: None,
+		prefabs: Default::default(),
+		dirty: false,
+		is_playing: false,
+		viewport_size: (800, 600),
+		camera: OrbitCameraState::default(),
+		theme,
+		launch_options: Arc::new(Mutex::new(LaunchOptions::default())),
+		vp_ctrl: ViewportController::dummy(),
+		history: HistoryStack::default(),
+		add_component_choice: 0,
+		overlays: ViewportOverlayOptions::default(),
+		settings_window: None,
+		open_scenes: Vec::new(),
+		active_scene_tab: 0,
+		open_material_tabs: Vec::new(),
+		profiler: Default::default(),
+		component_clipboard: Vec::new(),
+		shader_builder: Default::default(),
+		last_saved_dock_layout: String::new(),
+		vfs_selection: None,
+	}
+}
+
+
 #[cfg(test)]
 mod tests {
 	use super::*;
 	use nimbus::core::WidgetRegistry;
-	use nimbus::theme::{ElevationTokens, StrokeTokens};
 
 	#[test]
 	fn test_editor_qdl_loads_all_named_ids() {
@@ -402,52 +458,11 @@ mod tests {
 		nimbus::ext::gizmo::register_widgets(&mut registry);
 		nimbus::ext::inspector::register_widgets(&mut registry);
 
-		let monet = Monet::new(
-			Color::from_oklch(0.675, 0.138, 65.0),
-			Color::from_oklch(0.563, 0.038, 65.0),
-			Color::from_oklch(0.517, 0.052, 300.0),
-			true,
-		);
-		let theme = Theme {
-			elevation: ElevationTokens::default(),
-			radius: RadiusTokens::default(),
-			stroke: StrokeTokens::default(),
-			monet,
-		};
-
 		let mut tree = UiTree::new();
 		let tasks = tree.task_queue();
 		let app_tasks = TaskQueue::new();
-		let state = Arc::new(Mutex::new(EditorState {
-			ids: None,
-			entry: SceneEntry {
-				title: "Test".to_string(),
-				project_dir: std::path::PathBuf::from("."),
-				scene_path: std::path::PathBuf::from("test.mscene.ron"),
-				display_path: "test.mscene.ron".to_string(),
-			},
-			project_config: mochi::core::ProjectConfig::default(),
-			scene: Document::default(),
-			selected_index: None,
-			dirty: false,
-			is_playing: false,
-			viewport_size: (800, 600),
-			camera: OrbitCameraState::default(),
-			theme,
-			launch_options: Arc::new(Mutex::new(LaunchOptions::default())),
-			vp_ctrl: ViewportController::dummy(),
-			history: HistoryStack::default(),
-			add_component_choice: 0,
-			overlays: ViewportOverlayOptions::default(),
-			settings_window: None,
-			open_scenes: Vec::new(),
-			active_scene_tab: 0,
-			open_material_tabs: Vec::new(),
-			profiler: Default::default(),
-			component_clipboard: Vec::new(),
-			shader_builder: Default::default(),
-			last_saved_dock_layout: String::new(),
-		}));
+		let state = Arc::new(Mutex::new(test_state(std::path::PathBuf::from("."), Document::default())));
+		let theme = state.lock().unwrap().theme;
 		let methods = build_editor_methods(state, tasks, app_tasks, Arc::new(|| {}));
 		let scene = nimbus::qdl::load_into_tree_with_registry(include_str!("../../design/editor.qdl"), &mut tree, &theme, &methods, &registry)
 			.expect("editor.qdl should parse and load cleanly");

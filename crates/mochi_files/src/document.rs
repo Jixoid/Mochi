@@ -22,6 +22,11 @@
 //!                 "Name": "Crate",
 //!                 "Transform": (translation: (0.0, 1.0, 0.0)),
 //!             },
+//!             // Instances only: changes to the prefab's entities, by their id in the prefab.
+//!             overrides: [
+//!                 (target: Entity(3), components: {"PointLight": (intensity: 4.0), "Rotator": None}),
+//!             ],
+//!             removed: [Entity(5)],
 //!             children: [],
 //!         ),
 //!     ],
@@ -38,7 +43,7 @@ use mochi_reflect::{Value, binary, text};
 use crate::{MAGIC, MPREFAB_MAGIC, MSCENE_MAGIC};
 
 
-const FORMAT_VERSION: u16 = 3;
+const FORMAT_VERSION: u16 = 4;
 const HEADER_LEN: usize = MAGIC.len() + MSCENE_MAGIC.len() + 2;
 
 
@@ -100,14 +105,27 @@ impl From<text::TextError> for DocumentError {
 }
 
 
+/// Changes an instance makes to one entity of its prefab.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Override {
+	/// The entity's id in the prefab.
+	pub target: u64,
+	/// Patched onto the entity's components; `None` removes a component.
+	pub components: Vec<(String, Value)>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EntityDocument {
 	pub id: Option<u64>,
-	/// Source path of the prefab this entity instantiates. Its components are applied on top of the prefab root's, and
-	/// its children are added to the prefab's.
+	/// Source path of the prefab this entity instantiates. Its components are patched onto the prefab root's (`None`
+	/// removes one), and its children are added to the prefab's. See [`crate::prefab`].
 	pub prefab: Option<String>,
 	/// Component name and value, in file order.
 	pub components: Vec<(String, Value)>,
+	/// Instances only: changes to the prefab's other entities.
+	pub overrides: Vec<Override>,
+	/// Instances only: ids of prefab entities (with their children) left out of this instance.
+	pub removed: Vec<u64>,
 	pub children: Vec<EntityDocument>,
 }
 
@@ -137,6 +155,21 @@ impl EntityDocument {
 		Some(self.components.remove(index).1)
 	}
 
+	/// The override for the prefab entity `target`, created when missing.
+	pub fn override_mut(&mut self, target: u64) -> &mut Override {
+		let index = match self.overrides.iter().position(|o| o.target == target) {
+			Some(i) => i,
+			None => {
+				self.overrides.push(Override {
+					target,
+					components: Vec::new(),
+				});
+				self.overrides.len() - 1
+			}
+		};
+		&mut self.overrides[index]
+	}
+
 	/// The `Name` component's text, if any.
 	pub fn name(&self) -> Option<&str> {
 		match self.component("Name") {
@@ -154,6 +187,22 @@ impl EntityDocument {
 			fields.push(("prefab".to_string(), Value::String(prefab.clone())));
 		}
 		fields.push(("components".to_string(), Value::Struct(self.components.clone())));
+		if !self.overrides.is_empty() {
+			let overrides = self
+				.overrides
+				.iter()
+				.map(|o| {
+					Value::Struct(vec![
+						("target".to_string(), Value::Entity(o.target)),
+						("components".to_string(), Value::Struct(o.components.clone())),
+					])
+				})
+				.collect();
+			fields.push(("overrides".to_string(), Value::List(overrides)));
+		}
+		if !self.removed.is_empty() {
+			fields.push(("removed".to_string(), Value::List(self.removed.iter().map(|id| Value::Entity(*id)).collect())));
+		}
 		fields.push(("children".to_string(), Value::List(self.children.iter().map(Self::to_value).collect())));
 		Value::Struct(fields)
 	}
@@ -173,6 +222,28 @@ impl EntityDocument {
 				("prefab", _) => return Err(shape("`prefab` must be a path string")),
 				("components", Value::Struct(c)) => entity.components = c.clone(),
 				("components", _) => return Err(shape("`components` must be a map `{ \"Name\": value }`")),
+				("overrides", Value::List(items)) => {
+					for item in items {
+						let (Some(Value::Entity(target)), Some(Value::Struct(components))) = (item.field("target"), item.field("components"))
+						else {
+							return Err(shape("an override must be `(target: Entity(<id>), components: {...})`"));
+						};
+						entity.overrides.push(Override {
+							target: *target,
+							components: components.clone(),
+						});
+					}
+				}
+				("overrides", _) => return Err(shape("`overrides` must be a list")),
+				("removed", Value::List(items)) => {
+					for item in items {
+						let Value::Entity(id) = item else {
+							return Err(shape("`removed` must list `Entity(<id>)`s"));
+						};
+						entity.removed.push(*id);
+					}
+				}
+				("removed", _) => return Err(shape("`removed` must be a list")),
 				("children", Value::List(items)) => {
 					entity.children = items
 						.iter()
@@ -204,6 +275,23 @@ impl EntityDocument {
 		out.push_str("components: ");
 		out.push_str(&text::map_to_text(&self.components, indent + 1));
 		out.push_str(",\n");
+		if !self.overrides.is_empty() {
+			pad(out, indent + 1);
+			out.push_str("overrides: [\n");
+			for o in &self.overrides {
+				pad(out, indent + 2);
+				out.push_str(&format!("(target: Entity({}), components: ", o.target));
+				out.push_str(&text::map_to_text(&o.components, indent + 2));
+				out.push_str("),\n");
+			}
+			pad(out, indent + 1);
+			out.push_str("],\n");
+		}
+		if !self.removed.is_empty() {
+			pad(out, indent + 1);
+			let ids: Vec<String> = self.removed.iter().map(|id| format!("Entity({id})")).collect();
+			out.push_str(&format!("removed: [{}],\n", ids.join(", ")));
+		}
 		if !self.children.is_empty() {
 			pad(out, indent + 1);
 			out.push_str("children: [\n");

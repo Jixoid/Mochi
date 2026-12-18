@@ -96,6 +96,20 @@ fn cooked_files_reject_bad_magic_version_truncation_and_oob_meta_without_panicki
 }
 
 #[test]
+fn instance_overrides_round_trip_through_text_and_binary() {
+	let text = r#"(entities: [(id: Entity(7), prefab: "prefabs/lamp.mprefab.ron", components: {"Name": "Lamp"},
+		overrides: [(target: Entity(2), components: {"PointLight": (intensity: 4.0), "Rotator": None})],
+		removed: [Entity(3), Entity(4)])])"#;
+	let doc = Document::from_text(text).unwrap();
+	let instance = &doc.entities[0];
+	assert_eq!(instance.overrides[0].target, 2);
+	assert_eq!(instance.removed, [3, 4]);
+	assert_eq!(Document::from_text(&doc.to_text()).unwrap(), doc);
+	assert_eq!(Document::from_bytes(DocumentKind::Scene, &doc.to_bytes(DocumentKind::Scene)).unwrap(), doc);
+	assert!(matches!(Document::from_text(r#"(entities: [(components: {}, removed: [3])])"#), Err(DocumentError::Shape(_))));
+}
+
+#[test]
 fn documents_reject_wrong_kind_truncation_and_garbage_without_panicking() {
 	let doc = Document::from_text(r#"(entities: [(id: Entity(7), components: {"Name": "A"}, children: [(components: {"Camera": ()})])])"#).unwrap();
 	let bytes = doc.to_bytes(DocumentKind::Scene);

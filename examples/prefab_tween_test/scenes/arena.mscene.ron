@@ -122,5 +122,34 @@
                 ),
             ],
         ),
+        (
+            id: Entity(5120983361844216601),
+            prefab: "prefabs/crate.mprefab.ron",
+            components: {
+                "Name": "PlacedCrate",
+                "Transform": (translation: (-4.0, 0.4, -4.0)),
+            },
+        ),
+        (
+            id: Entity(9264418023351760127),
+            prefab: "prefabs/crate.mprefab.ron",
+            components: {
+                "Name": "RedCrate",
+                "Transform": (translation: (4.0, 0.4, -4.0)),
+            },
+            overrides: [
+                (target: Entity(1575380497193369899), components: {"Model": (materials: ["materials/sphere.mmaterial.ron"])}),
+                (target: Entity(88194331308270382), components: {"PointLight": (color: (1.0, 0.2, 0.2), intensity: 3.0)}),
+            ],
+        ),
+        (
+            id: Entity(2861593380162746541),
+            prefab: "prefabs/crate.mprefab.ron",
+            components: {
+                "Name": "DarkCrate",
+                "Transform": (translation: (0.0, 0.4, -4.0)),
+            },
+            removed: [Entity(88194331308270382)],
+        ),
     ],
 )

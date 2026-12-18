@@ -29,7 +29,7 @@ Shift to go faster, mouse wheel to change speed, Esc to release the cursor (pres
 | [`character_test`](../../examples/character_test) | Kinematic character controller: slopes, steps, ground snapping | `scripts/player.qw` |
 | [`nav_test`](../../examples/nav_test) | Navmesh, crowd agents, moving obstacles, off-mesh links | `scripts/agent.qw`, `scripts/door.qw` |
 | [`audio_test`](../../examples/audio_test) | 3D audio: attenuation curves, Doppler, buses and effects | `mochi.ron` (bus layout), `scripts/orbit.qw` |
-| [`prefab_tween_test`](../../examples/prefab_tween_test) | Prefabs spawned at runtime, every easing curve, chained tweens, scene switching | `prefabs/`, `scripts/tween_control.qw` |
+| [`prefab_tween_test`](../../examples/prefab_tween_test) | Prefabs spawned at runtime and placed with overrides, every easing curve, chained tweens, scene switching | `prefabs/`, `scenes/arena.mscene.ron`, `scripts/tween_control.qw` |
 
 ## Physics backends
 

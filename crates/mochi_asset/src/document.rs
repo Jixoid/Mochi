@@ -12,6 +12,7 @@ use mochi_files::asset_path::{AssetKind, cooked_path, split_label};
 use mochi_files::document::{Document, DocumentKind, EntityDocument};
 use mochi_files::mmaterial::Material;
 use mochi_files::mmesh::MeshFile;
+use mochi_files::prefab::unknown_targets;
 use mochi_reflect::{FieldInfo, TypeInfo, Value};
 
 
@@ -40,11 +41,35 @@ fn check_entity(
 	{
 		problems.push(format!("{who}: prefab '{prefab}' not found"));
 	}
-	for (name, value) in &entity.components {
+	if entity.prefab.is_none() && (!entity.overrides.is_empty() || !entity.removed.is_empty()) {
+		problems.push(format!("{who}: `overrides` and `removed` need `prefab`"));
+	}
+	check_components(registry, &entity.components, entity.prefab.is_some(), who, exists, world, problems);
+	for o in &entity.overrides {
+		check_components(registry, &o.components, true, &format!("{who}, override of {}", o.target), exists, world, problems);
+	}
+}
+
+fn check_components(
+	registry: &ComponentRegistry,
+	components: &[(String, Value)],
+	patch: bool,
+	who: &str,
+	exists: &impl Fn(&str) -> bool,
+	world: &mut World,
+	problems: &mut Vec<String>,
+) {
+	for (name, value) in components {
 		let Some(info) = registry.get(name) else {
 			problems.push(format!("{who}: unknown component '{name}'"));
 			continue;
 		};
+		if *value == Value::None {
+			if !patch {
+				problems.push(format!("{who}: component '{name}': `None` only removes components of prefab instances"));
+			}
+			continue;
+		}
 		let probe = world.spawn(());
 		if let Err(e) = info.insert(world, probe, value) {
 			problems.push(format!("{who}: component '{name}': {e}"));
@@ -63,6 +88,21 @@ fn check_entity(
 			}
 		}
 	}
+}
+
+/// Override targets and removed ids of the document's prefab instances that are not in their prefab. `prefab` reads a
+/// prefab document by its path; prefabs it cannot read are skipped (`check_document` reports missing files).
+pub fn check_instances(doc: &Document, prefab: impl Fn(&str) -> Option<Document>) -> Vec<String> {
+	let mut problems = Vec::new();
+	for (index, (_, entity)) in doc.flatten().into_iter().enumerate() {
+		let Some(path) = &entity.prefab else { continue };
+		let Some(prefab) = prefab(path) else { continue };
+		let who = entity.name().map_or_else(|| format!("entity #{index}"), |n| format!("entity '{n}'"));
+		for id in unknown_targets(entity, &prefab) {
+			problems.push(format!("{who}: '{path}' has no entity {id} (an override or removal names it)"));
+		}
+	}
+	problems
 }
 
 /// The non-empty strings of `value` that its type marks as asset paths, with the asset kind they must be (or "").
@@ -104,7 +144,8 @@ pub fn document_files(registry: &ComponentRegistry, doc: &Document) -> Vec<(Stri
 		if let Some(prefab) = &entity.prefab {
 			out.push((prefab.clone(), "prefab"));
 		}
-		for (name, value) in &entity.components {
+		let overrides = entity.overrides.iter().flat_map(|o| &o.components);
+		for (name, value) in entity.components.iter().chain(overrides) {
 			if let Some(info) = registry.get(name) {
 				asset_paths(&info.type_info(), value, &mut out);
 			}

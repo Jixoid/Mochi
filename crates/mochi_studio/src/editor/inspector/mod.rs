@@ -15,9 +15,9 @@ pub mod reflect_ui;
 use std::sync::{Arc, Mutex};
 
 use mochi::ecs::{Component, Environment, Name};
+use mochi::reflect::Reflect;
 use mochi::nav::NavigationSettings;
-use mochi::rendering::ParticleEmitter;
-use mochi_files::document::Document;
+use mochi::rendering::{Model, ParticleEmitter};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::theme::{DColor, MonetRole};
 use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, Text};
@@ -25,7 +25,7 @@ use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, Text};
 use super::commands::duplicate_selected_entity;
 use super::console::push_console_log;
 use super::hierarchy::rebuild_hierarchy;
-use super::scene_doc::{reassign_ids, set_name};
+use super::prefabs::NodeSource;
 use super::state::{EditorState, clear_children, entity_display_name};
 use super::viewport::{sync_gizmo_from_selection, update_header_and_status};
 use fields::{insert_label, insert_section};
@@ -33,18 +33,16 @@ use reflect_ui::{build_component_section, registry, title_case};
 
 
 pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let (ids, selected_opt) = {
-		let guard = state.lock().unwrap();
+	let (ids, selected) = {
+		let mut guard = state.lock().unwrap();
 		let Some(ids) = guard.ids else { return };
-		let selected_opt = guard
-			.selected_index
-			.and_then(|i| guard.scene.entities.get(i).cloned().map(|e| (i, e)));
-		(ids, selected_opt)
+		let selected = guard.selected_index.zip(guard.selected_node());
+		(ids, selected)
 	};
 
 	clear_children(tree, ids.inspector_content);
 
-	let Some((idx, entity)) = selected_opt else {
+	let Some((idx, node)) = selected else {
 		tree.insert_child(
 			ids.inspector_content,
 			Text::builder()
@@ -58,24 +56,23 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		tree.needs_redraw = true;
 		return;
 	};
+	let source = node.source.clone();
+	let top_level = source == NodeSource::Own(vec![idx]);
 
-	// General (Name + Duplicate)
 	let gen_sec = insert_section(tree, ids.inspector_content, "General", true);
-	{
+	if source != NodeSource::ReadOnly {
 		let state_clone = Arc::clone(state);
 		let tasks_clone = tasks.clone();
+		let source_name = source.clone();
 		let edit_id = tree.insert_child(
 			gen_sec,
 			Edit::builder()
 				.title("Name")
-				.text(entity_display_name(&entity, idx))
+				.text(entity_display_name(&node.entity, idx))
 				.on_changed(move |new_name: String| {
 					{
 						let mut guard = state_clone.lock().unwrap();
-						if let Some(e) = guard.scene.entities.get_mut(idx) {
-							set_name(e, &new_name);
-							guard.dirty = true;
-						}
+						guard.set_node_component(&source_name, Name::NAME, Name::new(new_name).to_value());
 					}
 					let state_inner = Arc::clone(&state_clone);
 					tasks_clone.push_tree(move |tree| {
@@ -86,91 +83,137 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 				.build(),
 		);
 		tree.set_anchor(edit_id, Some(Anchor::TopFill));
-
+	}
+	if top_level {
 		let state_dup = Arc::clone(state);
 		let tasks_dup = tasks.clone();
-		let dup_id = tree.insert_child(
-			gen_sec,
-			Button::builder()
-				.text("Duplicate Entity")
-				.font_size(12.0)
-				.variant(ButtonVariant::Outlined)
-				.on_click(move || {
-					duplicate_selected_entity(&state_dup, &tasks_dup);
-				})
-				.build(),
-		);
-		tree.set_anchor(dup_id, Some(Anchor::TopFill));
-
-		let state_prefab = Arc::clone(state);
-		let tasks_prefab = tasks.clone();
-		let prefab_btn = tree.insert_child(
-			gen_sec,
-			Button::builder()
-				.text("Save as Prefab (.mprefab.ron)")
-				.font_size(12.0)
-				.variant(ButtonVariant::Outlined)
-				.on_click(move || {
-					let res: Result<String, String> = {
-						let guard = state_prefab.lock().unwrap();
-						let Some(ent) = guard.scene.entities.get(idx).cloned() else {
-							return;
-						};
-						let raw_name = entity_display_name(&ent, idx);
-						let safe_stem: String = raw_name
-							.chars()
-							.map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
-							.collect();
-						let mut root = ent;
-						reassign_ids(&mut root);
-						let prefab = Document { entities: vec![root] };
-						let prefabs_dir = guard.entry.project_dir.join("prefabs");
-						let out_path = prefabs_dir.join(format!("{safe_stem}.mprefab.ron"));
-						std::fs::create_dir_all(&prefabs_dir)
-							.map_err(|e| format!("Failed to create prefabs/ folder: {e}"))
-							.and_then(|()| std::fs::write(&out_path, prefab.to_text()).map_err(|e| format!("Failed to write prefab: {e}")))
-							.map(|()| format!("prefabs/{safe_stem}.mprefab.ron"))
-					};
-					let st = Arc::clone(&state_prefab);
-					tasks_prefab.push_tree(move |tree| match res {
-						Ok(rel) => {
-							super::asset_browser::populate_asset_browser(tree, &st);
-							push_console_log(tree, &st, "INFO", &format!("Prefab saved: {rel}"));
-							update_header_and_status(tree, &st, Some(format!("Prefab saved: {rel}")));
-						}
-						Err(err) => {
-							push_console_log(tree, &st, "ERROR", &err);
-						}
-					});
-				})
-				.build(),
-		);
-		tree.set_anchor(prefab_btn, Some(Anchor::TopFill));
+		insert_button(tree, gen_sec, "Duplicate Entity", move || duplicate_selected_entity(&state_dup, &tasks_dup));
 		clipboard::build_clipboard_row(tree, gen_sec, idx, state, tasks);
 	}
 
-	if let Some(prefab) = &entity.prefab {
-		insert_label(tree, ids.inspector_content, &format!("Prefab instance of {prefab}; components below are applied on top of it."));
+	match (&source, &node.entity.prefab) {
+		(NodeSource::Own(path), Some(prefab)) => build_instance_section(tree, ids.inspector_content, path, prefab, state, tasks),
+		(NodeSource::Own(path), None) => {
+			let (state, tasks, path) = (Arc::clone(state), tasks.clone(), path.clone());
+			insert_button(tree, gen_sec, "Save as Prefab", move || {
+				let res = state.lock().unwrap().save_as_prefab(&path);
+				let msg = res.map(|rel| format!("Saved prefab {rel}; the entity is now an instance of it"));
+				super::asset_browser::refresh_after(&state, &tasks, msg);
+			});
+		}
+		(NodeSource::Inner { .. }, _) => {
+			insert_label(tree, ids.inspector_content, "Entity of a prefab instance: changes are saved as overrides of the instance. Delete leaves it out of this instance.");
+		}
+		(NodeSource::ReadOnly, _) => {
+			insert_label(tree, ids.inspector_content, "Inside a prefab nested in another prefab: open that prefab to edit it.");
+		}
 	}
 
-	for (name, value) in entity.components.iter().filter(|(n, _)| n != Name::NAME) {
+	for (name, value) in node.entity.components.iter().filter(|(n, _)| n != Name::NAME) {
 		let Some(info) = registry().get(name) else {
 			insert_label(tree, ids.inspector_content, &format!("Unknown component '{name}' (kept when saving)"));
 			continue;
 		};
-		let section = build_component_section(tree, ids.inspector_content, idx, info, value, state, tasks);
+		if source == NodeSource::ReadOnly {
+			insert_label(tree, ids.inspector_content, &title_case(name));
+			continue;
+		}
+		let overridden = node.overridden.contains(name);
+		let section = build_component_section(tree, ids.inspector_content, &source, info, value, overridden, state, tasks);
 		if name == NavigationSettings::NAME {
 			navigation::build_bake_row(tree, section, state, tasks);
 		} else if name == ParticleEmitter::NAME {
 			insert_restart_button(tree, section, state);
+		} else if name == Model::NAME {
+			let (st, tk, src) = (Arc::clone(state), tasks.clone(), source.clone());
+			insert_button(tree, section, "Extract Materials", move || {
+				let res = {
+					let mut guard = st.lock().unwrap();
+					guard.record_undo("Extract Materials");
+					guard.extract_materials(&src)
+				};
+				super::asset_browser::refresh_after(&st, &tk, res);
+			});
 		}
-		insert_remove_button(tree, section, idx, info.name(), state, tasks);
+		if overridden {
+			let (st, tk, src, name) = (Arc::clone(state), tasks.clone(), source.clone(), info.name());
+			insert_button(tree, section, "Revert to Prefab", move || {
+				{
+					let mut guard = st.lock().unwrap();
+					guard.record_undo(format!("Revert {name}"));
+					guard.revert_node_component(&src, name);
+				}
+				refresh_after_structure_change(&st, &tk, format!("Reverted {}", title_case(name)));
+			});
+		}
+		insert_remove_button(tree, section, &source, info.name(), state, tasks);
+	}
+	// Components the instance removed from a prefab entity can be brought back.
+	for name in node.overridden.iter().filter(|n| !node.entity.has(n)) {
+		let (st, tk, src) = (Arc::clone(state), tasks.clone(), source.clone());
+		let Some(name) = registry().get(name).map(|i| i.name()) else { continue };
+		insert_button(tree, ids.inspector_content, &format!("Restore removed {}", title_case(name)), move || {
+			{
+				let mut guard = st.lock().unwrap();
+				guard.record_undo(format!("Restore {name}"));
+				guard.revert_node_component(&src, name);
+			}
+			refresh_after_structure_change(&st, &tk, format!("Restored {}", title_case(name)));
+		});
 	}
 
-	build_add_component_section(tree, ids.inspector_content, &entity, state, tasks);
+	if source != NodeSource::ReadOnly {
+		build_add_component_section(tree, ids.inspector_content, &node.entity, &source, state, tasks);
+	}
 
 	tree.needs_layout = true;
 	tree.needs_redraw = true;
+}
+
+
+/// Open, apply, revert and unpack for the prefab instance at the document path `path`.
+fn build_instance_section(tree: &mut UiTree, parent: ObjectID, path: &[usize], prefab: &str, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+	let sec = insert_section(tree, parent, "Prefab Instance", true);
+	insert_label(tree, sec, &format!("Instance of {prefab}. Components marked (overridden) differ from the prefab."));
+	{
+		let (st, tk) = (Arc::clone(state), tasks.clone());
+		let file = st.lock().unwrap().entry.project_dir.join(prefab);
+		insert_button(tree, sec, "Open Prefab", move || super::commands::open_scene_in_viewport_tab(&st, &tk, file.clone()));
+	}
+	type Action = fn(&mut EditorState, &[usize]) -> Result<String, String>;
+	let actions: [(&str, &str, Action); 3] = [
+		("Apply Overrides to Prefab", "Apply to prefab", |s, p| s.apply_instance_to_prefab(p).map(|rel| format!("Applied overrides to {rel}"))),
+		("Revert All Overrides", "Revert overrides", |s, p| {
+			s.revert_instance(p);
+			Ok("Reverted the instance to its prefab".into())
+		}),
+		("Unpack Instance", "Unpack prefab", |s, p| s.unpack_instance(p).map(|()| "Unpacked the instance into plain entities".into())),
+	];
+	for (text, undo, action) in actions {
+		let (st, tk, path) = (Arc::clone(state), tasks.clone(), path.to_vec());
+		insert_button(tree, sec, text, move || {
+			let res = {
+				let mut guard = st.lock().unwrap();
+				guard.record_undo(undo);
+				action(&mut guard, &path)
+			};
+			super::asset_browser::refresh_after(&st, &tk, res);
+		});
+	}
+}
+
+
+fn insert_button(tree: &mut UiTree, parent: ObjectID, text: &str, on_click: impl Fn() + Send + Sync + 'static) {
+	let id = tree.insert_child(
+		parent,
+		Button::builder()
+			.text(text)
+			.font_size(12.0)
+			.variant(ButtonVariant::Outlined)
+			.on_click(on_click)
+			.build(),
+	);
+	tree.set_anchor(id, Some(Anchor::TopFill));
 }
 
 
@@ -194,9 +237,10 @@ fn insert_restart_button(tree: &mut UiTree, parent: ObjectID, state: &Arc<Mutex<
 }
 
 
-fn insert_remove_button(tree: &mut UiTree, parent: ObjectID, idx: usize, name: &'static str, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+fn insert_remove_button(tree: &mut UiTree, parent: ObjectID, source: &NodeSource, name: &'static str, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 	let state = Arc::clone(state);
 	let tasks = tasks.clone();
+	let source = source.clone();
 	let id = tree.insert_child(
 		parent,
 		Button::builder()
@@ -207,12 +251,7 @@ fn insert_remove_button(tree: &mut UiTree, parent: ObjectID, idx: usize, name: &
 				{
 					let mut guard = state.lock().unwrap();
 					guard.record_undo(format!("Remove {name}"));
-					if let Some(e) = guard.scene.entities.get_mut(idx)
-						&& e.remove_component(name).is_some()
-					{
-						guard.dirty = true;
-						guard.vp_ctrl.remove_component(idx, name);
-					}
+					guard.remove_node_component(&source, name);
 				}
 				refresh_after_structure_change(&state, &tasks, format!("Removed {} component", title_case(name)));
 			})
@@ -239,9 +278,11 @@ fn build_add_component_section(
 	tree: &mut UiTree,
 	parent: ObjectID,
 	entity: &mochi_files::document::EntityDocument,
+	source: &NodeSource,
 	state: &Arc<Mutex<EditorState>>,
 	tasks: &TaskQueue,
 ) {
+	let source = source.clone();
 	// The Environment marker belongs to one entity per scene; it is added with the scene, not by hand.
 	let mut missing: Vec<&'static str> = registry()
 		.iter()
@@ -288,20 +329,12 @@ fn build_add_component_section(
 			.on_click(move || {
 				let name = {
 					let mut guard = state_add.lock().unwrap();
-					let Some(idx) = guard.selected_index else {
-						return;
-					};
 					let name = missing[guard.add_component_choice.min(missing.len() - 1)];
 					let Some(info) = registry().get(name) else {
 						return;
 					};
 					guard.record_undo(format!("Add {name}"));
-					let default = info.default_value();
-					if let Some(e) = guard.scene.entities.get_mut(idx) {
-						e.set_component(name, default.minimal(&default));
-						guard.dirty = true;
-						guard.vp_ctrl.set_component(idx, name, default);
-					}
+					guard.set_node_component(&source, name, info.default_value());
 					name
 				};
 				refresh_after_structure_change(&state_add, &tasks_add, format!("Added {} component", title_case(name)));

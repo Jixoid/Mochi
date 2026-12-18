@@ -17,6 +17,7 @@ use nimbus::ext::inspector::{Vec2Edit, Vec3Edit, Vec4Edit};
 use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, FloatSpinBox, HBox, Switch};
 
 use super::super::hierarchy::rebuild_hierarchy;
+use super::super::prefabs::{Node, NodeSource};
 use super::super::state::{EditorState, entity_display_name};
 use super::super::viewport::{sync_gizmo_from_selection, update_header_and_status};
 use super::fields::{euler_deg_to_quat, insert_label, insert_section, quat_to_euler_deg};
@@ -75,7 +76,7 @@ enum Refresh {
 struct Target {
 	state: Arc<Mutex<EditorState>>,
 	tasks: TaskQueue,
-	entity: usize,
+	source: NodeSource,
 	component: &'static str,
 }
 
@@ -88,7 +89,7 @@ impl Target {
 		};
 		{
 			let mut guard = self.state.lock().unwrap();
-			let Some(saved) = guard.scene.entities.get(self.entity).and_then(|e| e.component(self.component)).cloned() else {
+			let Some(saved) = guard.node_component(&self.source, self.component) else {
 				return;
 			};
 			let Ok(mut full) = info.complete(&saved) else {
@@ -100,24 +101,20 @@ impl Target {
 				return;
 			};
 			if refresh == Refresh::Value {
-				guard.record_undo_merged(format!("{}:{}:{key}", self.entity, self.component), format!("Edit {label}"));
+				guard.record_undo_merged(format!("{:?}:{}:{key}", self.source, self.component), format!("Edit {label}"));
 			} else {
 				guard.record_undo(format!("Edit {label}"));
 			}
-			let minimal = full.minimal(&info.default_value());
-			if let Some(e) = guard.scene.entities.get_mut(self.entity) {
-				e.set_component(self.component, minimal);
-			}
-			guard.dirty = true;
-			guard.vp_ctrl.set_component(self.entity, self.component, full);
+			guard.set_node_component(&self.source, self.component, full);
 		}
 		let state = Arc::clone(&self.state);
 		let tasks = self.tasks.clone();
 		let is_name = self.component == Name::NAME;
+		let structure = !matches!(&self.source, NodeSource::Own(path) if path.len() == 1);
 		self.tasks.push_tree(move |tree| {
 			update_header_and_status(tree, &state, None);
 			sync_gizmo_from_selection(tree, &state);
-			if is_name {
+			if is_name || structure {
 				rebuild_hierarchy(tree, &state);
 			}
 			if refresh == Refresh::Inspector {
@@ -137,20 +134,23 @@ impl Target {
 
 
 /// The inspector section of one component: a widget per field, from the component's reflected type.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn build_component_section(
 	tree: &mut UiTree,
 	parent: ObjectID,
-	entity: usize,
+	source: &NodeSource,
 	info: &ComponentInfo,
 	saved: &Value,
+	overridden: bool,
 	state: &Arc<Mutex<EditorState>>,
 	tasks: &TaskQueue,
 ) -> ObjectID {
-	let section = insert_section(tree, parent, &title_case(info.name()), true);
+	let title = if overridden { format!("{} (overridden)", title_case(info.name())) } else { title_case(info.name()) };
+	let section = insert_section(tree, parent, &title, true);
 	let target = Target {
 		state: Arc::clone(state),
 		tasks: tasks.clone(),
-		entity,
+		source: source.clone(),
 		component: info.name(),
 	};
 	let full = info.complete(saved).unwrap_or_else(|_| info.default_value());
@@ -166,15 +166,20 @@ pub(super) fn build_component_section(
 
 
 /// Other entities that an `Entity` field can point to: `(id, name)`.
+/// Every entity of the hierarchy with an id, prefab entities included (instances give them stable ids).
 fn entity_choices(state: &Arc<Mutex<EditorState>>) -> Vec<(u64, String)> {
-	let guard = state.lock().unwrap();
-	guard
-		.scene
-		.entities
-		.iter()
-		.enumerate()
-		.filter_map(|(i, e)| Some((e.id?, entity_display_name(e, i))))
-		.collect()
+	fn collect(nodes: &[Node], out: &mut Vec<(u64, String)>) {
+		for (i, node) in nodes.iter().enumerate() {
+			if let Some(id) = node.entity.id {
+				out.push((id, entity_display_name(&node.entity, i)));
+			}
+			collect(&node.children, out);
+		}
+	}
+	let view = state.lock().unwrap().view();
+	let mut out = Vec::new();
+	collect(&view, &mut out);
+	out
 }
 
 

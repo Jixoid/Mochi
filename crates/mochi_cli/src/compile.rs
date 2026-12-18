@@ -308,7 +308,11 @@ fn cook_document(project_dir: &Path, src: &Path, kind: DocumentKind) -> Result<V
 	let text = fs::read_to_string(src).map_err(|e| format!("could not read: {e}"))?;
 	let doc = Document::from_text(&text).map_err(|e| e.to_string())?;
 	let registry = mochi::asset::engine_components();
-	let problems = mochi::asset::check_document(&registry, &doc, |p| is_project_file(project_dir, p));
+	let mut problems = mochi::asset::check_document(&registry, &doc, |p| is_project_file(project_dir, p));
+	problems.extend(mochi::asset::check_instances(&doc, |p| {
+		let text = fs::read_to_string(project_dir.join(p)).ok()?;
+		Document::from_text(&text).ok()
+	}));
 	if !problems.is_empty() {
 		return Err(problems.join("\n"));
 	}

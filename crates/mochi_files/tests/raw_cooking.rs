@@ -456,3 +456,23 @@ fn gltf_forward_turns_the_model_to_negative_z() {
 		assert_eq!(n.rotation, [-m.rotation[0], m.rotation[1], -m.rotation[2], m.rotation[3]]);
 	}
 }
+
+#[test]
+fn materials_can_use_the_textures_of_a_model() {
+	let project = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/physics_test");
+	let files = cook(&project, "models/duck.glb", TextureCompression::None).unwrap();
+	let cooked = Material::from_bytes(find(&files, "models/duck.glb.material0.mmaterial")).unwrap();
+	let extracted = cooked.source();
+	let texture = extracted.base_color_texture.clone().unwrap();
+	assert!(texture.starts_with("models/duck.glb#image"), "{texture}");
+	assert_eq!(extracted.cooked(), cooked);
+
+	let tmp = TempDir::new("mochi_extracted_material");
+	fs::create_dir_all(tmp.path().join("models")).unwrap();
+	fs::copy(project.join("models/duck.glb"), tmp.path().join("models/duck.glb")).unwrap();
+	let text = ron::ser::to_string_pretty(&extracted, Default::default()).unwrap();
+	fs::write(tmp.path().join("duck.mmaterial.ron"), text).unwrap();
+	assert_eq!(import::dependencies(tmp.path(), "duck.mmaterial.ron"), ["models/duck.glb"]);
+	let bytes = single(cook(tmp.path(), "duck.mmaterial.ron", TextureCompression::None).unwrap());
+	assert_eq!(Material::from_bytes(&bytes).unwrap(), cooked);
+}

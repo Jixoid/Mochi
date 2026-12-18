@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::MMATERIAL_MAGIC;
-use crate::asset_path::cooked_path;
+use crate::asset_path::{cooked_path, source_path};
 use crate::container::{AssetFileError, Blob, Loaded};
 
 
@@ -84,6 +84,19 @@ impl Material {
 			orm_texture: cook(&self.orm_texture),
 			emissive_texture: cook(&self.emissive_texture),
 			shader: cook(&self.shader),
+			..self.clone()
+		}
+	}
+
+	/// The inverse of [`Material::cooked`]: the material with cooked file references replaced by their project paths.
+	pub fn source(&self) -> Self {
+		let source = |p: &Option<String>| p.as_deref().filter(|p| !p.is_empty()).map(source_path);
+		Self {
+			base_color_texture: source(&self.base_color_texture),
+			normal_texture: source(&self.normal_texture),
+			orm_texture: source(&self.orm_texture),
+			emissive_texture: source(&self.emissive_texture),
+			shader: source(&self.shader),
 			..self.clone()
 		}
 	}

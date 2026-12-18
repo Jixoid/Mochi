@@ -240,3 +240,27 @@ fn cli_rejects_invalid_extensions_and_missing_archives() {
 	assert!(!bad_export.status.success());
 	assert!(String::from_utf8_lossy(&bad_export.stderr).contains(".apk"));
 }
+
+#[test]
+fn cli_mv_moves_files_and_updates_references() {
+	let tmp = TempDir::new("mochi_cli_mv");
+	create_minimal_cookable_project(tmp.path());
+	fs::write(tmp.path().join("materials/box.mmaterial.ron.meta.ron"), "()").unwrap();
+	let proj = tmp.path().to_string_lossy().into_owned();
+
+	let out = run_cli(&["mv", "materials/box.mmaterial.ron", "materials/crate.mmaterial.ron", "-p", &proj]);
+	assert!(out.status.success(), "mv failed:\nstderr: {}", String::from_utf8_lossy(&out.stderr));
+	assert!(String::from_utf8_lossy(&out.stdout).contains("scenes/main.mscene.ron"));
+	assert!(tmp.path().join("materials/crate.mmaterial.ron").is_file());
+	assert!(tmp.path().join("materials/crate.mmaterial.ron.meta.ron").is_file(), "the sidecar moves along");
+	let scene = fs::read_to_string(tmp.path().join("scenes/main.mscene.ron")).unwrap();
+	assert!(scene.contains("\"materials/crate.mmaterial.ron\"") && !scene.contains("box.mmaterial"), "{scene}");
+
+	let out = run_cli(&["mv", "materials", "art", "-p", &proj]);
+	assert!(out.status.success());
+	assert!(fs::read_to_string(tmp.path().join("scenes/main.mscene.ron")).unwrap().contains("\"art/crate.mmaterial.ron\""));
+	assert!(run_cli(&["compile", &proj, "--texture-format", "none"]).status.success());
+
+	let missing = run_cli(&["mv", "nope.png", "x.png", "-p", &proj]);
+	assert!(!missing.status.success());
+}

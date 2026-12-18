@@ -506,6 +506,9 @@ pub struct EditorState {
 	pub project_config: ProjectConfig,
 	pub scene: Document,
 	pub selected_index: Option<usize>,
+	/// Hierarchy positions of a selected entity below the scene entity `.0`; ignored once `selected_index` moves on.
+	pub selected_child: Option<(usize, Vec<usize>)>,
+	pub prefabs: super::prefabs::PrefabCache,
 	pub dirty: bool,
 	pub is_playing: bool,
 	pub viewport_size: (u32, u32),
@@ -524,6 +527,8 @@ pub struct EditorState {
 	pub component_clipboard: Vec<(String, mochi::reflect::Value)>,
 	pub shader_builder: super::shader_builder::ShaderBuilderState,
 	pub last_saved_dock_layout: String,
+	/// Project path of the file or folder last picked in the asset browser.
+	pub vfs_selection: Option<String>,
 }
 
 impl EditorState {

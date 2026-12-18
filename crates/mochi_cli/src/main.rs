@@ -122,6 +122,19 @@ pub enum MainCommands {
 		force: bool,
 	},
 
+	/// Move or rename a project file or folder and update the references to it
+	Mv {
+		/// Path to move, relative to the project
+		from: String,
+
+		/// New path, relative to the project
+		to: String,
+
+		/// Project directory
+		#[arg(short, long, default_value = ".")]
+		project: PathBuf,
+	},
+
 	/// Unpack or inspect a `.mpak` archive
 	Unpack {
 		/// Base `.mpak` file
@@ -298,6 +311,19 @@ fn main_cmd(cmd: MainCommands) {
 			}
 			.doit();
 		}
+
+		MainCommands::Mv { from, to, project } => match mochi_files::import::move_asset(&project, &from, &to) {
+			Ok(report) => {
+				println!("{} '{from}' -> '{to}'", "Moved".green().bold());
+				for file in report.updated {
+					println!("  updated {file}");
+				}
+			}
+			Err(e) => {
+				eprintln!("{} {e}", "error:".red().bold());
+				exit(1);
+			}
+		},
 
 		MainCommands::Unpack {
 			path,

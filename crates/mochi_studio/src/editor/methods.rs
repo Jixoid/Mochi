@@ -461,13 +461,18 @@ pub(super) fn build_editor_methods(
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
 		methods.register("OnHierarchySelected", move |id: String, _label: String| {
-			let Ok(idx) = id.parse::<usize>() else {
+			let Some(path) = super::hierarchy::parse_item_id(&id) else {
 				return;
 			};
+			let Some((&idx, positions)) = path.split_first() else {
+				return;
+			};
+			let positions = positions.to_vec();
 			{
 				let mut guard = state.lock().unwrap();
 				if idx < guard.scene.entities.len() {
 					guard.selected_index = Some(idx);
+					guard.selected_child = (!positions.is_empty()).then_some((idx, positions));
 					guard.vp_ctrl.set_selection(Some(idx));
 				} else {
 					return;
@@ -517,6 +522,17 @@ pub(super) fn build_editor_methods(
 	}
 	{
 		let state = Arc::clone(&state);
+		let tasks = tasks.clone();
+		methods.register("OnVfsMove", move || {
+			let Some(rel) = state.lock().unwrap().vfs_selection.clone() else {
+				return;
+			};
+			let (st, tk) = (Arc::clone(&state), tasks.clone());
+			tasks.push_tree(move |tree| super::move_asset::open_move_dialog(tree, &st, &tk, rel));
+		});
+	}
+	{
+		let state = Arc::clone(&state);
 		methods.register("OnVfsReveal", move || {
 			let dir = state.lock().unwrap().entry.project_dir.clone();
 			asset_browser::reveal_in_file_manager(&dir);
@@ -536,7 +552,12 @@ pub(super) fn build_editor_methods(
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
 		methods.register("OnVfsSelected", move |id: String, _label: String| {
-			let dir = state.lock().unwrap().entry.project_dir.clone();
+			let dir = {
+				let mut guard = state.lock().unwrap();
+				let picked = id.strip_prefix("file:").or_else(|| id.strip_prefix("dir:"));
+				guard.vfs_selection = picked.and_then(|uri| mochi::asset::VfsPath::parse(uri).ok()).map(|p| p.rel);
+				guard.entry.project_dir.clone()
+			};
 			if let Some(vfs_uri) = id.strip_prefix("file:")
 				&& let Ok(parsed) = mochi::asset::VfsPath::parse(vfs_uri)
 			{
@@ -613,7 +634,6 @@ pub(super) fn build_editor_methods(
 							super::console::push_console_log(tree, &st, "ERROR", &err);
 						}
 					});
-					return;
 				}
 			}
 		});

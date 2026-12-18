@@ -414,6 +414,28 @@ pub(super) fn mochi_render_thread_main(
 					ctx.entity_map.push(entity);
 					needs_render = true;
 				}
+				RenderCommand::ReplaceEntity { index, entity: doc } if index < ctx.entity_map.len() => {
+					let old = ctx.entity_map[index];
+					mochi::ecs::despawn_recursive(ctx.engine.scene.world_mut(), old);
+					let entity = match project_assets.as_mut() {
+						Some(pa) => {
+							ctx.engine.device.wait_idle();
+							pa.cook_document_files(&Document { entities: vec![(*doc).clone()] });
+							pa.release_changed(ctx.engine.device.as_ref(), &mut ctx.engine.rendering);
+							let spawned = pa.manager.spawn_entity(&doc, None, &mut ctx.engine.scene);
+							let entity = spawned.unwrap_or_else(|e| {
+								mochi_error!("Failed to spawn entity: {e}");
+								ctx.engine.scene.spawn((LocalTransform::default(),))
+							});
+							ctx.engine.scene.propagate_transforms();
+							pa.resolve(ctx);
+							entity
+						}
+						None => ctx.engine.scene.spawn((LocalTransform::default(),)),
+					};
+					ctx.entity_map[index] = entity;
+					needs_render = true;
+				}
 				RenderCommand::RemoveEntity { index } if index < ctx.entity_map.len() => {
 					let removed = ctx.entity_map.remove(index);
 					mochi::ecs::despawn_recursive(ctx.engine.scene.world_mut(), removed);

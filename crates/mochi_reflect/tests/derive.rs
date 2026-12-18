@@ -129,3 +129,23 @@ fn newtypes_are_transparent() {
 	assert_eq!(Label("a".into()).to_value(), Value::String("a".into()));
 	assert_eq!(Label::from_value(&Value::String("b".into())).unwrap(), Label("b".into()));
 }
+
+#[test]
+fn patched_values_apply_like_reflect() {
+	let base = Value::Struct(vec![
+		("mass".into(), Value::Float(4.0)),
+		("material".into(), Value::Struct(vec![("friction".into(), Value::Float(0.2))])),
+		("layers".into(), Value::List(vec![Value::Int(1), Value::Int(2)])),
+	]);
+	let patch = Value::Struct(vec![
+		("material".into(), Value::Struct(vec![("restitution".into(), Value::Float(0.5))])),
+		("layers".into(), Value::List(vec![Value::Int(7)])),
+		("target".into(), Value::String("gate".into())),
+	]);
+	let mut applied = Body::default();
+	applied.apply(&base).unwrap();
+	applied.apply(&patch).unwrap();
+	assert_eq!(Body::from_value(&base.patched(&patch)).unwrap(), applied);
+	assert_eq!(applied.layers, vec![7]);
+	assert_eq!((applied.material.friction, applied.material.restitution), (0.2, 0.5));
+}

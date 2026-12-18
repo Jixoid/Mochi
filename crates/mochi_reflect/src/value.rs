@@ -102,6 +102,28 @@ impl Value {
 		}
 	}
 
+	/// `self` with `patch` applied the way `Reflect::apply` would: struct fields and fields of the same enum variant are
+	/// patched one by one, anything else (another variant, lists, plain values) is replaced.
+	pub fn patched(&self, patch: &Value) -> Value {
+		let merge = |base: &[(String, Value)], patch: &[(String, Value)]| -> Vec<(String, Value)> {
+			let mut out = base.to_vec();
+			for (name, p) in patch {
+				match out.iter_mut().find(|(n, _)| n == name) {
+					Some((_, v)) => *v = v.patched(p),
+					None => out.push((name.clone(), p.clone())),
+				}
+			}
+			out
+		};
+		match (self, patch) {
+			(Self::Struct(base), Self::Struct(fields)) => Self::Struct(merge(base, fields)),
+			(Self::Variant(name, base), Self::Variant(patch_name, fields)) if name == patch_name => {
+				Self::Variant(name.clone(), merge(base, fields))
+			}
+			(_, patch) => patch.clone(),
+		}
+	}
+
 	/// Wraps `value` in nested partial structs, one per path segment, so applying the result changes only that field.
 	pub fn at_path(path: &str, value: Value) -> Value {
 		path

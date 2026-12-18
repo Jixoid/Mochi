@@ -75,6 +75,11 @@ pub enum RenderCommand {
 		index: usize,
 	},
 	AddEntity(Box<EntityDocument>),
+	/// Spawns a top-level entity again, for changes a component update cannot express (children, prefab instances).
+	ReplaceEntity {
+		index: usize,
+		entity: Box<EntityDocument>,
+	},
 	RemoveEntity {
 		index: usize,
 	},
@@ -197,6 +202,13 @@ impl ViewportController {
 
 	pub fn add_entity(&self, entity: EntityDocument) {
 		let _ = self.cmd_tx.send(RenderCommand::AddEntity(Box::new(entity)));
+	}
+
+	pub fn replace_entity(&self, index: usize, entity: EntityDocument) {
+		let _ = self.cmd_tx.send(RenderCommand::ReplaceEntity {
+			index,
+			entity: Box::new(entity),
+		});
 	}
 
 	pub fn remove_entity(&self, index: usize) {
