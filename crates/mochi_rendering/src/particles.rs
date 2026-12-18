@@ -12,14 +12,14 @@ use std::sync::Arc;
 use mochi_except::*;
 use mochi_math::Vec3;
 use mochi_rhi::{
-	self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, ColorAttachmentBuilder, Format, LoadOp, PipelineGraphics,
-	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, ShaderBuilder, ShaderStage,
-	StoreOp, TransferTime, UploadBufferBuilder, VT,
+	self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, Format, PipelineGraphics, PipelineGraphicsBuilder,
+	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, ShaderBuilder, ShaderStage, TransferTime, UploadBufferBuilder, VT,
 };
 use crate::{ParticleBlendMode, ParticleEmitter};
 use mochi_ecs::Scene;
 
-use crate::{HDR_COLOR_FORMAT, OffscreenSceneTarget};
+use crate::HDR_COLOR_FORMAT;
+use crate::graph::GraphTexture;
 
 
 use crate::shaders::{PARTICLE_FRAG, PARTICLE_VERT};
@@ -185,39 +185,27 @@ impl ParticleRenderer {
 		cmd: &mut dyn rhi::Command,
 		device: &dyn rhi::Device,
 		frame: usize,
-		offscreen: &OffscreenSceneTarget,
-		width: u32,
-		height: u32,
+		color: &GraphTexture,
+		depth_tex_id: u32,
 		scene_addr: u64,
 	) {
+		let (width, height) = (color.desc.width, color.desc.height);
 		let (additive_count, alpha_count) = self.counts[frame];
 		if additive_count + alpha_count == 0 || width == 0 || height == 0 {
 			return;
 		}
 		let Some(buf) = &self.buffers[frame] else { return };
-		if offscreen.color_format != HDR_COLOR_FORMAT {
-			mochi_warn!(
-				"ParticleRenderer: unexpected scene color format {:?}, skipping",
-				offscreen.color_format
-			);
+		if color.desc.format != HDR_COLOR_FORMAT {
+			mochi_warn!("ParticleRenderer: unexpected scene color format {:?}, skipping", color.desc.format);
 			return;
 		}
 
-		let target = RenderTargetBuilder::new(width, height)
-			.colors(&[ColorAttachmentBuilder::new(
-				offscreen.color_image.as_ref(),
-				offscreen.color_view.as_ref(),
-				offscreen.color_format,
-			)
-			.load_op(LoadOp::Load)
-			.store_op(StoreOp::Store)
-			.build()])
-			.build(device);
+		let target = color.render_target(device, None);
 
 		let base = ParticlePushConstants {
 			scene_address: scene_addr,
 			data_address: buf.address(),
-			depth_tex_id: offscreen.depth_descriptor_id,
+			depth_tex_id,
 			flags: 0,
 			inv_screen_size: [1.0 / width as f32, 1.0 / height as f32],
 		};

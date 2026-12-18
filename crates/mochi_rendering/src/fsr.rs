@@ -9,8 +9,8 @@
 
 use std::sync::Arc;
 use mochi_rhi::{
-	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
-	PushConstantSlot, ShaderBuilder, ShaderStage, VT, View2Builder,
+	self as rhi, BlendState, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
+	PushConstantSlot, ShaderBuilder, ShaderStage, VT,
 };
 
 
@@ -48,14 +48,6 @@ pub struct FsrRcasPushConstants {
 unsafe impl rhi::NoUninit for Fsr3UpscalePushConstants {}
 unsafe impl rhi::NoUninit for FsrRcasPushConstants {}
 
-pub struct FsrTargets {
-	pub width: u32,
-	pub height: u32,
-	pub history_images: [Box<dyn rhi::Image2>; 2],
-	pub history_views: [Box<dyn rhi::View2>; 2],
-	pub history_descriptor_ids: [u32; 2],
-}
-
 pub struct FsrManager {
 	// AMD FSR 3.1 Temporal Super Resolution Upscale pipeline
 	pub upscale_pipeline: Arc<dyn PipelineGraphics>,
@@ -66,11 +58,8 @@ pub struct FsrManager {
 	pub rcas_layout: Arc<dyn PipelineLayout>,
 
 	pub swapchain_color_format: Format,
-	pub has_history: bool,
 	pub blend_factor: f32,
 	pub sharpness: f32,
-
-	pub targets: Option<FsrTargets>,
 }
 
 impl FsrManager {
@@ -123,59 +112,9 @@ impl FsrManager {
 			rcas_pipeline,
 			rcas_layout,
 			swapchain_color_format,
-			has_history: false,
 			blend_factor: DEFAULT_FSR_BLEND_FACTOR,
 			sharpness: DEFAULT_FSR_SHARPNESS,
-			targets: None,
 		}
-	}
-
-	pub fn ensure_targets(&mut self, device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, width: u32, height: u32) {
-		if let Some(targets) = &self.targets
-			&& targets.width == width
-			&& targets.height == height
-		{
-			return;
-		}
-
-		let (history_images, history_views, history_descriptor_ids) =
-			Self::create_history_targets(device, alloc, width, height, crate::HDR_COLOR_FORMAT);
-
-		self.has_history = false;
-		self.targets = Some(FsrTargets {
-			width,
-			height,
-			history_images,
-			history_views,
-			history_descriptor_ids,
-		});
-	}
-
-	pub fn free_targets(&mut self) {
-		self.targets = None;
-		self.has_history = false;
-	}
-
-	fn create_history_targets(
-		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		width: u32,
-		height: u32,
-		format: Format,
-	) -> crate::HistoryTargetPair {
-		let img0 = Image2Builder::new(width, height, format)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let view0 = View2Builder::new(img0.as_ref(), format).build(alloc);
-		let desc0 = device.write_texture_descriptor(view0.as_ref());
-
-		let img1 = Image2Builder::new(width, height, format)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let view1 = View2Builder::new(img1.as_ref(), format).build(alloc);
-		let desc1 = device.write_texture_descriptor(view1.as_ref());
-
-		([img0, img1], [view0, view1], [desc0, desc1])
 	}
 
 	pub fn update_swapchain_format(&mut self, pipemng: &dyn rhi::PipelineManager, swapchain_color_format: Format) {

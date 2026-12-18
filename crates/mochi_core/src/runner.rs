@@ -37,12 +37,14 @@ struct WindowedRunner {
 /// Environment switches for automated runs: `MOCHI_TEST_EXIT_FRAMES=<n>` exits after n frames;
 /// `MOCHI_TEST_CAPTURE=<file.png>` steps the game with a fixed 1/60 s and saves frame n (default 60) instead of
 /// presenting it; `MOCHI_TEST_AA=<mode>` forces that anti-aliasing mode (the `AntiAliasingMode` number) and ignores
-/// the scripts' AA requests, so captures of one mode compare across runs.
+/// the scripts' AA requests, so captures of one mode compare across runs; `MOCHI_TEST_FRAME_GEN=1` turns frame
+/// generation on.
 #[derive(Default)]
 struct TestHooks {
 	exit_frames: Option<u64>,
 	capture: Option<std::path::PathBuf>,
 	aa_mode: Option<mochi_rendering::AntiAliasingMode>,
+	frame_gen: bool,
 }
 
 impl TestHooks {
@@ -53,7 +55,8 @@ impl TestHooks {
 		let capture = std::env::var_os("MOCHI_TEST_CAPTURE").map(std::path::PathBuf::from);
 		let exit_frames = number("MOCHI_TEST_EXIT_FRAMES").map(|n| n.max(1) as u64).or(capture.as_ref().map(|_| 60));
 		let aa_mode = number("MOCHI_TEST_AA").map(|n| mochi_rendering::AntiAliasingMode::from_i32(n as i32));
-		Self { exit_frames, capture, aa_mode }
+		let frame_gen = number("MOCHI_TEST_FRAME_GEN").is_some_and(|n| n != 0);
+		Self { exit_frames, capture, aa_mode, frame_gen }
 	}
 }
 
@@ -130,6 +133,10 @@ impl ApplicationHandler for WindowedRunner {
 						self.engine.rendering.set_aa_mode(&mut display, mode);
 						let status = &mut self.engine.script.link_mut().status;
 						(status.aa_mode, status.msaa) = (mode, mode.msaa_samples());
+					}
+					if self.test.frame_gen {
+						self.engine.rendering.set_frame_generation(&mut display, true);
+						self.engine.script.link_mut().status.frame_generation = true;
 					}
 					self.display = Some(display);
 					mochi_log!("Display and Swapchain attached successfully");

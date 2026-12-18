@@ -9,9 +9,10 @@
 
 //! A frame as a list of passes that declare the resources they read and write.
 //!
-//! The renderer adds its passes in execution order, then [`RenderGraph::execute`] skips passes whose results nothing
-//! needs, gives transient textures memory from a [`TexturePool`] (passes that never need a texture at the same time
-//! share one) and records the rest. Barriers are not the graph's job: the RHI transitions images around each pass.
+//! The renderer adds its passes in execution order. [`RenderGraph::compile`] skips passes whose results nothing needs
+//! and gives transient textures memory from a [`TexturePool`] (passes that never need a texture at the same time share
+//! one); [`CompiledGraph::execute`] records the rest. Barriers are not the graph's job: the RHI transitions images
+//! around each pass.
 
 mod plan;
 mod pool;
@@ -171,25 +172,55 @@ impl<'g, C> RenderGraph<'g, C> {
 		Plan::new(&passes, &resources, &pool.slot_descs(slot))
 	}
 
-	/// Runs the needed passes into `cmd`. `slot` is the frame-in-flight index: transient textures of different slots
-	/// never share memory, since the GPU may still be reading the other slot's frame.
-	pub fn execute(self, cmd: &mut dyn Command, gpu: &rhi::GpuContext, pool: &mut TexturePool, slot: usize, state: &mut C) -> Vec<String> {
+	/// Plans the frame and gives every texture its memory. `slot` is the frame-in-flight index: transient textures of
+	/// different slots never share memory, since the GPU may still be reading the other slot's frame.
+	pub fn compile(self, gpu: &rhi::GpuContext, pool: &mut TexturePool, slot: usize) -> CompiledGraph<'g, C> {
 		let plan = self.plan(pool, slot);
 		pool.begin_frame(gpu, slot, &plan.new_entries);
 		let textures = pool.resolve(gpu, slot, &self.resources, &plan);
+		CompiledGraph { graph: self, plan, textures, slot }
+	}
+}
 
-		let mut ran = Vec::with_capacity(plan.order.len());
-		let mut passes: Vec<Option<Pass<'g, C>>> = self.passes.into_iter().map(Some).collect();
+/// A planned frame whose textures exist: their descriptor ids can be handed to shaders before it runs.
+pub struct CompiledGraph<'g, C> {
+	graph: RenderGraph<'g, C>,
+	plan: Plan,
+	textures: Vec<Option<GraphTexture>>,
+	slot: usize,
+}
+
+impl<'g, C> CompiledGraph<'g, C> {
+	/// The texture behind `handle`, or `None` when no running pass uses it.
+	pub fn texture(&self, handle: Handle) -> Option<&GraphTexture> {
+		self.textures[handle.0 as usize].as_ref()
+	}
+
+	/// Names of the passes that run, in order.
+	pub fn running_passes(&self) -> impl Iterator<Item = &str> {
+		self.plan.order.iter().map(|&i| self.graph.passes[i].name.as_str())
+	}
+
+	/// Records the passes into `cmd`; `after_pass` is called after each one (GPU timestamps).
+	pub fn execute(
+		self,
+		cmd: &mut dyn Command,
+		gpu: &rhi::GpuContext,
+		pool: &mut TexturePool,
+		state: &mut C,
+		mut after_pass: impl FnMut(&mut dyn Command, &str),
+	) {
+		let Self { graph, plan, textures, slot } = self;
+		let mut passes: Vec<Option<Pass<'g, C>>> = graph.passes.into_iter().map(Some).collect();
 		for &index in &plan.order {
 			let Some(pass) = passes[index].take() else { continue };
 			cmd.begin_debug_label(&pass.name, [0.4, 0.7, 1.0, 1.0]);
-			let mut ctx = PassContext { cmd: &mut *cmd, device: gpu.device.as_ref(), textures: &textures, resources: &self.resources };
+			let mut ctx = PassContext { cmd: &mut *cmd, res: PassResources { gpu, textures: &textures, resources: &graph.resources } };
 			(pass.exec)(&mut ctx, state);
 			cmd.end_debug_label();
-			ran.push(pass.name);
+			after_pass(&mut *cmd, &pass.name);
 		}
-		pool.end_frame(slot, &self.resources);
-		ran
+		pool.end_frame(slot, &graph.resources);
 	}
 }
 
@@ -226,24 +257,39 @@ impl PassBuilder {
 	}
 }
 
-/// What a running pass sees.
+/// What a running pass sees: the command buffer, and the graph's resources apart from it so both can be used in one
+/// call.
 pub struct PassContext<'a> {
 	pub cmd: &'a mut dyn Command,
-	pub device: &'a dyn rhi::Device,
+	pub res: PassResources<'a>,
+}
+
+#[derive(Copy, Clone)]
+pub struct PassResources<'a> {
+	pub gpu: &'a rhi::GpuContext,
 	textures: &'a [Option<GraphTexture>],
 	resources: &'a [Resource<'a>],
 }
 
-impl<'a> PassContext<'a> {
+impl<'a> PassResources<'a> {
+	pub fn device(&self) -> &'a dyn rhi::Device {
+		self.gpu.device.as_ref()
+	}
+
 	/// A texture the graph owns (transient or history).
-	pub fn texture(&self, handle: Handle) -> &GraphTexture {
+	pub fn texture(&self, handle: Handle) -> &'a GraphTexture {
 		self.textures[handle.0 as usize]
 			.as_ref()
 			.unwrap_or_else(|| panic!("render graph: '{}' is not a graph texture", self.resources[handle.0 as usize].name))
 	}
 
+	/// The bindless index of a graph texture, or 0 for `None`.
+	pub fn descriptor_id(&self, handle: Option<Handle>) -> u32 {
+		handle.map_or(0, |h| self.texture(h).descriptor_id())
+	}
+
 	/// An imported render target.
-	pub fn target(&self, handle: Handle) -> &dyn RenderTarget {
+	pub fn target(&self, handle: Handle) -> &'a dyn RenderTarget {
 		match &self.resources[handle.0 as usize].kind {
 			ResourceKind::Target(target) => *target,
 			_ => panic!("render graph: '{}' is not an imported target", self.resources[handle.0 as usize].name),

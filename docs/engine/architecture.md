@@ -232,3 +232,22 @@ Rendering happens after this, in `render_to_display` (game window) or `render_to
 The same `Engine` type runs the game (`mochi debug`, `mochi run`), exported builds (`mochi_runtime`) and the Studio
 viewport. `StepOptions` turns systems on or off per frame: the editor preview (`StepOptions::editor_preview`) only runs
 particles, and leaves physics, scripts, animation and audio off.
+
+## Rendering
+
+[`RenderingSystem`](../../crates/mochi_rendering/src/system/mod.rs) draws a frame as a render graph
+([`mochi_rendering::graph`](../../crates/mochi_rendering/src/graph/mod.rs)). The game window and the Studio viewport
+build the same graph in [`frame_graph.rs`](../../crates/mochi_rendering/src/system/frame_graph.rs); only the output
+target differs. Each pass names the textures it reads and writes, and the graph:
+
+- runs the passes in the order they were added, skipping those whose output nothing reads;
+- creates the frame's transient textures, keeping them for later frames (one set per frame in flight) and letting
+  textures that are never needed at the same time share memory;
+- keeps history textures (TAA, FSR, temporal SMAA) from frame to frame, recreating them when their size or format
+  changes;
+- resolves every texture before the passes run, so their bindless ids can go into the scene buffer.
+
+Subsystems (shadows, post-processing, anti-aliasing and the others) keep their pipelines and settings; the textures
+they draw into belong to the graph. Shadow maps and baked environment maps stay with their subsystems, because they
+are reused across frames. The GPU profiler times every pass that ran, by name. Frame generation's second present, which
+shows the real frame after the generated one, runs outside the graph.

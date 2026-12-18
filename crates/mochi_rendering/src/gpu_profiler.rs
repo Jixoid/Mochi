@@ -11,87 +11,52 @@ use mochi_except::mochi_warn;
 use mochi_rhi::{self as rhi, PipelineStage};
 
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum GpuPass {
-	Shadows,
-	LightingSetup,
-	DepthPrepass,
-	Ssao,
-	Forward,
-	Particles,
-	AaUpscale,
-	Bloom,
-	PostUi,
+/// Passes timed per frame; later ones are counted in the last.
+pub const MAX_GPU_PASSES: usize = 63;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GpuPassTime {
+	pub name: String,
+	pub ms: f32,
 }
 
-pub const GPU_PASS_COUNT: usize = 9;
-
-impl GpuPass {
-	pub const ALL: [GpuPass; GPU_PASS_COUNT] = [
-		GpuPass::Shadows,
-		GpuPass::LightingSetup,
-		GpuPass::DepthPrepass,
-		GpuPass::Ssao,
-		GpuPass::Forward,
-		GpuPass::Particles,
-		GpuPass::AaUpscale,
-		GpuPass::Bloom,
-		GpuPass::PostUi,
-	];
-
-	pub fn label(self) -> &'static str {
-		match self {
-			GpuPass::Shadows => "Shadows",
-			GpuPass::LightingSetup => "Clusters & Sky/IBL",
-			GpuPass::DepthPrepass => "Depth Prepass",
-			GpuPass::Ssao => "SSAO",
-			GpuPass::Forward => "Forward & Sky",
-			GpuPass::Particles => "Particles",
-			GpuPass::AaUpscale => "AA / Upscale",
-			GpuPass::Bloom => "Exposure & Bloom",
-			GpuPass::PostUi => "Tonemap, Post & HUD",
-		}
-	}
-}
-
-#[derive(Copy, Clone, Debug, Default, PartialEq)]
+/// GPU time of each render graph pass that ran, in order.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct GpuPassTimings {
-	pub pass_ms: [f32; GPU_PASS_COUNT],
+	pub passes: Vec<GpuPassTime>,
 	pub total_ms: f32,
 }
 
 impl GpuPassTimings {
-	pub fn get(&self, pass: GpuPass) -> f32 {
-		self.pass_ms[pass as usize]
+	pub fn get(&self, name: &str) -> Option<f32> {
+		self.passes.iter().find(|p| p.name == name).map(|p| p.ms)
 	}
 
-	pub fn from_ticks(ticks: &[u64], period_ns: f32) -> Self {
-		let mut out = Self::default();
-		if ticks.len() < GPU_PASS_COUNT + 1 {
-			return out;
+	/// `ticks[0]` opens the frame, `ticks[i + 1]` closes pass `i`.
+	pub fn from_ticks(names: &[String], ticks: &[u64], period_ns: f32) -> Self {
+		if names.is_empty() || ticks.len() < names.len() + 1 {
+			return Self::default();
 		}
 		let to_ms = |a: u64, b: u64| (b.saturating_sub(a) as f64 * period_ns as f64 / 1_000_000.0) as f32;
-		for i in 0..GPU_PASS_COUNT {
-			out.pass_ms[i] = to_ms(ticks[i], ticks[i + 1]);
+		Self {
+			passes: names.iter().enumerate().map(|(i, name)| GpuPassTime { name: name.clone(), ms: to_ms(ticks[i], ticks[i + 1]) }).collect(),
+			total_ms: to_ms(ticks[0], ticks[names.len()]),
 		}
-		out.total_ms = to_ms(ticks[0], ticks[GPU_PASS_COUNT]);
-		out
 	}
 }
 
-const QUERY_COUNT: u32 = GPU_PASS_COUNT as u32 + 1;
+const QUERY_COUNT: u32 = MAX_GPU_PASSES as u32 + 1;
 
 #[derive(Default)]
 struct Slot {
 	pool: Option<Box<dyn rhi::QueryPool>>,
+	names: Vec<String>,
 	pending: bool,
 }
 
-/// Timestamp per pass boundary: query 0 opens the frame, query `1 + i` closes pass `i`.
-/// Skipped passes are still stamped so every query of a frame becomes available.
+/// One timestamp per pass boundary: query 0 opens the frame, query `1 + i` closes pass `i`.
 pub struct GpuProfiler {
 	slots: Vec<Slot>,
-	next_mark: usize,
 	recording: Option<usize>,
 	latest: GpuPassTimings,
 	disabled: bool,
@@ -101,15 +66,14 @@ impl GpuProfiler {
 	pub fn new(frames: usize) -> Self {
 		Self {
 			slots: (0..frames).map(|_| Slot::default()).collect(),
-			next_mark: 0,
 			recording: None,
 			latest: GpuPassTimings::default(),
 			disabled: false,
 		}
 	}
 
-	pub fn latest(&self) -> GpuPassTimings {
-		self.latest
+	pub fn latest(&self) -> &GpuPassTimings {
+		&self.latest
 	}
 
 	pub fn collect(&mut self, frame: usize) {
@@ -119,9 +83,9 @@ impl GpuProfiler {
 		let Some(pool) = slot.pool.as_ref().filter(|_| slot.pending) else {
 			return;
 		};
-		match pool.try_get_results(0, QUERY_COUNT) {
+		match pool.try_get_results(0, slot.names.len() as u32 + 1) {
 			Ok(Some(ticks)) => {
-				self.latest = GpuPassTimings::from_ticks(&ticks, pool.timestamp_period_ns());
+				self.latest = GpuPassTimings::from_ticks(&slot.names, &ticks, pool.timestamp_period_ns());
 				slot.pending = false;
 			}
 			Ok(None) => {}
@@ -159,30 +123,31 @@ impl GpuProfiler {
 		};
 		// A frame that was never collected would leave stale results behind the reset.
 		slot.pending = false;
+		slot.names.clear();
 		cmd.reset_query_pool(pool.as_ref(), 0, QUERY_COUNT);
 		cmd.write_timestamp(pool.as_ref(), PipelineStage::BottomOfPipe, 0);
-		self.next_mark = 0;
 		self.recording = Some(frame);
 	}
 
-	pub fn mark(&mut self, cmd: &mut dyn rhi::Command, pass: GpuPass) {
+	/// Closes the pass `name`.
+	pub fn mark(&mut self, cmd: &mut dyn rhi::Command, name: &str) {
 		let Some(frame) = self.recording else {
 			return;
 		};
-		let Some(pool) = self.slots[frame].pool.as_ref() else {
+		let slot = &mut self.slots[frame];
+		let Some(pool) = slot.pool.as_ref() else {
 			return;
 		};
-		let end = pass as usize;
-		while self.next_mark <= end {
-			cmd.write_timestamp(pool.as_ref(), PipelineStage::BottomOfPipe, 1 + self.next_mark as u32);
-			self.next_mark += 1;
+		if slot.names.len() == MAX_GPU_PASSES {
+			return;
 		}
+		slot.names.push(name.to_string());
+		cmd.write_timestamp(pool.as_ref(), PipelineStage::BottomOfPipe, slot.names.len() as u32);
 	}
 
-	pub fn finish(&mut self, cmd: &mut dyn rhi::Command) {
-		self.mark(cmd, GpuPass::PostUi);
+	pub fn finish(&mut self) {
 		if let Some(frame) = self.recording.take() {
-			self.slots[frame].pending = true;
+			self.slots[frame].pending = !self.slots[frame].names.is_empty();
 		}
 	}
 }
@@ -194,15 +159,13 @@ mod tests {
 
 	#[test]
 	fn timings_from_ticks_split_passes_and_total() {
-		let ticks = [100, 300, 300, 400, 700, 1700, 1750, 1800, 2000, 2100];
-		let t = GpuPassTimings::from_ticks(&ticks, 1_000_000.0);
-		assert_eq!(t.get(GpuPass::Shadows), 200.0);
-		assert_eq!(t.get(GpuPass::LightingSetup), 0.0);
-		assert_eq!(t.get(GpuPass::DepthPrepass), 100.0);
-		assert_eq!(t.get(GpuPass::Forward), 1000.0);
-		assert_eq!(t.get(GpuPass::Particles), 50.0);
-		assert_eq!(t.get(GpuPass::PostUi), 100.0);
-		assert_eq!(t.total_ms, 2000.0);
-		assert_eq!(t.pass_ms.iter().sum::<f32>(), t.total_ms);
+		let names: Vec<String> = ["shadows", "forward", "tonemap"].iter().map(|s| s.to_string()).collect();
+		let ticks = [100, 300, 1300, 1400];
+		let t = GpuPassTimings::from_ticks(&names, &ticks, 1_000_000.0);
+		assert_eq!(t.get("shadows"), Some(200.0));
+		assert_eq!(t.get("forward"), Some(1000.0));
+		assert_eq!(t.get("tonemap"), Some(100.0));
+		assert_eq!(t.total_ms, 1300.0);
+		assert_eq!(t.passes.iter().map(|p| p.ms).sum::<f32>(), t.total_ms);
 	}
 }

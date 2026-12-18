@@ -9,9 +9,8 @@
 
 use std::sync::Arc;
 use mochi_rhi::{
-	self as rhi, BlendState, ColorAttachmentBuilder, Format, Image2Builder, LoadOp, PipelineGraphics, PipelineGraphicsBuilder,
-	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, ShaderBuilder, ShaderStage, StoreOp, VT,
-	View2Builder,
+	self as rhi, BlendState, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
+	ShaderBuilder, ShaderStage, VT,
 };
 
 
@@ -28,19 +27,9 @@ pub struct VelocityPushConstants {
 
 unsafe impl rhi::NoUninit for VelocityPushConstants {}
 
-pub struct VelocityTarget {
-	pub width: u32,
-	pub height: u32,
-	pub image: Box<dyn rhi::Image2>,
-	pub view: Box<dyn rhi::View2>,
-	pub render_target: Box<dyn rhi::RenderTarget>,
-	pub descriptor_id: u32,
-}
-
 pub struct VelocityManager {
 	pub pipeline: Arc<dyn PipelineGraphics>,
 	pub layout: Arc<dyn PipelineLayout>,
-	pub targets: [Option<VelocityTarget>; 2],
 }
 
 impl VelocityManager {
@@ -72,45 +61,7 @@ impl VelocityManager {
 		Self {
 			pipeline,
 			layout,
-			targets: [None, None],
 		}
 	}
 
-	pub fn ensure_target(&mut self, device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, width: u32, height: u32, frame_idx: usize) {
-		if let Some(target) = &self.targets[frame_idx]
-			&& target.width == width
-			&& target.height == height
-		{
-			return;
-		}
-
-		let image = Image2Builder::new(width, height, Format::V2Float16)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let view = View2Builder::new(image.as_ref(), Format::V2Float16).build(alloc);
-		let render_target = RenderTargetBuilder::new(width, height)
-			.colors(&[ColorAttachmentBuilder::new(image.as_ref(), view.as_ref(), Format::V2Float16)
-				.load_op(LoadOp::Clear)
-				.store_op(StoreOp::Store)
-				.build()])
-			.build(device);
-		let descriptor_id = device.write_texture_descriptor(view.as_ref());
-
-		self.targets[frame_idx] = Some(VelocityTarget {
-			width,
-			height,
-			image,
-			view,
-			render_target,
-			descriptor_id,
-		});
-	}
-
-	pub fn target(&self, frame_idx: usize) -> Option<&VelocityTarget> {
-		self.targets[frame_idx].as_ref()
-	}
-
-	pub fn free_target(&mut self) {
-		self.targets = [None, None];
-	}
 }

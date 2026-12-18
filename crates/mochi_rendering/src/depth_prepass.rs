@@ -10,14 +10,14 @@
 use std::sync::Arc;
 
 use mochi_rhi::{
-	self as rhi, DepthAttachmentBuilder, DepthStateBuilder, Format, LoadOp, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout,
-	PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, Shader, ShaderBuilder, ShaderStage, StoreOp, VT,
+	self as rhi, DepthStateBuilder, Format, LoadOp, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
+	PushConstantSlot, RenderTargetBuilder, Shader, ShaderBuilder, ShaderStage, StoreOp, VT,
 };
 
+use crate::graph::GraphTexture;
 use crate::queue::RenderQueue;
 use crate::shaders::SHADOW_VERT;
 use crate::shadow::ShadowPushConstants;
-use crate::system::OffscreenSceneTarget;
 
 
 /// Fills the main depth buffer with opaque, non-masked geometry before the forward pass, which then only
@@ -67,29 +67,29 @@ impl DepthPrepass {
 		pipeline
 	}
 
-	/// Clears and fills `target`'s depth (the MSAA depth, resolved into the single-sample one, when MSAA is on).
+	/// Clears and fills `depth` (through `msaa_depth`, resolved into it, when MSAA is on).
 	#[allow(clippy::too_many_arguments)]
 	pub fn record(
 		&mut self,
 		pipemng: &dyn rhi::PipelineManager,
 		cmd: &mut dyn rhi::Command,
 		device: &dyn rhi::Device,
-		target: &OffscreenSceneTarget,
-		width: u32,
-		height: u32,
+		depth: &GraphTexture,
+		msaa_depth: Option<&GraphTexture>,
 		queue: &RenderQueue,
 		view_proj: [f32; 16],
 	) {
-		let pipeline = self.pipeline(pipemng, target.depth_format, target.msaa_samples);
-		let depth = match &target.msaa_attachments {
-			Some(msaa) => DepthAttachmentBuilder::new(msaa.depth_image.as_ref(), msaa.depth_view.as_ref(), target.depth_format)
-				.resolve(target.depth_image.as_ref(), target.depth_view.as_ref()),
-			None => DepthAttachmentBuilder::new(target.depth_image.as_ref(), target.depth_view.as_ref(), target.depth_format),
+		let (width, height) = (depth.desc.width, depth.desc.height);
+		let samples = msaa_depth.map_or(rhi::MsaaSamples::Off, |m| m.desc.samples);
+		let pipeline = self.pipeline(pipemng, depth.desc.format, samples);
+		let attachment = match msaa_depth {
+			Some(msaa) => msaa.depth_attachment().resolve(depth.image(), depth.view()),
+			None => depth.depth_attachment(),
 		}
 		.load_op(LoadOp::Clear)
 		.store_op(StoreOp::Store)
 		.build();
-		let rt = RenderTargetBuilder::new(width, height).depth(depth).build(device);
+		let rt = RenderTargetBuilder::new(width, height).samples(samples).depth(attachment).build(device);
 
 		cmd.record_graphics(rt.as_ref(), |pass| {
 			pass.set_viewport_and_scissor(width, height);

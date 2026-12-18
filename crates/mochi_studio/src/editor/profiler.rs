@@ -10,7 +10,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use mochi::rendering::{GPU_PASS_COUNT, GpuPass};
+use mochi::rendering::{GpuPassTime, GpuPassTimings};
 use nimbus::core::{Anchor, ObjectID, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};
@@ -23,7 +23,7 @@ use crate::viewport_renderer::ViewportFrameStats;
 const MAX_SAMPLES: usize = 60;
 const REFRESH_INTERVAL: Duration = Duration::from_millis(250);
 
-const PASS_COLORS: [Color; GPU_PASS_COUNT] = [
+const PASS_COLORS: [Color; 9] = [
 	Color::new(0.55, 0.45, 0.85, 1.0),
 	Color::new(0.35, 0.65, 0.95, 1.0),
 	Color::new(0.60, 0.60, 0.65, 1.0),
@@ -35,25 +35,17 @@ const PASS_COLORS: [Color; GPU_PASS_COUNT] = [
 	Color::new(0.90, 0.40, 0.55, 1.0),
 ];
 
-fn pass_label(pass: GpuPass) -> &'static str {
-	match pass {
-		GpuPass::Shadows => "Shadows",
-		GpuPass::LightingSetup => "Cluster & Sky/IBL",
-		GpuPass::DepthPrepass => "Depth Prepass",
-		GpuPass::Ssao => "SSAO",
-		GpuPass::Forward => "Forward & Sky",
-		GpuPass::Particles => "Particles",
-		GpuPass::AaUpscale => "AA / Upscale",
-		GpuPass::Bloom => "Exposure & Bloom",
-		GpuPass::PostUi => "Tonemap, Post & HUD",
-	}
+fn pass_color(index: usize) -> Color {
+	PASS_COLORS[index % PASS_COLORS.len()]
 }
 
 struct PanelWidgets {
 	panel: ObjectID,
 	summary: ObjectID,
 	stack: ObjectID,
-	bars: [ObjectID; GPU_PASS_COUNT],
+	/// One bar per render graph pass of the latest frame, in order.
+	passes: Vec<String>,
+	bars: Vec<ObjectID>,
 	draws: ObjectID,
 	vram: ObjectID,
 }
@@ -74,14 +66,20 @@ impl FrameProfiler {
 	}
 
 	fn average(&self) -> Option<ViewportFrameStats> {
-		let latest = *self.samples.back()?;
+		let mut avg = self.samples.back()?.clone();
 		let n = self.samples.len() as f32;
-		let mut avg = latest;
 		avg.cpu_ms = self.samples.iter().map(|s| s.cpu_ms).sum::<f32>() / n;
-		avg.gpu.total_ms = self.samples.iter().map(|s| s.gpu.total_ms).sum::<f32>() / n;
-		for i in 0..GPU_PASS_COUNT {
-			avg.gpu.pass_ms[i] = self.samples.iter().map(|s| s.gpu.pass_ms[i]).sum::<f32>() / n;
-		}
+		// Passes come and go with settings: average each of the latest frame's passes over the samples that ran it.
+		let passes = avg
+			.gpu
+			.passes
+			.iter()
+			.map(|pass| {
+				let times: Vec<f32> = self.samples.iter().filter_map(|s| s.gpu.get(&pass.name)).collect();
+				GpuPassTime { name: pass.name.clone(), ms: times.iter().sum::<f32>() / times.len().max(1) as f32 }
+			})
+			.collect();
+		avg.gpu = GpuPassTimings { passes, total_ms: self.samples.iter().map(|s| s.gpu.total_ms).sum::<f32>() / n };
 		Some(avg)
 	}
 
@@ -95,12 +93,13 @@ impl FrameProfiler {
 		};
 		self.last_refresh = Some(Instant::now());
 
+		let passes: Vec<String> = avg.gpu.passes.iter().map(|p| p.name.clone()).collect();
 		if self
 			.widgets
 			.as_ref()
-			.is_none_or(|w| w.panel != panel_id || !tree.nodes.contains_key(w.summary))
+			.is_none_or(|w| w.panel != panel_id || !tree.nodes.contains_key(w.summary) || w.passes != passes)
 		{
-			self.widgets = Some(build_widgets(tree, panel_id));
+			self.widgets = Some(build_widgets(tree, panel_id, passes));
 		}
 		let Some(w) = &self.widgets else {
 			return false;
@@ -118,17 +117,13 @@ impl FrameProfiler {
 			),
 		);
 		if let Some(stack) = tree.get_widget_mut::<MultiProgressBar>(w.stack) {
-			stack.segments = GpuPass::ALL
-				.iter()
-				.map(|p| ProgressSegment::new(avg.gpu.get(*p), Some(PASS_COLORS[*p as usize])))
-				.collect();
+			stack.segments = avg.gpu.passes.iter().enumerate().map(|(i, p)| ProgressSegment::new(p.ms, Some(pass_color(i)))).collect();
 			stack.max = Some(total);
 		}
-		for pass in GpuPass::ALL {
-			if let Some(bar) = tree.get_widget_mut::<ProgressBar>(w.bars[pass as usize]) {
-				let ms = avg.gpu.get(pass);
-				bar.value = ms / total;
-				bar.text = Some(format!("{}  {:.2} ms", pass_label(pass), ms));
+		for (pass, &bar_id) in avg.gpu.passes.iter().zip(&w.bars) {
+			if let Some(bar) = tree.get_widget_mut::<ProgressBar>(bar_id) {
+				bar.value = pass.ms / total;
+				bar.text = Some(format!("{}  {:.2} ms", pass.name, pass.ms));
 			}
 		}
 		set_text(
@@ -159,7 +154,7 @@ fn set_text(tree: &mut UiTree, id: ObjectID, text: String) {
 	}
 }
 
-fn build_widgets(tree: &mut UiTree, panel: ObjectID) -> PanelWidgets {
+fn build_widgets(tree: &mut UiTree, panel: ObjectID, passes: Vec<String>) -> PanelWidgets {
 	clear_children(tree, panel);
 	let text = |tree: &mut UiTree| {
 		let id = tree.insert_child(
@@ -177,19 +172,16 @@ fn build_widgets(tree: &mut UiTree, panel: ObjectID) -> PanelWidgets {
 	let summary = text(tree);
 	let stack = tree.insert_child(panel, MultiProgressBar::builder().height(10.0).build());
 	tree.set_anchor(stack, Some(Anchor::TopFill));
-	let bars = GpuPass::ALL.map(|pass| {
-		let id = tree.insert_child(
-			panel,
-			ProgressBar::builder()
-				.height(16.0)
-				.max(1.0)
-				.font_size(11.0)
-				.color(DColor::from(PASS_COLORS[pass as usize]))
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::TopFill));
-		id
-	});
+	let bars = (0..passes.len())
+		.map(|i| {
+			let id = tree.insert_child(
+				panel,
+				ProgressBar::builder().height(16.0).max(1.0).font_size(11.0).color(DColor::from(pass_color(i))).build(),
+			);
+			tree.set_anchor(id, Some(Anchor::TopFill));
+			id
+		})
+		.collect();
 	let draws = text(tree);
 	let vram = text(tree);
 
@@ -197,6 +189,7 @@ fn build_widgets(tree: &mut UiTree, panel: ObjectID) -> PanelWidgets {
 		panel,
 		summary,
 		stack,
+		passes,
 		bars,
 		draws,
 		vram,

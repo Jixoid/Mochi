@@ -76,26 +76,6 @@ unsafe impl rhi::NoUninit for SmaaBlendPushConstants {}
 unsafe impl rhi::NoUninit for SmaaNeighborPushConstants {}
 unsafe impl rhi::NoUninit for SmaaResolvePushConstants {}
 
-pub struct SmaaTargets {
-	pub width: u32,
-	pub height: u32,
-
-	// Edges target (R8G8_UNORM)
-	pub edges_image: Box<dyn rhi::Image2>,
-	pub edges_view: Box<dyn rhi::View2>,
-	pub edges_descriptor_id: u32,
-
-	// Blending weights target (RGBA8_UNORM)
-	pub blend_image: Box<dyn rhi::Image2>,
-	pub blend_view: Box<dyn rhi::View2>,
-	pub blend_descriptor_id: u32,
-
-	// History targets (ping-pong)
-	pub history_images: Option<[Box<dyn rhi::Image2>; 2]>,
-	pub history_views: Option<[Box<dyn rhi::View2>; 2]>,
-	pub history_descriptor_ids: Option<[u32; 2]>,
-}
-
 pub struct SmaaManager {
 	// Precomputed lookup textures
 	pub area_image: Box<dyn rhi::Image2>,
@@ -127,10 +107,6 @@ pub struct SmaaManager {
 	pub resolve_layout: Arc<dyn PipelineLayout>,
 
 	pub swapchain_color_format: Format,
-	pub has_history: bool,
-
-	// Dynamic targets
-	pub targets: Option<SmaaTargets>,
 }
 
 impl SmaaManager {
@@ -311,92 +287,7 @@ impl SmaaManager {
 			resolve_pipeline,
 			resolve_layout,
 			swapchain_color_format,
-			has_history: false,
-			targets: None,
 		}
-	}
-
-	pub fn ensure_targets(&mut self, device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, width: u32, height: u32, needs_history: bool) {
-		if let Some(targets) = &mut self.targets
-			&& targets.width == width
-			&& targets.height == height
-		{
-			if needs_history && targets.history_images.is_none() {
-				let (imgs, views, descs) =
-					Self::create_history_targets(device, alloc, width, height, self.swapchain_color_format);
-				targets.history_images = Some(imgs);
-				targets.history_views = Some(views);
-				targets.history_descriptor_ids = Some(descs);
-				self.has_history = false;
-			} else if !needs_history && targets.history_images.is_some() {
-				targets.history_images = None;
-				targets.history_views = None;
-				targets.history_descriptor_ids = None;
-				self.has_history = false;
-			}
-			return;
-		}
-
-		// Edges (R8G8_UNORM)
-		let edges_image = Image2Builder::new(width, height, Format::V2Norm8U)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-
-		let edges_view = View2Builder::new(edges_image.as_ref(), Format::V2Norm8U).build(alloc);
-		let edges_descriptor_id = device.write_texture_descriptor(edges_view.as_ref());
-
-		// Blending Weights (RGBA8_UNORM)
-		let blend_image = Image2Builder::new(width, height, Format::V4Norm8U)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-
-		let blend_view = View2Builder::new(blend_image.as_ref(), Format::V4Norm8U).build(alloc);
-		let blend_descriptor_id = device.write_texture_descriptor(blend_view.as_ref());
-
-		let (history_images, history_views, history_descriptor_ids) = if needs_history {
-			let (imgs, views, descs) =
-				Self::create_history_targets(device, alloc, width, height, self.swapchain_color_format);
-			(Some(imgs), Some(views), Some(descs))
-		} else {
-			(None, None, None)
-		};
-
-		self.has_history = false;
-		self.targets = Some(SmaaTargets {
-			width,
-			height,
-			edges_image,
-			edges_view,
-			edges_descriptor_id,
-			blend_image,
-			blend_view,
-			blend_descriptor_id,
-			history_images,
-			history_views,
-			history_descriptor_ids,
-		});
-	}
-
-	fn create_history_targets(
-		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		width: u32,
-		height: u32,
-		format: Format,
-	) -> crate::HistoryTargetPair {
-		let img0 = Image2Builder::new(width, height, format)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let view0 = View2Builder::new(img0.as_ref(), format).build(alloc);
-		let desc0 = device.write_texture_descriptor(view0.as_ref());
-
-		let img1 = Image2Builder::new(width, height, format)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let view1 = View2Builder::new(img1.as_ref(), format).build(alloc);
-		let desc1 = device.write_texture_descriptor(view1.as_ref());
-
-		([img0, img1], [view0, view1], [desc0, desc1])
 	}
 
 	pub fn update_swapchain_format(&mut self, pipemng: &dyn rhi::PipelineManager, swapchain_color_format: Format) {
@@ -405,8 +296,6 @@ impl SmaaManager {
 		}
 
 		self.swapchain_color_format = swapchain_color_format;
-		self.targets = None;
-		self.has_history = false;
 
 		let neighbor_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_NEIGHBOR_VERT.for_format(pipemng.shader_format()), "main")
 			.build(pipemng)

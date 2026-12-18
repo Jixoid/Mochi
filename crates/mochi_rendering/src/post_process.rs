@@ -11,13 +11,13 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use mochi_rhi::{
-	self as rhi, BlendFactor, BlendOp, BlendState, ColorAttachmentBuilder, ColorWriteMask, Format, Image2Builder, LoadOp, PipelineGraphics,
-	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, ShaderBuilder,
-	ShaderStage, StoreOp, VT, View2Builder,
+	self as rhi, BlendFactor, BlendOp, BlendState, ColorWriteMask, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout,
+	PipelineLayoutBuilder, PushConstantSlot, ShaderBuilder, ShaderStage, VT,
 };
 use mochi_except::mochi_warn;
 use crate::{PostProcessInjection, PostProcessSettings};
 use crate::auto_exposure::AutoExposure;
+use crate::graph::GraphTexture;
 
 
 use crate::shaders::{
@@ -119,29 +119,20 @@ unsafe impl rhi::NoUninit for BloomUpsamplePushConstants {}
 unsafe impl rhi::NoUninit for TonemapPushConstants {}
 
 
-pub struct BloomMip {
-	pub width: u32,
-	pub height: u32,
-	pub image: Box<dyn rhi::Image2>,
-	pub view: Box<dyn rhi::View2>,
-	pub descriptor_id: u32,
+/// An enabled custom post-process stage, ready to record.
+pub struct CustomStage {
+	pipeline: Arc<dyn PipelineGraphics>,
+	params: [f32; 8],
 }
 
-pub struct HdrIntermediateTarget {
-	pub width: u32,
-	pub height: u32,
-	pub image: Box<dyn rhi::Image2>,
-	pub view: Box<dyn rhi::View2>,
-	pub descriptor_id: u32,
-}
-
-pub struct LdrIntermediateTarget {
-	pub width: u32,
-	pub height: u32,
-	pub format: Format,
-	pub image: Box<dyn rhi::Image2>,
-	pub view: Box<dyn rhi::View2>,
-	pub descriptor_id: u32,
+/// What a custom stage samples.
+#[derive(Copy, Clone, Debug)]
+pub struct CustomStageInputs {
+	pub scene_addr: u64,
+	pub color_tex_id: u32,
+	pub depth_tex_id: u32,
+	pub velocity_tex_id: u32,
+	pub time: f32,
 }
 
 pub struct PostProcessManager {
@@ -164,16 +155,9 @@ pub struct PostProcessManager {
 	pub blit_pipeline: Arc<dyn PipelineGraphics>,
 
 	pub output_color_format: Format,
-	pub bloom_base_extent: (u32, u32),
-	pub bloom_mips: Vec<BloomMip>,
-	pub motion_blur_targets: [Option<HdrIntermediateTarget>; 2],
-	pub dof_targets: [Option<HdrIntermediateTarget>; 2],
-	pub ldr_target: Option<LdrIntermediateTarget>,
 
 	pub custom_layout: Arc<dyn PipelineLayout>,
 	pub custom_pipelines: HashMap<(u64, Format), Arc<dyn PipelineGraphics>>,
-	pub hdr_ping_pong: [[Option<HdrIntermediateTarget>; 2]; 2],
-	pub ldr_ping_pong: [Option<LdrIntermediateTarget>; 2],
 
 	pub auto_exposure: Option<AutoExposure>,
 	exposure_state_address: Option<u64>,
@@ -319,15 +303,8 @@ impl PostProcessManager {
 			blit_layout,
 			blit_pipeline,
 			output_color_format,
-			bloom_base_extent: (0, 0),
-			bloom_mips: Vec::new(),
-			motion_blur_targets: [None, None],
-			dof_targets: [None, None],
-			ldr_target: None,
 			custom_layout,
 			custom_pipelines: HashMap::new(),
-			hdr_ping_pong: [[None, None], [None, None]],
-			ldr_ping_pong: [None, None],
 			auto_exposure,
 			exposure_state_address: None,
 		}
@@ -404,7 +381,6 @@ impl PostProcessManager {
 		self.output_color_format = output_color_format;
 		self.tonemap_pipeline = Self::build_tonemap_pipeline(pipemng, self.tonemap_layout.as_ref(), output_color_format);
 		self.blit_pipeline = Self::build_blit_pipeline(pipemng, self.blit_layout.as_ref(), output_color_format);
-		self.ldr_target = None;
 	}
 
 	pub fn record_blit(&self, cmd: &mut dyn rhi::Command, target: &dyn rhi::RenderTarget, width: u32, height: u32, tex_id: u32) {
@@ -424,128 +400,24 @@ impl PostProcessManager {
 		});
 	}
 
-	pub fn ensure_bloom_mips(&mut self, device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, width: u32, height: u32) {
-		if self.bloom_base_extent == (width, height) && !self.bloom_mips.is_empty() {
-			return;
-		}
-
-		self.bloom_mips.clear();
-		self.bloom_base_extent = (width, height);
-
-		let mut mip_w = (width / 2).max(1);
-		let mut mip_h = (height / 2).max(1);
-
-		for _ in 0..MAX_BLOOM_MIPS {
-			let image = Image2Builder::new(mip_w, mip_h, HDR_COLOR_FORMAT)
-				.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-				.build(alloc);
-			let view = View2Builder::new(image.as_ref(), HDR_COLOR_FORMAT).build(alloc);
-			let descriptor_id = device.write_texture_descriptor(view.as_ref());
-
-			self.bloom_mips.push(BloomMip {
-				width: mip_w,
-				height: mip_h,
-				image,
-				view,
-				descriptor_id,
-			});
-
-			if mip_w <= 2 && mip_h <= 2 {
-				break;
-			}
-			mip_w = (mip_w / 2).max(1);
-			mip_h = (mip_h / 2).max(1);
-		}
+	pub fn motion_blur_active(settings: &PostProcessSettings) -> bool {
+		settings.motion_blur_enabled && settings.motion_blur_intensity > 0.0
 	}
 
-	pub fn ensure_ldr_target(&mut self, device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, width: u32, height: u32) {
-		if let Some(t) = &self.ldr_target
-			&& t.width == width
-			&& t.height == height
-			&& t.format == self.output_color_format
-		{
-			return;
-		}
-
-		let image = Image2Builder::new(width, height, self.output_color_format)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let view = View2Builder::new(image.as_ref(), self.output_color_format).build(alloc);
-		let descriptor_id = device.write_texture_descriptor(view.as_ref());
-
-		self.ldr_target = Some(LdrIntermediateTarget {
-			width,
-			height,
-			format: self.output_color_format,
-			image,
-			view,
-			descriptor_id,
-		});
-	}
-
-	pub fn ensure_motion_blur_target(
-		&mut self,
-		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		width: u32,
-		height: u32,
-		frame_idx: usize,
-	) {
-		let slot = frame_idx % self.motion_blur_targets.len();
-		if let Some(t) = &self.motion_blur_targets[slot]
-			&& t.width == width
-			&& t.height == height
-		{
-			return;
-		}
-
-		let image = Image2Builder::new(width, height, HDR_COLOR_FORMAT)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let view = View2Builder::new(image.as_ref(), HDR_COLOR_FORMAT).build(alloc);
-		let descriptor_id = device.write_texture_descriptor(view.as_ref());
-
-		self.motion_blur_targets[slot] = Some(HdrIntermediateTarget {
-			width,
-			height,
-			image,
-			view,
-			descriptor_id,
-		});
-	}
-
-	/// Applies velocity-based HDR motion blur and returns the resulting HDR texture descriptor ID.
+	/// Velocity-based HDR motion blur of `hdr_tex_id` into `output`.
 	#[allow(clippy::too_many_arguments)]
 	pub fn record_motion_blur(
-		&mut self,
+		&self,
 		cmd: &mut dyn rhi::Command,
 		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		frame_idx: usize,
+		output: &GraphTexture,
 		hdr_tex_id: u32,
 		velocity_tex_id: u32,
 		depth_tex_id: u32,
-		width: u32,
-		height: u32,
 		settings: &PostProcessSettings,
-	) -> u32 {
-		if !settings.motion_blur_enabled || settings.motion_blur_intensity <= 0.0 || velocity_tex_id == 0 || width == 0 || height == 0 {
-			return hdr_tex_id;
-		}
-
-		let slot = frame_idx % self.motion_blur_targets.len();
-		self.ensure_motion_blur_target(device, alloc, width, height, slot);
-		let Some(target) = &self.motion_blur_targets[slot] else {
-			return hdr_tex_id;
-		};
-
-		let rt = RenderTargetBuilder::new(width, height)
-			.colors(&[ColorAttachmentBuilder::new(target.image.as_ref(), target.view.as_ref(), HDR_COLOR_FORMAT)
-				.load_op(LoadOp::Clear)
-				.store_op(StoreOp::Store)
-				.build()])
-			.build(device);
-
+	) {
+		let (width, height) = (output.desc.width, output.desc.height);
+		let rt = output.render_target(device, Some([0.0; 4]));
 		cmd.record_graphics(rt.as_ref(), |pass| {
 			pass.set_viewport_and_scissor(width, height);
 			pass.bind_pipeline(self.motion_blur_pipeline.as_ref());
@@ -563,73 +435,26 @@ impl PostProcessManager {
 			pass.push_constant(ShaderStage::Pixel, 0, &pc);
 			pass.draw(3, 1, 0, 0);
 		});
-
-		target.descriptor_id
 	}
 
-	pub fn ensure_dof_target(
-		&mut self,
-		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		width: u32,
-		height: u32,
-		frame_idx: usize,
-	) {
-		let slot = frame_idx % self.dof_targets.len();
-		if let Some(t) = &self.dof_targets[slot]
-			&& t.width == width
-			&& t.height == height
-		{
-			return;
-		}
-
-		let image = Image2Builder::new(width, height, HDR_COLOR_FORMAT)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let view = View2Builder::new(image.as_ref(), HDR_COLOR_FORMAT).build(alloc);
-		let descriptor_id = device.write_texture_descriptor(view.as_ref());
-
-		self.dof_targets[slot] = Some(HdrIntermediateTarget {
-			width,
-			height,
-			image,
-			view,
-			descriptor_id,
-		});
+	pub fn dof_active(settings: &PostProcessSettings) -> bool {
+		settings.dof_enabled && settings.dof_max_blur > 0.01 && settings.dof_aperture > 0.0001
 	}
 
-	/// Applies depth-based HDR Depth of Field (CoC + bokeh disc blur) and returns the resulting HDR texture descriptor ID.
+	/// Depth-based HDR depth of field (CoC + bokeh disc blur) of `hdr_tex_id` into `output`.
 	#[allow(clippy::too_many_arguments)]
 	pub fn record_dof(
-		&mut self,
+		&self,
 		cmd: &mut dyn rhi::Command,
 		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		frame_idx: usize,
+		output: &GraphTexture,
 		hdr_tex_id: u32,
 		depth_tex_id: u32,
-		width: u32,
-		height: u32,
 		scene_address: u64,
 		settings: &PostProcessSettings,
-	) -> u32 {
-		if !settings.dof_enabled || settings.dof_max_blur <= 0.01 || settings.dof_aperture <= 0.0001 || depth_tex_id == 0 || width == 0 || height == 0 {
-			return hdr_tex_id;
-		}
-
-		let slot = frame_idx % self.dof_targets.len();
-		self.ensure_dof_target(device, alloc, width, height, slot);
-		let Some(target) = &self.dof_targets[slot] else {
-			return hdr_tex_id;
-		};
-
-		let rt = RenderTargetBuilder::new(width, height)
-			.colors(&[ColorAttachmentBuilder::new(target.image.as_ref(), target.view.as_ref(), HDR_COLOR_FORMAT)
-				.load_op(LoadOp::Clear)
-				.store_op(StoreOp::Store)
-				.build()])
-			.build(device);
-
+	) {
+		let (width, height) = (output.desc.width, output.desc.height);
+		let rt = output.render_target(device, Some([0.0; 4]));
 		cmd.record_graphics(rt.as_ref(), |pass| {
 			pass.set_viewport_and_scissor(width, height);
 			pass.bind_pipeline(self.dof_pipeline.as_ref());
@@ -647,8 +472,6 @@ impl PostProcessManager {
 			pass.push_constant(ShaderStage::Pixel, 0, &pc);
 			pass.draw(3, 1, 0, 0);
 		});
-
-		target.descriptor_id
 	}
 
 	fn get_or_build_custom_pipeline(
@@ -693,256 +516,105 @@ impl PostProcessManager {
 		Some(pipeline)
 	}
 
-	fn ensure_hdr_ping_pong(
+	/// Pipelines of the enabled custom stages at `injection`, in order; stages without bytecode for this backend or
+	/// whose pipeline fails to build are left out.
+	pub fn custom_stages(
 		&mut self,
+		pipemng: &dyn rhi::PipelineManager,
+		settings: &PostProcessSettings,
+		injection: PostProcessInjection,
+		format: Format,
+	) -> Vec<CustomStage> {
+		let mut stages = Vec::new();
+		for stage in &settings.custom_stages {
+			if !stage.enabled || stage.injection != injection {
+				continue;
+			}
+			let bytecode = match pipemng.shader_format() {
+				rhi::ShaderFormat::Spirv => stage.spirv.as_deref(),
+				rhi::ShaderFormat::Dxil => stage.dxil.as_deref(),
+			};
+			let Some(code) = bytecode.filter(|c| !c.is_empty()) else {
+				continue;
+			};
+			if let Some(pipeline) = self.get_or_build_custom_pipeline(pipemng, code, format) {
+				stages.push(CustomStage { pipeline, params: stage.params });
+			}
+		}
+		stages
+	}
+
+	/// Runs one custom stage reading `inputs.color_tex_id` into `output`.
+	pub fn record_custom_stage(
+		cmd: &mut dyn rhi::Command,
 		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		width: u32,
-		height: u32,
-		frame_slot: usize,
-		ping_idx: usize,
+		stage: &CustomStage,
+		output: &GraphTexture,
+		inputs: CustomStageInputs,
 	) {
-		if let Some(t) = &self.hdr_ping_pong[frame_slot][ping_idx]
-			&& t.width == width
-			&& t.height == height
-		{
-			return;
-		}
-		let image = Image2Builder::new(width, height, HDR_COLOR_FORMAT)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let view = View2Builder::new(image.as_ref(), HDR_COLOR_FORMAT).build(alloc);
-		let descriptor_id = device.write_texture_descriptor(view.as_ref());
-		self.hdr_ping_pong[frame_slot][ping_idx] = Some(HdrIntermediateTarget {
-			width,
-			height,
-			image,
-			view,
-			descriptor_id,
+		let (width, height) = (output.desc.width, output.desc.height);
+		let rt = output.render_target(device, Some([0.0; 4]));
+		cmd.record_graphics(rt.as_ref(), |pass| {
+			pass.set_viewport_and_scissor(width, height);
+			pass.bind_pipeline(stage.pipeline.as_ref());
+
+			let pc = CustomPostProcessPushConstants {
+				scene_addr: inputs.scene_addr,
+				color_tex_id: inputs.color_tex_id,
+				depth_tex_id: inputs.depth_tex_id,
+				velocity_tex_id: inputs.velocity_tex_id,
+				width,
+				height,
+				time: inputs.time,
+				params: stage.params,
+			};
+			pass.push_constant(ShaderStage::Pixel, 0, &pc);
+			pass.draw(3, 1, 0, 0);
 		});
 	}
 
-	fn ensure_ldr_ping_pong(&mut self, device: &dyn rhi::Device, alloc: &dyn rhi::Allocator, width: u32, height: u32, ping_idx: usize) {
-		if let Some(t) = &self.ldr_ping_pong[ping_idx]
-			&& t.width == width
-			&& t.height == height
-			&& t.format == self.output_color_format
-		{
-			return;
-		}
-		let image = Image2Builder::new(width, height, self.output_color_format)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let view = View2Builder::new(image.as_ref(), self.output_color_format).build(alloc);
-		let descriptor_id = device.write_texture_descriptor(view.as_ref());
-		self.ldr_ping_pong[ping_idx] = Some(LdrIntermediateTarget {
-			width,
-			height,
-			format: self.output_color_format,
-			image,
-			view,
-			descriptor_id,
-		});
+	pub fn bloom_active(settings: &PostProcessSettings, width: u32, height: u32) -> bool {
+		settings.bloom_enabled && settings.bloom_intensity > 0.0 && width >= 4 && height >= 4
 	}
 
-	#[allow(clippy::too_many_arguments)]
-	pub fn record_custom_stages_hdr(
-		&mut self,
-		pipemng: &dyn rhi::PipelineManager,
-		cmd: &mut dyn rhi::Command,
-		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		frame_idx: usize,
-		mut current_tex_id: u32,
-		depth_tex_id: u32,
-		velocity_tex_id: u32,
-		width: u32,
-		height: u32,
-		scene_addr: u64,
-		time: f32,
-		settings: &PostProcessSettings,
-	) -> u32 {
-		if width == 0 || height == 0 || !settings.has_active_custom_stages(PostProcessInjection::BeforeTonemap) {
-			return current_tex_id;
-		}
-
-		let frame_slot = frame_idx % self.hdr_ping_pong.len();
-		let mut ping = 0usize;
-
-		for stage in &settings.custom_stages {
-			if !stage.enabled || stage.injection != PostProcessInjection::BeforeTonemap {
-				continue;
+	/// Sizes of the bloom mip chain for a `width` x `height` source, largest first.
+	pub fn bloom_mip_extents(width: u32, height: u32) -> Vec<(u32, u32)> {
+		let mut extents = Vec::new();
+		let (mut w, mut h) = ((width / 2).max(1), (height / 2).max(1));
+		for _ in 0..MAX_BLOOM_MIPS {
+			extents.push((w, h));
+			if w <= 2 && h <= 2 {
+				break;
 			}
-			let bytecode = match device.shader_format() {
-				rhi::ShaderFormat::Spirv => stage.spirv.as_deref(),
-				rhi::ShaderFormat::Dxil => stage.dxil.as_deref(),
-			};
-			let Some(spirv) = bytecode else {
-				continue;
-			};
-			if spirv.is_empty() {
-				continue;
-			}
-			let Some(pipeline) = self.get_or_build_custom_pipeline(pipemng, spirv, HDR_COLOR_FORMAT) else {
-				continue;
-			};
-
-			self.ensure_hdr_ping_pong(device, alloc, width, height, frame_slot, ping);
-			let Some(target) = &self.hdr_ping_pong[frame_slot][ping] else {
-				continue;
-			};
-
-			let rt = RenderTargetBuilder::new(width, height)
-				.colors(&[ColorAttachmentBuilder::new(target.image.as_ref(), target.view.as_ref(), HDR_COLOR_FORMAT)
-					.load_op(LoadOp::Clear)
-					.store_op(StoreOp::Store)
-					.build()])
-				.build(device);
-
-			cmd.record_graphics(rt.as_ref(), |pass| {
-				pass.set_viewport_and_scissor(width, height);
-				pass.bind_pipeline(pipeline.as_ref());
-
-				let pc = CustomPostProcessPushConstants {
-					scene_addr,
-					color_tex_id: current_tex_id,
-					depth_tex_id,
-					velocity_tex_id,
-					width,
-					height,
-					time,
-					params: stage.params,
-				};
-				pass.push_constant(ShaderStage::Pixel, 0, &pc);
-				pass.draw(3, 1, 0, 0);
-			});
-
-			current_tex_id = target.descriptor_id;
-			ping = 1 - ping;
+			w = (w / 2).max(1);
+			h = (h / 2).max(1);
 		}
-
-		current_tex_id
+		extents
 	}
 
-	#[allow(clippy::too_many_arguments)]
-	pub fn record_custom_stages_ldr(
-		&mut self,
-		pipemng: &dyn rhi::PipelineManager,
-		cmd: &mut dyn rhi::Command,
-		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		mut current_tex_id: u32,
-		depth_tex_id: u32,
-		velocity_tex_id: u32,
-		width: u32,
-		height: u32,
-		scene_addr: u64,
-		time: f32,
-		settings: &PostProcessSettings,
-	) -> u32 {
-		if width == 0 || height == 0 || !settings.has_active_custom_stages(PostProcessInjection::AfterTonemap) {
-			return current_tex_id;
-		}
-
-		let mut ping = 0usize;
-		let format = self.output_color_format;
-
-		for stage in &settings.custom_stages {
-			if !stage.enabled || stage.injection != PostProcessInjection::AfterTonemap {
-				continue;
-			}
-			let bytecode = match device.shader_format() {
-				rhi::ShaderFormat::Spirv => stage.spirv.as_deref(),
-				rhi::ShaderFormat::Dxil => stage.dxil.as_deref(),
-			};
-			let Some(spirv) = bytecode else {
-				continue;
-			};
-			if spirv.is_empty() {
-				continue;
-			}
-			let Some(pipeline) = self.get_or_build_custom_pipeline(pipemng, spirv, format) else {
-				continue;
-			};
-
-			self.ensure_ldr_ping_pong(device, alloc, width, height, ping);
-			let Some(target) = &self.ldr_ping_pong[ping] else {
-				continue;
-			};
-
-			let rt = RenderTargetBuilder::new(width, height)
-				.colors(&[ColorAttachmentBuilder::new(target.image.as_ref(), target.view.as_ref(), target.format)
-					.load_op(LoadOp::Clear)
-					.store_op(StoreOp::Store)
-					.build()])
-				.build(device);
-
-			cmd.record_graphics(rt.as_ref(), |pass| {
-				pass.set_viewport_and_scissor(width, height);
-				pass.bind_pipeline(pipeline.as_ref());
-
-				let pc = CustomPostProcessPushConstants {
-					scene_addr,
-					color_tex_id: current_tex_id,
-					depth_tex_id,
-					velocity_tex_id,
-					width,
-					height,
-					time,
-					params: stage.params,
-				};
-				pass.push_constant(ShaderStage::Pixel, 0, &pc);
-				pass.draw(3, 1, 0, 0);
-			});
-
-			current_tex_id = target.descriptor_id;
-			ping = 1 - ping;
-		}
-
-		current_tex_id
-	}
-
-	
-	/// Runs the Jimenez 13-tap downsample + 9-tap tent upsample bloom chain on `hdr_tex_id`.
-	/// Returns the top bloom mip descriptor ID if bloom was executed.
+	/// Runs the Jimenez 13-tap downsample + 9-tap tent upsample bloom chain on `hdr_tex_id` through `mips` (sized by
+	/// [`Self::bloom_mip_extents`]); the result is in `mips[0]`.
 	#[allow(clippy::too_many_arguments)]
 	pub fn record_bloom(
-		&mut self,
+		&self,
 		cmd: &mut dyn rhi::Command,
 		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
 		hdr_tex_id: u32,
 		src_width: u32,
 		src_height: u32,
+		mips: &[&GraphTexture],
 		settings: &PostProcessSettings,
-	) -> Option<u32> {
-		if !settings.bloom_enabled || settings.bloom_intensity <= 0.0 || src_width < 4 || src_height < 4 {
-			return None;
-		}
-
-		self.ensure_bloom_mips(device, alloc, src_width, src_height);
-		if self.bloom_mips.is_empty() {
-			return None;
-		}
-
+	) {
 		// Downsample chain (src -> mip 0 -> mip 1 -> ... -> mip N-1)
 		let mut cur_src_tex = hdr_tex_id;
 		let mut cur_src_w = src_width;
 		let mut cur_src_h = src_height;
 
-		for (idx, mip) in self.bloom_mips.iter().enumerate() {
-			let rt = RenderTargetBuilder::new(mip.width, mip.height)
-				.colors(
-					&[ColorAttachmentBuilder::new(mip.image.as_ref(), mip.view.as_ref(), HDR_COLOR_FORMAT)
-						.load_op(LoadOp::Clear)
-						.store_op(StoreOp::Store)
-						.clear_color([0.0, 0.0, 0.0, 1.0])
-						.build()],
-				)
-				.build(device);
-
+		for (idx, mip) in mips.iter().enumerate() {
+			let (mip_w, mip_h) = (mip.desc.width, mip.desc.height);
+			let rt = mip.render_target(device, Some([0.0, 0.0, 0.0, 1.0]));
 			cmd.record_graphics(rt.as_ref(), |pass| {
-				pass.set_viewport_and_scissor(mip.width, mip.height);
+				pass.set_viewport_and_scissor(mip_w, mip_h);
 				pass.bind_pipeline(self.bloom_downsample_pipeline.as_ref());
 
 				let pc = BloomDownsamplePushConstants {
@@ -958,40 +630,29 @@ impl PostProcessManager {
 				pass.draw(3, 1, 0, 0);
 			});
 
-			cur_src_tex = mip.descriptor_id;
-			cur_src_w = mip.width;
-			cur_src_h = mip.height;
+			cur_src_tex = mip.descriptor_id();
+			cur_src_w = mip_w;
+			cur_src_h = mip_h;
 		}
 
 		// Upsample chain with additive blending (mip N-1 -> mip N-2 -> ... -> mip 0)
-		for idx in (1..self.bloom_mips.len()).rev() {
-			let src_mip = &self.bloom_mips[idx];
-			let dst_mip = &self.bloom_mips[idx - 1];
-
-			let rt = RenderTargetBuilder::new(dst_mip.width, dst_mip.height)
-				.colors(&[
-					ColorAttachmentBuilder::new(dst_mip.image.as_ref(), dst_mip.view.as_ref(), HDR_COLOR_FORMAT)
-						.load_op(LoadOp::Load)
-						.store_op(StoreOp::Store)
-						.build(),
-				])
-				.build(device);
-
+		for idx in (1..mips.len()).rev() {
+			let src_mip = mips[idx];
+			let dst_mip = mips[idx - 1];
+			let rt = dst_mip.render_target(device, None);
 			cmd.record_graphics(rt.as_ref(), |pass| {
-				pass.set_viewport_and_scissor(dst_mip.width, dst_mip.height);
+				pass.set_viewport_and_scissor(dst_mip.desc.width, dst_mip.desc.height);
 				pass.bind_pipeline(self.bloom_upsample_pipeline.as_ref());
 
 				let pc = BloomUpsamplePushConstants {
-					src_texel_size: [1.0 / src_mip.width as f32, 1.0 / src_mip.height as f32],
+					src_texel_size: [1.0 / src_mip.desc.width as f32, 1.0 / src_mip.desc.height as f32],
 					filter_radius: settings.bloom_radius.clamp(0.25, 4.0),
-					src_tex_id: src_mip.descriptor_id,
+					src_tex_id: src_mip.descriptor_id(),
 				};
 				pass.push_constant(ShaderStage::Pixel, 0, &pc);
 				pass.draw(3, 1, 0, 0);
 			});
 		}
-
-		Some(self.bloom_mips[0].descriptor_id)
 	}
 
 	/// Records the final Tonemapping, Color Grading, Vignette, and linear->sRGB composite pass.

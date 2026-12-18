@@ -11,7 +11,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use mochi_rhi::{
-	self as rhi, ColorAttachmentBuilder, DepthAttachmentBuilder, Image2, Image2Builder, ImageUsage, MsaaSamples, View2, View2Builder,
+	self as rhi, ColorAttachmentBuilder, DepthAttachmentBuilder, Image2, Image2Builder, ImageUsage, LoadOp, MsaaSamples, RenderTarget,
+	RenderTargetBuilder, StoreOp, View2, View2Builder,
 };
 
 use super::{Plan, Resource, ResourceKind, TextureDesc};
@@ -58,6 +59,26 @@ impl GraphTexture {
 
 	pub fn depth_attachment(&self) -> DepthAttachmentBuilder<'_> {
 		DepthAttachmentBuilder::new(self.image(), self.view(), self.desc.format)
+	}
+
+	/// A render target drawing into just this texture: cleared to `clear` (depth: its first value), or keeping its
+	/// content when `None`.
+	pub fn render_target(&self, device: &dyn rhi::Device, clear: Option<[f32; 4]>) -> Box<dyn RenderTarget> {
+		let load = if clear.is_some() { LoadOp::Clear } else { LoadOp::Load };
+		let builder = RenderTargetBuilder::new(self.desc.width, self.desc.height).samples(self.desc.samples);
+		if self.desc.is_depth() {
+			let mut depth = self.depth_attachment().load_op(load).store_op(StoreOp::Store);
+			if let Some(clear) = clear {
+				depth = depth.clear_depth(clear[0]);
+			}
+			builder.depth(depth.build()).build(device)
+		} else {
+			let mut color = self.color_attachment().load_op(load).store_op(StoreOp::Store);
+			if let Some(clear) = clear {
+				color = color.clear_color(clear);
+			}
+			builder.colors(&[color.build()]).build(device)
+		}
 	}
 }
 

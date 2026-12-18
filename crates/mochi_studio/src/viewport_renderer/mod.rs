@@ -113,7 +113,7 @@ type PendingTarget = (MochiExternalMemoryHandle, u64, u32, u32, Option<[u8; 8]>)
 
 type TickCallback = Box<dyn FnMut(&mut nimbus::core::UiTree, f32) + Send>;
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct ViewportFrameStats {
 	pub cpu_ms: f32,
 	pub gpu: GpuPassTimings,

@@ -9,11 +9,11 @@
 
 use std::sync::Arc;
 use mochi_rhi::{
-	self as rhi, BlendState, ColorAttachmentBuilder, CompareOp, DepthAttachmentBuilder, DepthStateBuilder, Format, Image2Builder, LoadOp,
-	PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder,
-	ShaderBuilder, ShaderStage, StoreOp, VT, View2Builder,
+	self as rhi, BlendState, CompareOp, DepthStateBuilder, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout,
+	PipelineLayoutBuilder, PushConstantSlot, ShaderBuilder, ShaderStage, VT,
 };
 use crate::PostProcessSettings;
+use crate::graph::GraphTexture;
 
 
 use crate::shaders::{DEPTH_DOWNSAMPLE_FRAG, FULLSCREEN_VERT, SSAO_BLUR_FRAG, SSAO_FRAG};
@@ -51,25 +51,12 @@ unsafe impl rhi::NoUninit for SsaoPushConstants {}
 unsafe impl rhi::NoUninit for SsaoBlurPushConstants {}
 
 
-pub struct SsaoFrameTargets {
-	pub width: u32,
-	pub height: u32,
-
-	pub depth_image: Box<dyn rhi::Image2>,
-	pub depth_view: Box<dyn rhi::View2>,
-	pub depth_descriptor_id: u32,
-
-	pub raw_image: Box<dyn rhi::Image2>,
-	pub raw_view: Box<dyn rhi::View2>,
-	pub raw_descriptor_id: u32,
-
-	pub blur_h_image: Box<dyn rhi::Image2>,
-	pub blur_h_view: Box<dyn rhi::View2>,
-	pub blur_h_descriptor_id: u32,
-
-	pub final_image: Box<dyn rhi::Image2>,
-	pub final_view: Box<dyn rhi::View2>,
-	pub final_descriptor_id: u32,
+/// The half-resolution textures SSAO draws into: downsampled depth, raw occlusion, horizontal blur and the result.
+pub struct SsaoTextures<'a> {
+	pub depth: &'a GraphTexture,
+	pub raw: &'a GraphTexture,
+	pub blur_h: &'a GraphTexture,
+	pub ao: &'a GraphTexture,
 }
 
 pub struct SsaoManager {
@@ -82,7 +69,6 @@ pub struct SsaoManager {
 	_blur_layout: Arc<dyn PipelineLayout>,
 	blur_pipeline: Arc<dyn PipelineGraphics>,
 
-	targets: [Option<SsaoFrameTargets>; 2],
 }
 
 impl SsaoManager {
@@ -155,71 +141,16 @@ impl SsaoManager {
 			ssao_pipeline,
 			_blur_layout: blur_layout,
 			blur_pipeline,
-			targets: [None, None],
 		}
 	}
 
-	/// Ensures half-resolution SSAO targets for a `(width, height)` frame; returns the (AO, depth) descriptor IDs
-	/// the forward pass needs for its depth-aware upsample.
-	pub fn ensure_targets(
-		&mut self,
-		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		width: u32,
-		height: u32,
-		frame: usize,
-	) -> (u32, u32) {
-		let width = width.div_ceil(2).max(1);
-		let height = height.div_ceil(2).max(1);
-		if let Some(t) = &self.targets[frame]
-			&& t.width == width
-			&& t.height == height
-		{
-			return (t.final_descriptor_id, t.depth_descriptor_id);
-		}
+	pub fn active(settings: &PostProcessSettings) -> bool {
+		settings.ssao_enabled && settings.ssao_intensity > 0.0
+	}
 
-		let depth_image = Image2Builder::new(width, height, Format::Depth32f)
-			.usage(rhi::ImageUsage::DepthStencilAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let depth_view = View2Builder::new(depth_image.as_ref(), Format::Depth32f).build(alloc);
-		let depth_descriptor_id = device.write_texture_descriptor(depth_view.as_ref());
-
-		let raw_image = Image2Builder::new(width, height, Format::Norm8U)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let raw_view = View2Builder::new(raw_image.as_ref(), Format::Norm8U).build(alloc);
-		let raw_descriptor_id = device.write_texture_descriptor(raw_view.as_ref());
-
-		let blur_h_image = Image2Builder::new(width, height, Format::Norm8U)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let blur_h_view = View2Builder::new(blur_h_image.as_ref(), Format::Norm8U).build(alloc);
-		let blur_h_descriptor_id = device.write_texture_descriptor(blur_h_view.as_ref());
-
-		let final_image = Image2Builder::new(width, height, Format::Norm8U)
-			.usage(rhi::ImageUsage::ColorAttachment | rhi::ImageUsage::Sampled)
-			.build(alloc);
-		let final_view = View2Builder::new(final_image.as_ref(), Format::Norm8U).build(alloc);
-		let final_descriptor_id = device.write_texture_descriptor(final_view.as_ref());
-
-		self.targets[frame] = Some(SsaoFrameTargets {
-			width,
-			height,
-			depth_image,
-			depth_view,
-			depth_descriptor_id,
-			raw_image,
-			raw_view,
-			raw_descriptor_id,
-			blur_h_image,
-			blur_h_view,
-			blur_h_descriptor_id,
-			final_image,
-			final_view,
-			final_descriptor_id,
-		});
-
-		(final_descriptor_id, depth_descriptor_id)
+	/// SSAO runs at half resolution.
+	pub fn extent(width: u32, height: u32) -> (u32, u32) {
+		(width.div_ceil(2).max(1), height.div_ceil(2).max(1))
 	}
 
 	/// Records depth downsample (from the full-resolution prepass) -> SSAO -> separable depth-aware blur (H + V).
@@ -227,29 +158,15 @@ impl SsaoManager {
 		&self,
 		cmd: &mut dyn rhi::Command,
 		device: &dyn rhi::Device,
-		frame: usize,
+		t: SsaoTextures<'_>,
 		full_depth_tex_id: u32,
 		scene_addr: u64,
 		settings: &PostProcessSettings,
 	) {
-		if !settings.ssao_enabled || settings.ssao_intensity <= 0.0 {
-			return;
-		}
-		let Some(t) = &self.targets[frame] else {
-			return;
-		};
-
-		let depth_rt = RenderTargetBuilder::new(t.width, t.height)
-			.depth(
-				DepthAttachmentBuilder::new(t.depth_image.as_ref(), t.depth_view.as_ref(), Format::Depth32f)
-					.load_op(LoadOp::Clear)
-					.store_op(StoreOp::Store)
-					.build(),
-			)
-			.build(device);
-
+		let (width, height) = (t.ao.desc.width, t.ao.desc.height);
+		let depth_rt = t.depth.render_target(device, Some([1.0; 4]));
 		cmd.record_graphics(depth_rt.as_ref(), |pass| {
-			pass.set_viewport_and_scissor(t.width, t.height);
+			pass.set_viewport_and_scissor(width, height);
 			pass.bind_pipeline(self.downsample_pipeline.as_ref());
 			let pc = DepthDownsamplePushConstants {
 				src_depth_tex_id: full_depth_tex_id,
@@ -258,27 +175,19 @@ impl SsaoManager {
 			pass.draw(3, 1, 0, 0);
 		});
 
-		let texel_w = 1.0 / t.width as f32;
-		let texel_h = 1.0 / t.height as f32;
+		let texel_w = 1.0 / width as f32;
+		let texel_h = 1.0 / height as f32;
 
 		// SSAO Evaluation Pass
-		let raw_rt = RenderTargetBuilder::new(t.width, t.height)
-			.colors(&[
-				ColorAttachmentBuilder::new(t.raw_image.as_ref(), t.raw_view.as_ref(), Format::Norm8U)
-					.load_op(LoadOp::Clear)
-					.store_op(StoreOp::Store)
-					.clear_color([1.0, 1.0, 1.0, 1.0])
-					.build(),
-			])
-			.build(device);
+		let raw_rt = t.raw.render_target(device, Some([1.0; 4]));
 
 		cmd.record_graphics(raw_rt.as_ref(), |pass| {
-			pass.set_viewport_and_scissor(t.width, t.height);
+			pass.set_viewport_and_scissor(width, height);
 			pass.bind_pipeline(self.ssao_pipeline.as_ref());
 
 			let pc = SsaoPushConstants {
 				scene_address: scene_addr,
-				depth_tex_id: t.depth_descriptor_id,
+				depth_tex_id: t.depth.descriptor_id(),
 				_pad: 0,
 				texel_size: [texel_w, texel_h],
 				radius: settings.ssao_radius.max(0.01),
@@ -291,48 +200,32 @@ impl SsaoManager {
 		});
 
 		// Bilateral Blur (Horizontal)
-		let blur_h_rt = RenderTargetBuilder::new(t.width, t.height)
-			.colors(&[
-				ColorAttachmentBuilder::new(t.blur_h_image.as_ref(), t.blur_h_view.as_ref(), Format::Norm8U)
-					.load_op(LoadOp::Clear)
-					.store_op(StoreOp::Store)
-					.clear_color([1.0, 1.0, 1.0, 1.0])
-					.build(),
-			])
-			.build(device);
+		let blur_h_rt = t.blur_h.render_target(device, Some([1.0; 4]));
 
 		cmd.record_graphics(blur_h_rt.as_ref(), |pass| {
-			pass.set_viewport_and_scissor(t.width, t.height);
+			pass.set_viewport_and_scissor(width, height);
 			pass.bind_pipeline(self.blur_pipeline.as_ref());
 
 			let pc = SsaoBlurPushConstants {
 				direction_texel: [texel_w, 0.0],
-				ssao_tex_id: t.raw_descriptor_id,
-				depth_tex_id: t.depth_descriptor_id,
+				ssao_tex_id: t.raw.descriptor_id(),
+				depth_tex_id: t.depth.descriptor_id(),
 			};
 			pass.push_constant(ShaderStage::Pixel, 0, &pc);
 			pass.draw(3, 1, 0, 0);
 		});
 
 		// Bilateral Blur (Vertical -> Final)
-		let final_rt = RenderTargetBuilder::new(t.width, t.height)
-			.colors(&[
-				ColorAttachmentBuilder::new(t.final_image.as_ref(), t.final_view.as_ref(), Format::Norm8U)
-					.load_op(LoadOp::Clear)
-					.store_op(StoreOp::Store)
-					.clear_color([1.0, 1.0, 1.0, 1.0])
-					.build(),
-			])
-			.build(device);
+		let final_rt = t.ao.render_target(device, Some([1.0; 4]));
 
 		cmd.record_graphics(final_rt.as_ref(), |pass| {
-			pass.set_viewport_and_scissor(t.width, t.height);
+			pass.set_viewport_and_scissor(width, height);
 			pass.bind_pipeline(self.blur_pipeline.as_ref());
 
 			let pc = SsaoBlurPushConstants {
 				direction_texel: [0.0, texel_h],
-				ssao_tex_id: t.blur_h_descriptor_id,
-				depth_tex_id: t.depth_descriptor_id,
+				ssao_tex_id: t.blur_h.descriptor_id(),
+				depth_tex_id: t.depth.descriptor_id(),
 			};
 			pass.push_constant(ShaderStage::Pixel, 0, &pc);
 			pass.draw(3, 1, 0, 0);

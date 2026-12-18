@@ -86,10 +86,7 @@ impl FrameBudget {
 				st.live_image2_size as f64 / 1048576.0
 			);
 		}
-		let passes: Vec<String> = mochi_rendering::GpuPass::ALL
-			.iter()
-			.map(|p| format!("{}={:.2}", p.label(), self.gpu.get(*p)))
-			.collect();
+		let passes: Vec<String> = self.gpu.passes.iter().map(|p| format!("{}={:.2}", p.name, p.ms)).collect();
 		eprintln!("  GPU {:.2}ms | {}", self.gpu.total_ms, passes.join(" | "));
 		*self = Self::default();
 	}
