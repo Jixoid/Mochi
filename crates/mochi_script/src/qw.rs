@@ -231,6 +231,13 @@ pub(crate) enum ContactKind {
 
 static DEFAULT_MOCHI_QW: &str = include_str!("mochi.qw");
 
+/// Changes whenever compiled scripts stop fitting this engine: a new script ABI or a changed `mochi.qw`. Build tools
+/// store it next to compiled scripts and rebuild them all when it differs.
+pub fn engine_unit_stamp() -> String {
+	let hash = DEFAULT_MOCHI_QW.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+	format!("abi {SCRIPT_ABI_VERSION} mochi.qw {hash:016x}\n")
+}
+
 
 pub fn ensure_engine_unit() -> Result<PathBuf, String> {
 	ensure_engine_unit_for_target(None)

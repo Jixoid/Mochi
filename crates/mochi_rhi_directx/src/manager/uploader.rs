@@ -22,13 +22,13 @@ use windows::Win32::Graphics::Direct3D12::{
 use crate::{DxBuffer, DxCommand, DxImage2, format_bytes_per_pixel, is_depth_format, to_dxgi_format};
 
 
-pub struct DxUploader {
+pub(crate) struct DxUploader {
 	allocator: Arc<dyn Allocator>,
 	cmd_mng: Arc<dyn CommandManager>,
 }
 
 impl DxUploader {
-	pub fn new(allocator: Arc<dyn Allocator>, cmd_mng: Arc<dyn CommandManager>) -> Self {
+	pub(crate) fn new(allocator: Arc<dyn Allocator>, cmd_mng: Arc<dyn CommandManager>) -> Self {
 		Self { allocator, cmd_mng }
 	}
 }

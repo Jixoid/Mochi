@@ -15,8 +15,6 @@ ahi_cpal    = ["dep:mochi_ahi_cpal"]
 
 [dependencies]
 winit = "0.30"
-serde = { version = "1.0", features = ["derive"] }
-ron = "0.8"
 mochi_input = { path = "../mochi_input" }
 mochi_math = { path = "../mochi_math" }
 mochi_display = { path = "../mochi_display" }
@@ -29,6 +27,7 @@ mochi_physics = { path = "../mochi_physics" }
 mochi_rendering = { path = "../mochi_rendering" }
 mochi_script = { path = "../mochi_script" }
 mochi_asset = { path = "../mochi_asset" }
+mochi_project = { path = "../mochi_project" }
 mochi_rhi = { path = "../mochi_rhi" }
 mochi_rhi_vulkan = { path = "../mochi_rhi_vulkan", optional = true }
 mochi_ahi = { path = "../mochi_ahi" }

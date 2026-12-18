@@ -10,7 +10,7 @@
 use std::{fs, path::PathBuf, process::Command};
 use owo_colors::OwoColorize;
 
-use mochi::core::ProjectConfig;
+use mochi::project::ProjectConfig;
 use mochi::ecs::{Component, EntityId, Environment, LocalTransform, Name};
 use mochi::math::Vec3;
 use mochi::reflect::Value;
@@ -65,7 +65,7 @@ impl InitInfo {
 		// Mochi Config
 		let mochi_conf = ron::to_string(&ProjectConfig {
 			name: proj_name.clone(),
-			window: mochi::core::WindowConfig {
+			window: mochi::project::WindowConfig {
 				title: proj_name.clone(),
 				..Default::default()
 			},

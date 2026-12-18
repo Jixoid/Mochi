@@ -10,7 +10,7 @@
 use std::sync::{Arc, Mutex};
 
 use mochi::audio::{BusDesc, BusEffect, EffectDesc, FilterKind, MASTER_BUS};
-use mochi::core::ProjectConfig;
+use mochi::project::ProjectConfig;
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};

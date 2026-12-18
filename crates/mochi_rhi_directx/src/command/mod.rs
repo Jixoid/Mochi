@@ -9,4 +9,4 @@
 
 mod cmd;
 
-pub use cmd::*;
+pub(crate) use cmd::*;

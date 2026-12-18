@@ -44,7 +44,7 @@ use crate::{
 };
 
 
-pub struct DxSurface {
+pub(crate) struct DxSurface {
 	pub hwnd: HWND,
 }
 
@@ -52,7 +52,7 @@ unsafe impl Send for DxSurface {}
 unsafe impl Sync for DxSurface {}
 
 impl DxSurface {
-	pub fn new(window: WindowHandle<'_>) -> RhiResult<Self> {
+	pub(crate) fn new(window: WindowHandle<'_>) -> RhiResult<Self> {
 		match window.as_raw() {
 			RawWindowHandle::Win32(h) => Ok(Self {
 				hwnd: HWND(h.hwnd.get() as *mut _),
@@ -70,7 +70,7 @@ impl Surface for DxSurface {
 
 const BACKBUFFER_COUNT: u32 = 2;
 
-pub struct DxSwapchain {
+pub(crate) struct DxSwapchain {
 	device: ID3D12Device,
 	queue: ID3D12CommandQueue,
 	rtv_pool: Arc<CpuDescriptorPool>,
@@ -92,7 +92,7 @@ pub struct DxSwapchain {
 
 impl DxSwapchain {
 	#[allow(clippy::too_many_arguments)]
-	pub fn new(
+	pub(crate) fn new(
 		factory: IDXGIFactory6,
 		device: ID3D12Device,
 		queue: ID3D12CommandQueue,

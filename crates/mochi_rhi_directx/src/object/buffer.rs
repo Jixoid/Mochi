@@ -13,7 +13,7 @@ use mochi_rhi::{Buffer, RhiError, RhiResult};
 use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
 
 
-pub struct DxBuffer {
+pub(crate) struct DxBuffer {
 	pub resource: ID3D12Resource,
 	pub size: u64,
 	pub bda_address: u64,

@@ -1714,6 +1714,7 @@ dependencies = [
  "mochi_nav",
  "mochi_phi",
  "mochi_physics",
+ "mochi_project",
  "mochi_reflect",
  "mochi_rendering",
  "mochi_rhi",
@@ -1815,13 +1816,12 @@ dependencies = [
  "mochi_phi_jolt",
  "mochi_phi_physx",
  "mochi_physics",
+ "mochi_project",
  "mochi_rendering",
  "mochi_rhi",
  "mochi_rhi_directx",
  "mochi_rhi_vulkan",
  "mochi_script",
- "ron 0.8.1",
- "serde",
  "winit",
 ]
 
@@ -1965,6 +1965,15 @@ version = "0.7.0"
 dependencies = [
  "bitflags 2.13.2",
  "libloading",
+]
+
+[[package]]
+name = "mochi_project"
+version = "0.7.0"
+dependencies = [
+ "mochi_audio",
+ "ron 0.8.1",
+ "serde",
 ]
 
 [[package]]

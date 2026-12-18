@@ -17,7 +17,7 @@ use mochi_audio::{AudioListener, AudioRequest, AudioSource};
 use mochi_rendering::Camera;
 use mochi_ecs::{Entity, WorldTransform, Scene, LocalTransform};
 use mochi_script::api::AudioBusRequest;
-use crate::config::ProjectConfig;
+use mochi_project::ProjectConfig;
 
 
 /// Bus for script one-shots; falls back to `Master` when the project has no such bus.

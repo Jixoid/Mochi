@@ -9,7 +9,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use mochi::core::ProjectConfig;
+use mochi::project::ProjectConfig;
 use mochi::math::{Quat, Rad, Vec3};
 use mochi::asset::read_component;
 use mochi::ecs::Component;

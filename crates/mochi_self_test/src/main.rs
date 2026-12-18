@@ -16,7 +16,7 @@ use std::time::Instant;
 use owo_colors::OwoColorize;
 
 
-const TOTAL_STEPS: usize = 8;
+const TOTAL_STEPS: usize = 9;
 
 pub fn main() -> ExitCode {
 	match self_test() {
@@ -29,40 +29,113 @@ fn self_test() -> Result<(), ()> {
 	let total_start = Instant::now();
 	let qw_envs = detect_qw_env();
 
-	run_step(1, "Clippy (workspace, default features)", || {
+	run_step(1, "Crate layers (crates/*/Cargo.toml)", check_layers)?;
+
+	run_step(2, "Clippy (workspace, default features)", || {
 		cargo_cmd(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"], &[])
 	})?;
 
-	run_step(2, "Clippy (workspace, --all-features)", || {
+	run_step(3, "Clippy (workspace, --all-features)", || {
 		cargo_cmd(
 			&["clippy", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"],
 			&[],
 		)
 	})?;
 
-	run_step(3, "Tests (workspace, default features)", || {
+	run_step(4, "Tests (workspace, default features)", || {
 		cargo_cmd(&["test", "--workspace"], &qw_envs)
 	})?;
 
-	run_step(4, "Tests (workspace, --all-features)", || {
+	run_step(5, "Tests (workspace, --all-features)", || {
 		cargo_cmd(&["test", "--workspace", "--all-features"], &qw_envs)
 	})?;
 
-	run_step(5, "Cargo Deny (licenses & bans)", || {
+	run_step(6, "Cargo Deny (licenses & bans)", || {
 		cargo_cmd(&["deny", "check", "--hide-inclusion-graph"], &[])
 	})?;
 
-	run_step(6, "Cargo Audit (security advisories)", || cargo_cmd(&["audit"], &[]))?;
+	run_step(7, "Cargo Audit (security advisories)", || cargo_cmd(&["audit"], &[]))?;
 
-	run_step(7, "Shader Sync (res/shaders/: .qw -> .spv + .dxil)", || check_shaders(&qw_envs))?;
+	run_step(8, "Shader Sync (res/shaders/: .qw -> .spv + .dxil)", || check_shaders(&qw_envs))?;
 
-	run_step(8, "Docs Links (docs/, README*.md)", check_doc_links)?;
+	run_step(9, "Docs Links (docs/, README*.md)", check_doc_links)?;
 
 
 	let elapsed = total_start.elapsed().as_secs_f64();
 	println!("\n{:>12} all {TOTAL_STEPS} stages in {:.2}s!", "Passed".green().bold(), elapsed);
 
 	Ok(())
+}
+
+/// The layers of `docs/engine/architecture.md`, lowest first. A crate depends only on its own layer and those below,
+/// and only `mochi_core` names concrete backends.
+const LAYERS: &[(&str, &[&str])] = &[
+	("Foundation", &["mochi_except", "mochi_math"]),
+	("ECS", &["mochi_reflect_derive", "mochi_reflect", "mochi_ecs"]),
+	("Abstraction", &["mochi_rhi", "mochi_phi", "mochi_ahi"]),
+	(
+		"Backends",
+		&["mochi_rhi_vulkan", "mochi_rhi_directx", "mochi_phi_baryon", "mochi_phi_jolt", "mochi_phi_physx", "mochi_ahi_cpal"],
+	),
+	("Data", &["mochi_files"]),
+	(
+		"Engine",
+		&[
+			"mochi_project", "mochi_material", "mochi_rendering", "mochi_animation", "mochi_physics", "mochi_audio", "mochi_script",
+			"mochi_nav", "mochi_input", "mochi_display", "mochi_asset",
+		],
+	),
+	("Core", &["mochi_core", "mochi"]),
+	("App", &["mochi_cli", "mochi_runtime", "mochi_studio", "mochi_nimbus", "mochi_plugin", "mochi_self_test"]),
+];
+
+fn check_layers() -> Result<(), ()> {
+	let layer_of = |name: &str| LAYERS.iter().position(|(_, crates)| crates.contains(&name));
+	let backends = layer_of("mochi_rhi_vulkan");
+	let mut manifests = vec![("mochi".to_owned(), PathBuf::from("Cargo.toml"))];
+	for entry in fs::read_dir("crates").map_err(|e| eprintln!("cannot read crates/: {e}"))?.flatten() {
+		let manifest = entry.path().join("Cargo.toml");
+		if manifest.is_file() {
+			manifests.push((entry.file_name().to_string_lossy().into_owned(), manifest));
+		}
+	}
+	manifests.sort();
+
+	let mut problems = Vec::new();
+	for (name, manifest) in &manifests {
+		let Some(layer) = layer_of(name) else {
+			problems.push(format!("{name}: not in a layer; add it to LAYERS in crates/mochi_self_test/src/main.rs"));
+			continue;
+		};
+		let text = fs::read_to_string(manifest).map_err(|e| eprintln!("cannot read {}: {e}", manifest.display()))?;
+		for dep in normal_mochi_dependencies(&text) {
+			let Some(dep_layer) = layer_of(&dep) else { continue };
+			if dep_layer > layer {
+				problems.push(format!("{name} ({}) depends on {dep} ({})", LAYERS[layer].0, LAYERS[dep_layer].0));
+			} else if Some(dep_layer) == backends && name != "mochi_core" && Some(layer) != backends {
+				problems.push(format!("{name} depends on the concrete backend {dep}; only mochi_core may"));
+			}
+		}
+	}
+	for p in &problems {
+		eprintln!("{p}");
+	}
+	if problems.is_empty() { Ok(()) } else { Err(()) }
+}
+
+/// The `mochi*` crates of `[dependencies]` and `[target.'...'.dependencies]`; dev and build dependencies may cross layers.
+fn normal_mochi_dependencies(manifest: &str) -> Vec<String> {
+	let mut deps = Vec::new();
+	let mut normal = false;
+	for line in manifest.lines().map(str::trim) {
+		if line.starts_with('[') {
+			normal = line == "[dependencies]" || (line.starts_with("[target.") && line.ends_with(".dependencies]"));
+		} else if normal && line.starts_with("mochi") {
+			let name: String = line.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+			deps.push(name);
+		}
+	}
+	deps
 }
 
 fn run_step(idx: usize, label: &str, f: impl FnOnce() -> Result<(), ()>) -> Result<(), ()> {
@@ -532,4 +605,32 @@ fn heading_anchors(text: &str) -> Vec<String> {
 	}
 
 	anchors
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn only_normal_and_target_dependencies_count() {
+		let manifest = r#"
+[package]
+name = "mochi_x"
+
+[dependencies]
+mochi_math = { path = "../mochi_math" }
+serde = "1"
+
+[target.'cfg(windows)'.dependencies]
+mochi_rhi_directx = { path = "../mochi_rhi_directx", optional = true }
+
+[dev-dependencies]
+mochi_core = { path = "../mochi_core" }
+
+[build-dependencies]
+mochi_files.workspace = true
+"#;
+		assert_eq!(normal_mochi_dependencies(manifest), ["mochi_math", "mochi_rhi_directx"]);
+	}
 }

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use clap::ValueEnum;
-use mochi::core::ProjectConfig;
+use mochi::project::ProjectConfig;
 use mochi_files::import::TextureCompression;
 use mochi_files::mpak::MPakWriter;
 use mochi_files::document::{Document, DocumentKind};

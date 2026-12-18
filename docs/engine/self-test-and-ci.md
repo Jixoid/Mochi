@@ -12,14 +12,15 @@ The stages run in order and stop at the first failure.
 
 | # | Stage | Notes |
 |---|---|---|
-| 1 | Clippy, default features | `-D warnings`, all targets |
-| 2 | Clippy, `--all-features` | `-D warnings`, all targets |
-| 3 | Tests, default features | `cargo test --workspace` |
-| 4 | Tests, `--all-features` | |
-| 5 | `cargo deny` | Licenses and banned crates ([`deny.toml`](../../deny.toml)) |
-| 6 | `cargo audit` | Security advisories |
-| 7 | Shader sync | Every `res/shaders/*.qw` has a valid `.spv` and `.dxil`, and no compiled file is orphaned. If `spirv-val`, `qw` or `dxc` are installed, they are used for deeper checks. |
-| 8 | Docs links | Relative links in `docs/**/*.md` and the root `*.md` files point to existing files and headings. See [Writing docs](writing-docs.md#link-check). |
+| 1 | Crate layers | Every crate's normal `mochi*` dependencies stay in its layer or below, and only `mochi_core` names a concrete backend ([layers](architecture.md#layers)). A new crate must be added to `LAYERS` in [`crates/mochi_self_test/src/main.rs`](../../crates/mochi_self_test/src/main.rs). |
+| 2 | Clippy, default features | `-D warnings`, all targets |
+| 3 | Clippy, `--all-features` | `-D warnings`, all targets |
+| 4 | Tests, default features | `cargo test --workspace` |
+| 5 | Tests, `--all-features` | |
+| 6 | `cargo deny` | Licenses and banned crates ([`deny.toml`](../../deny.toml)) |
+| 7 | `cargo audit` | Security advisories |
+| 8 | Shader sync | Every `res/shaders/*.qw` has a valid `.spv` and `.dxil`, and no compiled file is orphaned. If `spirv-val`, `qw` or `dxc` are installed, they are used for deeper checks. |
+| 9 | Docs links | Relative links in `docs/**/*.md` and the root `*.md` files point to existing files and headings. See [Writing docs](writing-docs.md#link-check). |
 
 Stages that need missing tools print `Skipped` and pass, so a minimal machine can still run self-test. CI has the tools
 for the stages that matter on each platform.

@@ -60,7 +60,7 @@ use windows::Win32::Graphics::{
 };
 
 
-pub fn to_dxgi_format(format: Format) -> DXGI_FORMAT {
+pub(crate) fn to_dxgi_format(format: Format) -> DXGI_FORMAT {
 	match format {
 		Format::Undefined => DXGI_FORMAT_UNKNOWN,
 
@@ -146,14 +146,14 @@ pub fn to_dxgi_format(format: Format) -> DXGI_FORMAT {
 	}
 }
 
-pub fn is_depth_format(format: Format) -> bool {
+pub(crate) fn is_depth_format(format: Format) -> bool {
 	matches!(
 		format,
 		Format::Depth16 | Format::Depth32f | Format::Depth24Stencil8 | Format::Depth32fStencil8
 	)
 }
 
-pub fn to_dxgi_typeless_depth(format: Format) -> DXGI_FORMAT {
+pub(crate) fn to_dxgi_typeless_depth(format: Format) -> DXGI_FORMAT {
 	match format {
 		Format::Depth16 => DXGI_FORMAT_R16_TYPELESS,
 		Format::Depth32f => DXGI_FORMAT_R32_TYPELESS,
@@ -163,7 +163,7 @@ pub fn to_dxgi_typeless_depth(format: Format) -> DXGI_FORMAT {
 	}
 }
 
-pub fn to_dxgi_srv_format(format: Format) -> DXGI_FORMAT {
+pub(crate) fn to_dxgi_srv_format(format: Format) -> DXGI_FORMAT {
 	match format {
 		Format::Depth16 => DXGI_FORMAT_R16_UNORM,
 		Format::Depth32f => DXGI_FORMAT_R32_FLOAT,
@@ -173,7 +173,7 @@ pub fn to_dxgi_srv_format(format: Format) -> DXGI_FORMAT {
 	}
 }
 
-pub fn format_bytes_per_pixel(format: Format) -> u32 {
+pub(crate) fn format_bytes_per_pixel(format: Format) -> u32 {
 	match format {
 		Format::Int8U | Format::Int8S | Format::Norm8U | Format::Norm8S => 1,
 		Format::V2Int8U
@@ -218,7 +218,7 @@ pub fn format_bytes_per_pixel(format: Format) -> u32 {
 	}
 }
 
-pub fn to_d3d12_state(layout: ImageLayout) -> D3D12_RESOURCE_STATES {
+pub(crate) fn to_d3d12_state(layout: ImageLayout) -> D3D12_RESOURCE_STATES {
 	match layout {
 		ImageLayout::Undefined => D3D12_RESOURCE_STATE_COMMON,
 		ImageLayout::General => D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -232,7 +232,7 @@ pub fn to_d3d12_state(layout: ImageLayout) -> D3D12_RESOURCE_STATES {
 	}
 }
 
-pub fn to_d3d12_filter(
+pub(crate) fn to_d3d12_filter(
 	mag: SamplerFilter,
 	min: SamplerFilter,
 	mip: SamplerMipmapMode,
@@ -260,7 +260,7 @@ pub fn to_d3d12_filter(
 	}
 }
 
-pub fn to_d3d12_address_mode(mode: SamplerAddressMode) -> D3D12_TEXTURE_ADDRESS_MODE {
+pub(crate) fn to_d3d12_address_mode(mode: SamplerAddressMode) -> D3D12_TEXTURE_ADDRESS_MODE {
 	match mode {
 		SamplerAddressMode::Repeat => D3D12_TEXTURE_ADDRESS_MODE_WRAP,
 		SamplerAddressMode::MirroredRepeat => D3D12_TEXTURE_ADDRESS_MODE_MIRROR,
@@ -270,7 +270,7 @@ pub fn to_d3d12_address_mode(mode: SamplerAddressMode) -> D3D12_TEXTURE_ADDRESS_
 	}
 }
 
-pub fn to_d3d12_compare_func(op: CompareOp) -> D3D12_COMPARISON_FUNC {
+pub(crate) fn to_d3d12_compare_func(op: CompareOp) -> D3D12_COMPARISON_FUNC {
 	match op {
 		CompareOp::Never => D3D12_COMPARISON_FUNC_NEVER,
 		CompareOp::Less => D3D12_COMPARISON_FUNC_LESS,
@@ -283,7 +283,7 @@ pub fn to_d3d12_compare_func(op: CompareOp) -> D3D12_COMPARISON_FUNC {
 	}
 }
 
-pub fn to_d3d12_border_color(color: BorderColor) -> [f32; 4] {
+pub(crate) fn to_d3d12_border_color(color: BorderColor) -> [f32; 4] {
 	match color {
 		BorderColor::FloatTransparentBlack | BorderColor::IntTransparentBlack => [0.0, 0.0, 0.0, 0.0],
 		BorderColor::FloatOpaqueBlack | BorderColor::IntOpaqueBlack => [0.0, 0.0, 0.0, 1.0],
@@ -291,7 +291,7 @@ pub fn to_d3d12_border_color(color: BorderColor) -> [f32; 4] {
 	}
 }
 
-pub fn to_d3d12_blend(f: BlendFactor) -> D3D12_BLEND {
+pub(crate) fn to_d3d12_blend(f: BlendFactor) -> D3D12_BLEND {
 	match f {
 		BlendFactor::Zero => D3D12_BLEND_ZERO,
 		BlendFactor::One => D3D12_BLEND_ONE,
@@ -304,7 +304,7 @@ pub fn to_d3d12_blend(f: BlendFactor) -> D3D12_BLEND {
 	}
 }
 
-pub fn to_d3d12_blend_op(op: BlendOp) -> D3D12_BLEND_OP {
+pub(crate) fn to_d3d12_blend_op(op: BlendOp) -> D3D12_BLEND_OP {
 	match op {
 		BlendOp::Add => D3D12_BLEND_OP_ADD,
 		BlendOp::Subtract => D3D12_BLEND_OP_SUBTRACT,
@@ -314,7 +314,7 @@ pub fn to_d3d12_blend_op(op: BlendOp) -> D3D12_BLEND_OP {
 	}
 }
 
-pub fn to_d3d12_write_mask(mask: ColorWriteMask) -> u8 {
+pub(crate) fn to_d3d12_write_mask(mask: ColorWriteMask) -> u8 {
 	let mut out = 0u8;
 	if mask.contains(ColorWriteMask::R) {
 		out |= D3D12_COLOR_WRITE_ENABLE_RED.0 as u8;
@@ -334,7 +334,7 @@ pub fn to_d3d12_write_mask(mask: ColorWriteMask) -> u8 {
 	out
 }
 
-pub fn to_d3d12_cull_mode(mode: CullMode) -> D3D12_CULL_MODE {
+pub(crate) fn to_d3d12_cull_mode(mode: CullMode) -> D3D12_CULL_MODE {
 	match mode {
 		CullMode::None => D3D12_CULL_MODE_NONE,
 		CullMode::Front => D3D12_CULL_MODE_FRONT,
@@ -342,7 +342,7 @@ pub fn to_d3d12_cull_mode(mode: CullMode) -> D3D12_CULL_MODE {
 	}
 }
 
-pub fn to_d3d12_topology_type(t: PrimitiveTopology) -> D3D12_PRIMITIVE_TOPOLOGY_TYPE {
+pub(crate) fn to_d3d12_topology_type(t: PrimitiveTopology) -> D3D12_PRIMITIVE_TOPOLOGY_TYPE {
 	match t {
 		PrimitiveTopology::PointList => D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT,
 		PrimitiveTopology::LineList | PrimitiveTopology::LineStrip => D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE,
@@ -353,7 +353,7 @@ pub fn to_d3d12_topology_type(t: PrimitiveTopology) -> D3D12_PRIMITIVE_TOPOLOGY_
 	}
 }
 
-pub fn to_d3d12_primitive_topology(t: PrimitiveTopology) -> D3D_PRIMITIVE_TOPOLOGY {
+pub(crate) fn to_d3d12_primitive_topology(t: PrimitiveTopology) -> D3D_PRIMITIVE_TOPOLOGY {
 	match t {
 		PrimitiveTopology::PointList => D3D_PRIMITIVE_TOPOLOGY_POINTLIST,
 		PrimitiveTopology::LineList => D3D_PRIMITIVE_TOPOLOGY_LINELIST,
@@ -364,7 +364,7 @@ pub fn to_d3d12_primitive_topology(t: PrimitiveTopology) -> D3D_PRIMITIVE_TOPOLO
 	}
 }
 
-pub fn to_d3d12_stencil_op(op: StencilOp) -> D3D12_STENCIL_OP {
+pub(crate) fn to_d3d12_stencil_op(op: StencilOp) -> D3D12_STENCIL_OP {
 	match op {
 		StencilOp::Keep => D3D12_STENCIL_OP_KEEP,
 		StencilOp::Zero => D3D12_STENCIL_OP_ZERO,
@@ -377,11 +377,11 @@ pub fn to_d3d12_stencil_op(op: StencilOp) -> D3D12_STENCIL_OP {
 	}
 }
 
-pub fn msaa_count(samples: MsaaSamples) -> u32 {
+pub(crate) fn msaa_count(samples: MsaaSamples) -> u32 {
 	samples.count()
 }
 
-pub fn to_dxgi_index_format(ty: IndexType) -> DXGI_FORMAT {
+pub(crate) fn to_dxgi_index_format(ty: IndexType) -> DXGI_FORMAT {
 	match ty {
 		IndexType::Uint16 => DXGI_FORMAT_R16_UINT,
 		IndexType::Uint32 => DXGI_FORMAT_R32_UINT,

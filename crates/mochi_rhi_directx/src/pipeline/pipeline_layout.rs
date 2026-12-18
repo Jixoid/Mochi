@@ -11,7 +11,7 @@ use mochi_rhi::PipelineLayout;
 use windows::Win32::Graphics::Direct3D12::ID3D12RootSignature;
 
 
-pub struct DxPipelineLayout {
+pub(crate) struct DxPipelineLayout {
 	pub root_signature: ID3D12RootSignature,
 	#[allow(dead_code)]
 	pub push_size_bytes: u32,

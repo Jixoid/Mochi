@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DE
 use crate::default_heap_props;
 
 
-pub struct DxQueryPool {
+pub(crate) struct DxQueryPool {
 	pub heap: ID3D12QueryHeap,
 	pub readback: ID3D12Resource,
 	pub count: u32,
@@ -26,7 +26,7 @@ pub struct DxQueryPool {
 }
 
 impl DxQueryPool {
-	pub fn new(device: &ID3D12Device, queue: &ID3D12CommandQueue, count: u32) -> RhiResult<Self> {
+	pub(crate) fn new(device: &ID3D12Device, queue: &ID3D12CommandQueue, count: u32) -> RhiResult<Self> {
 		let desc = D3D12_QUERY_HEAP_DESC {
 			Type: D3D12_QUERY_HEAP_TYPE_TIMESTAMP,
 			Count: count.max(1),

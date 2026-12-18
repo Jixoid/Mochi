@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use mochi::core::ProjectConfig;
+use mochi::project::ProjectConfig;
 use mochi_files::mpak::MPakWriter;
 
 

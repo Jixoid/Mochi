@@ -32,7 +32,7 @@ use crate::{
 };
 
 
-pub struct DxCommand {
+pub(crate) struct DxCommand {
 	pub allocator: ID3D12CommandAllocator,
 	pub list: ID3D12GraphicsCommandList,
 	pub(crate) bindless: Arc<BindlessHeaps>,
@@ -510,7 +510,7 @@ impl RecordCompute for DxCommand {
 	}
 }
 
-pub fn transition_barrier(
+pub(crate) fn transition_barrier(
 	resource: &ID3D12Resource,
 	before: D3D12_RESOURCE_STATES,
 	after: D3D12_RESOURCE_STATES,
@@ -518,7 +518,7 @@ pub fn transition_barrier(
 	transition_barrier_sub(resource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, before, after)
 }
 
-pub fn transition_barrier_sub(
+pub(crate) fn transition_barrier_sub(
 	resource: &ID3D12Resource,
 	subresource: u32,
 	before: D3D12_RESOURCE_STATES,

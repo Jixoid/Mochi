@@ -10,7 +10,8 @@
 use std::path::PathBuf;
 use owo_colors::OwoColorize;
 
-use mochi::core::{Engine, ProjectConfig};
+use mochi::core::Engine;
+use mochi::project::ProjectConfig;
 
 use crate::compile::CompileInfo;
 use crate::exit_panic;

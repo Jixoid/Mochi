@@ -13,6 +13,7 @@ use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mochi::except::{mochi_error, mochi_log};
+use mochi::project::UserDirs;
 use serde::{Deserialize, Serialize};
 
 
@@ -55,6 +56,11 @@ impl RecentProjectEntry {
 	}
 }
 
+/// Studio's per-user folders; inside `fallback_dir` on platforms without a home folder (Android).
+pub fn studio_dirs(fallback_dir: &Path) -> UserDirs {
+	UserDirs::for_app("Mochi").unwrap_or_else(|| UserDirs::under(fallback_dir))
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct RecentProjectsRegistry {
 	pub projects: Vec<RecentProjectEntry>,
@@ -62,14 +68,7 @@ pub struct RecentProjectsRegistry {
 
 impl RecentProjectsRegistry {
 	pub fn default_file_path(fallback_dir: &Path) -> PathBuf {
-		if let Some(cfg_dir) = std::env::var_os("XDG_CONFIG_HOME")
-			.map(PathBuf::from)
-			.or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
-			.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-		{
-			return cfg_dir.join("mochi_studio").join("recent_projects.ron");
-		}
-		fallback_dir.join("recent_projects.ron")
+		studio_dirs(fallback_dir).state().join("recent_projects.ron")
 	}
 
 	pub fn load(path: &Path) -> Self {

@@ -12,7 +12,7 @@ Mochi is a Cargo workspace. Every crate lives in [`crates/`](../../crates); the 
                \            |             /
  Core                   mochi_core  ── picks concrete backends behind features
                             |
- Engine     mochi_asset  mochi_script  mochi_rendering  mochi_nav  mochi_audio
+ Engine     mochi_project  mochi_asset  mochi_script  mochi_rendering  mochi_nav  mochi_audio
             mochi_physics  mochi_animation  mochi_material  mochi_input  mochi_display
                             |
  Data                   mochi_files
@@ -26,7 +26,8 @@ Mochi is a Cargo workspace. Every crate lives in [`crates/`](../../crates); the 
  Foundation           mochi_except   mochi_math
 ```
 
-Lower layers never depend on higher ones. Run `cargo tree -p <crate> -e normal` to see one crate's real dependencies.
+Lower layers never depend on higher ones; `cargo self-test` checks this ([stage 1](self-test-and-ci.md)). Run
+`cargo tree -p <crate> -e normal` to see one crate's real dependencies.
 
 ### Rules
 
@@ -71,7 +72,8 @@ Lower layers never depend on higher ones. Run `cargo tree -p <crate> -e normal` 
 | `mochi_input` | Keyboard, mouse and touch state from `winit` events |
 | `mochi_display` | Window, surface and swapchain |
 | `mochi_asset` | Asset manager, virtual file system, directory and `.mpak` sources |
-| `mochi_core` | The engine: config, backend selection, frame loop, runners for desktop and Android |
+| `mochi_project` | The project file (`mochi.ron`) and `UserDirs`, the per-user config, data, state and cache folders of each platform |
+| `mochi_core` | The engine: backend selection, frame loop, runners for desktop and Android |
 | `mochi_cli` | The `mochi` binary |
 | `mochi_runtime` | `cdylib` that runs exported games (Android) |
 | `mochi_studio` | The editor (`mochi-studio`); UI layouts in `design/*.qdl` |

@@ -15,7 +15,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
 use mochi::asset::AssetManager;
-use mochi::core::{Engine, EngineOptions, ExportableSurface, ProjectConfig, StepOptions};
+use mochi::core::{Engine, EngineOptions, ExportableSurface, StepOptions};
+use mochi::project::ProjectConfig;
 use mochi::except::mochi_error;
 use mochi::math::{Quat, Rad, Transform, Vec3, Vec4};
 use mochi::rendering::{DrawStats, GpuPassTimings, RenderingSystem};

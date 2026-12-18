@@ -38,12 +38,12 @@ use crate::{
 };
 
 
-pub struct DxPipelineManager {
+pub(crate) struct DxPipelineManager {
 	device: ID3D12Device,
 }
 
 impl DxPipelineManager {
-	pub fn new(device: ID3D12Device) -> Self {
+	pub(crate) fn new(device: ID3D12Device) -> Self {
 		Self { device }
 	}
 }

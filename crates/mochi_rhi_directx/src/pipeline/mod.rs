@@ -13,8 +13,8 @@ mod pipeline_layout;
 mod render_target;
 mod shader;
 
-pub use pipeline_compute::*;
-pub use pipeline_graphics::*;
-pub use pipeline_layout::*;
-pub use render_target::*;
-pub use shader::*;
+pub(crate) use pipeline_compute::*;
+pub(crate) use pipeline_graphics::*;
+pub(crate) use pipeline_layout::*;
+pub(crate) use render_target::*;
+pub(crate) use shader::*;

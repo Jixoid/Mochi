@@ -16,13 +16,13 @@ use crate::{DxImage2, DxView2, ImageStates, SubRange};
 
 
 #[derive(Clone)]
-pub struct Tracked {
+pub(crate) struct Tracked {
 	pub states: Arc<ImageStates>,
 	pub sub: SubRange,
 }
 
 impl Tracked {
-	pub fn attachment(img: &DxImage2, view: &DxView2) -> Self {
+	pub(crate) fn attachment(img: &DxImage2, view: &DxView2) -> Self {
 		let mut sub = img.states.range(&view.range);
 		sub.mip_count = 1;
 		Self {
@@ -34,7 +34,7 @@ impl Tracked {
 
 
 #[derive(Clone)]
-pub struct DxColorTarget {
+pub(crate) struct DxColorTarget {
 	#[allow(dead_code)]
 	pub image: ID3D12Resource,
 	pub rtv_handle: D3D12_CPU_DESCRIPTOR_HANDLE,
@@ -47,7 +47,7 @@ pub struct DxColorTarget {
 }
 
 #[derive(Clone)]
-pub struct DxDepthTarget {
+pub(crate) struct DxDepthTarget {
 	#[allow(dead_code)]
 	pub image: ID3D12Resource,
 	pub dsv_handle: D3D12_CPU_DESCRIPTOR_HANDLE,
@@ -61,7 +61,7 @@ pub struct DxDepthTarget {
 }
 
 #[derive(Clone)]
-pub struct DxRenderTarget {
+pub(crate) struct DxRenderTarget {
 	pub width: u32,
 	pub height: u32,
 	pub samples: MsaaSamples,
@@ -70,7 +70,7 @@ pub struct DxRenderTarget {
 }
 
 impl DxRenderTarget {
-	pub fn from_builder(desc: RenderTargetBuilder) -> Self {
+	pub(crate) fn from_builder(desc: RenderTargetBuilder) -> Self {
 		let mut colors = Vec::new();
 		if let Some(cs) = desc.colors {
 			for c in cs {

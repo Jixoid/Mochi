@@ -11,7 +11,7 @@ use mochi_rhi::PipelineCompute;
 use windows::Win32::Graphics::Direct3D12::{ID3D12PipelineState, ID3D12RootSignature};
 
 
-pub struct DxPipelineCompute {
+pub(crate) struct DxPipelineCompute {
 	pub pso: ID3D12PipelineState,
 	pub root_signature: ID3D12RootSignature,
 }

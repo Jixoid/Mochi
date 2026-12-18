@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Instant, SystemTime};
 
 use clap::ValueEnum;
-use mochi::core::ProjectConfig;
+use mochi::project::ProjectConfig;
 use mochi_files::asset_path::{AssetKind, cooked_path, navmesh_path_for_scene, split_label};
 use mochi_files::document::{Document, DocumentKind};
 use mochi_files::import::{self, TextureCompression};
@@ -110,6 +110,9 @@ impl CompileInfo {
 		};
 
 		let asset_sources = referenced_assets(project_dir, &sources);
+		let script_stamp_path = target_dir.join(format!(".scripts-{script_ext}.stamp"));
+		let script_stamp = mochi::script::qw::engine_unit_stamp();
+		let scripts_fit_engine = fs::read_to_string(&script_stamp_path).is_ok_and(|s| s == script_stamp);
 		let mut skipped = 0;
 		let mut plan = |kind: JobKind, mut srcs: Vec<PathBuf>| -> Vec<Job> {
 			srcs.sort();
@@ -128,7 +131,8 @@ impl CompileInfo {
 					JobKind::Prefab => is_up_to_date(&src, &out_path) && cooked_document_is_current(&out_path, DocumentKind::Prefab),
 					JobKind::AnimGraph => is_up_to_date(&src, &out_path),
 					JobKind::Script => {
-						is_up_to_date(&src, &out_path)
+						scripts_fit_engine
+							&& is_up_to_date(&src, &out_path)
 							&& match script_target {
 								ScriptTarget::Android { runtime_so, .. } => is_up_to_date(runtime_so, &out_path),
 								ScriptTarget::Host => true,
@@ -216,6 +220,14 @@ impl CompileInfo {
 			exit_panic!(
 				"could not compile `{name}` due to {errors} previous error{}",
 				if errors == 1 { "" } else { "s" }
+			);
+		}
+
+		if let Err(e) = fs::write(&script_stamp_path, &script_stamp) {
+			eprintln!(
+				"{:>12} could not write `{}`: {e}; scripts will be rebuilt next time",
+				"Warning".yellow().bold(),
+				script_stamp_path.display()
 			);
 		}
 

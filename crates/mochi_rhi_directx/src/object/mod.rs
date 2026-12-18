@@ -14,9 +14,9 @@ mod sampler;
 mod state;
 mod view;
 
-pub use buffer::*;
-pub use image::*;
-pub use query::*;
-pub use sampler::*;
-pub use state::*;
-pub use view::*;
+pub(crate) use buffer::*;
+pub(crate) use image::*;
+pub(crate) use query::*;
+pub(crate) use sampler::*;
+pub(crate) use state::*;
+pub(crate) use view::*;

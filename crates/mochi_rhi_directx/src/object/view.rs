@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Direct3D12::{D3D12_CPU_DESCRIPTOR_HANDLE, ID3D12Re
 use crate::CpuDescriptorPool;
 
 
-pub struct DxView2 {
+pub(crate) struct DxView2 {
 	pub resource: ID3D12Resource,
 	pub format: Format,
 	pub view_type: View2Type,
@@ -27,11 +27,11 @@ pub struct DxView2 {
 }
 
 impl DxView2 {
-	pub fn rtv_cpu_handle(&self, slot: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
+	pub(crate) fn rtv_cpu_handle(&self, slot: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
 		self.rtv_pool.cpu_handle(slot)
 	}
 
-	pub fn dsv_cpu_handle(&self, slot: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
+	pub(crate) fn dsv_cpu_handle(&self, slot: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
 		self.dsv_pool.cpu_handle(slot)
 	}
 }

@@ -23,7 +23,7 @@ use mochi_ecs::{Scene, Schedule, Stage};
 use mochi_script::ScriptSystem;
 
 use crate::backends;
-use crate::config::ProjectConfig;
+use mochi_project::ProjectConfig;
 use crate::audio::AudioSync;
 use crate::runner;
 use crate::systems::{Frame, System};

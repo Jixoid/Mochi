@@ -10,7 +10,7 @@
 use mochi_rhi::{Shader, ShaderStage};
 
 
-pub struct DxShader {
+pub(crate) struct DxShader {
 	pub stage: ShaderStage,
 	pub code: Vec<u8>,
 	#[allow(dead_code)]

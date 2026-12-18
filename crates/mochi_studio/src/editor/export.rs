@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread;
 
-use mochi::core::ProjectConfig;
+use mochi::project::ProjectConfig;
 use serde::{Deserialize, Serialize};
 
 

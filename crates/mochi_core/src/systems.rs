@@ -22,7 +22,7 @@ use mochi_script::api::{PostProcessRequest, SceneRequest};
 use mochi_script::{EngineCommand, ScriptSystem};
 
 use crate::audio::AudioSync;
-use crate::config::ProjectConfig;
+use mochi_project::ProjectConfig;
 use crate::engine::{FrameBudget, StepOptions, StepOutcome};
 
 

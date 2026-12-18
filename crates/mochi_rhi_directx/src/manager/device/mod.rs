@@ -44,7 +44,7 @@ use crate::{
 
 
 mod bindless;
-pub use bindless::*;
+pub(crate) use bindless::*;
 
 
 #[derive(Default)]
@@ -162,7 +162,7 @@ impl DeviceBuilder for DxDeviceBuilder {
 	}
 }
 
-pub struct SendHandle(pub HANDLE);
+pub(crate) struct SendHandle(pub HANDLE);
 unsafe impl Send for SendHandle {}
 unsafe impl Sync for SendHandle {}
 
@@ -176,7 +176,7 @@ impl Drop for SendHandle {
 	}
 }
 
-pub struct DxDevice {
+pub(crate) struct DxDevice {
 	pub factory: IDXGIFactory6,
 	pub device: ID3D12Device,
 	pub direct_queue: ID3D12CommandQueue,
@@ -193,7 +193,7 @@ pub struct DxDevice {
 }
 
 impl DxDevice {
-	pub fn wait_gpu(&self) {
+	pub(crate) fn wait_gpu(&self) {
 		let val = self.fence_value.fetch_add(1, Ordering::SeqCst) + 1;
 		let event = self.fence_event.lock().unwrap();
 		unsafe {

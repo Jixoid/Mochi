@@ -14,7 +14,7 @@ use windows::Win32::Graphics::{
 };
 
 
-pub struct DxPipelineGraphics {
+pub(crate) struct DxPipelineGraphics {
 	pub pso: ID3D12PipelineState,
 	pub root_signature: ID3D12RootSignature,
 	pub topology: D3D_PRIMITIVE_TOPOLOGY,

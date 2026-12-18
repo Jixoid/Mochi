@@ -31,7 +31,7 @@ use crate::{
 };
 
 
-pub struct DxExportableTarget {
+pub(crate) struct DxExportableTarget {
 	device: ID3D12Device,
 	resource: ID3D12Resource,
 	rtv_pool: Arc<CpuDescriptorPool>,
@@ -44,7 +44,7 @@ pub struct DxExportableTarget {
 }
 
 impl DxExportableTarget {
-	pub fn new(device: &ID3D12Device, rtv_pool: Arc<CpuDescriptorPool>, width: u32, height: u32, format: Format) -> RhiResult<Self> {
+	pub(crate) fn new(device: &ID3D12Device, rtv_pool: Arc<CpuDescriptorPool>, width: u32, height: u32, format: Format) -> RhiResult<Self> {
 		let width = width.max(1);
 		let height = height.max(1);
 		let dxgi_format = to_dxgi_format(format);

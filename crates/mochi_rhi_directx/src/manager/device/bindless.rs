@@ -32,7 +32,7 @@ use crate::{is_depth_format, to_dxgi_format, to_dxgi_srv_format};
 use mochi_rhi::{Format, ImageSubresourceRange, View2Type};
 
 
-pub struct CpuDescriptorPool {
+pub(crate) struct CpuDescriptorPool {
 	_heap: ID3D12DescriptorHeap,
 	cpu_start: usize,
 	stride: u32,
@@ -46,7 +46,7 @@ struct PoolState {
 }
 
 impl CpuDescriptorPool {
-	pub fn new(device: &ID3D12Device, ty: D3D12_DESCRIPTOR_HEAP_TYPE, capacity: u32) -> RhiResult<Self> {
+	pub(crate) fn new(device: &ID3D12Device, ty: D3D12_DESCRIPTOR_HEAP_TYPE, capacity: u32) -> RhiResult<Self> {
 		let desc = D3D12_DESCRIPTOR_HEAP_DESC {
 			Type: ty,
 			NumDescriptors: capacity,
@@ -69,7 +69,7 @@ impl CpuDescriptorPool {
 		})
 	}
 
-	pub fn alloc(&self) -> RhiResult<u32> {
+	pub(crate) fn alloc(&self) -> RhiResult<u32> {
 		let mut s = self.state.lock().unwrap();
 		if let Some(id) = s.free.pop() {
 			return Ok(id);
@@ -82,21 +82,21 @@ impl CpuDescriptorPool {
 		Ok(id)
 	}
 
-	pub fn free(&self, slot: u32) {
+	pub(crate) fn free(&self, slot: u32) {
 		self.state.lock().unwrap().free.push(slot);
 	}
 
-	pub fn cpu_handle(&self, slot: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
+	pub(crate) fn cpu_handle(&self, slot: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
 		D3D12_CPU_DESCRIPTOR_HANDLE {
 			ptr: self.cpu_start + (slot as usize) * (self.stride as usize),
 		}
 	}
 }
 
-pub const BINDLESS_RESOURCE_CAPACITY: u32 = 65536;
-pub const BINDLESS_SAMPLER_CAPACITY: u32 = 2048;
+pub(crate) const BINDLESS_RESOURCE_CAPACITY: u32 = 65536;
+pub(crate) const BINDLESS_SAMPLER_CAPACITY: u32 = 2048;
 
-pub struct BindlessHeaps {
+pub(crate) struct BindlessHeaps {
 	pub resource_heap: ID3D12DescriptorHeap,
 	pub sampler_heap: ID3D12DescriptorHeap,
 	res_cpu_start: usize,
@@ -108,7 +108,7 @@ pub struct BindlessHeaps {
 }
 
 impl BindlessHeaps {
-	pub fn new(device: &ID3D12Device) -> RhiResult<Self> {
+	pub(crate) fn new(device: &ID3D12Device) -> RhiResult<Self> {
 		let res_desc = D3D12_DESCRIPTOR_HEAP_DESC {
 			Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
 			NumDescriptors: BINDLESS_RESOURCE_CAPACITY,
@@ -153,19 +153,19 @@ impl BindlessHeaps {
 		})
 	}
 
-	pub fn res_cpu(&self, slot: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
+	pub(crate) fn res_cpu(&self, slot: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
 		D3D12_CPU_DESCRIPTOR_HANDLE {
 			ptr: self.res_cpu_start + (slot as usize) * (self.res_stride as usize),
 		}
 	}
 
-	pub fn smp_cpu(&self, slot: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
+	pub(crate) fn smp_cpu(&self, slot: u32) -> D3D12_CPU_DESCRIPTOR_HANDLE {
 		D3D12_CPU_DESCRIPTOR_HANDLE {
 			ptr: self.smp_cpu_start + (slot as usize) * (self.smp_stride as usize),
 		}
 	}
 
-	pub fn alloc_srv_slot(&self) -> u32 {
+	pub(crate) fn alloc_srv_slot(&self) -> u32 {
 		let mut next = self.res_next.lock().unwrap();
 		assert!(*next < BINDLESS_RESOURCE_CAPACITY, "D3D12 bindless resource heap full");
 		let slot = *next;
@@ -174,7 +174,7 @@ impl BindlessHeaps {
 	}
 
 	/// Allocates a contiguous pair `(idx, idx + 1)` for `ByteAddressBuffer` (SRV) and `RWByteAddressBuffer` (UAV).
-	pub fn alloc_bda_pair(&self) -> u32 {
+	pub(crate) fn alloc_bda_pair(&self) -> u32 {
 		let mut next = self.res_next.lock().unwrap();
 		assert!(*next + 1 < BINDLESS_RESOURCE_CAPACITY, "D3D12 bindless resource heap full");
 		let idx = *next;
@@ -182,7 +182,7 @@ impl BindlessHeaps {
 		idx
 	}
 
-	pub fn alloc_sampler_slot(&self) -> u32 {
+	pub(crate) fn alloc_sampler_slot(&self) -> u32 {
 		let mut next = self.smp_next.lock().unwrap();
 		assert!(*next < BINDLESS_SAMPLER_CAPACITY, "D3D12 bindless sampler heap full");
 		let slot = *next;
@@ -190,7 +190,7 @@ impl BindlessHeaps {
 		slot
 	}
 
-	pub fn write_bda_descriptors(&self, device: &ID3D12Device, idx: u32, resource: &ID3D12Resource, size_bytes: u64, writable: bool) {
+	pub(crate) fn write_bda_descriptors(&self, device: &ID3D12Device, idx: u32, resource: &ID3D12Resource, size_bytes: u64, writable: bool) {
 		let num_u32 = size_bytes.div_ceil(4).max(1) as u32;
 		let srv_desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
 			Format: DXGI_FORMAT_R32_TYPELESS,
@@ -229,7 +229,7 @@ impl BindlessHeaps {
 		}
 	}
 
-	pub fn write_texture_srv(
+	pub(crate) fn write_texture_srv(
 		&self,
 		device: &ID3D12Device,
 		slot: u32,
@@ -294,13 +294,13 @@ impl BindlessHeaps {
 		}
 	}
 
-	pub fn write_sampler(&self, device: &ID3D12Device, slot: u32, desc: &D3D12_SAMPLER_DESC) {
+	pub(crate) fn write_sampler(&self, device: &ID3D12Device, slot: u32, desc: &D3D12_SAMPLER_DESC) {
 		unsafe {
 			device.CreateSampler(desc, self.smp_cpu(slot));
 		}
 	}
 
-	pub fn init_default_samplers(&self, device: &ID3D12Device) {
+	pub(crate) fn init_default_samplers(&self, device: &ID3D12Device) {
 		let linear_clamp = D3D12_SAMPLER_DESC {
 			Filter: D3D12_FILTER_MIN_MAG_MIP_LINEAR,
 			AddressU: D3D12_TEXTURE_ADDRESS_MODE_CLAMP,

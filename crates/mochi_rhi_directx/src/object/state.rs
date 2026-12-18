@@ -18,7 +18,7 @@ use crate::transition_barrier_sub;
 
 
 #[derive(Copy, Clone, Debug)]
-pub struct SubRange {
+pub(crate) struct SubRange {
 	pub base_mip: u32,
 	pub mip_count: u32,
 	pub base_layer: u32,
@@ -26,7 +26,7 @@ pub struct SubRange {
 }
 
 impl SubRange {
-	pub fn single(mip: u32, layer: u32) -> Self {
+	pub(crate) fn single(mip: u32, layer: u32) -> Self {
 		Self {
 			base_mip: mip,
 			mip_count: 1,
@@ -38,7 +38,7 @@ impl SubRange {
 
 
 /// Updated at record time; valid because command lists execute in recording order on the single direct queue.
-pub struct ImageStates {
+pub(crate) struct ImageStates {
 	mip_levels: u32,
 	array_layers: u32,
 	/// Between passes textures rest readable, since bindless reads cannot request a barrier.
@@ -47,7 +47,7 @@ pub struct ImageStates {
 }
 
 impl ImageStates {
-	pub fn new(mip_levels: u32, array_layers: u32, is_depth: bool, initial: D3D12_RESOURCE_STATES) -> Self {
+	pub(crate) fn new(mip_levels: u32, array_layers: u32, is_depth: bool, initial: D3D12_RESOURCE_STATES) -> Self {
 		let rest = if is_depth {
 			D3D12_RESOURCE_STATE_DEPTH_READ | D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE
 		} else {
@@ -56,7 +56,7 @@ impl ImageStates {
 		Self::with_rest(mip_levels, array_layers, rest, initial)
 	}
 
-	pub fn with_rest(mip_levels: u32, array_layers: u32, rest: D3D12_RESOURCE_STATES, initial: D3D12_RESOURCE_STATES) -> Self {
+	pub(crate) fn with_rest(mip_levels: u32, array_layers: u32, rest: D3D12_RESOURCE_STATES, initial: D3D12_RESOURCE_STATES) -> Self {
 		let mip_levels = mip_levels.max(1);
 		let array_layers = array_layers.max(1);
 		Self {
@@ -67,15 +67,15 @@ impl ImageStates {
 		}
 	}
 
-	pub fn rest(&self) -> D3D12_RESOURCE_STATES {
+	pub(crate) fn rest(&self) -> D3D12_RESOURCE_STATES {
 		self.rest
 	}
 
-	pub fn mip_levels(&self) -> u32 {
+	pub(crate) fn mip_levels(&self) -> u32 {
 		self.mip_levels
 	}
 
-	pub fn range(&self, r: &ImageSubresourceRange) -> SubRange {
+	pub(crate) fn range(&self, r: &ImageSubresourceRange) -> SubRange {
 		let base_mip = r.base_mip_level.min(self.mip_levels - 1);
 		let base_layer = r.base_array_layer.min(self.array_layers - 1);
 		SubRange {
@@ -92,7 +92,13 @@ impl ImageStates {
 		}
 	}
 
-	pub fn transition(&self, resource: &ID3D12Resource, sub: SubRange, after: D3D12_RESOURCE_STATES, out: &mut Vec<D3D12_RESOURCE_BARRIER>) {
+	pub(crate) fn transition(
+		&self,
+		resource: &ID3D12Resource,
+		sub: SubRange,
+		after: D3D12_RESOURCE_STATES,
+		out: &mut Vec<D3D12_RESOURCE_BARRIER>,
+	) {
 		let mut states = self.states.lock().unwrap();
 		for layer in sub.base_layer..sub.base_layer + sub.layer_count {
 			for mip in sub.base_mip..sub.base_mip + sub.mip_count {

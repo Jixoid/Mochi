@@ -26,7 +26,7 @@ use windows::Win32::{
 use crate::{BindlessHeaps, DxCommand, SendHandle};
 
 
-pub struct DxCommandManager {
+pub(crate) struct DxCommandManager {
 	device: ID3D12Device,
 	queue: ID3D12CommandQueue,
 	bindless: Arc<BindlessHeaps>,
@@ -39,7 +39,7 @@ pub struct DxCommandManager {
 }
 
 impl DxCommandManager {
-	pub fn new(device: ID3D12Device, queue: ID3D12CommandQueue, bindless: Arc<BindlessHeaps>) -> RhiResult<Self> {
+	pub(crate) fn new(device: ID3D12Device, queue: ID3D12CommandQueue, bindless: Arc<BindlessHeaps>) -> RhiResult<Self> {
 		let fence: ID3D12Fence = unsafe {
 			device
 				.CreateFence(0, D3D12_FENCE_FLAG_NONE)

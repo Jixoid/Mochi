@@ -10,7 +10,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use mochi::core::ProjectConfig;
+use mochi::project::ProjectConfig;
 use mochi_files::mpak::MPakWriter;
 use mochi_files::asset_path::navmesh_path_for_scene;
 use mochi_files::document::{Document, DocumentKind};

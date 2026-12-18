@@ -99,7 +99,7 @@ ProjectConfig(
 ```
 
 Optional fields set the audio bus layout and pick default backends (`rhi`, `phi`, `ahi`). All fields are defined in
-[`crates/mochi_core/src/config.rs`](../../crates/mochi_core/src/config.rs).
+[`crates/mochi_project/src/config.rs`](../../crates/mochi_project/src/config.rs).
 
 ### Scenes
 
@@ -215,6 +215,11 @@ are the best place to see the API in use.
 | `mochi studio` | Open the editor. |
 
 Run `mochi <command> --help` for every flag.
+
+Studio keeps its own files in the per-user folders of each platform ([`UserDirs`](../../crates/mochi_project/src/dirs.rs)):
+the recent projects list and dock layout go to `$XDG_STATE_HOME/mochi` (`~/.local/state/mochi`) on Linux and
+`%LOCALAPPDATA%\Mochi\state` on Windows. While a scene is open, Studio watches the project: saving a prefab elsewhere
+updates its instances, and changing a texture, model, material or import sidecar reloads the viewport (not during Play).
 
 ## Next steps
 

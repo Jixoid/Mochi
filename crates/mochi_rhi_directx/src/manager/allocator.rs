@@ -40,7 +40,7 @@ use crate::{
 };
 
 
-pub struct DxAllocator {
+pub(crate) struct DxAllocator {
 	device: ID3D12Device,
 	rtv_pool: Arc<CpuDescriptorPool>,
 	dsv_pool: Arc<CpuDescriptorPool>,
@@ -48,7 +48,7 @@ pub struct DxAllocator {
 }
 
 impl DxAllocator {
-	pub fn new(
+	pub(crate) fn new(
 		device: ID3D12Device,
 		rtv_pool: Arc<CpuDescriptorPool>,
 		dsv_pool: Arc<CpuDescriptorPool>,
@@ -63,7 +63,7 @@ impl DxAllocator {
 	}
 }
 
-pub fn default_heap_props(ty: D3D12_HEAP_TYPE) -> D3D12_HEAP_PROPERTIES {
+pub(crate) fn default_heap_props(ty: D3D12_HEAP_TYPE) -> D3D12_HEAP_PROPERTIES {
 	D3D12_HEAP_PROPERTIES {
 		Type: ty,
 		CPUPageProperty: D3D12_CPU_PAGE_PROPERTY_UNKNOWN,

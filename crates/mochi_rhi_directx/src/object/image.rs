@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
 use crate::ImageStates;
 
 
-pub struct DxImage2 {
+pub(crate) struct DxImage2 {
 	pub resource: ID3D12Resource,
 	pub width: u32,
 	pub height: u32,

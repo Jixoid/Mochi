@@ -127,6 +127,7 @@ pub fn open_editor(
 	}));
 
 	let methods = build_editor_methods(Arc::clone(&state), tasks.clone(), app_tasks, on_back);
+	hot_reload::spawn_watcher(Arc::downgrade(&state), tasks.clone());
 
 	clear_tree_roots(tree);
 	let qdl_scene = match nimbus::qdl::load_into_tree(include_str!("../../design/editor.qdl"), tree, &theme, &methods) {
@@ -278,12 +279,7 @@ fn clear_tree_roots(tree: &mut UiTree) {
 
 
 fn dock_layout_path() -> std::path::PathBuf {
-	std::env::var_os("HOME")
-		.or_else(|| std::env::var_os("USERPROFILE"))
-		.map(std::path::PathBuf::from)
-		.unwrap_or_else(std::env::temp_dir)
-		.join(".mochi")
-		.join("dock_layout.txt")
+	crate::projects::studio_dirs(&std::env::temp_dir().join("mochi")).state().join("dock_layout.txt")
 }
 
 
@@ -417,7 +413,7 @@ pub(crate) fn test_state(project_dir: std::path::PathBuf, scene: Document) -> Ed
 			scene_path: std::path::PathBuf::from("test.mscene.ron"),
 			display_path: "test.mscene.ron".to_string(),
 		},
-		project_config: mochi::core::ProjectConfig::default(),
+		project_config: mochi::project::ProjectConfig::default(),
 		scene,
 		selected_index: None,
 		selected_child: None,
