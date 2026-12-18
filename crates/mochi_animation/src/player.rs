@@ -9,8 +9,8 @@
 
 use std::sync::Arc;
 use mochi_math::Mat4x4;
-use crate::components::SkeletonComponent;
-use super::{Pose, SkeletonRig, write_skin_matrices};
+use crate::Skeleton;
+use crate::{Pose, SkeletonRig, write_skin_matrices};
 
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,7 +32,7 @@ struct FadeOut {
 
 /// Drives skeletal animation playback for a skinned mesh entity.
 #[derive(Clone)]
-pub struct AnimationPlayerComponent {
+pub struct AnimationPlayer {
 	pub rig: Arc<SkeletonRig>,
 	pub skin_index: usize,
 	pub active_clip: usize,
@@ -49,7 +49,7 @@ pub struct AnimationPlayerComponent {
 	globals: Vec<Mat4x4<f32>>,
 }
 
-impl AnimationPlayerComponent {
+impl AnimationPlayer {
 	pub fn new(rig: Arc<SkeletonRig>, skin_index: usize) -> Self {
 		let default_clip = rig
 			.find_clip("Walk")
@@ -131,11 +131,11 @@ impl AnimationPlayerComponent {
 		self.fired_events.iter().any(|e| e == name)
 	}
 
-	pub fn evaluate(&mut self, dt: f32, skeleton: &mut SkeletonComponent) {
+	pub fn evaluate(&mut self, dt: f32, skeleton: &mut Skeleton) {
 		self.evaluate_with_ik(dt, skeleton, None);
 	}
 
-	pub fn evaluate_with_ik(&mut self, dt: f32, skeleton: &mut SkeletonComponent, ik: Option<&crate::ik::IkComponent>) {
+	pub fn evaluate_with_ik(&mut self, dt: f32, skeleton: &mut Skeleton, ik: Option<&crate::ik::InverseKinematics>) {
 		self.fired_events.clear();
 		let Some(skin) = self.rig.skins.get(self.skin_index) else {
 			return;
@@ -243,7 +243,7 @@ pub(super) fn event_crossed(t0: f32, raw: f32, ev: f32, duration: f32, looping: 
 #[cfg(test)]
 mod tests {
 	use mochi_math::{Quat, Vec3};
-	use crate::animation::{AnimChannelPath, AnimInterpolation, AnimationChannel, AnimationClip, RigNode, RigSkin};
+	use crate::{AnimChannelPath, AnimInterpolation, AnimationChannel, AnimationClip, RigNode, RigSkin};
 	use super::*;
 
 	/// One-joint rig with two constant-translation clips: "A" at x = 0 and "B" at x = 10 (1 s each).
@@ -274,17 +274,17 @@ mod tests {
 		Arc::new(SkeletonRig::new(nodes, skins, vec![clip("A", 0.0), clip("B", 10.0)]))
 	}
 
-	fn skeleton() -> SkeletonComponent {
-		SkeletonComponent::from_matrices(Vec::new())
+	fn skeleton() -> Skeleton {
+		Skeleton::from_matrices(Vec::new())
 	}
 
-	fn joint_x(skel: &SkeletonComponent) -> f32 {
+	fn joint_x(skel: &Skeleton) -> f32 {
 		skel.joint_matrices[0].rows[0].w
 	}
 
 	#[test]
 	fn cross_fade_blends_smoothly_then_settles_on_target() {
-		let mut player = AnimationPlayerComponent::new(test_rig(), 0);
+		let mut player = AnimationPlayer::new(test_rig(), 0);
 		let mut skel = skeleton();
 		assert!(player.play("A", true, 1.0));
 		player.evaluate(0.1, &mut skel);
@@ -310,7 +310,7 @@ mod tests {
 
 	#[test]
 	fn zero_duration_cross_fade_and_same_clip_do_not_blend() {
-		let mut player = AnimationPlayerComponent::new(test_rig(), 0);
+		let mut player = AnimationPlayer::new(test_rig(), 0);
 		let mut skel = skeleton();
 		player.play("A", true, 1.0);
 		player.evaluate(0.3, &mut skel);
@@ -330,7 +330,7 @@ mod tests {
 
 	#[test]
 	fn events_fire_once_when_crossed_including_loop_wrap() {
-		let mut player = AnimationPlayerComponent::new(test_rig(), 0);
+		let mut player = AnimationPlayer::new(test_rig(), 0);
 		let mut skel = skeleton();
 		player.play("A", true, 1.0);
 		assert!(player.add_event("A", 0.5, "step"));

@@ -10,6 +10,7 @@
 pub mod bus;
 pub mod clip;
 pub mod command;
+mod components;
 pub mod effects;
 pub mod mixer;
 pub mod stream;
@@ -19,6 +20,7 @@ pub mod voice;
 pub use bus::*;
 pub use clip::*;
 pub use command::*;
+pub use components::{AudioListener, AudioRequest, AudioSource};
 pub use effects::*;
 pub use mixer::*;
 pub use stream::*;

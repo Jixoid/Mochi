@@ -18,7 +18,7 @@ use mochi_input::Input;
 use mochi_phi::{PhysicsConfig, PhysicsWorld};
 use mochi_rendering::RenderingSystem;
 use mochi_rhi::{self as rhi, Allocator, CommandManager, Device, DeviceOptions, PipelineManager, Uploader};
-use mochi_scene::Scene;
+use mochi_ecs::Scene;
 use mochi_script::ScriptSystem;
 
 use crate::backends;
@@ -376,7 +376,7 @@ impl Engine {
 		for (_entity, (transform, rb)) in self
 			.scene
 			.world_mut()
-			.query_mut::<(&mochi_scene::LocalTransform, &mut mochi_scene::RigidBodyComponent)>()
+			.query_mut::<(&mochi_ecs::LocalTransform, &mut mochi_physics::RigidBodyComponent)>()
 		{
 			if rb.handle.is_valid() {
 				continue;
@@ -393,7 +393,7 @@ impl Engine {
 		for (_entity, (rb, col)) in self
 			.scene
 			.world_mut()
-			.query_mut::<(&mochi_scene::RigidBodyComponent, &mut mochi_scene::ColliderComponent)>()
+			.query_mut::<(&mochi_physics::RigidBodyComponent, &mut mochi_physics::ColliderComponent)>()
 		{
 			if rb.handle.is_valid()
 				&& !col.handle.is_valid()
@@ -408,7 +408,7 @@ impl Engine {
 		for (_entity, (name, rb)) in self
 			.scene
 			.world()
-			.query::<(&mochi_scene::Name, &mochi_scene::RigidBodyComponent)>()
+			.query::<(&mochi_ecs::Name, &mochi_physics::RigidBodyComponent)>()
 			.iter()
 		{
 			if rb.handle.is_valid() {
@@ -420,7 +420,7 @@ impl Engine {
 		for (_entity, (rb, joints)) in self
 			.scene
 			.world_mut()
-			.query_mut::<(&mochi_scene::RigidBodyComponent, &mut mochi_scene::JointsComponent)>()
+			.query_mut::<(&mochi_physics::RigidBodyComponent, &mut mochi_physics::JointsComponent)>()
 		{
 			if !rb.handle.is_valid() {
 				continue;
@@ -438,7 +438,7 @@ impl Engine {
 				};
 				let (body_a, anchor_a, anchor_b) = (rb.handle, joint.local_anchor_a, joint.local_anchor_b);
 				let (slot, result) = match joint.kind {
-					mochi_scene::JointKind::Spring {
+					mochi_physics::JointKind::Spring {
 						rest_length,
 						stiffness,
 						damping,
@@ -454,7 +454,7 @@ impl Engine {
 							damping,
 						}),
 					),
-					mochi_scene::JointKind::Distance {
+					mochi_physics::JointKind::Distance {
 						target_distance,
 						stiffness,
 						damping,
@@ -470,7 +470,7 @@ impl Engine {
 							damping,
 						}),
 					),
-					mochi_scene::JointKind::Fixed => (
+					mochi_physics::JointKind::Fixed => (
 						2,
 						self.physics.add_fixed_joint(&mochi_phi::FixedJointDef {
 							body_a,
@@ -479,7 +479,7 @@ impl Engine {
 							local_anchor_b: anchor_b,
 						}),
 					),
-					mochi_scene::JointKind::Revolute {
+					mochi_physics::JointKind::Revolute {
 						local_axis_a,
 						local_axis_b,
 						enable_limits,
@@ -524,7 +524,7 @@ impl Engine {
 		let handles: Vec<_> = self
 			.scene
 			.world()
-			.query::<&mochi_scene::RigidBodyComponent>()
+			.query::<&mochi_physics::RigidBodyComponent>()
 			.iter()
 			.filter_map(|(_, rb)| rb.handle.is_valid().then_some(rb.handle))
 			.collect();
@@ -535,13 +535,13 @@ impl Engine {
 	}
 
 	pub fn reset_physics_handles(&mut self) {
-		for (_entity, rb) in self.scene.world_mut().query_mut::<&mut mochi_scene::RigidBodyComponent>() {
+		for (_entity, rb) in self.scene.world_mut().query_mut::<&mut mochi_physics::RigidBodyComponent>() {
 			rb.handle = mochi_phi::BodyHandle::INVALID;
 		}
-		for (_entity, col) in self.scene.world_mut().query_mut::<&mut mochi_scene::ColliderComponent>() {
+		for (_entity, col) in self.scene.world_mut().query_mut::<&mut mochi_physics::ColliderComponent>() {
 			col.handle = mochi_phi::ColliderHandle::INVALID;
 		}
-		for (_entity, joints) in self.scene.world_mut().query_mut::<&mut mochi_scene::JointsComponent>() {
+		for (_entity, joints) in self.scene.world_mut().query_mut::<&mut mochi_physics::JointsComponent>() {
 			for joint in &mut joints.joints {
 				joint.handle = mochi_phi::JointHandle::INVALID;
 			}
@@ -639,7 +639,7 @@ impl Engine {
 			for (_entity, (transform, rb)) in self
 				.scene
 				.world_mut()
-				.query_mut::<(&mut mochi_scene::LocalTransform, &mochi_scene::RigidBodyComponent)>()
+				.query_mut::<(&mut mochi_ecs::LocalTransform, &mochi_physics::RigidBodyComponent)>()
 			{
 				if rb.handle.is_valid()
 					&& rb.def.body_type == mochi_phi::BodyType::Dynamic
@@ -667,13 +667,13 @@ impl Engine {
 			// Built-in Android dual-zone touch camera controls when no camera script is driving it:
 			// Left half = move (forward/backward/strafe), Right half = look (yaw/pitch)
 			#[cfg(target_os = "android")]
-			if let Some((cam_entity, _, _)) = self.scene.active_camera()
+			if let Some((cam_entity, _, _)) = mochi_rendering::active_camera(self.scene.world())
 				&& !self.script.has_active_loaded_script(&self.scene, cam_entity)
 			{
 				let (move_right, move_forward) = self.input.touch_move_axis();
 				let (look_dx, look_dy) = self.input.touch_look_delta();
 				if (move_right.abs() > 1e-4 || move_forward.abs() > 1e-4 || look_dx.abs() > 1e-4 || look_dy.abs() > 1e-4)
-					&& let Ok(mut tf) = self.scene.world_mut().get::<&mut mochi_scene::LocalTransform>(cam_entity)
+					&& let Ok(mut tf) = self.scene.world_mut().get::<&mut mochi_ecs::LocalTransform>(cam_entity)
 				{
 					if look_dx.abs() > 1e-4 || look_dy.abs() > 1e-4 {
 						let sensitivity = 0.0045_f32;
@@ -698,14 +698,14 @@ impl Engine {
 		}
 
 		if opts.physics {
-			self.scene.update_navigation(sim_dt, Some(&mut self.physics));
+			mochi_nav::update_navigation(&mut self.scene, sim_dt, Some(&mut self.physics));
 		}
 		if opts.animations {
-			self.scene.update_tweens(sim_dt);
-			self.scene.update_animations(sim_dt);
+			mochi_script::update_tweens(&mut self.scene, sim_dt);
+			mochi_animation::update_animations(self.scene.world_mut(), sim_dt);
 		}
 		if opts.particles {
-			self.scene.update_particles(sim_dt);
+			mochi_rendering::update_particles(self.scene.world_mut(), sim_dt);
 		}
 
 		if opts.audio
@@ -740,14 +740,14 @@ impl Engine {
 
 		for req_pp in mochi_script::api::take_requested_post_process() {
 			match req_pp {
-				mochi_script::api::PostProcessRequest::Tonemapper(t) => self.scene.post_process_mut().tonemapper = t,
-				mochi_script::api::PostProcessRequest::Exposure(e) => self.scene.post_process_mut().exposure = e,
+				mochi_script::api::PostProcessRequest::Tonemapper(t) => mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut()).tonemapper = t,
+				mochi_script::api::PostProcessRequest::Exposure(e) => mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut()).exposure = e,
 				mochi_script::api::PostProcessRequest::Bloom {
 					enabled,
 					threshold,
 					intensity,
 				} => {
-					let pp = self.scene.post_process_mut();
+					let pp = mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
 					pp.bloom_enabled = enabled;
 					pp.bloom_threshold = threshold;
 					pp.bloom_intensity = intensity;
@@ -758,25 +758,25 @@ impl Engine {
 					temperature,
 					tint,
 				} => {
-					let pp = self.scene.post_process_mut();
+					let pp = mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
 					pp.contrast = contrast;
 					pp.saturation = saturation;
 					pp.temperature = temperature;
 					pp.tint = tint;
 				}
 				mochi_script::api::PostProcessRequest::Vignette { intensity, smoothness } => {
-					let pp = self.scene.post_process_mut();
+					let pp = mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
 					pp.vignette_intensity = intensity;
 					pp.vignette_smoothness = smoothness;
 				}
-				mochi_script::api::PostProcessRequest::SkyMode(mode) => self.scene.sky_mut().mode = mode,
-				mochi_script::api::PostProcessRequest::IblIntensity(i) => self.scene.sky_mut().ibl_intensity = i,
-				mochi_script::api::PostProcessRequest::SkyRotation(deg) => self.scene.sky_mut().rotation_deg = deg,
+				mochi_script::api::PostProcessRequest::SkyMode(mode) => mochi_rendering::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut()).mode = mode,
+				mochi_script::api::PostProcessRequest::IblIntensity(i) => mochi_rendering::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut()).ibl_intensity = i,
+				mochi_script::api::PostProcessRequest::SkyRotation(deg) => mochi_rendering::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut()).rotation_deg = deg,
 				mochi_script::api::PostProcessRequest::SunAngles {
 					elevation_deg,
 					azimuth_deg,
 				} => {
-					let sky = self.scene.sky_mut();
+					let sky = mochi_rendering::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut());
 					sky.sync_with_directional_light = false;
 					sky.sun_elevation_deg = elevation_deg;
 					sky.sun_azimuth_deg = azimuth_deg;
@@ -786,7 +786,7 @@ impl Engine {
 					radius,
 					intensity,
 				} => {
-					let pp = self.scene.post_process_mut();
+					let pp = mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
 					pp.ssao_enabled = enabled;
 					pp.ssao_radius = radius;
 					pp.ssao_intensity = intensity;
@@ -797,17 +797,17 @@ impl Engine {
 					height_falloff,
 					base_height,
 				} => {
-					let fog = self.scene.fog_mut();
+					let fog = mochi_rendering::environment_mut::<mochi_rendering::FogSettings>(self.scene.world_mut());
 					fog.enabled = enabled;
 					fog.density = density;
 					fog.height_falloff = height_falloff;
 					fog.base_height = base_height;
 				}
 				mochi_script::api::PostProcessRequest::FogColor(color) => {
-					self.scene.fog_mut().color = color;
+					mochi_rendering::environment_mut::<mochi_rendering::FogSettings>(self.scene.world_mut()).color = color;
 				}
 				mochi_script::api::PostProcessRequest::AutoExposure { enabled, min_ev, max_ev } => {
-					let pp = self.scene.post_process_mut();
+					let pp = mochi_rendering::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
 					pp.auto_exposure_enabled = enabled;
 					pp.auto_exposure_min_ev = min_ev;
 					pp.auto_exposure_max_ev = max_ev;
@@ -919,7 +919,7 @@ impl Engine {
 		target: &dyn rhi::RenderTarget,
 		width: u32,
 		height: u32,
-		camera_override: Option<(&mochi_scene::LocalTransform, &mochi_scene::CameraComponent)>,
+		camera_override: Option<(&mochi_ecs::LocalTransform, &mochi_rendering::Camera)>,
 		time: f32,
 		dt: f32,
 	) -> bool {
@@ -930,7 +930,7 @@ impl Engine {
 		self.scene.propagate_transforms();
 
 		let active = if camera_override.is_none() {
-			self.scene.active_camera().map(|(_, tf, cam)| (tf, cam))
+			mochi_rendering::active_camera(self.scene.world()).map(|(_, tf, cam)| (tf, cam))
 		} else {
 			None
 		};

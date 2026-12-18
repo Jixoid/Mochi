@@ -19,7 +19,7 @@ impl RenderingSystem {
 		height: u32,
 		scene: &Scene,
 		cam_transform: &LocalTransform,
-		camera: &CameraComponent,
+		camera: &Camera,
 		time: f32,
 		delta_time: f32,
 	) {
@@ -43,7 +43,7 @@ impl RenderingSystem {
 		if let Some(sm) = &mut self.shadow_manager {
 			for (light_idx, (_e, (t, light))) in scene
 				.world()
-				.query::<(&LocalTransform, &DirectionalLightComponent)>()
+				.query::<(&LocalTransform, &DirectionalLight)>()
 				.iter()
 				.take(MAX_DIRECTIONAL_LIGHTS)
 				.enumerate()
@@ -60,7 +60,7 @@ impl RenderingSystem {
 			let mut spot_slot = 0;
 			for (_e, (t, g, light)) in scene
 				.world()
-				.query::<(&LocalTransform, Option<&WorldTransform>, &SpotLightComponent)>()
+				.query::<(&LocalTransform, Option<&WorldTransform>, &SpotLight)>()
 				.iter()
 			{
 				if light.cast_shadows && spot_slot < MAX_SHADOW_CASTING_SPOT_LIGHTS {
@@ -77,7 +77,7 @@ impl RenderingSystem {
 			let mut pt_slot = 0;
 			for (_e, (t, g, light)) in scene
 				.world()
-				.query::<(&LocalTransform, Option<&WorldTransform>, &PointLightComponent)>()
+				.query::<(&LocalTransform, Option<&WorldTransform>, &PointLight)>()
 				.iter()
 			{
 				if light.cast_shadows && pt_slot < MAX_SHADOW_CASTING_POINT_LIGHTS {
@@ -102,8 +102,8 @@ impl RenderingSystem {
 			(0, 0, 0)
 		};
 
-		let pp_settings = scene.post_process().clone();
-		let sky_settings = scene.sky().clone();
+		let pp_settings = crate::environment::<crate::PostProcessSettings>(scene.world());
+		let sky_settings = crate::environment::<crate::SkySettings>(scene.world());
 		let (ibl_ids, ibl_params) = self
 			.environment
 			.as_ref()
@@ -153,9 +153,7 @@ impl RenderingSystem {
 		self.prev_view_proj = Some(curr_vp);
 		self.prev_jitter = curr_jitter;
 
-		for (_entity, skeleton) in scene.world().query::<&mut SkeletonComponent>().iter() {
-			skeleton.update_gpu(alloc, uploader, frame);
-		}
+		self.skins.update(scene.world(), alloc, uploader, frame);
 
 		let camera_frustum = crate::queue::Frustum::from_view_proj(&curr_vp);
 
@@ -165,6 +163,7 @@ impl RenderingSystem {
 			cam_transform.translation,
 			None,
 			&mut self.material_storage,
+			&self.skins,
 		);
 		self.render_queue.extract_from_scene(
 			scene,
@@ -172,6 +171,7 @@ impl RenderingSystem {
 			cam_transform.translation,
 			Some(&camera_frustum),
 			&mut self.material_storage,
+			&self.skins,
 		);
 		self.material_storage.update_gpu(alloc, uploader);
 		if let Some(sm) = &self.shadow_manager {
@@ -403,7 +403,7 @@ impl RenderingSystem {
 				let bloom_tex_id = pp.record_bloom(cmd.as_mut(), device, alloc, hdr_tex_id, width, height, &pp_settings);
 				self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Bloom);
 
-				let has_ldr_custom = pp_settings.has_active_custom_stages(mochi_scene::PostProcessInjection::AfterTonemap);
+				let has_ldr_custom = pp_settings.has_active_custom_stages(crate::PostProcessInjection::AfterTonemap);
 				if has_debug || has_ldr_custom {
 					pp.ensure_ldr_target(device, alloc, width, height);
 					if let Some(ldr) = &pp.ldr_target {
@@ -509,7 +509,7 @@ impl RenderingSystem {
 		scene_addr: u64,
 		material_addr: u64,
 		environment: Option<&EnvironmentManager>,
-		sky: &mochi_scene::SkySettings,
+		sky: &crate::SkySettings,
 	) {
 		pass.set_viewport_and_scissor(width, height);
 

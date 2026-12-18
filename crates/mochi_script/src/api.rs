@@ -16,12 +16,13 @@ use std::sync::Mutex;
 use mochi_except::mochi_warn;
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, PhysicsWorld, Ray};
-use mochi_scene::{
-	AnimationPlayerComponent, AnimatorComponent, AudioSourceComponent, NavAgentComponent, CameraComponent, CharacterControllerComponent, Children, ColliderComponent, IkComponent,
-	LookAtIkConstraint, MeshRendererComponent, TwoBoneIkConstraint,
-	Name, Parent, ParticleEmitterComponent, PointLightComponent, RigidBodyComponent, ScriptVarsComponent, SkeletonComponent,
-	SpotLightComponent, SubmeshPart, Tag, LocalTransform,
-};
+use mochi_animation::{AnimationPlayer, Animator, InverseKinematics, LookAtIkConstraint, TwoBoneIkConstraint, Skeleton};
+use mochi_audio::AudioSource;
+use mochi_nav::NavAgent;
+use mochi_rendering::{Camera, MeshRenderer, ParticleEmitter, PointLight, SpotLight, SubmeshPart};
+use mochi_physics::{CharacterControllerComponent, ColliderComponent, RigidBodyComponent};
+use mochi_ecs::{Children, Name, Parent, Tag, LocalTransform};
+use crate::ScriptVars;
 use mochi_rhi::MsaaSamples;
 use mochi_rendering::AntiAliasingMode;
 use crate::ScriptComponent;
@@ -47,7 +48,7 @@ pub struct CRaycastHit {
 pub struct ScriptContext {
 	pub world: NonNull<hecs::World>,
 	/// `None` when the context was built from a bare world (tween calls are then no-ops).
-	pub tweens: Option<NonNull<mochi_scene::TweenSystem>>,
+	pub tweens: Option<NonNull<crate::TweenSystem>>,
 	/// The scene's navmesh, if it has one.
 	pub navmesh: Option<NonNull<mochi_nav::NavMesh>>,
 	pub physics: NonNull<PhysicsWorld>,
@@ -76,8 +77,12 @@ impl ContextGuard {
 		Self
 	}
 
-	pub fn with_scene(scene: &mut mochi_scene::Scene, physics: &mut PhysicsWorld, input: &Input, time: f32) -> Self {
-		let (world, tweens, navmesh) = scene.parts_mut();
+	pub fn with_scene(scene: &mut mochi_ecs::Scene, physics: &mut PhysicsWorld, input: &Input, time: f32) -> Self {
+		let (world, resources) = scene.split_mut();
+		resources.get_or_default::<crate::TweenSystem>();
+		let (tweens, nav) = resources.get2_mut::<crate::TweenSystem, mochi_nav::Navigation>();
+		let tweens = tweens.expect("inserted above");
+		let navmesh = nav.and_then(|n| n.navmesh_mut());
 		CURRENT_CONTEXT.with(|ctx| {
 			*ctx.borrow_mut() = Some(ScriptContext {
 				world: NonNull::from(world),
@@ -394,7 +399,7 @@ pub extern "C" fn mochi_get_camera_fov(entity_id: u64) -> f32 {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &*ctx.world.as_ptr() };
-			if let Ok(cam) = world.get::<&CameraComponent>(entity) {
+			if let Ok(cam) = world.get::<&Camera>(entity) {
 				return cam.fov_deg;
 			}
 		}
@@ -412,7 +417,7 @@ pub extern "C" fn mochi_set_camera_fov(entity_id: u64, fov_deg: f32) {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
-			if let Ok(mut cam) = world.get::<&mut CameraComponent>(entity) {
+			if let Ok(mut cam) = world.get::<&mut Camera>(entity) {
 				cam.fov_deg = fov_deg.clamp(20.0, 150.0);
 			}
 		}
@@ -481,7 +486,7 @@ pub extern "C" fn mochi_is_frame_generation_enabled() -> bool {
 
 #[derive(Debug, Clone, Copy)]
 pub enum PostProcessRequest {
-	Tonemapper(mochi_scene::Tonemapper),
+	Tonemapper(mochi_rendering::Tonemapper),
 	Exposure(f32),
 	Bloom {
 		enabled: bool,
@@ -498,7 +503,7 @@ pub enum PostProcessRequest {
 		intensity: f32,
 		smoothness: f32,
 	},
-	SkyMode(mochi_scene::SkyMode),
+	SkyMode(mochi_rendering::SkyMode),
 	IblIntensity(f32),
 	SkyRotation(f32),
 	SunAngles {
@@ -535,7 +540,7 @@ pub extern "C" fn mochi_set_tonemapper(mode: i32) {
 	REQUESTED_POST_PROCESS
 		.lock()
 		.unwrap()
-		.push(PostProcessRequest::Tonemapper(mochi_scene::Tonemapper::from_i32(mode)));
+		.push(PostProcessRequest::Tonemapper(mochi_rendering::Tonemapper::from_i32(mode)));
 }
 
 pub extern "C" fn mochi_set_exposure(exposure: f32) {
@@ -573,7 +578,7 @@ pub extern "C" fn mochi_set_sky_mode(mode: i32) {
 	REQUESTED_POST_PROCESS
 		.lock()
 		.unwrap()
-		.push(PostProcessRequest::SkyMode(mochi_scene::SkyMode::from_i32(mode)));
+		.push(PostProcessRequest::SkyMode(mochi_rendering::SkyMode::from_i32(mode)));
 }
 
 pub extern "C" fn mochi_set_ibl_intensity(intensity: f32) {
@@ -714,7 +719,7 @@ pub extern "C" fn mochi_has_spot_light(entity_id: u64) -> bool {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &*ctx.world.as_ptr() };
-			world.get::<&SpotLightComponent>(entity).is_ok()
+			world.get::<&SpotLight>(entity).is_ok()
 		} else {
 			false
 		}
@@ -729,7 +734,7 @@ pub extern "C" fn mochi_get_spot_light_intensity(entity_id: u64) -> f32 {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &*ctx.world.as_ptr() };
-			if let Ok(light) = world.get::<&SpotLightComponent>(entity) {
+			if let Ok(light) = world.get::<&SpotLight>(entity) {
 				return light.intensity;
 			}
 		}
@@ -745,7 +750,7 @@ pub extern "C" fn mochi_set_spot_light_intensity(entity_id: u64, intensity: f32)
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
-			if let Ok(mut light) = world.get::<&mut SpotLightComponent>(entity) {
+			if let Ok(mut light) = world.get::<&mut SpotLight>(entity) {
 				light.intensity = intensity;
 			}
 		}
@@ -760,7 +765,7 @@ pub extern "C" fn mochi_get_spot_light_radius(entity_id: u64) -> f32 {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &*ctx.world.as_ptr() };
-			if let Ok(light) = world.get::<&SpotLightComponent>(entity) {
+			if let Ok(light) = world.get::<&SpotLight>(entity) {
 				return light.radius;
 			}
 		}
@@ -776,7 +781,7 @@ pub extern "C" fn mochi_set_spot_light_radius(entity_id: u64, radius: f32) {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
-			if let Ok(mut light) = world.get::<&mut SpotLightComponent>(entity) {
+			if let Ok(mut light) = world.get::<&mut SpotLight>(entity) {
 				light.radius = radius;
 			}
 		}
@@ -791,7 +796,7 @@ pub extern "C" fn mochi_get_spot_light_cone(entity_id: u64, out_inner_deg: *mut 
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &*ctx.world.as_ptr() };
-			if let Ok(light) = world.get::<&SpotLightComponent>(entity) {
+			if let Ok(light) = world.get::<&SpotLight>(entity) {
 				if !out_inner_deg.is_null() {
 					unsafe { *out_inner_deg = light.inner_cone_angle_deg };
 				}
@@ -811,7 +816,7 @@ pub extern "C" fn mochi_set_spot_light_cone(entity_id: u64, inner_deg: f32, oute
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
-			if let Ok(mut light) = world.get::<&mut SpotLightComponent>(entity) {
+			if let Ok(mut light) = world.get::<&mut SpotLight>(entity) {
 				light.inner_cone_angle_deg = inner_deg;
 				light.outer_cone_angle_deg = outer_deg;
 			}
@@ -829,7 +834,7 @@ pub extern "C" fn mochi_has_point_light(entity_id: u64) -> bool {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &*ctx.world.as_ptr() };
-			world.get::<&PointLightComponent>(entity).is_ok()
+			world.get::<&PointLight>(entity).is_ok()
 		} else {
 			false
 		}
@@ -844,7 +849,7 @@ pub extern "C" fn mochi_get_point_light_intensity(entity_id: u64) -> f32 {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &*ctx.world.as_ptr() };
-			if let Ok(light) = world.get::<&PointLightComponent>(entity) {
+			if let Ok(light) = world.get::<&PointLight>(entity) {
 				return light.intensity;
 			}
 		}
@@ -860,7 +865,7 @@ pub extern "C" fn mochi_set_point_light_intensity(entity_id: u64, intensity: f32
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
-			if let Ok(mut light) = world.get::<&mut PointLightComponent>(entity) {
+			if let Ok(mut light) = world.get::<&mut PointLight>(entity) {
 				light.intensity = intensity;
 			}
 		}
@@ -875,7 +880,7 @@ pub extern "C" fn mochi_get_point_light_radius(entity_id: u64) -> f32 {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &*ctx.world.as_ptr() };
-			if let Ok(light) = world.get::<&PointLightComponent>(entity) {
+			if let Ok(light) = world.get::<&PointLight>(entity) {
 				return light.radius;
 			}
 		}
@@ -891,7 +896,7 @@ pub extern "C" fn mochi_set_point_light_radius(entity_id: u64, radius: f32) {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
-			if let Ok(mut light) = world.get::<&mut PointLightComponent>(entity) {
+			if let Ok(mut light) = world.get::<&mut PointLight>(entity) {
 				light.radius = radius;
 			}
 		}
@@ -901,16 +906,16 @@ pub extern "C" fn mochi_set_point_light_radius(entity_id: u64, radius: f32) {
 
 // Particle Emitter Component API
 
-/// Runs `f` on the entity's `ParticleEmitterComponent`, returning `default` when the entity,
+/// Runs `f` on the entity's `ParticleEmitter`, returning `default` when the entity,
 /// the component or the script context is missing.
-fn with_particle_emitter<R>(entity_id: u64, default: R, f: impl FnOnce(&mut ParticleEmitterComponent) -> R) -> R {
+fn with_particle_emitter<R>(entity_id: u64, default: R, f: impl FnOnce(&mut ParticleEmitter) -> R) -> R {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return default;
 	};
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
-			if let Ok(mut emitter) = world.get::<&mut ParticleEmitterComponent>(entity) {
+			if let Ok(mut emitter) = world.get::<&mut ParticleEmitter>(entity) {
 				return f(&mut emitter);
 			}
 		}
@@ -1424,7 +1429,7 @@ pub extern "C" fn mochi_set_visible(entity_id: u64, visible: bool) {
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
-			if let Ok(mut mr) = world.get::<&mut MeshRendererComponent>(entity) {
+			if let Ok(mut mr) = world.get::<&mut MeshRenderer>(entity) {
 				mr.is_visible = visible;
 			}
 		}
@@ -1438,7 +1443,7 @@ pub extern "C" fn mochi_set_point_light_color(entity_id: u64, r: f32, g: f32, b:
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
-			if let Ok(mut pl) = world.get::<&mut PointLightComponent>(entity) {
+			if let Ok(mut pl) = world.get::<&mut PointLight>(entity) {
 				pl.color = mochi_math::Vec3::new(r, g, b);
 			}
 		}
@@ -1465,18 +1470,18 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			tf.translation = mochi_math::Vec3::new(p.x, p.y, p.z);
 		}
 
-		let mesh_comp = world.get::<&MeshRendererComponent>(src_entity).ok().map(|m| MeshRendererComponent {
+		let mesh_comp = world.get::<&MeshRenderer>(src_entity).ok().map(|m| MeshRenderer {
 			mesh: std::sync::Arc::clone(&m.mesh),
 			material: std::sync::Arc::clone(&m.material),
 			cast_shadows: m.cast_shadows,
 			receive_shadows: m.receive_shadows,
 			is_visible: true,
 		});
-		let point_light = world.get::<&PointLightComponent>(src_entity).ok().map(|p| *p);
-		let spot_light = world.get::<&SpotLightComponent>(src_entity).ok().map(|s| *s);
+		let point_light = world.get::<&PointLight>(src_entity).ok().map(|p| *p);
+		let spot_light = world.get::<&SpotLight>(src_entity).ok().map(|s| *s);
 		// Clones start with a fresh particle pool (same settings/texture), not a copy of the live particles.
-		let emitter = world.get::<&ParticleEmitterComponent>(src_entity).ok().map(|e| {
-			let mut fresh = ParticleEmitterComponent::new(e.settings.clone());
+		let emitter = world.get::<&ParticleEmitter>(src_entity).ok().map(|e| {
+			let mut fresh = ParticleEmitter::new(e.settings.clone());
 			fresh.texture_id = e.texture_id;
 			fresh
 		});
@@ -1485,14 +1490,14 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			.get::<&CharacterControllerComponent>(src_entity)
 			.ok()
 			.map(|c| CharacterControllerComponent::new(c.height, c.radius, c.max_slope_deg, c.step_height, c.skin_width));
-		let audio_source = world.get::<&AudioSourceComponent>(src_entity).ok().map(|a| a.fresh_copy());
-		let nav_agent = world.get::<&NavAgentComponent>(src_entity).ok().map(|a| a.fresh_copy());
+		let audio_source = world.get::<&AudioSource>(src_entity).ok().map(|a| a.fresh_copy());
+		let nav_agent = world.get::<&NavAgent>(src_entity).ok().map(|a| a.fresh_copy());
 		let script_comp = world.get::<&ScriptComponent>(src_entity).ok().map(|s| (*s).clone());
 		let tag_comp = world.get::<&Tag>(src_entity).ok().map(|t| (*t).clone());
-		let vars_comp = world.get::<&ScriptVarsComponent>(src_entity).ok().map(|v| (*v).clone());
-		let skel_joints = world.get::<&SkeletonComponent>(src_entity).ok().map(|s| s.joint_matrices.len());
-		let anim_comp = world.get::<&AnimationPlayerComponent>(src_entity).ok().map(|a| (*a).clone());
-		let animator = world.get::<&AnimatorComponent>(src_entity).ok().map(|a| (*a).clone());
+		let vars_comp = world.get::<&ScriptVars>(src_entity).ok().map(|v| (*v).clone());
+		let skel_joints = world.get::<&Skeleton>(src_entity).ok().map(|s| s.joint_matrices.len());
+		let anim_comp = world.get::<&AnimationPlayer>(src_entity).ok().map(|a| (*a).clone());
+		let animator = world.get::<&Animator>(src_entity).ok().map(|a| (*a).clone());
 		let rb_def = world.get::<&RigidBodyComponent>(src_entity).ok().map(|r| r.def.clone());
 		let col_def = world.get::<&ColliderComponent>(src_entity).ok().map(|c| c.def.clone());
 
@@ -1501,7 +1506,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			let _ = world.insert_one(new_entity, m);
 		}
 		if let Some(jc) = skel_joints {
-			let mut skel = SkeletonComponent::new(jc);
+			let mut skel = Skeleton::new(jc);
 			if let Some(mut anim) = anim_comp {
 				anim.evaluate(0.0, &mut skel);
 				let _ = world.insert_one(new_entity, anim);
@@ -1565,16 +1570,16 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			.collect();
 		for child in child_entities {
 			let c_tf = world.get::<&LocalTransform>(child).map(|t| *t).unwrap_or_default();
-			let c_mesh = world.get::<&MeshRendererComponent>(child).ok().map(|m| MeshRendererComponent {
+			let c_mesh = world.get::<&MeshRenderer>(child).ok().map(|m| MeshRenderer {
 				mesh: std::sync::Arc::clone(&m.mesh),
 				material: std::sync::Arc::clone(&m.material),
 				cast_shadows: m.cast_shadows,
 				receive_shadows: m.receive_shadows,
 				is_visible: true,
 			});
-			let c_skel = world.get::<&SkeletonComponent>(child).ok().map(|s| s.joint_matrices.len());
-			let c_anim = world.get::<&AnimationPlayerComponent>(child).ok().map(|a| (*a).clone());
-			let c_animator = world.get::<&AnimatorComponent>(child).ok().map(|a| (*a).clone());
+			let c_skel = world.get::<&Skeleton>(child).ok().map(|s| s.joint_matrices.len());
+			let c_anim = world.get::<&AnimationPlayer>(child).ok().map(|a| (*a).clone());
+			let c_animator = world.get::<&Animator>(child).ok().map(|a| (*a).clone());
 			let is_part = world.get::<&SubmeshPart>(child).is_ok();
 			let new_child = world.spawn((c_tf,));
 			mochi_ecs::set_parent(world, new_child, new_entity);
@@ -1585,7 +1590,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 				let _ = world.insert_one(new_child, m);
 			}
 			if let Some(jc) = c_skel {
-				let mut skel = SkeletonComponent::new(jc);
+				let mut skel = Skeleton::new(jc);
 				if let Some(mut anim) = c_anim {
 					anim.evaluate(0.0, &mut skel);
 					let _ = world.insert_one(new_child, anim);
@@ -1650,7 +1655,7 @@ fn anim_targets(world: &hecs::World, entity: hecs::Entity) -> Vec<hecs::Entity> 
 	targets
 }
 
-fn with_anim_players(entity_id: u64, mut f: impl FnMut(&mut AnimationPlayerComponent) -> bool) -> bool {
+fn with_anim_players(entity_id: u64, mut f: impl FnMut(&mut AnimationPlayer) -> bool) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
 	};
@@ -1662,7 +1667,7 @@ fn with_anim_players(entity_id: u64, mut f: impl FnMut(&mut AnimationPlayerCompo
 		let world = unsafe { &mut *ctx.world.as_ptr() };
 		let mut any = false;
 		for target in anim_targets(world, entity) {
-			if let Ok(mut anim) = world.get::<&mut AnimationPlayerComponent>(target) {
+			if let Ok(mut anim) = world.get::<&mut AnimationPlayer>(target) {
 				any |= f(&mut anim);
 			}
 		}
@@ -1717,7 +1722,7 @@ pub extern "C" fn mochi_anim_event_fired(entity_id: u64, name_ptr: *const u8, na
 }
 
 /// Runs `f` on the animators of `entity` and its direct children; true if any call returned true.
-fn with_animators(entity_id: u64, mut f: impl FnMut(&mut AnimatorComponent) -> bool) -> bool {
+fn with_animators(entity_id: u64, mut f: impl FnMut(&mut Animator) -> bool) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
 	};
@@ -1729,7 +1734,7 @@ fn with_animators(entity_id: u64, mut f: impl FnMut(&mut AnimatorComponent) -> b
 		let world = unsafe { &mut *ctx.world.as_ptr() };
 		let mut any = false;
 		for target in anim_targets(world, entity) {
-			if let Ok(mut a) = world.get::<&mut AnimatorComponent>(target) {
+			if let Ok(mut a) = world.get::<&mut Animator>(target) {
 				any |= f(&mut a);
 			}
 		}
@@ -1825,7 +1830,7 @@ pub extern "C" fn mochi_anim_is_blending(entity_id: u64) -> bool {
 	with_anim_players(entity_id, |anim| anim.is_blending())
 }
 
-fn with_ik_target_entities(entity_id: u64, mut f: impl FnMut(&mut IkComponent)) -> bool {
+fn with_ik_target_entities(entity_id: u64, mut f: impl FnMut(&mut InverseKinematics)) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
 	};
@@ -1836,11 +1841,11 @@ fn with_ik_target_entities(entity_id: u64, mut f: impl FnMut(&mut IkComponent)) 
 		};
 		let world = unsafe { &mut *ctx.world.as_ptr() };
 		let mut targets = Vec::new();
-		if world.get::<&AnimationPlayerComponent>(entity).is_ok() {
+		if world.get::<&AnimationPlayer>(entity).is_ok() {
 			targets.push(entity);
 		}
 		for (child, parent) in world.query::<&Parent>().iter() {
-			if parent.get() == entity && world.get::<&AnimationPlayerComponent>(child).is_ok() {
+			if parent.get() == entity && world.get::<&AnimationPlayer>(child).is_ok() {
 				targets.push(child);
 			}
 		}
@@ -1848,10 +1853,10 @@ fn with_ik_target_entities(entity_id: u64, mut f: impl FnMut(&mut IkComponent)) 
 			return false;
 		}
 		for target in targets {
-			if let Ok(mut ik) = world.get::<&mut IkComponent>(target) {
+			if let Ok(mut ik) = world.get::<&mut InverseKinematics>(target) {
 				f(&mut ik);
 			} else {
-				let mut ik = IkComponent::default();
+				let mut ik = InverseKinematics::default();
 				f(&mut ik);
 				let _ = world.insert_one(target, ik);
 			}
@@ -1904,7 +1909,7 @@ pub extern "C" fn mochi_ik_set_two_bone(
 }
 
 pub extern "C" fn mochi_ik_clear(entity_id: u64) -> bool {
-	with_ik_target_entities(entity_id, IkComponent::clear)
+	with_ik_target_entities(entity_id, InverseKinematics::clear)
 }
 
 pub extern "C" fn mochi_has_character_controller(entity_id: u64) -> bool {
@@ -2076,14 +2081,14 @@ pub extern "C" fn mochi_set_f32(entity_id: u64, key_ptr: *const u8, key_len: usi
 			if !world.contains(entity) {
 				return;
 			}
-			let updated = if let Ok(mut vars) = world.get::<&mut ScriptVarsComponent>(entity) {
+			let updated = if let Ok(mut vars) = world.get::<&mut ScriptVars>(entity) {
 				vars.set(key.clone(), value);
 				true
 			} else {
 				false
 			};
 			if !updated {
-				let mut vars = ScriptVarsComponent::new();
+				let mut vars = ScriptVars::new();
 				vars.set(key, value);
 				let _ = world.insert_one(entity, vars);
 			}
@@ -2105,7 +2110,7 @@ pub extern "C" fn mochi_get_f32(entity_id: u64, key_ptr: *const u8, key_len: usi
 		};
 		let world = unsafe { &*ctx.world.as_ptr() };
 		world
-			.get::<&ScriptVarsComponent>(entity)
+			.get::<&ScriptVars>(entity)
 			.ok()
 			.and_then(|v| v.get(&key))
 			.unwrap_or(default_val)
@@ -2125,7 +2130,7 @@ pub extern "C" fn mochi_has_f32(entity_id: u64, key_ptr: *const u8, key_len: usi
 			return false;
 		};
 		let world = unsafe { &*ctx.world.as_ptr() };
-		world.get::<&ScriptVarsComponent>(entity).ok().and_then(|v| v.get(&key)).is_some()
+		world.get::<&ScriptVars>(entity).ok().and_then(|v| v.get(&key)).is_some()
 	})
 }
 
@@ -2224,14 +2229,14 @@ pub extern "C" fn mochi_stop_music() {
 
 // Audio Source / Bus API
 
-fn with_audio_source<R>(entity_id: u64, default: R, f: impl FnOnce(&mut AudioSourceComponent) -> R) -> R {
+fn with_audio_source<R>(entity_id: u64, default: R, f: impl FnOnce(&mut AudioSource) -> R) -> R {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return default;
 	};
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
-			if let Ok(mut source) = world.get::<&mut AudioSourceComponent>(entity) {
+			if let Ok(mut source) = world.get::<&mut AudioSource>(entity) {
 				return f(&mut source);
 			}
 		}
@@ -2262,8 +2267,8 @@ pub extern "C" fn mochi_audio_resume(entity_id: u64) {
 /// True while audible or about to start (a pending play request counts).
 pub extern "C" fn mochi_audio_is_playing(entity_id: u64) -> bool {
 	with_audio_source(entity_id, false, |a| match a.request {
-		Some(mochi_scene::AudioRequest::Play | mochi_scene::AudioRequest::Resume) => true,
-		Some(mochi_scene::AudioRequest::Stop | mochi_scene::AudioRequest::Pause) => false,
+		Some(mochi_audio::AudioRequest::Play | mochi_audio::AudioRequest::Resume) => true,
+		Some(mochi_audio::AudioRequest::Stop | mochi_audio::AudioRequest::Pause) => false,
 		None => a.is_playing(),
 	})
 }
@@ -2384,7 +2389,7 @@ pub extern "C" fn mochi_bus_set_effect_enabled(bus_ptr: *const u8, bus_len: usiz
 
 // Tween API
 
-fn with_tweens<R>(default: R, f: impl FnOnce(&mut mochi_scene::TweenSystem) -> R) -> R {
+fn with_tweens<R>(default: R, f: impl FnOnce(&mut crate::TweenSystem) -> R) -> R {
 	CURRENT_CONTEXT.with(|ctx| {
 		let borrow = ctx.borrow();
 		match borrow.as_ref().and_then(|c| c.tweens) {
@@ -2396,8 +2401,8 @@ fn with_tweens<R>(default: R, f: impl FnOnce(&mut mochi_scene::TweenSystem) -> R
 
 /// Property names for `mochi_tween`: position, rotation (euler degrees), scale, light_color, light_intensity,
 /// light_radius, fov, base_color, emissive (rgb + intensity), roughness, metallic, or `var:<name>`.
-fn tween_property(name: &str) -> Option<mochi_scene::TweenProperty> {
-	use mochi_scene::TweenProperty as P;
+fn tween_property(name: &str) -> Option<crate::TweenProperty> {
+	use crate::TweenProperty as P;
 	Some(match name {
 		"position" => P::Position,
 		"rotation" => P::Rotation,
@@ -2449,9 +2454,9 @@ pub extern "C" fn mochi_tween(
 		return 0;
 	};
 	let mut value = [x, y, z, w];
-	if property == mochi_scene::TweenProperty::Rotation {
+	if property == crate::TweenProperty::Rotation {
 		let q = mochi_math::Euler::from_deg(mochi_math::Deg::new(x), mochi_math::Deg::new(y), mochi_math::Deg::new(z)).to_quat();
-		value = mochi_scene::quat_value(q);
+		value = crate::quat_value(q);
 	}
 	let ease = if ease.is_empty() {
 		mochi_math::Ease::Linear
@@ -2462,11 +2467,11 @@ pub extern "C" fn mochi_tween(
 		})
 	};
 	let looping = match (loops, flags & TWEEN_PING_PONG != 0) {
-		(1, false) => mochi_scene::TweenLoop::Once,
-		(n, false) => mochi_scene::TweenLoop::Restart(n),
-		(n, true) => mochi_scene::TweenLoop::PingPong(n.saturating_mul(2)),
+		(1, false) => crate::TweenLoop::Once,
+		(n, false) => crate::TweenLoop::Restart(n),
+		(n, true) => crate::TweenLoop::PingPong(n.saturating_mul(2)),
 	};
-	let mut tween = mochi_scene::Tween::new(entity, property, value, duration)
+	let mut tween = crate::Tween::new(entity, property, value, duration)
 		.ease(ease)
 		.delay(delay)
 		.looping(looping);
@@ -2581,14 +2586,14 @@ pub extern "C" fn mochi_nav_random_point(seed: u32, out: *mut CVec3) -> bool {
 
 // Navigation Agent API
 
-fn with_nav_agent<R>(entity_id: u64, default: R, f: impl FnOnce(&mut NavAgentComponent) -> R) -> R {
+fn with_nav_agent<R>(entity_id: u64, default: R, f: impl FnOnce(&mut NavAgent) -> R) -> R {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return default;
 	};
 	CURRENT_CONTEXT.with(|ctx| {
 		if let Some(ctx) = ctx.borrow().as_ref() {
 			let world = unsafe { &mut *ctx.world.as_ptr() };
-			if let Ok(mut agent) = world.get::<&mut NavAgentComponent>(entity) {
+			if let Ok(mut agent) = world.get::<&mut NavAgent>(entity) {
 				return f(&mut agent);
 			}
 		}

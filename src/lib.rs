@@ -23,5 +23,6 @@ pub use mochi_nav as nav;
 pub use mochi_script as script;
 
 pub use mochi_asset as asset;
-pub use mochi_scene as scene;
+pub use mochi_animation as animation;
+pub use mochi_physics as physics;
 pub use mochi_material as material;

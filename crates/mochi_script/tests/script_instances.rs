@@ -14,7 +14,7 @@ use mochi_input::Input;
 use mochi_math::Vec3;
 use mochi_phi::{PhysicsConfig, PhysicsWorld};
 use mochi_phi_baryon::BaryonBackend;
-use mochi_scene::{Name, Scene, LocalTransform};
+use mochi_ecs::{Name, Scene, LocalTransform};
 use mochi_script::{ScriptComponent, ScriptSlot, ScriptSystem};
 
 

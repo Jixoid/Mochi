@@ -88,9 +88,9 @@ impl RenderingSystem {
 		let fg_curr_idx = self.fg_curr_idx;
 		let fg_prev_idx = self.fg_prev_idx;
 
-		let (cam_transform, camera) = scene.active_camera().map(|(_e, t, c)| (t, c)).unwrap_or_else(|| {
+		let (cam_transform, camera) = crate::active_camera(scene.world()).map(|(_e, t, c)| (t, c)).unwrap_or_else(|| {
 			let default_t = LocalTransform(mochi_math::Transform::from_translation(mochi_math::Vec3::new(0.0, 1.0, 3.0)));
-			(default_t, CameraComponent::default())
+			(default_t, Camera::default())
 		});
 
 		let clear_color = camera.clear_color;
@@ -106,7 +106,7 @@ impl RenderingSystem {
 		if let Some(sm) = &mut self.shadow_manager {
 			for (light_idx, (_e, (t, light))) in scene
 				.world()
-				.query::<(&LocalTransform, &DirectionalLightComponent)>()
+				.query::<(&LocalTransform, &DirectionalLight)>()
 				.iter()
 				.take(MAX_DIRECTIONAL_LIGHTS)
 				.enumerate()
@@ -123,7 +123,7 @@ impl RenderingSystem {
 			let mut spot_slot = 0;
 			for (_e, (t, g, light)) in scene
 				.world()
-				.query::<(&LocalTransform, Option<&WorldTransform>, &SpotLightComponent)>()
+				.query::<(&LocalTransform, Option<&WorldTransform>, &SpotLight)>()
 				.iter()
 			{
 				if light.cast_shadows && spot_slot < MAX_SHADOW_CASTING_SPOT_LIGHTS {
@@ -140,7 +140,7 @@ impl RenderingSystem {
 			let mut pt_slot = 0;
 			for (_e, (t, g, light)) in scene
 				.world()
-				.query::<(&LocalTransform, Option<&WorldTransform>, &PointLightComponent)>()
+				.query::<(&LocalTransform, Option<&WorldTransform>, &PointLight)>()
 				.iter()
 			{
 				if light.cast_shadows && pt_slot < MAX_SHADOW_CASTING_POINT_LIGHTS {
@@ -179,8 +179,8 @@ impl RenderingSystem {
 			0.0
 		};
 
-		let pp_settings = scene.post_process().clone();
-		let sky_settings = scene.sky().clone();
+		let pp_settings = crate::environment::<crate::PostProcessSettings>(scene.world());
+		let sky_settings = crate::environment::<crate::SkySettings>(scene.world());
 		let (ibl_ids, ibl_params) = self
 			.environment
 			.as_ref()
@@ -230,10 +230,7 @@ impl RenderingSystem {
 		self.prev_view_proj = Some(curr_vp);
 		self.prev_jitter = curr_jitter;
 
-		// Update GPU buffers for active skeletons
-		for (_entity, skeleton) in scene.world().query::<&mut SkeletonComponent>().iter() {
-			skeleton.update_gpu(alloc, uploader, frame);
-		}
+		self.skins.update(scene.world(), alloc, uploader, frame);
 
 		let camera_frustum = crate::queue::Frustum::from_view_proj(&curr_vp);
 
@@ -244,6 +241,7 @@ impl RenderingSystem {
 			cam_transform.translation,
 			None,
 			&mut self.material_storage,
+			&self.skins,
 		);
 
 		// Extract packets and sort for ForwardLit pass (with camera frustum culling)
@@ -253,6 +251,7 @@ impl RenderingSystem {
 			cam_transform.translation,
 			Some(&camera_frustum),
 			&mut self.material_storage,
+			&self.skins,
 		);
 
 		// Update material storage GPU buffer
@@ -653,7 +652,7 @@ impl RenderingSystem {
 				self.gpu_profiler.mark(cmd.as_mut(), GpuPass::Bloom);
 
 				let needs_ldr_post = self.aa_mode.is_fxaa() || self.aa_mode.is_smaa() || self.aa_mode.is_taa() || self.aa_mode.is_fsr();
-				let has_ldr_custom = pp_settings.has_active_custom_stages(mochi_scene::PostProcessInjection::AfterTonemap);
+				let has_ldr_custom = pp_settings.has_active_custom_stages(crate::PostProcessInjection::AfterTonemap);
 
 				if needs_ldr_post || has_debug || has_ldr_custom {
 					pp.ensure_ldr_target(device, alloc, width, height);

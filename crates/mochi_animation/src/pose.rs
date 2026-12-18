@@ -8,8 +8,8 @@
 
 
 use mochi_math::{Mat3x4, Mat4x4, Quat, Transform, Vec3};
-use crate::components::SkeletonComponent;
-use super::{AnimChannelPath, AnimInterpolation, AnimationClip, RigSkin, SkeletonRig};
+use crate::Skeleton;
+use crate::{AnimChannelPath, AnimInterpolation, AnimationClip, RigSkin, SkeletonRig};
 
 
 /// Local (parent-relative) transforms of every rig node, stored per component.
@@ -212,7 +212,7 @@ impl BoneMask {
 
 
 /// Writes `skin`'s joint matrices (global * inverse bind) into `skeleton`.
-pub fn write_skin_matrices(skin: &RigSkin, globals: &[Mat4x4<f32>], skeleton: &mut SkeletonComponent) {
+pub fn write_skin_matrices(skin: &RigSkin, globals: &[Mat4x4<f32>], skeleton: &mut Skeleton) {
 	let joint_count = skin.joint_node_indices.len();
 	if skeleton.joint_matrices.len() != joint_count {
 		skeleton.joint_matrices.resize(joint_count, Mat3x4::IDENTITY);
@@ -303,7 +303,7 @@ mod tests {
 	use std::f32::consts::FRAC_PI_2;
 	use mochi_math::Rad;
 	use super::*;
-	use crate::animation::{AnimationChannel, RigNode};
+	use crate::{AnimationChannel, RigNode};
 
 	/// root -> spine -> arm, plus a separate "leg" under root.
 	fn rig() -> SkeletonRig {

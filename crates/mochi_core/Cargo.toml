@@ -22,7 +22,10 @@ mochi_math = { path = "../mochi_math" }
 mochi_display = { path = "../mochi_display" }
 mochi_material = { path = "../mochi_material" }
 mochi_audio = { path = "../mochi_audio" }
-mochi_scene = { path = "../mochi_scene" }
+mochi_ecs = { path = "../mochi_ecs" }
+mochi_nav = { path = "../mochi_nav" }
+mochi_animation = { path = "../mochi_animation" }
+mochi_physics = { path = "../mochi_physics" }
 mochi_rendering = { path = "../mochi_rendering" }
 mochi_script = { path = "../mochi_script" }
 mochi_asset = { path = "../mochi_asset" }

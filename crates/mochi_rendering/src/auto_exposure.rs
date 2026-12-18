@@ -12,7 +12,7 @@ use mochi_rhi::{
 	self as rhi, AccessFlags, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, MemoryBarrier, PipelineCompute,
 	PipelineComputeBuilder, PipelineLayout, PipelineLayoutBuilder, PipelineStage, PushConstantSlot, ShaderBuilder, ShaderStage, VT,
 };
-use mochi_scene::PostProcessSettings;
+use crate::PostProcessSettings;
 
 
 use crate::shaders::{LUMINANCE_AVG_COMP, LUMINANCE_HISTOGRAM_COMP};

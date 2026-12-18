@@ -108,7 +108,7 @@ impl Particle {
 
 
 #[derive(Debug, Clone)]
-pub struct ParticleEmitterComponent {
+pub struct ParticleEmitter {
 	pub settings: ParticleEmitterSettings,
 	pub texture_id: Option<u32>,
 	particles: Vec<Particle>,
@@ -121,7 +121,7 @@ pub struct ParticleEmitterComponent {
 	emitter_matrix: Mat4x4<f32>,
 }
 
-impl ParticleEmitterComponent {
+impl ParticleEmitter {
 	pub fn new(settings: ParticleEmitterSettings) -> Self {
 		static SEED_COUNTER: AtomicU32 = AtomicU32::new(0x9E37_79B9);
 		let seed = if settings.seed != 0 {
@@ -350,6 +350,22 @@ fn basis(m: &Mat4x4<f32>) -> (Vec3<f32>, Vec3<f32>, Vec3<f32>) {
 }
 
 
+/// Advances every [`ParticleEmitter`] with its entity's world matrix.
+pub fn update_particles(world: &mut mochi_ecs::World, dt: f32) {
+	for (_entity, (emitter, world_tf, local)) in world.query_mut::<(
+		&mut ParticleEmitter,
+		Option<&mochi_ecs::WorldTransform>,
+		Option<&mochi_ecs::LocalTransform>,
+	)>() {
+		let matrix = world_tf
+			.map(mochi_ecs::WorldTransform::matrix)
+			.or_else(|| local.map(mochi_ecs::LocalTransform::matrix))
+			.unwrap_or(Mat4x4::IDENTITY);
+		emitter.update(dt, matrix);
+	}
+}
+
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -363,7 +379,7 @@ mod tests {
 
 	#[test]
 	fn continuous_rate_emits_expected_count() {
-		let mut e = ParticleEmitterComponent::new(ParticleEmitterSettings {
+		let mut e = ParticleEmitter::new(ParticleEmitterSettings {
 			spawn_rate: 10.0,
 			lifetime: [100.0, 100.0],
 			..settings()
@@ -376,7 +392,7 @@ mod tests {
 
 	#[test]
 	fn particles_die_after_lifetime() {
-		let mut e = ParticleEmitterComponent::new(ParticleEmitterSettings {
+		let mut e = ParticleEmitter::new(ParticleEmitterSettings {
 			spawn_rate: 0.0,
 			lifetime: [0.5, 0.5],
 			..settings()
@@ -392,7 +408,7 @@ mod tests {
 
 	#[test]
 	fn max_particles_caps_emission() {
-		let mut e = ParticleEmitterComponent::new(ParticleEmitterSettings {
+		let mut e = ParticleEmitter::new(ParticleEmitterSettings {
 			max_particles: 8,
 			spawn_rate: 0.0,
 			..settings()
@@ -404,7 +420,7 @@ mod tests {
 
 	#[test]
 	fn non_looping_emitter_stops_after_duration() {
-		let mut e = ParticleEmitterComponent::new(ParticleEmitterSettings {
+		let mut e = ParticleEmitter::new(ParticleEmitterSettings {
 			looping: false,
 			duration: 0.5,
 			burst_count: 4,
@@ -421,7 +437,7 @@ mod tests {
 
 	#[test]
 	fn looping_emitter_bursts_every_cycle() {
-		let mut e = ParticleEmitterComponent::new(ParticleEmitterSettings {
+		let mut e = ParticleEmitter::new(ParticleEmitterSettings {
 			duration: 0.5,
 			burst_count: 3,
 			spawn_rate: 0.0,
@@ -437,7 +453,7 @@ mod tests {
 
 	#[test]
 	fn stop_and_play_control_emission() {
-		let mut e = ParticleEmitterComponent::new(ParticleEmitterSettings {
+		let mut e = ParticleEmitter::new(ParticleEmitterSettings {
 			autoplay: false,
 			spawn_rate: 100.0,
 			..settings()
@@ -453,7 +469,7 @@ mod tests {
 
 	#[test]
 	fn zero_spread_emits_along_local_up_and_gravity_pulls_down() {
-		let mut e = ParticleEmitterComponent::new(ParticleEmitterSettings {
+		let mut e = ParticleEmitter::new(ParticleEmitterSettings {
 			spawn_rate: 0.0,
 			spread_angle_deg: 0.0,
 			speed: [5.0, 5.0],
@@ -470,7 +486,7 @@ mod tests {
 
 	#[test]
 	fn size_and_color_interpolate_over_lifetime() {
-		let e = ParticleEmitterComponent::new(ParticleEmitterSettings {
+		let e = ParticleEmitter::new(ParticleEmitterSettings {
 			start_size: 1.0,
 			end_size: 0.0,
 			start_color: [2.0, 0.0, 0.0, 1.0],

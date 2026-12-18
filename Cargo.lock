@@ -1703,6 +1703,7 @@ name = "mochi"
 version = "0.7.0"
 dependencies = [
  "mochi_ahi",
+ "mochi_animation",
  "mochi_asset",
  "mochi_audio",
  "mochi_core",
@@ -1712,10 +1713,10 @@ dependencies = [
  "mochi_math",
  "mochi_nav",
  "mochi_phi",
+ "mochi_physics",
  "mochi_reflect",
  "mochi_rendering",
  "mochi_rhi",
- "mochi_scene",
  "mochi_script",
 ]
 
@@ -1736,17 +1737,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "mochi_animation"
+version = "0.7.0"
+dependencies = [
+ "mochi_ecs",
+ "mochi_except",
+ "mochi_files",
+ "mochi_math",
+ "ron 0.8.1",
+]
+
+[[package]]
 name = "mochi_asset"
 version = "0.7.0"
 dependencies = [
+ "mochi_animation",
+ "mochi_audio",
+ "mochi_ecs",
  "mochi_except",
  "mochi_files",
  "mochi_material",
  "mochi_math",
  "mochi_nav",
+ "mochi_physics",
  "mochi_rendering",
  "mochi_rhi",
- "mochi_scene",
  "mochi_script",
 ]
 
@@ -1781,22 +1796,25 @@ version = "0.7.0"
 dependencies = [
  "mochi_ahi",
  "mochi_ahi_cpal",
+ "mochi_animation",
  "mochi_asset",
  "mochi_audio",
  "mochi_display",
+ "mochi_ecs",
  "mochi_except",
  "mochi_input",
  "mochi_material",
  "mochi_math",
+ "mochi_nav",
  "mochi_phi",
  "mochi_phi_baryon",
  "mochi_phi_jolt",
  "mochi_phi_physx",
+ "mochi_physics",
  "mochi_rendering",
  "mochi_rhi",
  "mochi_rhi_directx",
  "mochi_rhi_vulkan",
- "mochi_scene",
  "mochi_script",
  "ron 0.8.1",
  "serde",
@@ -1868,9 +1886,12 @@ name = "mochi_nav"
 version = "0.7.0"
 dependencies = [
  "cc",
+ "mochi_ecs",
  "mochi_except",
  "mochi_files",
  "mochi_math",
+ "mochi_phi",
+ "mochi_physics",
 ]
 
 [[package]]
@@ -1921,6 +1942,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mochi_physics"
+version = "0.7.0"
+dependencies = [
+ "mochi_math",
+ "mochi_phi",
+]
+
+[[package]]
 name = "mochi_plugin"
 version = "0.7.0"
 dependencies = [
@@ -1949,12 +1978,12 @@ dependencies = [
 name = "mochi_rendering"
 version = "0.7.0"
 dependencies = [
- "hecs",
+ "mochi_animation",
+ "mochi_ecs",
  "mochi_except",
  "mochi_material",
  "mochi_math",
  "mochi_rhi",
- "mochi_scene",
 ]
 
 [[package]]
@@ -2004,28 +2033,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "mochi_scene"
-version = "0.7.0"
-dependencies = [
- "hecs",
- "mochi_audio",
- "mochi_ecs",
- "mochi_except",
- "mochi_files",
- "mochi_material",
- "mochi_math",
- "mochi_nav",
- "mochi_phi",
- "mochi_rhi",
- "ron 0.8.1",
-]
-
-[[package]]
 name = "mochi_script"
 version = "0.7.0"
 dependencies = [
  "hecs",
  "libloading",
+ "mochi_animation",
+ "mochi_audio",
  "mochi_ecs",
  "mochi_except",
  "mochi_files",
@@ -2034,9 +2048,9 @@ dependencies = [
  "mochi_nav",
  "mochi_phi",
  "mochi_phi_baryon",
+ "mochi_physics",
  "mochi_rendering",
  "mochi_rhi",
- "mochi_scene",
  "serde",
 ]
 

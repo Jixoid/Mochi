@@ -359,7 +359,7 @@ impl Mesh {
 mod tests {
 	use super::*;
 	use mochi_math::{Mat3x4, Vec4};
-	use crate::components::SkeletonComponent;
+	use mochi_animation::Skeleton;
 
 	#[test]
 	fn test_vertex_layout_and_size() {
@@ -378,7 +378,7 @@ mod tests {
 
 	#[test]
 	fn test_skeleton_component_affine3_matrices() {
-		let mut skel = SkeletonComponent::new(4);
+		let mut skel = Skeleton::new(4);
 		assert_eq!(skel.joint_matrices.len(), 4);
 		assert_eq!(skel.joint_matrices[0], Mat3x4::IDENTITY);
 

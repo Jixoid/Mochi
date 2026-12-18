@@ -17,7 +17,8 @@ use mochi_rhi::{
 	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder,
 	ShaderBuilder, ShaderStage, StoreOp, View2Builder, VT,
 };
-use mochi_scene::{CameraComponent, LocalTransform};
+use crate::Camera;
+use mochi_ecs::LocalTransform;
 
 
 pub const SHADOW_MAP_SIZE: u32 = 2048;
@@ -228,7 +229,7 @@ impl ShadowManager {
 	pub fn update_cascades(
 		&mut self,
 		light_idx: usize,
-		camera: &CameraComponent,
+		camera: &Camera,
 		camera_transform: &LocalTransform,
 		aspect: f32,
 		sun_dir: Vec3<f32>,

@@ -13,7 +13,7 @@ use mochi_rhi::{
 	PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder,
 	ShaderBuilder, ShaderStage, StoreOp, VT, View2Builder,
 };
-use mochi_scene::PostProcessSettings;
+use crate::PostProcessSettings;
 
 
 use crate::shaders::{DEPTH_DOWNSAMPLE_FRAG, FULLSCREEN_VERT, SSAO_BLUR_FRAG, SSAO_FRAG};

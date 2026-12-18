@@ -10,10 +10,8 @@
 use crate::cluster::{CLUSTER_DIM_X, CLUSTER_DIM_Y, CLUSTER_DIM_Z, MAX_POINT_LIGHTS_PER_CLUSTER};
 use crate::shadow::MAX_SHADOW_CASTING_SPOT_LIGHTS;
 use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, TransferTime, UploadBufferBuilder};
-use mochi_scene::{
-	CameraComponent, DirectionalLightComponent, FogSettings, WorldTransform, PointLightComponent, Scene, SpotLightComponent,
-	LocalTransform,
-};
+use crate::{Camera, DirectionalLight, FogSettings, PointLight, SpotLight};
+use mochi_ecs::{WorldTransform, Scene, LocalTransform};
 
 
 pub const MAX_DIRECTIONAL_LIGHTS: usize = 4;
@@ -217,7 +215,7 @@ impl SceneFrameBuffer {
 		uploader: &dyn rhi::Uploader,
 		scene: &Scene,
 		camera_transform: &LocalTransform,
-		camera: &CameraComponent,
+		camera: &Camera,
 		aspect: f32,
 		time: f32,
 		delta_time: f32,
@@ -272,7 +270,7 @@ impl SceneFrameBuffer {
 		// Query Directional Lights
 		let mut dir_lights = [DirectionalLightGpuData::default(); MAX_DIRECTIONAL_LIGHTS];
 		let mut dir_idx = 0;
-		for (_e, (t, light)) in scene.world().query::<(&LocalTransform, &DirectionalLightComponent)>().iter() {
+		for (_e, (t, light)) in scene.world().query::<(&LocalTransform, &DirectionalLight)>().iter() {
 			if dir_idx >= MAX_DIRECTIONAL_LIGHTS {
 				break;
 			}
@@ -293,7 +291,7 @@ impl SceneFrameBuffer {
 		let mut pt_shadow_slot = 0usize;
 		for (_e, (t, g, light)) in scene
 			.world()
-			.query::<(&LocalTransform, Option<&WorldTransform>, &PointLightComponent)>()
+			.query::<(&LocalTransform, Option<&WorldTransform>, &PointLight)>()
 			.iter()
 		{
 			let light_idx = self.point_lights_scratch.len() as u32;
@@ -344,7 +342,7 @@ impl SceneFrameBuffer {
 		let mut shadow_slot = 0;
 		for (_e, (t, g, light)) in scene
 			.world()
-			.query::<(&LocalTransform, Option<&WorldTransform>, &SpotLightComponent)>()
+			.query::<(&LocalTransform, Option<&WorldTransform>, &SpotLight)>()
 			.iter()
 		{
 			let (pos, dir) = light_pose(t, g);
@@ -401,7 +399,7 @@ impl SceneFrameBuffer {
 		let point_lights_address = self.point_light_buffer.as_ref().map_or(0, |b| b.address());
 		let spot_lights_address = self.spot_light_buffer.as_ref().map_or(0, |b| b.address());
 
-		let amb = scene.ambient_color();
+		let amb = crate::environment::<crate::AmbientLight>(scene.world()).0;
 		let frame_data = SceneFrameData {
 			view: view.to_array(),
 			proj: proj.to_array(),
@@ -432,7 +430,7 @@ impl SceneFrameBuffer {
 			ibl_ids,
 			ibl_params,
 			ssao_data,
-			fog_params: fog_gpu_params(scene.fog()),
+			fog_params: fog_gpu_params(&crate::environment::<crate::FogSettings>(scene.world())),
 			point_shadow_view_proj,
 			point_shadow_ids,
 			point_shadow_light_indices,

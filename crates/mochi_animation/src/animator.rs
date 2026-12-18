@@ -14,9 +14,9 @@ use mochi_files::manimgraph::{
 	ANY_STATE, AnimConditionDesc, AnimGraphDesc, AnimGraphError, AnimLayerBlend, AnimMotionDesc, AnimParamKind,
 };
 use mochi_math::Mat4x4;
-use crate::components::SkeletonComponent;
-use super::player::event_crossed;
-use super::{BoneMask, Pose, SkeletonRig, write_skin_matrices};
+use crate::Skeleton;
+use crate::player::event_crossed;
+use crate::{BoneMask, Pose, SkeletonRig, write_skin_matrices};
 
 
 // ---------------------------------------------------------------------------
@@ -225,9 +225,9 @@ struct LayerRuntime {
 	mask: Option<BoneMask>,
 }
 
-/// Drives a skinned mesh from an [`AnimGraph`]. Takes precedence over the entity's `AnimationPlayerComponent`.
+/// Drives a skinned mesh from an [`AnimGraph`]. Takes precedence over the entity's `AnimationPlayer`.
 #[derive(Clone)]
-pub struct AnimatorComponent {
+pub struct Animator {
 	graph: Arc<AnimGraph>,
 	rig: Arc<SkeletonRig>,
 	skin_index: usize,
@@ -246,7 +246,7 @@ pub struct AnimatorComponent {
 	globals: Vec<Mat4x4<f32>>,
 }
 
-impl AnimatorComponent {
+impl Animator {
 	pub fn new(graph: Arc<AnimGraph>, rig: Arc<SkeletonRig>, skin_index: usize) -> Self {
 		let clip_map: Vec<Option<usize>> = graph
 			.clip_names
@@ -381,7 +381,7 @@ impl AnimatorComponent {
 		&self.result
 	}
 
-	pub fn evaluate(&mut self, dt: f32, skeleton: &mut SkeletonComponent, ik: Option<&crate::ik::IkComponent>) {
+	pub fn evaluate(&mut self, dt: f32, skeleton: &mut Skeleton, ik: Option<&crate::ik::InverseKinematics>) {
 		self.fired_events.clear();
 		let graph = Arc::clone(&self.graph);
 		let rig = Arc::clone(&self.rig);
@@ -726,7 +726,7 @@ mod tests {
 	use mochi_files::manimgraph::AnimGraphDesc;
 	use mochi_math::{Quat, Vec3};
 	use super::*;
-	use crate::animation::{AnimChannelPath, AnimInterpolation, AnimationChannel, AnimationClip, RigNode, RigSkin};
+	use crate::{AnimChannelPath, AnimInterpolation, AnimationChannel, AnimationClip, RigNode, RigSkin};
 
 	/// Root + one bone; each clip holds the bone at a constant x so the output identifies the blend.
 	fn rig(clips: &[(&str, f32, f32)]) -> Arc<SkeletonRig> {
@@ -762,13 +762,13 @@ mod tests {
 		))
 	}
 
-	fn animator(rig: Arc<SkeletonRig>, ron_src: &str) -> AnimatorComponent {
+	fn animator(rig: Arc<SkeletonRig>, ron_src: &str) -> Animator {
 		let desc: AnimGraphDesc = ron::from_str(ron_src).unwrap();
-		AnimatorComponent::new(Arc::new(AnimGraph::new(&desc).unwrap()), rig, 0)
+		Animator::new(Arc::new(AnimGraph::new(&desc).unwrap()), rig, 0)
 	}
 
-	fn bone_x(a: &mut AnimatorComponent, dt: f32) -> f32 {
-		let mut skel = SkeletonComponent::from_matrices(Vec::new());
+	fn bone_x(a: &mut Animator, dt: f32) -> f32 {
+		let mut skel = Skeleton::from_matrices(Vec::new());
 		a.evaluate(dt, &mut skel, None);
 		skel.joint_matrices[0].rows[0].w
 	}

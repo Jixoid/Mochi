@@ -11,6 +11,8 @@ pub mod api;
 mod engine_vmt;
 mod instance;
 pub mod qw;
+mod tween;
+mod vars;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -19,12 +21,16 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, PhysicsEvent, PhysicsWorld};
-use mochi_scene::{Parent, RigidBodyComponent, Scene};
+use mochi_ecs::{Parent, Scene};
+use mochi_physics::RigidBodyComponent;
 use hecs::Entity;
 use mochi_except::*;
 use qw::{ContactKind, ScriptModule};
 use instance::ScriptInstance;
 use api::ContextGuard;
+
+pub use tween::*;
+pub use vars::ScriptVars;
 
 
 /// One script attached to an entity.

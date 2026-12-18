@@ -25,15 +25,11 @@ use mochi_material::{MaterialInstance, PbrProperties, TextureManager};
 use mochi_math::{Quat, Transform, Vec3, Vec4};
 use mochi_rendering::RenderingSystem;
 use mochi_rhi as rhi;
-use mochi_scene::{
-	AnimChannelPath, AnimGraph, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayerComponent, AnimatorComponent,
-	Attenuation, AudioListenerComponent,
-	AudioSourceComponent, BodyDef, CameraComponent,
-	CharacterControllerComponent, ColliderComponent, ColliderDef, DirectionalLightComponent, Mesh, MeshRendererComponent, Name,
-	PhysicsMaterial, ParticleEmitterComponent, ParticleEmitterSettings, PointLightComponent, RigNode, RigSkin, RigidBodyComponent, Scene,
-	SkeletonComponent, SkeletonRig, SpotLightComponent, JointComponent, JointsComponent, SubmeshPart, LocalTransform, Vertex,
-	mat3x4_to_mat4x4,
-};
+use mochi_animation::{AnimChannelPath, AnimGraph, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayer, Animator, RigNode, RigSkin, Skeleton, SkeletonRig, mat3x4_to_mat4x4};
+use mochi_audio::{Attenuation, AudioListener, AudioSource};
+use mochi_physics::{BodyDef, CharacterControllerComponent, ColliderComponent, ColliderDef, PhysicsMaterial, RigidBodyComponent, JointComponent, JointsComponent};
+use mochi_rendering::{Camera, DirectionalLight, Mesh, MeshRenderer, ParticleEmitter, ParticleEmitterSettings, PointLight, SpotLight, SubmeshPart, Vertex};
+use mochi_ecs::{Name, Scene, LocalTransform};
 use mochi_script::{ScriptComponent, ScriptSlot};
 
 use crate::source::{AssetError, AssetSource, DirSource, PakSource};
@@ -225,7 +221,7 @@ impl AssetManager {
 		Ok(self.load_shader_code(path)?.spirv)
 	}
 
-	pub fn resolve_post_process_shaders(&self, pp: &mut mochi_scene::PostProcessSettings) {
+	pub fn resolve_post_process_shaders(&self, pp: &mut mochi_rendering::PostProcessSettings) {
 		for stage in &mut pp.custom_stages {
 			if stage.shader_asset.is_empty() {
 				stage.spirv = None;
@@ -495,11 +491,11 @@ impl AssetManager {
 		let data = self
 			.load_scene_bytes_tracked(&bytes, device, alloc, uploader, rendering, scene)
 			.map(|(data, _)| data)?;
-		scene.set_navmesh(None);
+		mochi_nav::set_navmesh(scene, None);
 		if data.settings.navigation.is_some() {
 			let nav_path = mochi_files::mscene::navmesh_path_for_scene(path);
 			match self.source.read(&nav_path).map(|b| mochi_nav::NavMesh::from_bytes(&b)) {
-				Ok(Ok(nav)) => scene.set_navmesh(Some(nav)),
+				Ok(Ok(nav)) => mochi_nav::set_navmesh(scene, Some(nav)),
 				Ok(Err(e)) => mochi_error!("Navmesh '{nav_path}': {e}"),
 				Err(e) => mochi_warn!("Scene has navigation enabled but '{nav_path}' is missing ({e}); run `mochi compile`"),
 			}
@@ -516,21 +512,21 @@ impl AssetManager {
 		uploader: &dyn rhi::Uploader,
 		rendering: &mut RenderingSystem,
 		scene: &mut Scene,
-	) -> Result<(MSceneData, Vec<Vec<mochi_scene::Entity>>), AssetError> {
+	) -> Result<(MSceneData, Vec<Vec<mochi_ecs::Entity>>), AssetError> {
 		let reader = MSceneReader::load(bytes)?;
 		let data = reader.data().clone();
-		scene.set_ambient_color(data.settings.ambient_color);
+		*mochi_rendering::environment_mut(scene.world_mut()) = mochi_rendering::AmbientLight(data.settings.ambient_color);
 		let mut pp = post_process_from_desc(&data.settings.post_process);
 		self.resolve_post_process_shaders(&mut pp);
-		scene.set_post_process(pp);
-		scene.set_fog(fog_from_desc(&data.settings.fog));
+		*mochi_rendering::environment_mut(scene.world_mut()) = pp;
+		*mochi_rendering::environment_mut(scene.world_mut()) = fog_from_desc(&data.settings.fog);
 
 		let sky = &data.settings.sky;
-		scene.set_sky(mochi_scene::SkySettings {
+		*mochi_rendering::environment_mut(scene.world_mut()) = mochi_rendering::SkySettings {
 			mode: match sky.mode {
-				mochi_files::mscene::SkyMode::SolidColor => mochi_scene::SkyMode::SolidColor,
-				mochi_files::mscene::SkyMode::Procedural => mochi_scene::SkyMode::Procedural,
-				mochi_files::mscene::SkyMode::Hdri => mochi_scene::SkyMode::Hdri,
+				mochi_files::mscene::SkyMode::SolidColor => mochi_rendering::SkyMode::SolidColor,
+				mochi_files::mscene::SkyMode::Procedural => mochi_rendering::SkyMode::Procedural,
+				mochi_files::mscene::SkyMode::Hdri => mochi_rendering::SkyMode::Hdri,
 			},
 			hdri_path: sky.hdri_path.clone(),
 			ibl_intensity: sky.ibl_intensity,
@@ -544,7 +540,7 @@ impl AssetManager {
 			rayleigh_scale: sky.rayleigh_scale,
 			mie_scale: sky.mie_scale,
 			ground_color: sky.ground_color,
-		});
+		};
 
 		if sky.mode == mochi_files::mscene::SkyMode::Hdri && !sky.hdri_path.is_empty() {
 			match self.load_hdri_texture(&sky.hdri_path, device, alloc, uploader, rendering) {
@@ -586,7 +582,7 @@ impl AssetManager {
 		uploader: &dyn rhi::Uploader,
 		rendering: &mut RenderingSystem,
 		scene: &mut Scene,
-	) -> Result<(mochi_scene::Entity, Vec<mochi_scene::Entity>), AssetError> {
+	) -> Result<(mochi_ecs::Entity, Vec<mochi_ecs::Entity>), AssetError> {
 		let cooked_path = path
 			.strip_suffix(".mprefab.ron")
 			.map(|s| format!("{s}.mprefab"))
@@ -607,7 +603,7 @@ impl AssetManager {
 		uploader: &dyn rhi::Uploader,
 		rendering: &mut RenderingSystem,
 		scene: &mut Scene,
-	) -> Result<(mochi_scene::Entity, Vec<mochi_scene::Entity>), AssetError> {
+	) -> Result<(mochi_ecs::Entity, Vec<mochi_ecs::Entity>), AssetError> {
 		let reader = MPrefabReader::load(bytes)?;
 		let data: MPrefabData = reader.data().clone();
 		let spawned_map = self.spawn_entity_records(
@@ -622,7 +618,7 @@ impl AssetManager {
 			scene,
 		);
 
-		let all_entities: Vec<mochi_scene::Entity> = spawned_map.iter().flatten().copied().collect();
+		let all_entities: Vec<mochi_ecs::Entity> = spawned_map.iter().flatten().copied().collect();
 		let root = spawned_map
 			.first()
 			.and_then(|v| v.first().copied())
@@ -642,7 +638,7 @@ impl AssetManager {
 		uploader: &dyn rhi::Uploader,
 		rendering: &mut RenderingSystem,
 		scene: &mut Scene,
-	) -> Vec<Vec<mochi_scene::Entity>> {
+	) -> Vec<Vec<mochi_ecs::Entity>> {
 		// Asset ön-tablosundaki tüm modelleri yükle ve önbelleğe al
 		let mut loaded_assets: Vec<Option<Arc<LoadedModel>>> = Vec::with_capacity(assets.len());
 		for asset_path in assets {
@@ -655,7 +651,7 @@ impl AssetManager {
 			}
 		}
 
-		let mut spawned_map: Vec<Vec<mochi_scene::Entity>> = Vec::with_capacity(entities.len());
+		let mut spawned_map: Vec<Vec<mochi_ecs::Entity>> = Vec::with_capacity(entities.len());
 
 		// Entity'leri sahneye spawn et
 		for (rec_idx, entity_rec) in entities.iter().enumerate() {
@@ -695,7 +691,7 @@ impl AssetManager {
 				_ => None,
 			});
 
-			let spawned_entities: Vec<mochi_scene::Entity> = if let Some((asset_id, is_visible, cast_shadows, material_override)) = mesh_comp {
+			let spawned_entities: Vec<mochi_ecs::Entity> = if let Some((asset_id, is_visible, cast_shadows, material_override)) = mesh_comp {
 				let mut spawned = Vec::new();
 				let override_mat = material_override
 					.and_then(|mat_id| loaded_assets.get(mat_id as usize)?.as_ref())
@@ -703,7 +699,7 @@ impl AssetManager {
 				if let Some(Some(model)) = loaded_assets.get(asset_id as usize) {
 					for (sub_idx, (mesh, mat)) in model.submeshes.iter().enumerate() {
 						let chosen_mat = override_mat.as_ref().unwrap_or(mat);
-						let mut renderer = MeshRendererComponent::new(Arc::clone(mesh), Arc::clone(chosen_mat));
+						let mut renderer = MeshRenderer::new(Arc::clone(mesh), Arc::clone(chosen_mat));
 						renderer.is_visible = is_visible;
 						renderer.cast_shadows = cast_shadows;
 
@@ -711,12 +707,12 @@ impl AssetManager {
 						let transform = if sub_idx == 0 { transform } else { LocalTransform::default() };
 						let entity = if let (Some(rig), Some(skin_idx)) = (&model.rig, model.submesh_skins.get(sub_idx).copied().flatten()) {
 							let jc = rig.skins.get(skin_idx).map(|s| s.joint_node_indices.len()).unwrap_or(0);
-							let mut skel = SkeletonComponent::new(jc);
-							let mut player = AnimationPlayerComponent::new(Arc::clone(rig), skin_idx);
+							let mut skel = Skeleton::new(jc);
+							let mut player = AnimationPlayer::new(Arc::clone(rig), skin_idx);
 							player.evaluate(0.0, &mut skel);
 							scene.spawn((transform, renderer, skel, player))
 						} else if let Some(jc) = model.joint_count {
-							scene.spawn((transform, renderer, SkeletonComponent::new(jc)))
+							scene.spawn((transform, renderer, Skeleton::new(jc)))
 						} else {
 							scene.spawn((transform, renderer))
 						};
@@ -740,12 +736,12 @@ impl AssetManager {
 							&& !graph.is_empty()
 							&& let Some((rig, skin)) = scene
 								.world()
-								.get::<&AnimationPlayerComponent>(entity)
+								.get::<&AnimationPlayer>(entity)
 								.ok()
 								.map(|p| (Arc::clone(&p.rig), p.skin_index))
 							&& let Ok(g) = self.load_anim_graph(graph)
 						{
-							let _ = scene.world_mut().insert_one(entity, AnimatorComponent::new(g, rig, skin));
+							let _ = scene.world_mut().insert_one(entity, Animator::new(g, rig, skin));
 						}
 					}
 					continue;
@@ -765,7 +761,7 @@ impl AssetManager {
 							is_active,
 							clear_color,
 						} => {
-							let mut cam = CameraComponent::new(*fov_deg, *near, *far);
+							let mut cam = Camera::new(*fov_deg, *near, *far);
 							cam.is_active = *is_active;
 							cam.clear_color = Vec4::new_with(clear_color[0], clear_color[1], clear_color[2], clear_color[3]);
 							let _ = scene.world_mut().insert_one(entity, cam);
@@ -778,7 +774,7 @@ impl AssetManager {
 						} => {
 							let _ = scene.world_mut().insert_one(
 								entity,
-								DirectionalLightComponent {
+								DirectionalLight {
 									color: Vec3::new(color[0], color[1], color[2]),
 									intensity: *intensity,
 									direction: Vec3::new(direction[0], direction[1], direction[2]).normalize(),
@@ -794,7 +790,7 @@ impl AssetManager {
 						} => {
 							let _ = scene.world_mut().insert_one(
 								entity,
-								PointLightComponent {
+								PointLight {
 									color: Vec3::new(color[0], color[1], color[2]),
 									intensity: *intensity,
 									radius: *radius,
@@ -812,7 +808,7 @@ impl AssetManager {
 						} => {
 							let _ = scene.world_mut().insert_one(
 								entity,
-								SpotLightComponent {
+								SpotLight {
 									color: Vec3::new(color[0], color[1], color[2]),
 									intensity: *intensity,
 									radius: *radius,
@@ -849,13 +845,13 @@ impl AssetManager {
 							use_ccd,
 						} => {
 							let bt = match body_type {
-								BodyType::Static => mochi_scene::BodyType::Static,
-								BodyType::Kinematic => mochi_scene::BodyType::Kinematic,
-								BodyType::Dynamic => mochi_scene::BodyType::Dynamic,
+								BodyType::Static => mochi_physics::BodyType::Static,
+								BodyType::Kinematic => mochi_physics::BodyType::Kinematic,
+								BodyType::Dynamic => mochi_physics::BodyType::Dynamic,
 							};
 							let def = BodyDef {
 								body_type: bt,
-								mass: if bt == mochi_scene::BodyType::Static { 0.0 } else { *mass },
+								mass: if bt == mochi_physics::BodyType::Static { 0.0 } else { *mass },
 								linear_damping: *linear_damping,
 								angular_damping: *angular_damping,
 								gravity_scale: *gravity_scale,
@@ -874,10 +870,10 @@ impl AssetManager {
 						} => {
 							let phi_shape = match *shape {
 								ColliderShape::Box { half_extents } => {
-									mochi_scene::ColliderShape::box_shape(half_extents[0], half_extents[1], half_extents[2])
+									mochi_physics::ColliderShape::box_shape(half_extents[0], half_extents[1], half_extents[2])
 								}
-								ColliderShape::Sphere { radius } => mochi_scene::ColliderShape::sphere(radius),
-								ColliderShape::Capsule { radius, height } => mochi_scene::ColliderShape::capsule(radius, height),
+								ColliderShape::Sphere { radius } => mochi_physics::ColliderShape::sphere(radius),
+								ColliderShape::Capsule { radius, height } => mochi_physics::ColliderShape::capsule(radius, height),
 							};
 							let def = ColliderDef {
 								shape: phi_shape,
@@ -898,10 +894,10 @@ impl AssetManager {
 							kind,
 						} => {
 							let target_name = entities.get(*target_entity as usize).map(|e| e.name.clone()).unwrap_or_default();
-							joints.push(JointComponent::new(target_name, *kind).with_anchors(Vec3::from(*local_anchor_a), Vec3::from(*local_anchor_b)));
+							joints.push(JointComponent::new(target_name, joint_kind_from_desc(*kind)).with_anchors(Vec3::from(*local_anchor_a), Vec3::from(*local_anchor_b)));
 						}
 						Component::ParticleEmitter(desc) => {
-							let mut emitter = ParticleEmitterComponent::new(particle_settings_from_desc(desc));
+							let mut emitter = ParticleEmitter::new(particle_settings_from_desc(desc));
 							if !desc.texture.is_empty() {
 								match self.load_texture(&desc.texture, device, alloc, uploader, rendering) {
 									Ok(id) => emitter.texture_id = Some(id),
@@ -917,7 +913,7 @@ impl AssetManager {
 							let _ = scene.world_mut().insert_one(entity, audio_source_from_desc(desc));
 						}
 						Component::NavAgent(d) => {
-							let _ = scene.world_mut().insert_one(entity, mochi_scene::NavAgentComponent::from_desc(d));
+							let _ = scene.world_mut().insert_one(entity, mochi_nav::NavAgent::from_desc(d));
 						}
 						Component::NavObstacle(shape) => {
 							let shape = match *shape {
@@ -928,10 +924,10 @@ impl AssetManager {
 									mochi_nav::ObstacleShape::Cylinder { radius, height }
 								}
 							};
-							let _ = scene.world_mut().insert_one(entity, mochi_scene::NavObstacleComponent::new(shape));
+							let _ = scene.world_mut().insert_one(entity, mochi_nav::NavObstacle::new(shape));
 						}
 						Component::NavLink(link) => {
-							let _ = scene.world_mut().insert_one(entity, mochi_scene::NavLinkComponent {
+							let _ = scene.world_mut().insert_one(entity, mochi_nav::OffMeshLink {
 								end: Vec3::new(link.end[0], link.end[1], link.end[2]),
 								radius: link.radius,
 								bidirectional: link.bidirectional,
@@ -942,11 +938,11 @@ impl AssetManager {
 							Ok(g) => {
 								let rig = scene
 									.world()
-									.get::<&AnimationPlayerComponent>(entity)
+									.get::<&AnimationPlayer>(entity)
 									.ok()
 									.map(|p| (Arc::clone(&p.rig), p.skin_index));
 								if let Some((rig, skin)) = rig {
-									let _ = scene.world_mut().insert_one(entity, AnimatorComponent::new(g, rig, skin));
+									let _ = scene.world_mut().insert_one(entity, Animator::new(g, rig, skin));
 								}
 							}
 							Err(err) => mochi_error!("{err}"),
@@ -954,7 +950,7 @@ impl AssetManager {
 						Component::AudioListener(desc) => {
 							let _ = scene
 								.world_mut()
-								.insert_one(entity, AudioListenerComponent { active: desc.active });
+								.insert_one(entity, AudioListener { active: desc.active });
 						}
 						Component::MeshRenderer { .. } => {}
 					}
@@ -1239,14 +1235,14 @@ fn texture_mip_slices<'a>(tex: &TextureDesc, data: &'a [u8]) -> Vec<&'a [u8]> {
 	mips
 }
 
-pub fn post_process_from_desc(pp: &mochi_files::mscene::PostProcessSettings) -> mochi_scene::PostProcessSettings {
-	mochi_scene::PostProcessSettings {
+pub fn post_process_from_desc(pp: &mochi_files::mscene::PostProcessSettings) -> mochi_rendering::PostProcessSettings {
+	mochi_rendering::PostProcessSettings {
 		tonemapper: match pp.tonemapper {
-			mochi_files::mscene::Tonemapper::Aces => mochi_scene::Tonemapper::Aces,
-			mochi_files::mscene::Tonemapper::Agx => mochi_scene::Tonemapper::Agx,
-			mochi_files::mscene::Tonemapper::Reinhard => mochi_scene::Tonemapper::Reinhard,
-			mochi_files::mscene::Tonemapper::Neutral => mochi_scene::Tonemapper::Neutral,
-			mochi_files::mscene::Tonemapper::None => mochi_scene::Tonemapper::None,
+			mochi_files::mscene::Tonemapper::Aces => mochi_rendering::Tonemapper::Aces,
+			mochi_files::mscene::Tonemapper::Agx => mochi_rendering::Tonemapper::Agx,
+			mochi_files::mscene::Tonemapper::Reinhard => mochi_rendering::Tonemapper::Reinhard,
+			mochi_files::mscene::Tonemapper::Neutral => mochi_rendering::Tonemapper::Neutral,
+			mochi_files::mscene::Tonemapper::None => mochi_rendering::Tonemapper::None,
 		},
 		exposure: pp.exposure,
 		bloom_enabled: pp.bloom_enabled,
@@ -1278,12 +1274,12 @@ pub fn post_process_from_desc(pp: &mochi_files::mscene::PostProcessSettings) -> 
 		custom_stages: pp
 			.custom_stages
 			.iter()
-			.map(|s| mochi_scene::CustomPostProcessStage {
+			.map(|s| mochi_rendering::CustomPostProcessStage {
 				name: s.name.clone(),
 				shader_asset: s.shader_asset.clone(),
 				injection: match s.injection {
-					mochi_files::mscene::PostProcessInjection::BeforeTonemap => mochi_scene::PostProcessInjection::BeforeTonemap,
-					mochi_files::mscene::PostProcessInjection::AfterTonemap => mochi_scene::PostProcessInjection::AfterTonemap,
+					mochi_files::mscene::PostProcessInjection::BeforeTonemap => mochi_rendering::PostProcessInjection::BeforeTonemap,
+					mochi_files::mscene::PostProcessInjection::AfterTonemap => mochi_rendering::PostProcessInjection::AfterTonemap,
 				},
 				enabled: s.enabled,
 				params: s.params,
@@ -1294,8 +1290,8 @@ pub fn post_process_from_desc(pp: &mochi_files::mscene::PostProcessSettings) -> 
 	}
 }
 
-pub fn fog_from_desc(f: &mochi_files::mscene::FogSettings) -> mochi_scene::FogSettings {
-	mochi_scene::FogSettings {
+pub fn fog_from_desc(f: &mochi_files::mscene::FogSettings) -> mochi_rendering::FogSettings {
+	mochi_rendering::FogSettings {
 		enabled: f.enabled,
 		color: f.color,
 		density: f.density,
@@ -1308,13 +1304,29 @@ pub fn fog_from_desc(f: &mochi_files::mscene::FogSettings) -> mochi_scene::FogSe
 	}
 }
 
+fn joint_kind_from_desc(kind: mochi_files::mscene::JointKind) -> mochi_physics::JointKind {
+	use mochi_files::mscene::JointKind as J;
+	match kind {
+		J::Spring { rest_length, stiffness, damping } => mochi_physics::JointKind::Spring { rest_length, stiffness, damping },
+		J::Distance { target_distance, stiffness, damping } => mochi_physics::JointKind::Distance { target_distance, stiffness, damping },
+		J::Fixed => mochi_physics::JointKind::Fixed,
+		J::Revolute { local_axis_a, local_axis_b, enable_limits, lower_angle_rad, upper_angle_rad } => mochi_physics::JointKind::Revolute {
+			local_axis_a,
+			local_axis_b,
+			enable_limits,
+			lower_angle_rad,
+			upper_angle_rad,
+		},
+	}
+}
+
 pub fn character_controller_from_desc(d: &mochi_files::mscene::CharacterControllerDesc) -> CharacterControllerComponent {
 	CharacterControllerComponent::new(d.height, d.radius, d.max_slope_deg, d.step_height, d.skin_width)
 }
 
-pub fn audio_source_from_desc(d: &mochi_files::mscene::AudioSourceDesc) -> AudioSourceComponent {
+pub fn audio_source_from_desc(d: &mochi_files::mscene::AudioSourceDesc) -> AudioSource {
 	use mochi_files::mscene::AudioAttenuation;
-	AudioSourceComponent {
+	AudioSource {
 		clip: d.clip.clone(),
 		bus: d.bus.clone(),
 		volume: d.volume,
@@ -1356,12 +1368,12 @@ pub fn particle_settings_from_desc(desc: &ParticleEmitterDesc) -> ParticleEmitte
 		end_color: desc.end_color,
 		intensity: desc.intensity,
 		blend_mode: match desc.blend_mode {
-			ParticleBlendMode::Additive => mochi_scene::ParticleBlendMode::Additive,
-			ParticleBlendMode::AlphaBlend => mochi_scene::ParticleBlendMode::AlphaBlend,
+			ParticleBlendMode::Additive => mochi_rendering::ParticleBlendMode::Additive,
+			ParticleBlendMode::AlphaBlend => mochi_rendering::ParticleBlendMode::AlphaBlend,
 		},
 		simulation_space: match desc.simulation_space {
-			ParticleSimulationSpace::World => mochi_scene::ParticleSimulationSpace::World,
-			ParticleSimulationSpace::Local => mochi_scene::ParticleSimulationSpace::Local,
+			ParticleSimulationSpace::World => mochi_rendering::ParticleSimulationSpace::World,
+			ParticleSimulationSpace::Local => mochi_rendering::ParticleSimulationSpace::Local,
 		},
 		soft_fade_distance: desc.soft_fade_distance,
 		texture: desc.texture.clone(),

@@ -34,7 +34,8 @@ mochi_nav = { path = "crates/mochi_nav" }
 mochi_script = { path = "crates/mochi_script" }
 
 mochi_asset = { path = "crates/mochi_asset" }
-mochi_scene = { path = "crates/mochi_scene" }
+mochi_animation = { path = "crates/mochi_animation" }
+mochi_physics = { path = "crates/mochi_physics" }
 mochi_material = { path = "crates/mochi_material" }
 
 [patch.crates-io]

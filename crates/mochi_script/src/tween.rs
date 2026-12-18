@@ -8,12 +8,10 @@
 
 
 use std::collections::HashSet;
-use hecs::{Entity, World};
+use mochi_ecs::{Entity, LocalTransform, World};
 use mochi_math::{Ease, Quat, Vec3, Vec4};
-use crate::{
-	CameraComponent, DirectionalLightComponent, MeshRendererComponent, PointLightComponent, ScriptVarsComponent, SpotLightComponent,
-	LocalTransform,
-};
+use mochi_rendering::{Camera, DirectionalLight, MeshRenderer, PointLight, SpotLight};
+use crate::ScriptVars;
 
 
 pub type TweenId = u64;
@@ -38,7 +36,7 @@ pub enum TweenProperty {
 	MaterialEmissive,
 	MaterialRoughness,
 	MaterialMetallic,
-	/// A numeric script variable (`ScriptVarsComponent`).
+	/// A numeric script variable (`ScriptVars`).
 	ScriptVar(String),
 }
 
@@ -349,7 +347,7 @@ fn interpolate(property: &TweenProperty, a: TweenValue, b: TweenValue, k: f32) -
 }
 
 fn read(world: &World, e: Entity, property: &TweenProperty) -> Option<TweenValue> {
-	let material = || world.get::<&MeshRendererComponent>(e).ok().map(|m| m.material.properties());
+	let material = || world.get::<&MeshRenderer>(e).ok().map(|m| m.material.properties());
 	Some(match property {
 		TweenProperty::Position => vec3_value(world.get::<&LocalTransform>(e).ok()?.translation),
 		TweenProperty::Rotation => quat_value(world.get::<&LocalTransform>(e).ok()?.rotation),
@@ -358,13 +356,13 @@ fn read(world: &World, e: Entity, property: &TweenProperty) -> Option<TweenValue
 		TweenProperty::LightIntensity => [light_intensity(world, e)?, 0.0, 0.0, 0.0],
 		TweenProperty::LightRadius => {
 			let r = world
-				.get::<&PointLightComponent>(e)
+				.get::<&PointLight>(e)
 				.map(|l| l.radius)
-				.or_else(|_| world.get::<&SpotLightComponent>(e).map(|l| l.radius))
+				.or_else(|_| world.get::<&SpotLight>(e).map(|l| l.radius))
 				.ok()?;
 			[r, 0.0, 0.0, 0.0]
 		}
-		TweenProperty::CameraFov => [world.get::<&CameraComponent>(e).ok()?.fov_deg, 0.0, 0.0, 0.0],
+		TweenProperty::CameraFov => [world.get::<&Camera>(e).ok()?.fov_deg, 0.0, 0.0, 0.0],
 		TweenProperty::MaterialBaseColor => {
 			let c = material()?.base_color;
 			[c.x, c.y, c.z, c.w]
@@ -375,25 +373,25 @@ fn read(world: &World, e: Entity, property: &TweenProperty) -> Option<TweenValue
 		}
 		TweenProperty::MaterialRoughness => [material()?.roughness, 0.0, 0.0, 0.0],
 		TweenProperty::MaterialMetallic => [material()?.metallic, 0.0, 0.0, 0.0],
-		TweenProperty::ScriptVar(name) => [world.get::<&ScriptVarsComponent>(e).ok()?.get(name).unwrap_or(0.0), 0.0, 0.0, 0.0],
+		TweenProperty::ScriptVar(name) => [world.get::<&ScriptVars>(e).ok()?.get(name).unwrap_or(0.0), 0.0, 0.0, 0.0],
 	})
 }
 
 fn light_color(world: &World, e: Entity) -> Option<Vec3<f32>> {
 	world
-		.get::<&PointLightComponent>(e)
+		.get::<&PointLight>(e)
 		.map(|l| l.color)
-		.or_else(|_| world.get::<&SpotLightComponent>(e).map(|l| l.color))
-		.or_else(|_| world.get::<&DirectionalLightComponent>(e).map(|l| l.color))
+		.or_else(|_| world.get::<&SpotLight>(e).map(|l| l.color))
+		.or_else(|_| world.get::<&DirectionalLight>(e).map(|l| l.color))
 		.ok()
 }
 
 fn light_intensity(world: &World, e: Entity) -> Option<f32> {
 	world
-		.get::<&PointLightComponent>(e)
+		.get::<&PointLight>(e)
 		.map(|l| l.intensity)
-		.or_else(|_| world.get::<&SpotLightComponent>(e).map(|l| l.intensity))
-		.or_else(|_| world.get::<&DirectionalLightComponent>(e).map(|l| l.intensity))
+		.or_else(|_| world.get::<&SpotLight>(e).map(|l| l.intensity))
+		.or_else(|_| world.get::<&DirectionalLight>(e).map(|l| l.intensity))
 		.ok()
 }
 
@@ -416,7 +414,7 @@ fn write(world: &mut World, e: Entity, property: &TweenProperty, v: TweenValue) 
 			let color = matches!(property, TweenProperty::LightColor);
 			let radius = matches!(property, TweenProperty::LightRadius);
 			let mut any = false;
-			if let Ok(mut l) = world.get::<&mut PointLightComponent>(e) {
+			if let Ok(mut l) = world.get::<&mut PointLight>(e) {
 				match (color, radius) {
 					(true, _) => l.color = v3,
 					(_, true) => l.radius = v[0].max(0.0),
@@ -424,7 +422,7 @@ fn write(world: &mut World, e: Entity, property: &TweenProperty, v: TweenValue) 
 				}
 				any = true;
 			}
-			if let Ok(mut l) = world.get::<&mut SpotLightComponent>(e) {
+			if let Ok(mut l) = world.get::<&mut SpotLight>(e) {
 				match (color, radius) {
 					(true, _) => l.color = v3,
 					(_, true) => l.radius = v[0].max(0.0),
@@ -432,7 +430,7 @@ fn write(world: &mut World, e: Entity, property: &TweenProperty, v: TweenValue) 
 				}
 				any = true;
 			}
-			if !radius && let Ok(mut l) = world.get::<&mut DirectionalLightComponent>(e) {
+			if !radius && let Ok(mut l) = world.get::<&mut DirectionalLight>(e) {
 				if color {
 					l.color = v3;
 				} else {
@@ -443,14 +441,14 @@ fn write(world: &mut World, e: Entity, property: &TweenProperty, v: TweenValue) 
 			any
 		}
 		TweenProperty::CameraFov => world
-			.get::<&mut CameraComponent>(e)
+			.get::<&mut Camera>(e)
 			.map(|mut c| c.fov_deg = v[0].clamp(1.0, 179.0))
 			.is_ok(),
 		TweenProperty::MaterialBaseColor
 		| TweenProperty::MaterialEmissive
 		| TweenProperty::MaterialRoughness
 		| TweenProperty::MaterialMetallic => {
-			let Ok(m) = world.get::<&MeshRendererComponent>(e) else {
+			let Ok(m) = world.get::<&MeshRenderer>(e) else {
 				return false;
 			};
 			match property {
@@ -465,14 +463,23 @@ fn write(world: &mut World, e: Entity, property: &TweenProperty, v: TweenValue) 
 			if !world.contains(e) {
 				return false;
 			}
-			if let Ok(mut vars) = world.get::<&mut ScriptVarsComponent>(e) {
+			if let Ok(mut vars) = world.get::<&mut ScriptVars>(e) {
 				vars.set(name.clone(), v[0]);
 				return true;
 			}
-			let mut vars = ScriptVarsComponent::new();
+			let mut vars = ScriptVars::new();
 			vars.set(name.clone(), v[0]);
 			world.insert_one(e, vars).is_ok()
 		}
+	}
+}
+
+
+/// Advances the scene's tweens, if it has any.
+pub fn update_tweens(scene: &mut mochi_ecs::Scene, dt: f32) {
+	let (world, resources) = scene.split_mut();
+	if let Some(tweens) = resources.get_mut::<TweenSystem>() {
+		tweens.update(world, dt);
 	}
 }
 
@@ -574,8 +581,8 @@ mod tests {
 		let mut world = World::new();
 		let e = world.spawn((
 			LocalTransform::default(),
-			PointLightComponent::default(),
-			ScriptVarsComponent::new(),
+			PointLight::default(),
+			ScriptVars::new(),
 		));
 		let mut sys = TweenSystem::default();
 		let quarter_turn = Quat::from_axis_angle(Vec3::UP, mochi_math::Rad::new(std::f32::consts::FRAC_PI_2));
@@ -587,8 +594,8 @@ mod tests {
 		let r = world.get::<&LocalTransform>(e).unwrap().rotation;
 		let eighth = Quat::from_axis_angle(Vec3::UP, mochi_math::Rad::new(std::f32::consts::FRAC_PI_4));
 		assert!(r.dot(eighth).abs() > 0.999, "slerp midpoint of a quarter turn is 45 degrees, got {r:?}");
-		assert!((world.get::<&PointLightComponent>(e).unwrap().intensity - 3.0).abs() < 0.05);
-		assert!((world.get::<&ScriptVarsComponent>(e).unwrap().get("hp").unwrap() - 50.0).abs() < 0.6);
+		assert!((world.get::<&PointLight>(e).unwrap().intensity - 3.0).abs() < 0.05);
+		assert!((world.get::<&ScriptVars>(e).unwrap().get("hp").unwrap() - 50.0).abs() < 0.6);
 	}
 
 	#[test]

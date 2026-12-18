@@ -6,13 +6,21 @@
 //
 // Copyright Kadir Aydın
 
+//! Skeletal animation: rigs and clips, the clip player, animation graphs (`Animator`), inverse kinematics, and the
+//! per-entity `Skeleton` pose they write.
+
 
 mod animator;
+mod ik;
 mod player;
 mod pose;
 mod rig;
+mod skeleton;
+
 
 pub use animator::*;
+pub use ik::*;
 pub use player::*;
 pub use pose::*;
 pub use rig::*;
+pub use skeleton::{Skeleton, update_animations};

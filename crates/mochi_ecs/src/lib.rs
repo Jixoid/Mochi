@@ -18,6 +18,7 @@ mod component;
 mod hierarchy;
 mod id;
 mod meta;
+mod scene;
 mod transform;
 
 
@@ -29,6 +30,7 @@ pub use component::{Component, ComponentError, ComponentInfo, ComponentRegistry}
 pub use hierarchy::{Children, Parent, despawn_recursive, propagate_transforms, remove_parent, set_parent};
 pub use id::EntityId;
 pub use meta::{Name, Tag};
+pub use scene::{Resources, Scene};
 pub use transform::{LocalTransform, WorldTransform};
 
 

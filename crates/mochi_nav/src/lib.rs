@@ -9,6 +9,7 @@
 //! Navigation meshes: baking (Recast) and queries (Detour), over the vendored recastnavigation 1.6.0.
 
 
+mod agents;
 mod ffi;
 mod scene;
 
@@ -16,6 +17,7 @@ use std::fmt;
 use mochi_except::*;
 pub use mochi_files::mnav::{NavGeometrySource, NavLink, NavMeshData, NavSettings, NavSourceGeometry, NavTile};
 use mochi_math::Vec3;
+pub use agents::{NavAgent, NavAgentRequest, NavObstacle, Navigation, OffMeshLink, set_navmesh, update_navigation};
 pub use scene::{gather_scene_geometry, gather_scene_links, scene_has_obstacles};
 
 

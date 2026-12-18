@@ -9,7 +9,7 @@
 
 use mochi_math::{Mat4x4, Quat, Rad, Transform, Vec3};
 
-use crate::animation::SkeletonRig;
+use crate::SkeletonRig;
 
 
 #[derive(Clone, Debug)]
@@ -33,12 +33,12 @@ pub struct TwoBoneIkConstraint {
 
 /// Post-animation, pre-skinning inverse kinematics constraints in model space.
 #[derive(Clone, Debug, Default)]
-pub struct IkComponent {
+pub struct InverseKinematics {
 	pub look_at: Vec<LookAtIkConstraint>,
 	pub two_bone: Vec<TwoBoneIkConstraint>,
 }
 
-impl IkComponent {
+impl InverseKinematics {
 	pub fn set_look_at(&mut self, constraint: LookAtIkConstraint) {
 		if let Some(existing) = self.look_at.iter_mut().find(|c| c.bone_index == constraint.bone_index) {
 			*existing = constraint;
@@ -129,7 +129,7 @@ pub(crate) fn apply_ik_constraints(
 	local_r: &mut [Quat<f32>],
 	local_s: &[Vec3<f32>],
 	globals: &mut [Mat4x4<f32>],
-	ik: &IkComponent,
+	ik: &InverseKinematics,
 ) {
 	for c in &ik.two_bone {
 		if solve_two_bone(rig, local_r, globals, c) {
@@ -289,7 +289,7 @@ fn solve_two_bone(
 mod tests {
 	use std::sync::Arc;
 	use super::*;
-	use crate::animation::{RigNode, RigSkin};
+	use crate::{RigNode, RigSkin};
 
 	fn chain_rig() -> Arc<SkeletonRig> {
 		let nodes = vec![
@@ -336,7 +336,7 @@ mod tests {
 		recompute_globals(&rig, &local_t, &local_r, &local_s, &mut globals);
 
 		let target = Vec3::new(1.0, 1.0, 0.0);
-		let mut ik = IkComponent::default();
+		let mut ik = InverseKinematics::default();
 		ik.set_two_bone(TwoBoneIkConstraint {
 			root_bone: 0,
 			mid_bone: 1,
@@ -365,7 +365,7 @@ mod tests {
 
 		// Bone 1 is at (0, 1, 0) with default forward +Z. Target is +X (90 deg away), clamped to 30 deg.
 		let max_angle = 30.0_f32.to_radians();
-		let mut ik = IkComponent::default();
+		let mut ik = InverseKinematics::default();
 		ik.set_look_at(LookAtIkConstraint {
 			bone_index: 1,
 			target_model_pos: Vec3::new(2.0, 1.0, 0.0),

@@ -10,7 +10,7 @@
 use mochi_material::PassKind;
 use mochi_math::{AABB, Mat4x4, Quat, Rad, Transform, Vec3};
 use mochi_rendering::{DrawClass, Frustum, RenderQueue};
-use mochi_scene::LocalTransform;
+use mochi_ecs::LocalTransform;
 
 
 #[test]

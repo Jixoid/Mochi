@@ -20,10 +20,8 @@ use mochi::except::mochi_error;
 use mochi::math::{Quat, Rad, Transform, Vec3, Vec4};
 use mochi::rendering::{DrawStats, GpuPassTimings, RenderingSystem};
 use mochi::rhi::{Device as MochiDevice, ExternalMemoryHandle as MochiExternalMemoryHandle, Format as MochiFormat, MsaaSamples};
-use mochi::scene::{
-	CameraComponent, DirectionalLightComponent, Entity, MeshRendererComponent, ParticleEmitterComponent, PointLightComponent, Scene,
-	SpotLightComponent, LocalTransform,
-};
+use mochi::rendering::{Camera, DirectionalLight, MeshRenderer, ParticleEmitter, PointLight, SpotLight};
+use mochi::ecs::{Entity, Scene, LocalTransform};
 use mochi_files::masset_raw::{RawAsset, TextureCompression};
 use mochi_files::mscene::MSceneReader;
 use mochi_files::mscene_raw::{RawScene, RawTransform};

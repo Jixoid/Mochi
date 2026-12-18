@@ -13,7 +13,8 @@ use mochi_rhi::{
 	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder,
 	ShaderBuilder, ShaderStage, StoreOp, VT, View2Builder, View2Type,
 };
-use mochi_scene::{DirectionalLightComponent, Scene, SkyMode, SkySettings, LocalTransform};
+use crate::{DirectionalLight, SkyMode, SkySettings};
+use mochi_ecs::{Scene, LocalTransform};
 
 use crate::HDR_COLOR_FORMAT;
 
@@ -428,7 +429,7 @@ impl EnvironmentManager {
 		if sky.sync_with_directional_light
 			&& let Some((_e, (t, dl))) = scene
 				.world()
-				.query::<(&LocalTransform, &DirectionalLightComponent)>()
+				.query::<(&LocalTransform, &DirectionalLight)>()
 				.iter()
 				.next()
 		{
@@ -465,12 +466,12 @@ impl EnvironmentManager {
 			self.brdf_lut_baked = true;
 		}
 
-		let sky = scene.sky();
+		let sky = crate::environment::<crate::SkySettings>(scene.world());
 		if sky.mode == SkyMode::SolidColor {
 			return;
 		}
 
-		let (sun_dir, sun_color) = Self::resolve_sun(scene, sky);
+		let (sun_dir, sun_color) = Self::resolve_sun(scene, &sky);
 		let effective_mode = if sky.mode == SkyMode::Hdri && self.hdri_equirect_tex_id.is_some() {
 			SkyMode::Hdri
 		} else {

@@ -12,8 +12,8 @@ Mochi is a Cargo workspace. Every crate lives in [`crates/`](../../crates); the 
                \            |             /
  Core                   mochi_core  ── picks concrete backends behind features
                             |
- Engine     mochi_asset  mochi_rendering  mochi_scene  mochi_script  mochi_audio
-            mochi_nav    mochi_material   mochi_input  mochi_display
+ Engine     mochi_asset  mochi_script  mochi_rendering  mochi_nav  mochi_audio
+            mochi_physics  mochi_animation  mochi_material  mochi_input  mochi_display
                             |
  Data                   mochi_files
                             |
@@ -30,7 +30,7 @@ Lower layers never depend on higher ones. Run `cargo tree -p <crate> -e normal` 
 
 ### Rules
 
-1. **Engine crates use the abstractions, never a backend.** `mochi_rendering` talks to `mochi_rhi` traits, the scene to
+1. **Engine crates use the abstractions, never a backend.** `mochi_rendering` talks to `mochi_rhi` traits, `mochi_physics` to
    `mochi_phi`, audio to `mochi_ahi`. Only `mochi_core` names concrete backends, each behind a feature
    (see [Building](building.md#backend-features)). Backend crates may use each other as dev-dependencies for tests.
 2. **`mochi_files` is the only place that defines file formats.** Readers and writers of `.mscene`, `.masset`, ... go
@@ -62,11 +62,12 @@ Lower layers never depend on higher ones. Run `cargo tree -p <crate> -e normal` 
 | `mochi_ahi_cpal` | Audio backend on `cpal` |
 | `mochi_files` | File formats: cooked binaries and, behind `raw`, their RON/glTF sources; texture compression behind `compress` |
 | `mochi_material` | Material templates, instances, textures |
-| `mochi_scene` | ECS scene (on `hecs`): components, meshes, animation, IK, particles, tweens, character controller, navigation and audio components |
-| `mochi_nav` | Navmesh baking and queries (Recast/Detour) |
-| `mochi_rendering` | The renderer: render passes, post-processing, HUD, GPU profiler |
-| `mochi_audio` | Mixer, buses, effects, spatial audio on top of `mochi_ahi` |
-| `mochi_script` | QW script loading and the API scripts call (`mochi.qw` + `api.rs`) |
+| `mochi_animation` | Skeletal animation: rigs, clips, clip player, animation graphs (`Animator`), IK, the `Skeleton` pose |
+| `mochi_physics` | Physics components (bodies, colliders, joints) and the kinematic character controller, on top of `mochi_phi` |
+| `mochi_nav` | Navmesh baking and queries (Recast/Detour); nav agent, obstacle and off-mesh link components and the `Navigation` resource |
+| `mochi_rendering` | The renderer: render passes, post-processing, HUD, GPU profiler; mesh, camera, light and particle components and the environment settings |
+| `mochi_audio` | Mixer, buses, effects, spatial audio on top of `mochi_ahi`; audio source and listener components |
+| `mochi_script` | QW script loading and the API scripts call (`mochi.qw` + `api.rs`); tweens and `ScriptVars` |
 | `mochi_input` | Keyboard, mouse and touch state from `winit` events |
 | `mochi_display` | Window, surface and swapchain |
 | `mochi_asset` | Asset manager, virtual file system, directory and `.mpak` sources |
@@ -115,6 +116,12 @@ other runtime-only state are not components: keep them in plain structs the owni
 - `WorldTransform` is the resulting world matrix: the local transform multiplied by every ancestor's.
   `propagate_transforms` recomputes it each frame, so rendering, audio and physics read one matrix instead of walking
   the hierarchy. It is derived data: it is never saved, and writes to it are lost on the next propagation.
+
+**Scene.** `mochi_ecs::Scene` is the world plus its resources: one value per type for scene-wide state that belongs to
+a feature crate, such as `mochi_nav::Navigation` (navmesh and crowd) or `mochi_script::TweenSystem`. Each crate updates
+its own part through a function (`mochi_animation::update_animations`, `mochi_nav::update_navigation`, ...), called in
+order by the frame loop. Scene-wide settings that should be saved, like post-processing, sky, fog and ambient light,
+are components on an `Environment` entity instead; `mochi_rendering::environment` and `environment_mut` reach them.
 
 **Hierarchy.** `Parent` and `Children` are kept in sync by `set_parent`, `remove_parent` and `despawn_recursive`; they
 cannot be built by hand. **`EntityId`** is a stable 64-bit id that survives save and load, unlike `hecs::Entity`, for

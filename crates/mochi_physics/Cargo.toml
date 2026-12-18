@@ -1,0 +1,12 @@
+[package]
+name = "mochi_physics"
+edition = "2024"
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+mochi_math = { path = "../mochi_math" }
+mochi_phi = { path = "../mochi_phi" }
+
+[lints]
+workspace = true

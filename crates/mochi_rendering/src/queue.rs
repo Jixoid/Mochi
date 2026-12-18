@@ -10,7 +10,9 @@
 use std::sync::Arc;
 use mochi_material::{BlendMode, MaterialInstance, MaterialStorage, PassKind};
 use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, TransferTime, UploadBufferBuilder};
-use mochi_scene::{WorldTransform, Mesh, MeshRendererComponent, Scene, SkeletonComponent, LocalTransform};
+use crate::{Mesh, MeshRenderer};
+use mochi_ecs::{WorldTransform, Scene, LocalTransform};
+use mochi_animation::Skeleton;
 pub use mochi_math::Frustum;
 use mochi_math::Vec3;
 
@@ -251,23 +253,24 @@ impl RenderQueue {
 		}
 	}
 
-	pub fn extract_from_scene(
+	pub(crate) fn extract_from_scene(
 		&mut self,
 		scene: &Scene,
 		pass: PassKind,
 		camera_pos: Vec3<f32>,
 		frustum: Option<&Frustum>,
 		material_storage: &mut MaterialStorage,
+		skins: &crate::scene::SkinCache,
 	) {
 		self.clear();
 
-		for (_entity, (transform, global_tf, renderer, skeleton)) in scene
+		for (entity, (transform, global_tf, renderer, skeleton)) in scene
 			.world()
 			.query::<(
 				&LocalTransform,
 				Option<&WorldTransform>,
-				&MeshRendererComponent,
-				Option<&SkeletonComponent>,
+				&MeshRenderer,
+				Option<&Skeleton>,
 			)>()
 			.iter()
 		{
@@ -335,7 +338,7 @@ impl RenderQueue {
 				class,
 			);
 
-			let joint_buffer_addr = skeleton.map_or(0, |s| s.joint_buffer_address());
+			let joint_buffer_addr = if skeleton.is_some() { skins.address(entity) } else { 0 };
 
 			self.packets.push(RenderPacket {
 				sort_key,

@@ -7,7 +7,7 @@
 // Copyright Kadir Aydın
 
 
-pub use mochi_audio::{Attenuation, VoiceHandle};
+use crate::{Attenuation, VoiceHandle};
 use mochi_math::Vec3;
 
 
@@ -22,7 +22,7 @@ pub enum AudioRequest {
 
 /// A positional sound emitter. Playback is driven by the engine's audio sync each frame.
 #[derive(Clone, Debug, PartialEq)]
-pub struct AudioSourceComponent {
+pub struct AudioSource {
 	/// Asset/VFS path of the clip.
 	pub clip: String,
 	pub bus: String,
@@ -49,7 +49,7 @@ pub struct AudioSourceComponent {
 	pub last_position: Option<Vec3<f32>>,
 }
 
-impl Default for AudioSourceComponent {
+impl Default for AudioSource {
 	fn default() -> Self {
 		Self {
 			clip: String::new(),
@@ -74,7 +74,7 @@ impl Default for AudioSourceComponent {
 	}
 }
 
-impl AudioSourceComponent {
+impl AudioSource {
 	pub fn new(clip: impl Into<String>) -> Self {
 		Self {
 			clip: clip.into(),
@@ -119,11 +119,11 @@ impl AudioSourceComponent {
 
 /// Marks the entity whose transform the audio listener follows.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct AudioListenerComponent {
+pub struct AudioListener {
 	pub active: bool,
 }
 
-impl Default for AudioListenerComponent {
+impl Default for AudioListener {
 	fn default() -> Self {
 		Self { active: true }
 	}

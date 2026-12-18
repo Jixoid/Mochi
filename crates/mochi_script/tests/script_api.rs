@@ -13,10 +13,9 @@ use mochi_input::Input;
 use mochi_math::Vec3;
 use mochi_phi::{BodyDef, ColliderDef, ColliderShape, PhysicsConfig, PhysicsWorld};
 use mochi_phi_baryon::BaryonBackend;
-use mochi_scene::{
-	CameraComponent, CharacterControllerComponent, ColliderComponent, ParticleEmitterComponent, ParticleEmitterSettings, RigidBodyComponent,
-	Scene, LocalTransform,
-};
+use mochi_rendering::{Camera, ParticleEmitter, ParticleEmitterSettings};
+use mochi_physics::{CharacterControllerComponent, ColliderComponent, RigidBodyComponent};
+use mochi_ecs::{Scene, LocalTransform};
 use mochi_script::ScriptSystem;
 use mochi_script::api::{
 	CRaycastHit, CVec3, ContextGuard, current_time_scale, mochi_clone_entity, mochi_despawn_entity, mochi_find_entity_by_name,
@@ -107,7 +106,7 @@ fn script_physics_queries_camera_and_clone_despawn() {
 	let player_col = physics.add_collider(player_handle, &player_col_def).unwrap();
 	let player = scene.world_mut().spawn((
 		LocalTransform::new(Vec3::new(0.0, 1.0, 0.0)),
-		CameraComponent::default(),
+		Camera::default(),
 		RigidBodyComponent {
 			def: player_def,
 			handle: player_handle,
@@ -207,7 +206,7 @@ fn script_particle_emitter_controls() {
 
 	let emitter = scene.world_mut().spawn((
 		LocalTransform::default(),
-		ParticleEmitterComponent::new(ParticleEmitterSettings {
+		ParticleEmitter::new(ParticleEmitterSettings {
 			autoplay: false,
 			spawn_rate: 0.0,
 			lifetime: [10.0, 10.0],
@@ -234,7 +233,7 @@ fn script_particle_emitter_controls() {
 		mochi_particle_set_start_color(id, 4.0, 1.0, 0.5, 1.0);
 		mochi_particle_set_intensity(id, 2.0);
 	}
-	scene.update_particles(0.016);
+	mochi_rendering::update_particles(scene.world_mut(), 0.016);
 
 	{
 		let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 0.0);
@@ -244,7 +243,7 @@ fn script_particle_emitter_controls() {
 		mochi_particle_play(id);
 		assert!(mochi_particle_is_playing(id));
 	}
-	scene.update_particles(0.1);
+	mochi_rendering::update_particles(scene.world_mut(), 0.1);
 
 	{
 		let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 0.0);
@@ -261,7 +260,7 @@ fn script_particle_emitter_controls() {
 		assert!(mochi_particle_is_playing(id));
 	}
 
-	let e = scene.world().get::<&ParticleEmitterComponent>(emitter).unwrap();
+	let e = scene.world().get::<&ParticleEmitter>(emitter).unwrap();
 	assert_eq!(e.settings.start_color, [4.0, 1.0, 0.5, 1.0]);
 	assert_eq!(e.settings.intensity, 2.0);
 	assert_eq!(e.settings.spawn_rate, 100.0);
@@ -415,7 +414,7 @@ fn character_controller_lands_slides_along_walls_and_climbs_steps() {
 
 #[test]
 fn script_audio_source_controls_and_bus_requests() {
-	use mochi_scene::{AudioRequest, AudioSourceComponent};
+	use mochi_audio::{AudioRequest, AudioSource};
 	use mochi_script::api::{
 		AudioBusRequest, mochi_audio_is_playing, mochi_audio_pause, mochi_audio_play, mochi_audio_set_clip, mochi_audio_set_pitch,
 		mochi_audio_set_volume, mochi_audio_stop, mochi_bus_get_volume_db, mochi_bus_set_effect_param, mochi_bus_set_mute,
@@ -428,9 +427,9 @@ fn script_audio_source_controls_and_bus_requests() {
 	let input = Input::new();
 	let source = scene.world_mut().spawn((
 		LocalTransform::default(),
-		AudioSourceComponent {
+		AudioSource {
 			autoplay: false,
-			..AudioSourceComponent::new("audio/hum.ogg")
+			..AudioSource::new("audio/hum.ogg")
 		},
 	));
 	let plain = scene.world_mut().spawn((LocalTransform::default(),));
@@ -455,7 +454,7 @@ fn script_audio_source_controls_and_bus_requests() {
 		mochi_audio_stop(plain_id);
 	}
 	{
-		let a = scene.world().get::<&AudioSourceComponent>(source).unwrap();
+		let a = scene.world().get::<&AudioSource>(source).unwrap();
 		assert_eq!(a.request, Some(AudioRequest::Play));
 		assert_eq!(a.volume, 4.0);
 		assert_eq!(a.pitch, 0.05);
@@ -468,7 +467,7 @@ fn script_audio_source_controls_and_bus_requests() {
 	}
 
 	// Clones get settings but no runtime state.
-	scene.world().get::<&mut AudioSourceComponent>(source).unwrap().playing = true;
+	scene.world().get::<&mut AudioSource>(source).unwrap().playing = true;
 	{
 		let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 0.0);
 		let pos = CVec3 { x: 1.0, y: 0.0, z: 0.0 };
@@ -552,7 +551,7 @@ fn script_tweens_schedule_chain_and_kill() {
 		assert!(mochi_tween_is_running(chained));
 	}
 	for _ in 0..105 {
-		scene.update_tweens(0.01);
+		mochi_script::update_tweens(&mut scene, 0.01);
 	}
 	{
 		let tf = scene.world().get::<&LocalTransform>(e).unwrap();
@@ -565,7 +564,7 @@ fn script_tweens_schedule_chain_and_kill() {
 		mochi_tween_set_paused(chained, true);
 	}
 	let before = scene.world().get::<&LocalTransform>(e).unwrap().rotation;
-	scene.update_tweens(0.25);
+	mochi_script::update_tweens(&mut scene, 0.25);
 	assert_eq!(scene.world().get::<&LocalTransform>(e).unwrap().rotation, before, "paused tween holds");
 
 	{
@@ -579,7 +578,7 @@ fn script_tweens_schedule_chain_and_kill() {
 		let (p, pl) = s("position");
 		assert_eq!(mochi_tween(id, p, pl, 1.0, 0.0, 0.0, 0.0, 1.0, std::ptr::null(), 0, 0.0, 1, 0, 0), 0);
 	}
-	assert!(scene.tweens().is_empty());
+	assert!(scene.resource::<mochi_script::TweenSystem>().is_none_or(|t| t.is_empty()));
 }
 
 #[test]
@@ -590,7 +589,7 @@ fn script_animator_parameters_states_and_layers() {
 		AnimTransitionDesc,
 	};
 	use mochi_math::{Mat4x4, Quat};
-	use mochi_scene::{AnimGraph, AnimatorComponent, RigNode, RigSkin, SkeletonComponent, SkeletonRig};
+	use mochi_animation::{AnimGraph, Animator, RigNode, RigSkin, Skeleton, SkeletonRig};
 	use mochi_script::api::{
 		mochi_anim_get_param, mochi_anim_in_state, mochi_anim_is_transitioning, mochi_anim_layer_index, mochi_anim_set_bool,
 		mochi_anim_set_float, mochi_anim_set_int, mochi_anim_set_layer_weight, mochi_anim_trigger,
@@ -665,8 +664,8 @@ fn script_animator_parameters_states_and_layers() {
 	// The skinned mesh lives on a child, as glTF imports usually do.
 	let mesh = scene.world_mut().spawn((
 		LocalTransform::default(),
-		SkeletonComponent::new(1),
-		AnimatorComponent::new(Arc::clone(&graph), Arc::clone(&rig), 0),
+		Skeleton::new(1),
+		Animator::new(Arc::clone(&graph), Arc::clone(&rig), 0),
 	));
 	scene.set_parent(mesh, root);
 	let (id, mesh_id) = (root.to_bits().get(), mesh.to_bits().get());
@@ -695,7 +694,7 @@ fn script_animator_parameters_states_and_layers() {
 		assert!(mochi_anim_set_layer_weight(id, 1, 0.25));
 		assert!(!mochi_anim_set_layer_weight(id, 7, 0.25));
 	}
-	scene.update_animations(0.016);
+	mochi_animation::update_animations(scene.world_mut(), 0.016);
 	{
 		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
 		let (st, stl) = s("Jump");
@@ -704,7 +703,7 @@ fn script_animator_parameters_states_and_layers() {
 		let (j, jl) = s("jump");
 		assert_eq!(mochi_anim_get_param(id, j, jl, -1.0), 0.0, "trigger consumed");
 	}
-	assert_eq!(scene.world().get::<&AnimatorComponent>(mesh).unwrap().layer_weight(1), Some(0.25));
+	assert_eq!(scene.world().get::<&Animator>(mesh).unwrap().layer_weight(1), Some(0.25));
 }
 
 #[test]
@@ -733,7 +732,7 @@ fn script_navigation_queries() {
 		assert!(!mochi_nav_closest_point(&v(0.0, 0.0, 0.0), &mut out));
 	}
 
-	scene.set_navmesh(Some(NavMesh::from_data(&bake(&floor, &NavSettings::default()).unwrap()).unwrap()));
+	mochi_nav::set_navmesh(&mut scene, Some(NavMesh::from_data(&bake(&floor, &NavSettings::default()).unwrap()).unwrap()));
 	{
 		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
 		assert!(mochi_nav_available());
@@ -756,7 +755,7 @@ fn script_navigation_queries() {
 #[test]
 fn script_nav_agent_moves_to_target() {
 	use mochi_nav::{NavGeometry, NavMesh, NavSettings, bake};
-	use mochi_scene::NavAgentComponent;
+	use mochi_nav::NavAgent;
 	use mochi_script::api::{
 		mochi_has_nav_agent, mochi_nav_agent_arrived, mochi_nav_agent_is_moving, mochi_nav_agent_move_to, mochi_nav_agent_set_speed,
 		mochi_nav_agent_stop, mochi_nav_agent_unreachable, mochi_nav_agent_velocity,
@@ -768,10 +767,10 @@ fn script_nav_agent_moves_to_target() {
 		[[0, 2, 1], [0, 3, 2]],
 	);
 	let mut scene = Scene::new();
-	scene.set_navmesh(Some(NavMesh::from_data(&bake(&floor, &NavSettings::default()).unwrap()).unwrap()));
+	mochi_nav::set_navmesh(&mut scene, Some(NavMesh::from_data(&bake(&floor, &NavSettings::default()).unwrap()).unwrap()));
 	let mut physics = PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap();
 	let input = Input::new();
-	let agent = scene.world_mut().spawn((LocalTransform::default(), NavAgentComponent::default()));
+	let agent = scene.world_mut().spawn((LocalTransform::default(), NavAgent::default()));
 	let plain = scene.world_mut().spawn((LocalTransform::default(),));
 	let (id, plain_id) = (agent.to_bits().get(), plain.to_bits().get());
 	let goal = CVec3 { x: 5.0, y: 0.0, z: 0.0 };
@@ -785,7 +784,7 @@ fn script_nav_agent_moves_to_target() {
 		mochi_nav_agent_set_speed(id, 6.0);
 	}
 	for _ in 0..30 {
-		scene.update_navigation(1.0 / 60.0, Some(&mut physics));
+		mochi_nav::update_navigation(&mut scene, 1.0 / 60.0, Some(&mut physics));
 	}
 	{
 		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
@@ -795,7 +794,7 @@ fn script_nav_agent_moves_to_target() {
 		assert!(!mochi_nav_agent_arrived(id));
 	}
 	for _ in 0..(5 * 60) {
-		scene.update_navigation(1.0 / 60.0, Some(&mut physics));
+		mochi_nav::update_navigation(&mut scene, 1.0 / 60.0, Some(&mut physics));
 	}
 	{
 		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
@@ -804,7 +803,7 @@ fn script_nav_agent_moves_to_target() {
 		mochi_nav_agent_move_to(id, &off_mesh);
 		assert!(!mochi_nav_agent_arrived(id), "a new move clears arrival");
 	}
-	scene.update_navigation(1.0 / 60.0, Some(&mut physics));
+	mochi_nav::update_navigation(&mut scene, 1.0 / 60.0, Some(&mut physics));
 	{
 		let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
 		assert!(mochi_nav_agent_unreachable(id));

@@ -13,10 +13,9 @@ use mochi_asset::AssetManager;
 use mochi_audio::{AudioClip, AudioSystem, MASTER_BUS, StreamSource, VoiceHandle, VoiceParams, VoiceState};
 use mochi_except::*;
 use mochi_math::Vec3;
-use mochi_scene::{
-	AudioListenerComponent, AudioRequest, AudioSourceComponent, CameraComponent, Entity, WorldTransform, Scene,
-	LocalTransform,
-};
+use mochi_audio::{AudioListener, AudioRequest, AudioSource};
+use mochi_rendering::Camera;
+use mochi_ecs::{Entity, WorldTransform, Scene, LocalTransform};
 use mochi_script::api::AudioBusRequest;
 use crate::config::ProjectConfig;
 
@@ -161,19 +160,19 @@ impl AudioSync {
 		};
 
 		let mut pose = world
-			.query::<(&AudioListenerComponent, &WorldTransform)>()
+			.query::<(&AudioListener, &WorldTransform)>()
 			.iter()
 			.find(|(_, (l, _))| l.active)
 			.map(|(_, (_, g))| from_global(g));
 		if pose.is_none() {
 			pose = world
-				.query::<(&CameraComponent, &WorldTransform)>()
+				.query::<(&Camera, &WorldTransform)>()
 				.iter()
 				.find(|(_, (c, _))| c.is_active)
 				.map(|(_, (_, g))| from_global(g));
 		}
 		if pose.is_none()
-			&& let Some((_, tf, _)) = scene.active_camera()
+			&& let Some((_, tf, _)) = mochi_rendering::active_camera(scene.world())
 		{
 			pose = Some((
 				tf.translation,
@@ -202,7 +201,7 @@ impl AudioSync {
 		let mut live = HashMap::with_capacity(self.scene_voices.len());
 		let world = scene.world_mut();
 		for (entity, (source, global, local)) in world
-			.query::<(&mut AudioSourceComponent, Option<&WorldTransform>, Option<&LocalTransform>)>()
+			.query::<(&mut AudioSource, Option<&WorldTransform>, Option<&LocalTransform>)>()
 			.iter()
 		{
 			let position = world_position(global, local).unwrap_or(Vec3::ZERO);
@@ -356,7 +355,7 @@ impl AudioSync {
 	}
 }
 
-fn voice_params(audio: &AudioSystem, source: &AudioSourceComponent, position: Vec3<f32>, doppler: f32) -> VoiceParams {
+fn voice_params(audio: &AudioSystem, source: &AudioSource, position: Vec3<f32>, doppler: f32) -> VoiceParams {
 	VoiceParams {
 		volume: source.volume,
 		pitch: source.pitch * doppler,
@@ -378,7 +377,7 @@ fn voice_params(audio: &AudioSystem, source: &AudioSourceComponent, position: Ve
 #[cfg(test)]
 mod tests {
 	use mochi_audio::{BusLayout, Mixer};
-	use mochi_scene::AudioListenerComponent;
+	use mochi_audio::AudioListener;
 	use super::*;
 
 	struct Rig {
@@ -415,18 +414,18 @@ mod tests {
 			self.audio.update();
 		}
 
-		fn source(&self, e: Entity) -> AudioSourceComponent {
-			(*self.scene.world().get::<&AudioSourceComponent>(e).unwrap()).clone()
+		fn source(&self, e: Entity) -> AudioSource {
+			(*self.scene.world().get::<&AudioSource>(e).unwrap()).clone()
 		}
 	}
 
-	fn source(clip: &str, looping: bool, autoplay: bool) -> (LocalTransform, AudioSourceComponent) {
+	fn source(clip: &str, looping: bool, autoplay: bool) -> (LocalTransform, AudioSource) {
 		(
 			LocalTransform::default(),
-			AudioSourceComponent {
+			AudioSource {
 				looping,
 				autoplay,
-				..AudioSourceComponent::new(clip)
+				..AudioSource::new(clip)
 			},
 		)
 	}
@@ -451,16 +450,16 @@ mod tests {
 		rig.frame();
 		assert!(rig.source(e).voice.is_none());
 
-		rig.scene.world().get::<&mut AudioSourceComponent>(e).unwrap().play();
+		rig.scene.world().get::<&mut AudioSource>(e).unwrap().play();
 		rig.frame();
 		let h = rig.source(e).voice.expect("play request starts a voice");
 		assert_eq!(rig.mixer.voice_count(), 1);
 
-		rig.scene.world().get::<&mut AudioSourceComponent>(e).unwrap().pause();
+		rig.scene.world().get::<&mut AudioSource>(e).unwrap().pause();
 		rig.frame();
 		assert_eq!(rig.audio.voice_state(h), VoiceState::Paused);
 
-		rig.scene.world().get::<&mut AudioSourceComponent>(e).unwrap().resume();
+		rig.scene.world().get::<&mut AudioSource>(e).unwrap().resume();
 		rig.frame();
 		assert_eq!(rig.audio.voice_state(h), VoiceState::Playing);
 
@@ -500,14 +499,14 @@ mod tests {
 		let mut rig = Rig::new();
 		let listener_pos = Vec3::new(0.0, 5.0, 0.0);
 		rig.scene.world_mut().spawn((
-			AudioListenerComponent::default(),
+			AudioListener::default(),
 			WorldTransform::from_transform(&mochi_math::Transform {
 				translation: listener_pos,
 				..Default::default()
 			}),
 		));
 		rig.scene.world_mut().spawn((
-			CameraComponent::default(),
+			Camera::default(),
 			WorldTransform::default(),
 		));
 		let pose = rig.sync.listener_pose(&rig.scene, 1.0 / 60.0).unwrap();

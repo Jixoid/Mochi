@@ -9,10 +9,9 @@
 
 use mochi::math::{Quat, Vec3};
 use mochi::rendering::{DebugDraw, DebugIconKind};
-use mochi::scene::{
-	CameraComponent, CharacterControllerComponent, ColliderComponent, ColliderShape, DirectionalLightComponent, Entity,
-	WorldTransform, ParticleEmitterComponent, PointLightComponent, Scene, SpotLightComponent, LocalTransform,
-};
+use mochi::rendering::{Camera, DirectionalLight, ParticleEmitter, PointLight, SpotLight};
+use mochi::physics::{CharacterControllerComponent, ColliderComponent, ColliderShape};
+use mochi::ecs::{Entity, WorldTransform, Scene, LocalTransform};
 
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -41,7 +40,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 	let is_selected = |e: Entity| selected_entities.contains(&e);
 
 	if options.show_navmesh
-		&& let Some(nav) = scene.navmesh()
+		&& let Some(nav) = scene.resource::<mochi::nav::Navigation>().and_then(|n| n.navmesh())
 	{
 		let lift = mochi::math::Vec3::new(0.0, 0.04, 0.0);
 		for [a, b] in nav.edges() {
@@ -51,7 +50,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 
 	if options.show_gizmos {
 		let orange = |sel: bool| [1.0, 0.55, 0.15, if sel { 0.95 } else { 0.5 }];
-		for (entity, (tf, obstacle)) in scene.world().query::<(&LocalTransform, &mochi::scene::NavObstacleComponent)>().iter() {
+		for (entity, (tf, obstacle)) in scene.world().query::<(&LocalTransform, &mochi::nav::NavObstacle)>().iter() {
 			let color = orange(is_selected(entity));
 			match obstacle.shape {
 				mochi::nav::ObstacleShape::Box { half_extents } => debug.wire_box(tf.translation, half_extents, tf.rotation, color),
@@ -60,7 +59,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 				}
 			}
 		}
-		for (entity, (tf, link)) in scene.world().query::<(&LocalTransform, &mochi::scene::NavLinkComponent)>().iter() {
+		for (entity, (tf, link)) in scene.world().query::<(&LocalTransform, &mochi::nav::OffMeshLink)>().iter() {
 			let color = [1.0, 0.9, 0.2, if is_selected(entity) { 1.0 } else { 0.6 }];
 			let end = tf.transform_point(link.end);
 			let to = end - tf.translation;
@@ -73,7 +72,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 			debug.wire_sphere(tf.translation, link.radius, color);
 			debug.wire_sphere(end, link.radius, color);
 		}
-		for (entity, (tf, agent)) in scene.world().query::<(&LocalTransform, &mochi::scene::NavAgentComponent)>().iter() {
+		for (entity, (tf, agent)) in scene.world().query::<(&LocalTransform, &mochi::nav::NavAgent)>().iter() {
 			let alpha = if is_selected(entity) { 0.95 } else { 0.45 };
 			let center = tf.translation + mochi::math::Vec3::new(0.0, agent.height * 0.5, 0.0);
 			debug.wire_cylinder(center, agent.radius, agent.height, mochi::math::Quat::IDENTITY, [0.25, 0.9, 0.6, alpha]);
@@ -83,7 +82,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 
 	if options.show_gizmos {
 		// Cameras
-		for (entity, (tf, cam)) in scene.world().query::<(&LocalTransform, &CameraComponent)>().iter() {
+		for (entity, (tf, cam)) in scene.world().query::<(&LocalTransform, &Camera)>().iter() {
 			let sel = is_selected(entity);
 			let color = if sel { [0.80, 0.62, 1.0, 1.0] } else { [0.73, 0.53, 0.98, 0.85] };
 			debug.billboard(tf.translation, if sel { 1.15 } else { 0.95 }, color, DebugIconKind::Camera);
@@ -97,7 +96,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 		}
 
 		// Directional Lights
-		for (entity, (tf, light)) in scene.world().query::<(&LocalTransform, &DirectionalLightComponent)>().iter() {
+		for (entity, (tf, light)) in scene.world().query::<(&LocalTransform, &DirectionalLight)>().iter() {
 			let sel = is_selected(entity);
 			let tint = light_tint(light.color, if sel { 1.0 } else { 0.9 });
 			debug.billboard(tf.translation, if sel { 1.18 } else { 0.98 }, tint, DebugIconKind::DirectionalLight);
@@ -115,7 +114,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 		}
 
 		// Point Lights
-		for (entity, (tf, light)) in scene.world().query::<(&LocalTransform, &PointLightComponent)>().iter() {
+		for (entity, (tf, light)) in scene.world().query::<(&LocalTransform, &PointLight)>().iter() {
 			let sel = is_selected(entity);
 			let tint = light_tint(light.color, if sel { 1.0 } else { 0.9 });
 			debug.billboard(tf.translation, if sel { 1.15 } else { 0.95 }, tint, DebugIconKind::PointLight);
@@ -126,7 +125,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 		}
 
 		// Spot Lights
-		for (entity, (tf, light)) in scene.world().query::<(&LocalTransform, &SpotLightComponent)>().iter() {
+		for (entity, (tf, light)) in scene.world().query::<(&LocalTransform, &SpotLight)>().iter() {
 			let sel = is_selected(entity);
 			let tint = light_tint(light.color, if sel { 1.0 } else { 0.9 });
 			debug.billboard(tf.translation, if sel { 1.15 } else { 0.95 }, tint, DebugIconKind::SpotLight);
@@ -160,7 +159,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 		// Particle Emitters (icon + emission cone along local +Y and spawn disc when selected)
 		for (entity, (emitter, global)) in scene
 			.world()
-			.query::<(&ParticleEmitterComponent, &WorldTransform)>()
+			.query::<(&ParticleEmitter, &WorldTransform)>()
 			.iter()
 		{
 			let sel = is_selected(entity);

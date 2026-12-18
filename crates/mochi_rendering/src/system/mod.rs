@@ -16,16 +16,10 @@ use crate::ClusterManager;
 use crate::Fsr3FrameGenPushConstants;
 use crate::FsrFrameGenManager;
 use crate::FullscreenBlitPushConstants;
-use crate::{
-	DebugDraw, DebugDrawRenderer, EnvironmentManager, HDR_COLOR_FORMAT, HudDraw, HudRenderer, ParticleRenderer, PostProcessManager,
-	SsaoManager, srgb_to_linear_rgba,
-};
+use crate::{DebugDraw, DebugDrawRenderer, EnvironmentManager, HDR_COLOR_FORMAT, HudDraw, HudRenderer, ParticleRenderer, PostProcessManager, SsaoManager, srgb_to_linear_rgba};
 use crate::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
 use crate::{DepthPrepass, GpuPass, GpuPassTimings, GpuProfiler, RenderQueue};
-use crate::{
-	CASCADE_COUNT, MAX_SHADOW_CASTING_POINT_LIGHTS, MAX_SHADOW_CASTING_SPOT_LIGHTS, POINT_SHADOW_MAP_SIZE, SHADOW_MAP_SIZE,
-	SPOT_SHADOW_MAP_SIZE, ShadowManager, record_shadow_casters,
-};
+use crate::{CASCADE_COUNT, MAX_SHADOW_CASTING_POINT_LIGHTS, MAX_SHADOW_CASTING_SPOT_LIGHTS, POINT_SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, record_shadow_casters};
 use crate::{SmaaBlendPushConstants, SmaaEdgePushConstants, SmaaManager, SmaaNeighborPushConstants, SmaaResolvePushConstants};
 use crate::{Fsr3UpscalePushConstants, FsrManager, FsrRcasPushConstants};
 use crate::{TaaManager, TaaPushConstants, TaaSharpenPushConstants};
@@ -35,10 +29,8 @@ use mochi_rhi::{
 	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, ShaderBuilder,
 	ShaderStage, StoreOp, VT, View2Builder,
 };
-use mochi_scene::{
-	CameraComponent, DirectionalLightComponent, WorldTransform, PointLightComponent, Scene, SkeletonComponent, SpotLightComponent,
-	LocalTransform,
-};
+use crate::{Camera, DirectionalLight, PointLight, SpotLight};
+use mochi_ecs::{WorldTransform, Scene, LocalTransform};
 mod offscreen;
 mod render;
 use mochi_except::*;
@@ -116,6 +108,7 @@ pub struct RenderingSystem {
 	prev_view_proj: Option<[f32; 16]>,
 	prev_jitter: [f32; 2],
 	material_storage: MaterialStorage,
+	skins: crate::scene::SkinCache,
 	render_queue: RenderQueue,
 	texture_manager: Option<TextureManager>,
 	default_template: Option<Arc<MaterialTemplate>>,
@@ -187,6 +180,7 @@ impl RenderingSystem {
 			prev_view_proj: None,
 			prev_jitter: [0.0; 2],
 			material_storage: MaterialStorage::new(),
+			skins: crate::scene::SkinCache::default(),
 			render_queue: RenderQueue::new(),
 			texture_manager: None,
 			default_template: None,

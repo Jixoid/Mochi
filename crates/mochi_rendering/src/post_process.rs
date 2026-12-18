@@ -16,7 +16,7 @@ use mochi_rhi::{
 	ShaderStage, StoreOp, VT, View2Builder,
 };
 use mochi_except::mochi_warn;
-use mochi_scene::{PostProcessInjection, PostProcessSettings};
+use crate::{PostProcessInjection, PostProcessSettings};
 use crate::auto_exposure::AutoExposure;
 
 

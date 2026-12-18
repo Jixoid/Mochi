@@ -356,7 +356,7 @@ pub(super) fn mochi_render_thread_main(
 					None
 				}
 			});
-			ctx.engine.scene.set_navmesh(nav);
+			mochi::nav::set_navmesh(&mut ctx.engine.scene, nav);
 			needs_render = true;
 		}
 
@@ -388,7 +388,7 @@ pub(super) fn mochi_render_thread_main(
 							Vec3::new(0.0, -1.0, 0.0)
 						};
 						for &entity in entities {
-							if let Ok(mut dl) = ctx.engine.scene.world_mut().get::<&mut DirectionalLightComponent>(entity) {
+							if let Ok(mut dl) = ctx.engine.scene.world_mut().get::<&mut DirectionalLight>(entity) {
 								dl.color = Vec3::new(color[0], color[1], color[2]);
 								dl.intensity = intensity;
 								dl.direction = dir_norm;
@@ -407,7 +407,7 @@ pub(super) fn mochi_render_thread_main(
 				} => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
-							if let Ok(mut pl) = ctx.engine.scene.world_mut().get::<&mut PointLightComponent>(entity) {
+							if let Ok(mut pl) = ctx.engine.scene.world_mut().get::<&mut PointLight>(entity) {
 								pl.color = Vec3::new(color[0], color[1], color[2]);
 								pl.intensity = intensity;
 								pl.radius = radius;
@@ -428,7 +428,7 @@ pub(super) fn mochi_render_thread_main(
 				} => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
-							if let Ok(mut sl) = ctx.engine.scene.world_mut().get::<&mut SpotLightComponent>(entity) {
+							if let Ok(mut sl) = ctx.engine.scene.world_mut().get::<&mut SpotLight>(entity) {
 								sl.color = Vec3::new(color[0], color[1], color[2]);
 								sl.intensity = intensity;
 								sl.radius = radius;
@@ -444,7 +444,7 @@ pub(super) fn mochi_render_thread_main(
 					if let Some(entities) = ctx.entity_map.get(index) {
 						let mut settings = mochi::asset::particle_settings_from_desc(&desc);
 						for &entity in entities {
-							if let Ok(mut emitter) = ctx.engine.scene.world_mut().get::<&mut ParticleEmitterComponent>(entity) {
+							if let Ok(mut emitter) = ctx.engine.scene.world_mut().get::<&mut ParticleEmitter>(entity) {
 								// Texture changes go through a scene reload (cooking + GPU upload)
 								settings.texture = emitter.settings.texture.clone();
 								emitter.settings = settings.clone();
@@ -463,7 +463,7 @@ pub(super) fn mochi_render_thread_main(
 								.engine
 								.scene
 								.world_mut()
-								.get::<&mut mochi::scene::CharacterControllerComponent>(entity)
+								.get::<&mut mochi::physics::CharacterControllerComponent>(entity)
 							{
 								*cc = mochi::asset::character_controller_from_desc(&desc);
 							}
@@ -474,7 +474,7 @@ pub(super) fn mochi_render_thread_main(
 				RenderCommand::RestartParticleEmitter { index } => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
-							if let Ok(mut emitter) = ctx.engine.scene.world_mut().get::<&mut ParticleEmitterComponent>(entity) {
+							if let Ok(mut emitter) = ctx.engine.scene.world_mut().get::<&mut ParticleEmitter>(entity) {
 								emitter.restart();
 							}
 						}
@@ -488,7 +488,7 @@ pub(super) fn mochi_render_thread_main(
 				} => {
 					if let Some(entities) = ctx.entity_map.get(index) {
 						for &entity in entities {
-							if let Ok(mut mr) = ctx.engine.scene.world_mut().get::<&mut MeshRendererComponent>(entity) {
+							if let Ok(mut mr) = ctx.engine.scene.world_mut().get::<&mut MeshRenderer>(entity) {
 								mr.is_visible = is_visible;
 								mr.cast_shadows = cast_shadows;
 							}
@@ -518,16 +518,16 @@ pub(super) fn mochi_render_thread_main(
 						}
 						pa.manager.resolve_post_process_shaders(&mut resolved);
 					}
-					ctx.engine.scene.set_post_process(resolved);
+					*mochi::rendering::environment_mut(ctx.engine.scene.world_mut()) = resolved;
 					needs_render = true;
 				}
 				RenderCommand::UpdateFog(fog) => {
-					ctx.engine.scene.set_fog(mochi::asset::fog_from_desc(&fog));
+					*mochi::rendering::environment_mut(ctx.engine.scene.world_mut()) = mochi::asset::fog_from_desc(&fog);
 					needs_render = true;
 				}
 				RenderCommand::SetNavMesh(bytes) => {
 					let nav = bytes.and_then(|b| mochi::nav::NavMesh::from_bytes(&b).ok());
-					ctx.engine.scene.set_navmesh(nav);
+					mochi::nav::set_navmesh(&mut ctx.engine.scene, nav);
 					needs_render = true;
 				}
 				RenderCommand::UpdateSky(sky) => {
@@ -559,11 +559,11 @@ pub(super) fn mochi_render_thread_main(
 					} else {
 						ctx.engine.rendering.set_hdri_equirect_tex(None);
 					}
-					ctx.engine.scene.set_sky(mochi::scene::SkySettings {
+					*mochi::rendering::environment_mut(ctx.engine.scene.world_mut()) = mochi::rendering::SkySettings {
 						mode: match sky.mode {
-							mochi_files::mscene::SkyMode::SolidColor => mochi::scene::SkyMode::SolidColor,
-							mochi_files::mscene::SkyMode::Procedural => mochi::scene::SkyMode::Procedural,
-							mochi_files::mscene::SkyMode::Hdri => mochi::scene::SkyMode::Hdri,
+							mochi_files::mscene::SkyMode::SolidColor => mochi::rendering::SkyMode::SolidColor,
+							mochi_files::mscene::SkyMode::Procedural => mochi::rendering::SkyMode::Procedural,
+							mochi_files::mscene::SkyMode::Hdri => mochi::rendering::SkyMode::Hdri,
 						},
 						hdri_path: sky.hdri_path.clone(),
 						ibl_intensity: sky.ibl_intensity,
@@ -577,7 +577,7 @@ pub(super) fn mochi_render_thread_main(
 						rayleigh_scale: sky.rayleigh_scale,
 						mie_scale: sky.mie_scale,
 						ground_color: sky.ground_color,
-					});
+					};
 					needs_render = true;
 				}
 				RenderCommand::SetPlayPaused(paused) => {
@@ -661,7 +661,7 @@ pub(super) fn mochi_render_thread_main(
 			rotation,
 			scale: Vec3::ONE,
 		});
-		let camera = CameraComponent {
+		let camera = Camera {
 			fov_deg: 60.0,
 			near: 0.1,
 			far: 1000.0,
@@ -680,16 +680,16 @@ pub(super) fn mochi_render_thread_main(
 		// Edit mode: always preview (finished autoplay emitters loop); PIE steps particles via step_simulation.
 		if !is_playing {
 			loop_finished_particle_previews(&mut ctx.engine.scene);
-			ctx.engine.scene.update_particles(dt);
+			mochi::rendering::update_particles(ctx.engine.scene.world_mut(), dt);
 		}
 		particles_animating = ctx
 			.engine
 			.scene
 			.world()
-			.query::<&ParticleEmitterComponent>()
+			.query::<&ParticleEmitter>()
 			.iter()
 			.any(|(_, e)| e.is_alive());
-		exposure_settle_until = if !ctx.engine.scene.post_process().auto_exposure_enabled {
+		exposure_settle_until = if !mochi::rendering::environment::<mochi::rendering::PostProcessSettings>(ctx.engine.scene.world()).auto_exposure_enabled {
 			None
 		} else if had_commands {
 			Some(now + EXPOSURE_SETTLE_TIME)
@@ -755,7 +755,7 @@ pub(super) fn mochi_render_thread_main(
 
 /// Restarts autoplay emitters and clears the rest (scene start / Play-in-Editor transitions).
 fn reset_scene_particles(scene: &mut Scene) {
-	for (_entity, emitter) in scene.world_mut().query_mut::<&mut ParticleEmitterComponent>() {
+	for (_entity, emitter) in scene.world_mut().query_mut::<&mut ParticleEmitter>() {
 		if emitter.settings.autoplay {
 			emitter.restart();
 		} else {
@@ -767,7 +767,7 @@ fn reset_scene_particles(scene: &mut Scene) {
 
 /// Editor preview: one-shot autoplay emitters restart once all their particles have died.
 fn loop_finished_particle_previews(scene: &mut Scene) {
-	for (_entity, emitter) in scene.world_mut().query_mut::<&mut ParticleEmitterComponent>() {
+	for (_entity, emitter) in scene.world_mut().query_mut::<&mut ParticleEmitter>() {
 		if emitter.settings.autoplay && !emitter.is_alive() {
 			emitter.restart();
 		}
