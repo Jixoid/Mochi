@@ -47,7 +47,10 @@
             components: {
                 "Name": "Floor",
                 "Transform": (scale: (20.0, 1.0, 20.0)),
-                "Model": (asset: "models/floor.masset.ron"),
+                "Model": (
+                    mesh: Plane(size: (2.0, 2.0), double_sided: true),
+                    materials: ["materials/floor.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -55,7 +58,10 @@
             components: {
                 "Name": "HelmetPedestal",
                 "Transform": (translation: (0.0, 0.4, 0.0), scale: (1.5, 0.8, 1.5)),
-                "Model": (asset: "models/pedestal.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pedestal.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -67,7 +73,7 @@
                     rotation: (-0.0, 0.8660254, 0.5, -0.0),
                     scale: (0.65, 0.65, 0.65),
                 ),
-                "Model": (asset: "models/helmet.masset.ron"),
+                "Model": (mesh: Asset(path: "models/damaged_helmet.glb")),
             },
         ),
         (
@@ -75,7 +81,10 @@
             components: {
                 "Name": "CarPedestal",
                 "Transform": (translation: (-3.5, 0.25, 0.0), scale: (2.4, 0.5, 3.8)),
-                "Model": (asset: "models/pedestal.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pedestal.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -87,7 +96,7 @@
                     rotation: (-0.0, 0.7071068, 0.7071068, -0.0),
                     scale: (0.007, 0.007, 0.007),
                 ),
-                "Model": (asset: "models/toy_car.masset.ron"),
+                "Model": (mesh: Asset(path: "models/toy_car.glb")),
             },
         ),
         (
@@ -95,7 +104,10 @@
             components: {
                 "Name": "DuckPedestal",
                 "Transform": (translation: (3.5, 0.4, 0.0), scale: (1.5, 0.8, 1.5)),
-                "Model": (asset: "models/pedestal.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pedestal.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -107,7 +119,7 @@
                     rotation: (-0.0, 0.5, 0.0, 0.8660254),
                     scale: (0.006, 0.006, 0.006),
                 ),
-                "Model": (asset: "models/duck.masset.ron"),
+                "Model": (mesh: Asset(path: "models/duck.glb")),
             },
         ),
         (
@@ -115,7 +127,10 @@
             components: {
                 "Name": "GoldPedestal",
                 "Transform": (translation: (1.6, 0.3, 2.2), scale: (0.8, 0.6, 0.8)),
-                "Model": (asset: "models/pedestal.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pedestal.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -127,7 +142,10 @@
                     rotation: (-0.0, 1.0, 0.0, -0.0),
                     scale: (0.3, 0.3, 0.3),
                 ),
-                "Model": (asset: "models/gold_sphere.masset.ron"),
+                "Model": (
+                    mesh: Asset(path: "models/sphere.glb"),
+                    materials: ["materials/gold.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -135,7 +153,10 @@
             components: {
                 "Name": "RubyPedestal",
                 "Transform": (translation: (-1.6, 0.3, 2.2), scale: (0.8, 0.6, 0.8)),
-                "Model": (asset: "models/pedestal.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pedestal.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -147,7 +168,10 @@
                     rotation: (-0.0, 1.0, 0.0, -0.0),
                     scale: (0.3, 0.3, 0.3),
                 ),
-                "Model": (asset: "models/ruby_sphere.masset.ron"),
+                "Model": (
+                    mesh: Asset(path: "models/sphere.glb"),
+                    materials: ["materials/ruby.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -155,7 +179,10 @@
             components: {
                 "Name": "ChromePedestal",
                 "Transform": (translation: (0.0, 0.25, 3.2), scale: (0.8, 0.5, 0.8)),
-                "Model": (asset: "models/pedestal.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pedestal.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -167,7 +194,10 @@
                     rotation: (-0.0, 1.0, 0.0, -0.0),
                     scale: (0.3, 0.3, 0.3),
                 ),
-                "Model": (asset: "models/chrome_sphere.masset.ron"),
+                "Model": (
+                    mesh: Asset(path: "models/sphere.glb"),
+                    materials: ["materials/chrome.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -175,7 +205,10 @@
             components: {
                 "Name": "CesiumManPedestal",
                 "Transform": (translation: (5.5, 0.25, 0.0), scale: (1.5, 0.5, 1.5)),
-                "Model": (asset: "models/pedestal.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pedestal.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -183,7 +216,7 @@
             components: {
                 "Name": "CesiumMan",
                 "Transform": (translation: (5.5, 0.5, 0.0), rotation: (-0.0, 1.0, 0.0, -0.0)),
-                "Model": (asset: "models/cesium_man.masset.ron"),
+                "Model": (mesh: Asset(path: "models/cesium_man.glb")),
             },
         ),
     ],

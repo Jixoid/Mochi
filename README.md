@@ -21,10 +21,10 @@ Playable demos: [MochiDemos](https://github.com/Jixoid/MochiDemos)
 - **Scenes & Assets:**
   - Entity-component (ECS) scenes and glTF/GLB model importing (models are turned to the engine's -Z forward at cook time; `forward: NegZ` keeps a model as authored).
   - Readable `.ron` project, scene, prefab, and shader-graph files (`.mscene.ron`, `.mprefab.ron`, `.mshader.ron`) plus `.qw` GPU shaders. Scenes and prefabs are generic entity trees: every component (transform and scene settings included) is a `#[derive(Component)]` type stored by name, prefab instances are expanded at load, and `mochi compile` validates components, values and file paths.
-  - Compiled binary pipeline (`.masset`, `.mscene`, `.mpak`) with BC7/ASTC texture compression and VFS support.
+  - Compiled binary pipeline (`.mmesh`, `.mtexture`, `.mmaterial`, `.mscene`, `.mpak`) that cooks glTF, images and shaders as they are (optional `.meta.ron` import settings), with BC7/ASTC texture compression and VFS support.
 - **Mochi Studio:**
   - **Viewport & Workspace:** Live 3D viewport with particle preview, transform gizmos, persistent dock layouts, console, and GPU profiler (per-pass timings, draw/instance counts, VRAM).
-  - **Inspectors & Editors:** Scene hierarchy and a reflection-based Component Inspector that shows every registered component without per-component UI code (multi-component copy/paste), node-based **PurplePrint Visual Shader Builder** (`Post-Process` & `Object Surface` with live Save & Compile), and docked **Material Editor** tabs for `.masset.ron`.
+  - **Inspectors & Editors:** Scene hierarchy and a reflection-based Component Inspector that shows every registered component without per-component UI code (multi-component copy/paste), node-based **PurplePrint Visual Shader Builder** (`Post-Process` & `Object Surface` with live Save & Compile), and docked **Material Editor** tabs for `.mmaterial.ron`.
   - **Asset Browser:** VFS tree with reload, one-click `.hdr` sky import, and direct editor dispatch.
 - **Modular Physics, Audio & Scripting:**
   - **Physics (PHI):** Pluggable backends selectable via `--backend-phi` — **Baryon** *(default, pure Rust)*, **Jolt Physics**, and **NVIDIA PhysX**; compound bodies built from colliders on child entities, joints (`Spring`, `Distance`, `Fixed`, `Hinge` with angle limits), plus a backend-agnostic kinematic capsule `CharacterController` (slope limit, auto step-up, ground snapping).

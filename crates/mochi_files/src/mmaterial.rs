@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use serde::{Deserialize, Serialize};
+
+use crate::MMATERIAL_MAGIC;
+use crate::asset_path::cooked_path;
+use crate::container::{AssetFileError, Blob, Loaded};
+
+
+const FORMAT_VERSION: u16 = 1;
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AlphaMode {
+	#[default]
+	Opaque,
+	Mask,
+	Blend,
+}
+
+/// A PBR material. The source (`.mmaterial.ron`) names project files; the cooked `.mmaterial` names their cooked
+/// files.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Material {
+	pub base_color: [f32; 4],
+	pub roughness: f32,
+	pub metallic: f32,
+	pub emissive: [f32; 3],
+	pub alpha_mode: AlphaMode,
+	/// Used with `AlphaMode::Mask`.
+	pub alpha_cutoff: f32,
+	pub double_sided: bool,
+	pub base_color_texture: Option<String>,
+	pub normal_texture: Option<String>,
+	/// Occlusion (R), roughness (G) and metallic (B).
+	pub orm_texture: Option<String>,
+	pub emissive_texture: Option<String>,
+	/// Fragment shader replacing the standard surface shader.
+	pub shader: Option<String>,
+}
+
+impl Default for Material {
+	fn default() -> Self {
+		Self {
+			base_color: [1.0, 1.0, 1.0, 1.0],
+			roughness: 1.0,
+			metallic: 0.0,
+			emissive: [0.0, 0.0, 0.0],
+			alpha_mode: AlphaMode::Opaque,
+			alpha_cutoff: 0.5,
+			double_sided: false,
+			base_color_texture: None,
+			normal_texture: None,
+			orm_texture: None,
+			emissive_texture: None,
+			shader: None,
+		}
+	}
+}
+
+impl Material {
+	pub fn textures(&self) -> [&Option<String>; 4] {
+		[&self.base_color_texture, &self.normal_texture, &self.orm_texture, &self.emissive_texture]
+	}
+
+	/// Every file the material refers to.
+	pub fn files(&self) -> Vec<&str> {
+		self.textures().into_iter().chain([&self.shader]).filter_map(|p| p.as_deref()).filter(|p| !p.is_empty()).collect()
+	}
+
+	/// The material with its file references replaced by their cooked paths.
+	pub fn cooked(&self) -> Self {
+		let cook = |p: &Option<String>| p.as_deref().filter(|p| !p.is_empty()).map(cooked_path);
+		Self {
+			base_color_texture: cook(&self.base_color_texture),
+			normal_texture: cook(&self.normal_texture),
+			orm_texture: cook(&self.orm_texture),
+			emissive_texture: cook(&self.emissive_texture),
+			shader: cook(&self.shader),
+			..self.clone()
+		}
+	}
+
+	pub fn to_bytes(&self) -> Vec<u8> {
+		Blob::default().save(&MMATERIAL_MAGIC, FORMAT_VERSION, 0, self)
+	}
+
+	pub fn from_bytes(buffer: &[u8]) -> Result<Self, AssetFileError> {
+		Ok(Loaded::<Self>::load(buffer, &MMATERIAL_MAGIC, FORMAT_VERSION)?.meta)
+	}
+}

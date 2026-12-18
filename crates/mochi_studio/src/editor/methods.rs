@@ -561,74 +561,37 @@ pub(super) fn build_editor_methods(
 					});
 					return;
 				}
-				if parsed.rel.ends_with(".masset.ron") {
-					let asset_res = std::fs::read_to_string(&os_path)
-						.map_err(|e| format!("Failed to read asset: {e}"))
-						.and_then(|src| {
-							ron::from_str::<mochi_files::masset_raw::RawAsset>(&src)
-								.map_err(|e| format!("Invalid .masset.ron: {e}"))
-						});
-					match asset_res {
-						Ok(raw) => match raw.source {
-							mochi_files::masset_raw::AssetSource::ShaderGraph(rel) => {
-								let candidate = dir.join(&rel);
-								let graph_path = if candidate.exists() {
-									candidate
-								} else {
-									os_path.parent().unwrap_or(&dir).join(&rel)
-								};
-								let st = Arc::clone(&state);
-								let tk = tasks.clone();
-								tasks.push_tree(move |tree| {
-									super::shader_builder::open_shader_builder_file(tree, &st, &tk, graph_path);
-								});
-							}
-							mochi_files::masset_raw::AssetSource::File(_)
-							| mochi_files::masset_raw::AssetSource::Primitive(_)
-							| mochi_files::masset_raw::AssetSource::Material => {
-								let st = Arc::clone(&state);
-								let tk = tasks.clone();
-								tasks.push_tree(move |tree| {
-									super::material_editor::open_material_editor_tab(tree, &st, &tk, os_path);
-								});
-							}
-							mochi_files::masset_raw::AssetSource::Hdri(_) => {
-								let msg = format!("HDRI asset: {vfs_uri} (can be assigned from Sky & IBL section)");
-								let st = Arc::clone(&state);
-								tasks.push_tree(move |tree| {
-									push_console_log(tree, &st, "VFS", &msg);
-									update_header_and_status(tree, &st, Some(msg));
-								});
-							}
-							mochi_files::masset_raw::AssetSource::Shader { .. } => {
-								let msg = format!("QW shader asset: {vfs_uri}");
-								let st = Arc::clone(&state);
-								tasks.push_tree(move |tree| {
-									push_console_log(tree, &st, "VFS", &msg);
-									update_header_and_status(tree, &st, Some(msg));
-								});
-							}
-						},
-						Err(err) => {
-							let st = Arc::clone(&state);
-							tasks.push_tree(move |tree| {
-								push_console_log(tree, &st, "ERROR", &err);
-							});
-						}
-					}
+				if kind == mochi_nimbus::AssetKind::Material {
+					let st = Arc::clone(&state);
+					let tk = tasks.clone();
+					tasks.push_tree(move |tree| {
+						super::material_editor::open_material_editor_tab(tree, &st, &tk, os_path);
+					});
 					return;
 				}
-				if parsed.rel.ends_with(".mprefab.ron") {
-					let spawn_res: Result<String, String> = std::fs::read_to_string(&os_path)
-						.map_err(|e| format!("Failed to read prefab: {e}"))
-						.and_then(|src| mochi_files::document::Document::from_text(&src).map_err(|e| format!("Invalid .mprefab.ron: {e}")))
-						.map(|_| {
+				if matches!(kind, mochi_nimbus::AssetKind::Prefab | mochi_nimbus::AssetKind::Model) {
+					let is_prefab = kind == mochi_nimbus::AssetKind::Prefab;
+					let checked: Result<(), String> = if is_prefab {
+						std::fs::read_to_string(&os_path)
+							.map_err(|e| format!("Failed to read prefab: {e}"))
+							.and_then(|src| mochi_files::document::Document::from_text(&src).map_err(|e| format!("Invalid .mprefab.ron: {e}")))
+							.map(|_| ())
+					} else {
+						Ok(())
+					};
+					let spawn_res: Result<String, String> = checked
+						.map(|()| {
 							let label = super::state::scene_title(std::path::Path::new(&parsed.rel));
 							let mut guard = state.lock().unwrap();
-							guard.record_undo(format!("Add Prefab: {label}"));
+							guard.record_undo(format!("Add: {label}"));
 							let new_idx = guard.scene.entities.len();
-							let mut instance = super::scene_doc::new_entity(label.clone(), mochi::math::Vec3::ZERO, Vec::new());
-							instance.prefab = Some(parsed.rel.clone());
+							let mut instance = if is_prefab {
+								super::scene_doc::new_entity(label.clone(), mochi::math::Vec3::ZERO, Vec::new())
+							} else {
+								let model = mochi::rendering::Model::new(mochi::rendering::MeshSource::asset(parsed.rel.clone()));
+								super::scene_doc::new_entity(label.clone(), mochi::math::Vec3::ZERO, vec![super::scene_doc::component(model)])
+							};
+							instance.prefab = is_prefab.then(|| parsed.rel.clone());
 							guard.scene.entities.push(instance.clone());
 							guard.selected_index = Some(new_idx);
 							guard.dirty = true;
@@ -643,8 +606,8 @@ pub(super) fn build_editor_methods(
 							super::hierarchy::rebuild_hierarchy(tree, &st);
 							super::inspector::rebuild_inspector(tree, &st, &tk);
 							super::viewport::sync_gizmo_from_selection(tree, &st);
-							super::viewport::update_header_and_status(tree, &st, Some(format!("Added prefab to scene: {label}")));
-							super::console::push_console_log(tree, &st, "INFO", &format!("Added prefab to scene: {label}"));
+							super::viewport::update_header_and_status(tree, &st, Some(format!("Added to scene: {label}")));
+							super::console::push_console_log(tree, &st, "INFO", &format!("Added to scene: {label}"));
 						}
 						Err(err) => {
 							super::console::push_console_log(tree, &st, "ERROR", &err);
@@ -652,12 +615,6 @@ pub(super) fn build_editor_methods(
 					});
 					return;
 				}
-				let msg = format!("Selected VFS asset: {vfs_uri} [{}]", kind.badge());
-				let st = Arc::clone(&state);
-				tasks.push_tree(move |tree| {
-					push_console_log(tree, &st, "VFS", &msg);
-					update_header_and_status(tree, &st, Some(msg));
-				});
 			}
 		});
 	}

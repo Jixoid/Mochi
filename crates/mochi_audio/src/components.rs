@@ -25,7 +25,7 @@ pub enum AudioRequest {
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct AudioSource {
 	/// Project path of the clip.
-	#[reflect(asset)]
+	#[reflect(asset = "audio")]
 	pub clip: String,
 	pub bus: String,
 	pub volume: f32,

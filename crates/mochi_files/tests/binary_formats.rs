@@ -7,88 +7,92 @@
 // Copyright Kadir Aydın
 
 
-use mochi_files::masset::{MAssetError, MAssetReader, MAssetWriter, Position, SubmeshInput, TextureFormat, VertexAttr};
+use mochi_files::AssetFileError;
+use mochi_files::mmaterial::Material;
+use mochi_files::mmesh::{MeshFile, MeshWriter, Position, SubmeshInput, VertexAttr};
 use mochi_files::mpak::{MPakReader, MPakWriter};
+use mochi_files::mshader::{ShaderFile, ShaderStage, write_shader};
+use mochi_files::mtexture::{TextureFile, TextureFormat, write_texture};
 use mochi_files::document::{Document, DocumentError, DocumentKind};
 
 
 #[test]
-fn masset_preserves_gpu_alignment_after_unaligned_payloads() {
-	let mut writer = MAssetWriter::new("AlignTest");
+fn cooked_files_keep_gpu_alignment_after_unaligned_payloads() {
+	let odd = [0xABu8; 13];
+	let bytes = write_texture(2, 2, TextureFormat::Rgba8, &[&odd, &[0xCDu8; 4]], 0);
+	let tex = TextureFile::load(&bytes).expect("valid texture must load");
+	assert_eq!(tex.meta.data.offset % 256, 0, "texture data must be 256-byte aligned");
+	assert_eq!(tex.meta.mip_offsets, vec![0, 13]);
+	assert_eq!(tex.mips(), vec![&odd[..], &[0xCDu8; 4][..]]);
 
-	// Odd-sized texture payload (13 bytes) followed by a second texture and submesh buffers.
-	// File-relative offsets MUST still satisfy 256B texture alignment and 16B vertex/index alignment.
-	let odd_tex = [0xABu8; 13];
-	let tex0 = writer.add_texture("odd", 1, 1, TextureFormat::Rgba8Unorm, &[&odd_tex]);
-	let tex1 = writer.add_texture("second", 2, 2, TextureFormat::Rgba8Srgb, &[&[0xCDu8; 16], &[0xEFu8; 4]]);
-
+	let mut writer = MeshWriter::new();
+	writer.add_slot("Default", "");
 	let positions = [
 		Position { pos: [0.0, 0.0, 0.0] },
 		Position { pos: [1.0, 0.0, 0.0] },
 		Position { pos: [0.0, 1.0, 0.0] },
 	];
-	let attrs = [VertexAttr::default(); 3];
-	let indices = [0u32, 1, 2];
-
-	writer.add_submesh(SubmeshInput {
-		name: "tri",
-		material_index: 0,
-		positions: &positions,
-		attributes: &attrs,
-		uv1: None,
-		skin: None,
-		indices: &indices,
-	});
-
+	for name in ["a", "b"] {
+		writer.add_submesh(SubmeshInput {
+			name,
+			slot: 0,
+			positions: &positions,
+			attributes: &[VertexAttr::default(); 3],
+			uv1: None,
+			skin: None,
+			indices: &[0, 1, 2],
+		});
+	}
 	let bytes = writer.save();
-	let reader = MAssetReader::load(&bytes).expect("valid masset must load");
-	let meta = reader.meta();
-
-	assert_eq!(meta.textures[tex0 as usize].data.offset % 256, 0, "tex0 must be 256-byte aligned");
-	assert_eq!(meta.textures[tex1 as usize].data.offset % 256, 0, "tex1 must be 256-byte aligned");
-	assert_eq!(meta.textures[tex1 as usize].mip_offsets, vec![0, 16]);
-	assert_eq!(reader.blob(meta.textures[tex0 as usize].data), &odd_tex);
-
-	let sub = &meta.submeshes[0];
-	assert_eq!(sub.positions.offset % 16, 0, "positions must be 16-byte aligned");
-	assert_eq!(sub.attributes.offset % 16, 0, "attributes must be 16-byte aligned");
-	assert_eq!(sub.indices.offset % 16, 0, "indices must be 16-byte aligned");
-	assert_eq!(sub.index_count, 3);
+	let mesh = MeshFile::load(&bytes).expect("valid mesh must load");
+	for sub in &mesh.meta().submeshes {
+		assert_eq!(sub.positions.offset % 16, 0, "positions must be 16-byte aligned");
+		assert_eq!(sub.attributes.offset % 16, 0, "attributes must be 16-byte aligned");
+		assert_eq!(sub.indices.offset % 16, 0, "indices must be 16-byte aligned");
+		assert_eq!(sub.index_count, 3);
+	}
 }
 
 #[test]
-fn masset_rejects_bad_magic_version_truncation_and_oob_meta_without_panicking() {
-	let mut writer = MAssetWriter::new("CorruptTest");
-	writer.add_texture("t", 1, 1, TextureFormat::Rgba8Unorm, &[&[1, 2, 3, 4]]);
-	let valid = writer.save();
+fn cooked_files_reject_bad_magic_version_truncation_and_oob_meta_without_panicking() {
+	let texture = write_texture(1, 1, TextureFormat::Rgba8, &[&[1, 2, 3, 4]], 0);
+	let mut mesh = MeshWriter::new();
+	mesh.add_slot("Default", "materials/a.mmaterial");
+	let mesh = mesh.save();
+	let material = Material::default().to_bytes();
+	let shader = write_shader(ShaderStage::Fragment, "main", &[0u8; 20], &[]);
 
-	// Every truncated prefix must return Err, never panic
-	for len in 0..valid.len() {
-		assert!(
-			MAssetReader::load(&valid[..len]).is_err(),
-			"truncated masset of length {len} unexpectedly succeeded"
-		);
+	type Loader = fn(&[u8]) -> Result<(), AssetFileError>;
+	let loaders: [(&[u8], Loader); 4] = [
+		(&texture, |b| TextureFile::load(b).map(|_| ())),
+		(&mesh, |b| MeshFile::load(b).map(|_| ())),
+		(&material, |b| Material::from_bytes(b).map(|_| ())),
+		(&shader, |b| ShaderFile::load(b).map(|_| ())),
+	];
+	for (i, (valid, load)) in loaders.iter().enumerate() {
+		assert!(load(valid).is_ok());
+		for len in 0..valid.len() {
+			assert!(load(&valid[..len]).is_err(), "kind {i}: truncated to {len} bytes unexpectedly loaded");
+		}
+		let mut bad_magic = valid.to_vec();
+		bad_magic[0] ^= 0xFF;
+		assert!(matches!(load(&bad_magic), Err(AssetFileError::InvalidMagic)));
+
+		let mut bad_version = valid.to_vec();
+		bad_version[32..34].copy_from_slice(&999u16.to_le_bytes());
+		assert!(matches!(load(&bad_version), Err(AssetFileError::UnsupportedVersion(999))));
+
+		let mut meta_in_header = valid.to_vec();
+		meta_in_header[40..48].copy_from_slice(&16u64.to_le_bytes());
+		assert!(matches!(load(&meta_in_header), Err(AssetFileError::OutOfBounds)));
+
+		let mut meta_past_eof = valid.to_vec();
+		meta_past_eof[40..48].copy_from_slice(&(valid.len() as u64 + 100).to_le_bytes());
+		assert!(matches!(load(&meta_past_eof), Err(AssetFileError::OutOfBounds)));
 	}
-
-	// Bad magic
-	let mut bad_magic = valid.clone();
-	bad_magic[0] ^= 0xFF;
-	assert!(matches!(MAssetReader::load(&bad_magic), Err(MAssetError::InvalidMagic)));
-
-	// Unsupported version
-	let mut bad_ver = valid.clone();
-	bad_ver[32..34].copy_from_slice(&999u16.to_le_bytes());
-	assert!(matches!(MAssetReader::load(&bad_ver), Err(MAssetError::UnsupportedVersion(999))));
-
-	// meta_offset pointing inside header (< 64)
-	let mut meta_in_header = valid.clone();
-	meta_in_header[40..48].copy_from_slice(&16u64.to_le_bytes());
-	assert!(matches!(MAssetReader::load(&meta_in_header), Err(MAssetError::OutOfBounds)));
-
-	// meta_offset beyond EOF
-	let mut meta_past_eof = valid.clone();
-	meta_past_eof[40..48].copy_from_slice(&((valid.len() as u64) + 100).to_le_bytes());
-	assert!(matches!(MAssetReader::load(&meta_past_eof), Err(MAssetError::OutOfBounds)));
+	// Each kind refuses the others.
+	assert!(matches!(TextureFile::load(&mesh), Err(AssetFileError::InvalidMagic)));
+	assert!(matches!(Material::from_bytes(&shader), Err(AssetFileError::InvalidMagic)));
 }
 
 #[test]

@@ -59,7 +59,11 @@
             components: {
                 "Name": "FloorVisual",
                 "Transform": (scale: (25.0, 1.0, 25.0)),
-                "Model": (asset: "models/floor.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Plane(size: (2.0, 2.0), double_sided: true),
+                    materials: ["materials/floor.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -76,7 +80,10 @@
             components: {
                 "Name": "Cube_Center_1",
                 "Transform": (translation: (0.0, 4.0, 0.0)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.2, 1.2, 1.2)),
+                    materials: ["materials/cube_pbr.mmaterial.ron"],
+                ),
                 "RigidBody": (ccd: true),
                 "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
             },
@@ -86,7 +93,10 @@
             components: {
                 "Name": "Cube_Center_2",
                 "Transform": (translation: (0.0, 7.0, 0.0)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.2, 1.2, 1.2)),
+                    materials: ["materials/cube_pbr.mmaterial.ron"],
+                ),
                 "RigidBody": (ccd: true),
                 "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
             },
@@ -96,7 +106,10 @@
             components: {
                 "Name": "Cube_Center_3",
                 "Transform": (translation: (0.0, 10.0, 0.0)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.2, 1.2, 1.2)),
+                    materials: ["materials/cube_pbr.mmaterial.ron"],
+                ),
                 "RigidBody": (ccd: true),
                 "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
             },
@@ -106,7 +119,10 @@
             components: {
                 "Name": "Cube_Left_1",
                 "Transform": (translation: (-2.5, 5.0, 0.5)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.2, 1.2, 1.2)),
+                    materials: ["materials/cube_pbr.mmaterial.ron"],
+                ),
                 "RigidBody": (ccd: true),
                 "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
             },
@@ -116,7 +132,10 @@
             components: {
                 "Name": "Cube_Left_2",
                 "Transform": (translation: (-2.5, 8.5, 0.5)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.2, 1.2, 1.2)),
+                    materials: ["materials/cube_pbr.mmaterial.ron"],
+                ),
                 "RigidBody": (ccd: true),
                 "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
             },
@@ -126,7 +145,10 @@
             components: {
                 "Name": "Cube_Right_1",
                 "Transform": (translation: (2.5, 6.0, -0.5)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.2, 1.2, 1.2)),
+                    materials: ["materials/cube_pbr.mmaterial.ron"],
+                ),
                 "RigidBody": (ccd: true),
                 "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
             },
@@ -136,7 +158,10 @@
             components: {
                 "Name": "Cube_Right_2",
                 "Transform": (translation: (2.5, 9.5, -0.5)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.2, 1.2, 1.2)),
+                    materials: ["materials/cube_pbr.mmaterial.ron"],
+                ),
                 "RigidBody": (ccd: true),
                 "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.1)),
             },
@@ -149,7 +174,10 @@
                     translation: (0.1, 13.0, 0.1),
                     rotation: (0.1464466, 0.3535534, 0.3535534, 0.8535534),
                 ),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.2, 1.2, 1.2)),
+                    materials: ["materials/cube_pbr.mmaterial.ron"],
+                ),
                 "RigidBody": (mass: 1.2, ccd: true),
                 "BoxCollider": (half_extents: (0.6, 0.6, 0.6), material: (friction: 0.5, restitution: 0.2)),
             },
@@ -163,7 +191,7 @@
                     rotation: (-0.0, 1.0, 0.0, -0.0),
                     scale: (0.8, 0.8, 0.8),
                 ),
-                "Model": (asset: "models/helmet.masset.ron"),
+                "Model": (mesh: Asset(path: "models/damaged_helmet.glb")),
                 "RigidBody": (mass: 2.0, ccd: true),
                 "SphereCollider": (radius: 0.8, material: (restitution: 0.25)),
             },
@@ -177,7 +205,7 @@
                     rotation: (-0.0, 1.0, 0.0, -0.0),
                     scale: (0.015, 0.015, 0.015),
                 ),
-                "Model": (asset: "models/duck.masset.ron"),
+                "Model": (mesh: Asset(path: "models/duck.glb")),
                 "RigidBody": (mass: 0.5, ccd: true),
                 "BoxCollider": (material: (friction: 0.6, restitution: 0.3)),
             },
@@ -191,7 +219,10 @@
                     rotation: (-0.0, 1.0, 0.0, -0.0),
                     scale: (0.7, 0.7, 0.7),
                 ),
-                "Model": (asset: "models/gold_sphere.masset.ron"),
+                "Model": (
+                    mesh: Asset(path: "models/sphere.glb"),
+                    materials: ["materials/gold.mmaterial.ron"],
+                ),
                 "RigidBody": (mass: 3.0, ccd: true),
                 "SphereCollider": (radius: 0.7, material: (friction: 0.3, restitution: 0.4)),
             },

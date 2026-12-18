@@ -1,0 +1,6 @@
+(
+	base_color: (1.0, 0.08, 0.22, 0.55),
+	roughness: 0.04,
+	emissive: (0.1, 0.0, 0.02),
+	alpha_mode: Blend,
+)

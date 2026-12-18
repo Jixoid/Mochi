@@ -49,7 +49,7 @@ pub struct ParticleEmitterSettings {
 	pub intensity: f32,
 	pub blend_mode: ParticleBlendMode,
 	pub soft_fade_distance: f32,
-	#[reflect(asset = "masset")]
+	#[reflect(asset = "texture")]
 	pub texture: String,
 	/// 0 picks a different seed for every emitter.
 	pub seed: u32,

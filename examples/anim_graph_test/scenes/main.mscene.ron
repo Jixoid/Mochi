@@ -43,7 +43,10 @@
                     components: {
                         "Name": "GroundMesh",
                         "Transform": (translation: (0.0, 0.5, 0.0), scale: (25.0, 1.0, 25.0)),
-                        "Model": (asset: "models/floor.masset.ron"),
+                        "Model": (
+                            mesh: Plane(size: (2.0, 2.0), double_sided: true),
+                            materials: ["materials/floor.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -62,7 +65,7 @@
                     components: {
                         "Name": "PlayerModel",
                         "Transform": (translation: (0.0, -0.7, 0.0)),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/rusher.manimgraph.ron"),
                     },
                 ),
@@ -82,7 +85,10 @@
                     components: {
                         "Name": "NpcBlendPedestalMesh",
                         "Transform": (scale: (3.2, 0.3, 3.2)),
-                        "Model": (asset: "models/pedestal.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/pedestal.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -100,7 +106,7 @@
                     components: {
                         "Name": "NpcBlendModel",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/rusher.manimgraph.ron"),
                     },
                 ),
@@ -120,7 +126,10 @@
                     components: {
                         "Name": "NpcTriggersPedestalMesh",
                         "Transform": (scale: (3.2, 0.3, 3.2)),
-                        "Model": (asset: "models/pedestal.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/pedestal.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -138,7 +147,7 @@
                     components: {
                         "Name": "NpcTriggersModel",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/rusher.manimgraph.ron"),
                     },
                 ),
@@ -158,7 +167,10 @@
                     components: {
                         "Name": "NpcLayersPedestalMesh",
                         "Transform": (scale: (3.2, 0.3, 3.2)),
-                        "Model": (asset: "models/pedestal.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/pedestal.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -176,7 +188,7 @@
                     components: {
                         "Name": "NpcLayersModel",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/rusher.manimgraph.ron"),
                     },
                 ),
@@ -196,7 +208,7 @@
                     components: {
                         "Name": "JumpBlock0Mesh",
                         "Transform": (scale: (2.0, 0.8, 2.0)),
-                        "Model": (asset: "models/block.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/block.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -215,7 +227,7 @@
                     components: {
                         "Name": "JumpBlock1Mesh",
                         "Transform": (scale: (2.0, 1.6, 2.0)),
-                        "Model": (asset: "models/block.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/block.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -234,7 +246,7 @@
                     components: {
                         "Name": "JumpBlock2Mesh",
                         "Transform": (scale: (2.0, 2.4, 2.0)),
-                        "Model": (asset: "models/block.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/block.mmaterial.ron"]),
                     },
                 ),
             ],

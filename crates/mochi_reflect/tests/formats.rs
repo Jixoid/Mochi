@@ -28,7 +28,7 @@ struct Thing {
 	shape: Shape,
 	tags: Vec<String>,
 	target: Option<u32>,
-	#[reflect(asset = "mprefab")]
+	#[reflect(asset = "prefab")]
 	prefab: String,
 	weight: f64,
 }
@@ -126,7 +126,7 @@ fn data_enums_reflect() {
 	assert_eq!(thing.shape, Shape::Cylinder { radius: 0.0, height: 0.0 });
 
 	let TypeInfo::Struct(info) = Thing::type_info() else { panic!() };
-	assert_eq!(info.field("prefab").unwrap().attrs.asset, Some("mprefab"));
+	assert_eq!(info.field("prefab").unwrap().attrs.asset, Some("prefab"));
 	let TypeInfo::Enum(shape) = &info.field("shape").unwrap().ty else { panic!() };
 	assert_eq!(shape.variants[2].fields.len(), 2);
 }

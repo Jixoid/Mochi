@@ -1,5 +1,0 @@
-RawAsset(
-	name: "Rusher",
-	source: File("models/enemy_rusher.glb"),
-	scale: 1.4,
-)

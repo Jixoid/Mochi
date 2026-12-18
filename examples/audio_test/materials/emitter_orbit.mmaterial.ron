@@ -1,0 +1,5 @@
+(
+	base_color: (0.1, 0.1, 0.1, 1.0),
+	roughness: 0.3,
+	emissive: (3.0, 1.5, 0.2),
+)

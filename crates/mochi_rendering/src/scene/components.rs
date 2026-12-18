@@ -10,28 +10,26 @@
 use std::sync::Arc;
 
 use mochi_ecs::{Component, Entity, LocalTransform, World};
+use mochi_files::primitive::MeshSource;
 use mochi_material::MaterialInstance;
 use mochi_math::{Mat4x4, Transform, Vec3, Vec4};
 
 use super::Mesh;
 
 
-/// Extra submesh of a multi-submesh model, spawned as a child of the entity that owns the model.
-/// It carries only rendering/skinning state; the owner holds every other component.
 /// Marks the extra entities a [`Model`] spawns for its second and later submeshes. They are rebuilt from the model,
 /// never saved.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct SubmeshPart;
 
-/// Draws a model asset. The asset manager loads it and adds the [`MeshRenderer`]s (one per submesh) and, for skinned
-/// models, the skeleton and animation player.
+/// Draws a mesh file or a built shape. The asset manager loads it and adds the [`MeshRenderer`]s (one per submesh)
+/// and, for skinned models, the skeleton and animation player.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct Model {
-	#[reflect(asset = "masset")]
-	pub asset: String,
-	/// Asset whose first material is used instead of the model's own materials.
-	#[reflect(asset = "masset")]
-	pub material: Option<String>,
+	pub mesh: MeshSource,
+	/// Material per slot of the mesh; an empty or missing entry keeps the mesh's own material.
+	#[reflect(asset = "material")]
+	pub materials: Vec<String>,
 	pub visible: bool,
 	pub cast_shadows: bool,
 	pub receive_shadows: bool,
@@ -40,8 +38,8 @@ pub struct Model {
 impl Default for Model {
 	fn default() -> Self {
 		Self {
-			asset: String::new(),
-			material: None,
+			mesh: MeshSource::default(),
+			materials: Vec::new(),
 			visible: true,
 			cast_shadows: true,
 			receive_shadows: true,
@@ -52,16 +50,21 @@ impl Default for Model {
 /// What the asset manager built the entity's renderers from; differs from the [`Model`] after it is edited.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelState {
-	pub asset: String,
-	pub material: Option<String>,
+	pub mesh: MeshSource,
+	pub materials: Vec<String>,
 }
 
 impl Model {
-	pub fn new(asset: impl Into<String>) -> Self {
+	pub fn new(mesh: MeshSource) -> Self {
 		Self {
-			asset: asset.into(),
+			mesh,
 			..Self::default()
 		}
+	}
+
+	pub fn with_materials(mut self, materials: impl IntoIterator<Item = impl Into<String>>) -> Self {
+		self.materials = materials.into_iter().map(Into::into).collect();
+		self
 	}
 }
 

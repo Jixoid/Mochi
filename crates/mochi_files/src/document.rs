@@ -314,14 +314,3 @@ pub fn is_current_format(kind: DocumentKind, header: &[u8]) -> bool {
 		&& header[MAGIC.len()..MAGIC.len() + 22] == *kind.magic()
 		&& u16::from_le_bytes([header[HEADER_LEN - 2], header[HEADER_LEN - 1]]) == FORMAT_VERSION
 }
-
-/// The cooked path of a source path: `models/a.masset.ron` -> `models/a.masset`.
-pub fn cooked_path(path: &str) -> &str {
-	path.strip_suffix(".ron").unwrap_or(path)
-}
-
-/// Path of the baked navmesh that belongs to a scene path (source or cooked).
-pub fn navmesh_path_for_scene(scene_path: &str) -> String {
-	let path = cooked_path(scene_path);
-	format!("{}.mnav", path.strip_suffix(".mscene").unwrap_or(path))
-}

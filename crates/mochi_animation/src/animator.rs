@@ -230,7 +230,7 @@ struct LayerRuntime {
 /// manager loads the graph and adds an [`AnimatorState`] to every skinned mesh of the entity.
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct Animator {
-	#[reflect(asset = "manimgraph")]
+	#[reflect(asset = "animgraph")]
 	pub graph: String,
 }
 

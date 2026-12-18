@@ -54,7 +54,10 @@
                     components: {
                         "Name": "GroundMesh",
                         "Transform": (translation: (0.0, 0.5, 0.0), scale: (20.0, 1.0, 20.0)),
-                        "Model": (asset: "models/floor.masset.ron"),
+                        "Model": (
+                            mesh: Plane(size: (2.0, 2.0), double_sided: true),
+                            materials: ["materials/floor.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -73,7 +76,7 @@
                     components: {
                         "Name": "WallNorthMesh",
                         "Transform": (scale: (41.0, 2.0, 0.5)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -92,7 +95,7 @@
                     components: {
                         "Name": "WallSouthMesh",
                         "Transform": (scale: (41.0, 2.0, 0.5)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -111,7 +114,7 @@
                     components: {
                         "Name": "WallEastMesh",
                         "Transform": (scale: (0.5, 2.0, 40.0)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -130,7 +133,7 @@
                     components: {
                         "Name": "WallWestMesh",
                         "Transform": (scale: (0.5, 2.0, 40.0)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -149,7 +152,7 @@
                     components: {
                         "Name": "MazeAMesh",
                         "Transform": (scale: (0.5, 2.0, 12.0)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -168,7 +171,7 @@
                     components: {
                         "Name": "MazeBMesh",
                         "Transform": (scale: (12.0, 2.0, 0.5)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -187,7 +190,7 @@
                     components: {
                         "Name": "MazeCMesh",
                         "Transform": (scale: (0.5, 2.0, 10.0)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -206,7 +209,7 @@
                     components: {
                         "Name": "MazeDMesh",
                         "Transform": (scale: (8.0, 2.0, 0.5)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -225,7 +228,7 @@
                     components: {
                         "Name": "MazeEMesh",
                         "Transform": (scale: (8.0, 2.0, 0.5)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -244,7 +247,7 @@
                     components: {
                         "Name": "DividerLeftMesh",
                         "Transform": (scale: (19.5, 2.0, 0.5)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -263,7 +266,7 @@
                     components: {
                         "Name": "DividerRightMesh",
                         "Transform": (scale: (18.5, 2.0, 0.5)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -282,7 +285,7 @@
                     components: {
                         "Name": "DoorMesh",
                         "Transform": (scale: (3.0, 2.0, 0.5)),
-                        "Model": (asset: "models/door.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/door.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -301,7 +304,10 @@
                     components: {
                         "Name": "PlatformMesh",
                         "Transform": (scale: (6.0, 1.5, 7.0)),
-                        "Model": (asset: "models/platform.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/platform.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -320,7 +326,10 @@
                     components: {
                         "Name": "RampMesh",
                         "Transform": (scale: (6.1847, 0.2, 3.0)),
-                        "Model": (asset: "models/platform.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/platform.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -339,7 +348,7 @@
                     components: {
                         "Name": "LedgeMesh",
                         "Transform": (scale: (7.0, 2.5, 8.0)),
-                        "Model": (asset: "models/ledge.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/ledge.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -357,7 +366,11 @@
                     components: {
                         "Name": "JumpLinkStart",
                         "Transform": (),
-                        "Model": (asset: "models/link_marker.masset.ron", cast_shadows: false),
+                        "Model": (
+                            mesh: Cylinder(radius: 0.35, height: 0.05, segments: 32),
+                            materials: ["materials/link_marker.mmaterial.ron"],
+                            cast_shadows: false,
+                        ),
                     },
                 ),
                 (
@@ -365,7 +378,11 @@
                     components: {
                         "Name": "JumpLinkEnd",
                         "Transform": (translation: (2.6, -2.5, 0.0)),
-                        "Model": (asset: "models/link_marker.masset.ron", cast_shadows: false),
+                        "Model": (
+                            mesh: Cylinder(radius: 0.35, height: 0.05, segments: 32),
+                            materials: ["materials/link_marker.mmaterial.ron"],
+                            cast_shadows: false,
+                        ),
                     },
                 ),
             ],
@@ -384,7 +401,7 @@
                     components: {
                         "Name": "Agent_0_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -404,7 +421,7 @@
                     components: {
                         "Name": "Agent_1_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -424,7 +441,7 @@
                     components: {
                         "Name": "Agent_2_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -444,7 +461,7 @@
                     components: {
                         "Name": "Agent_3_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -464,7 +481,7 @@
                     components: {
                         "Name": "Agent_4_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -484,7 +501,7 @@
                     components: {
                         "Name": "Agent_5_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -504,7 +521,7 @@
                     components: {
                         "Name": "Agent_6_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -524,7 +541,7 @@
                     components: {
                         "Name": "Agent_7_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -544,7 +561,7 @@
                     components: {
                         "Name": "Agent_8_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -564,7 +581,7 @@
                     components: {
                         "Name": "Agent_9_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -584,7 +601,7 @@
                     components: {
                         "Name": "Agent_10_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -604,7 +621,7 @@
                     components: {
                         "Name": "Agent_11_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -624,7 +641,7 @@
                     components: {
                         "Name": "Agent_12_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -644,7 +661,7 @@
                     components: {
                         "Name": "Agent_13_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -664,7 +681,7 @@
                     components: {
                         "Name": "Agent_14_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -684,7 +701,7 @@
                     components: {
                         "Name": "Agent_15_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -704,7 +721,7 @@
                     components: {
                         "Name": "Agent_16_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -724,7 +741,7 @@
                     components: {
                         "Name": "Agent_17_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -744,7 +761,7 @@
                     components: {
                         "Name": "Agent_18_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -764,7 +781,7 @@
                     components: {
                         "Name": "Agent_19_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -784,7 +801,7 @@
                     components: {
                         "Name": "Agent_20_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -804,7 +821,7 @@
                     components: {
                         "Name": "Agent_21_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -824,7 +841,7 @@
                     components: {
                         "Name": "Agent_22_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),
@@ -844,7 +861,7 @@
                     components: {
                         "Name": "Agent_23_Model",
                         "Transform": (),
-                        "Model": (asset: "models/rusher.masset.ron"),
+                        "Model": (mesh: Asset(path: "models/enemy_rusher.glb")),
                         "Animator": (graph: "anims/agent.manimgraph.ron"),
                     },
                 ),

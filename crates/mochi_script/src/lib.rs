@@ -36,7 +36,7 @@ pub use vars::ScriptVars;
 /// One script attached to an entity.
 #[derive(mochi_reflect::Reflect, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScriptSlot {
-	#[reflect(asset = "qw")]
+	#[reflect(asset = "script")]
 	pub path: String,
 	pub is_active: bool,
 }

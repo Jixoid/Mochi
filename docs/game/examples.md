@@ -16,13 +16,13 @@ Shift to go faster, mouse wheel to change speed, Esc to release the cursor (pres
 
 | Example | Shows | Look at |
 |---|---|---|
-| [`khronos_test`](../../examples/khronos_test) | PBR materials on glTF sample models, image-based lighting, sky rotation, exposure | `models/*.masset.ron` |
+| [`khronos_test`](../../examples/khronos_test) | PBR materials on glTF sample models, image-based lighting, sky rotation, exposure | `materials/`, `models/toy_car.glb.meta.ron` |
 | [`lights_test`](../../examples/lights_test) | Many point and spot lights (clustered Forward+), local shadows, light tweens | `scripts/pulse.qw`, `scripts/sweep.qw` |
 | [`instancing_test`](../../examples/instancing_test) | Automatic GPU instancing of many identical meshes, shadows, SSAO | `scripts/hud.qw` |
 | [`shader_test`](../../examples/shader_test) | Custom surface and post-process shaders, written in QW and as node graphs | `shaders/` |
 | [`post_fx_test`](../../examples/post_fx_test) | Anti-aliasing modes, motion blur, depth of field, frame generation; three scene variants | `scenes/*.mscene.ron` |
 | [`particles_test`](../../examples/particles_test) | HDR particles: bursts, fire, smoke, emission rate | `scripts/particle_control.qw` |
-| [`skinning_test`](../../examples/skinning_test) | GPU skinning, animation playback speed and restart | `models/*.masset.ron` |
+| [`skinning_test`](../../examples/skinning_test) | GPU skinning, animation playback speed and restart | `models/`, `scenes/` |
 | [`anim_graph_test`](../../examples/anim_graph_test) | Animation state machines: blend spaces, triggers, masked and additive layers, clip events | `anims/rusher.manimgraph.ron` |
 | [`physics_test`](../../examples/physics_test) | Rigid bodies and colliders, throwing bodies, a heavy stress scene | `scenes/` |
 | [`physics_joints_test`](../../examples/physics_joints_test) | Spring, distance, fixed and revolute joints; kinematic moving platforms | `scripts/platform.qw` |

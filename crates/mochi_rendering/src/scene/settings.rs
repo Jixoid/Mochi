@@ -52,7 +52,7 @@ pub enum PostProcessInjection {
 #[derive(Reflect, Clone, Debug, PartialEq)]
 pub struct CustomPostProcessStage {
 	pub name: String,
-	#[reflect(asset = "masset")]
+	#[reflect(asset = "shader")]
 	pub shader_asset: String,
 	pub injection: PostProcessInjection,
 	pub enabled: bool,
@@ -200,7 +200,7 @@ impl SkyMode {
 #[component(name = "Sky")]
 pub struct SkySettings {
 	pub mode: SkyMode,
-	#[reflect(asset)]
+	#[reflect(asset = "texture")]
 	pub hdri_path: String,
 	pub ibl_intensity: f32,
 	pub sky_intensity: f32,

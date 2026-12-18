@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use mochi_files::masset::MAssetError;
+use mochi_files::AssetFileError;
 use mochi_files::mpak::{MPakReader, MpakError};
 
 
@@ -20,7 +20,7 @@ pub enum AssetError {
 	NotFound(String),
 	Io(std::io::Error),
 	Pak(MpakError),
-	Asset(MAssetError),
+	Asset(AssetFileError),
 	Runtime(String),
 }
 
@@ -30,7 +30,7 @@ impl std::fmt::Display for AssetError {
 			Self::NotFound(p) => write!(f, "asset not found: '{p}'"),
 			Self::Io(e) => write!(f, "asset IO error: {e}"),
 			Self::Pak(e) => write!(f, "mpak error: {e}"),
-			Self::Asset(e) => write!(f, "masset error: {e}"),
+			Self::Asset(e) => write!(f, "cooked file error: {e}"),
 			Self::Runtime(msg) => write!(f, "asset runtime error: {msg}"),
 		}
 	}
@@ -50,8 +50,8 @@ impl From<MpakError> for AssetError {
 	}
 }
 
-impl From<MAssetError> for AssetError {
-	fn from(e: MAssetError) -> Self {
+impl From<AssetFileError> for AssetError {
+	fn from(e: AssetFileError) -> Self {
 		Self::Asset(e)
 	}
 }

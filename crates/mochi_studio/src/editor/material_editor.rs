@@ -11,8 +11,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use mochi_files::masset::AlphaMode;
-use mochi_files::masset_raw::{RawAsset, RawMaterial};
+use mochi_files::import::{self, TextureCompression};
+use mochi_files::mmaterial::{AlphaMode, Material};
 use mochi_nimbus::{AssetKind, ColorValue, FileDropFieldConfig, insert_color_picker, insert_file_drop_field};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::ext::dock::{DockArea, DockPane, DockZone};
@@ -38,62 +38,37 @@ pub enum PreviewLighting {
 	Daylight,
 }
 
-fn default_raw_material() -> RawMaterial {
-	RawMaterial {
-		name: "Default".to_string(),
-		target: None,
-		base_color: [1.0, 1.0, 1.0, 1.0],
-		roughness: 1.0,
-		metallic: 0.0,
-		emissive: [0.0, 0.0, 0.0],
-		alpha_mode: AlphaMode::Opaque,
-		alpha_cutoff: 0.5,
-		double_sided: false,
-		base_color_texture: None,
-		normal_texture: None,
-		metallic_roughness_texture: None,
-		occlusion_texture: None,
-		emissive_texture: None,
-		shader: None,
-	}
-}
-
 #[derive(Clone, Debug)]
 pub struct MaterialEditorState {
 	pub asset_path: PathBuf,
-	pub asset: RawAsset,
-	pub active_material_index: usize,
+	pub project_dir: PathBuf,
+	pub material: Material,
 	pub preview_primitive: PreviewPrimitive,
 	pub preview_lighting: PreviewLighting,
 	pub dirty: bool,
 }
 
 impl MaterialEditorState {
-	pub fn load(path: impl AsRef<Path>) -> Result<Self, String> {
+	pub fn load(project_dir: impl AsRef<Path>, path: impl AsRef<Path>) -> Result<Self, String> {
 		let path = path.as_ref().to_path_buf();
 		let src = fs::read_to_string(&path).map_err(|e| format!("Read error: {e}"))?;
-		let asset: RawAsset = ron::from_str(&src).map_err(|e| format!("Invalid .masset.ron: {e}"))?;
+		let material: Material = ron::from_str(&src).map_err(|e| format!("Invalid .mmaterial.ron: {e}"))?;
 		Ok(Self {
 			asset_path: path,
-			asset,
-			active_material_index: 0,
+			project_dir: project_dir.as_ref().to_path_buf(),
+			material,
 			preview_primitive: PreviewPrimitive::Sphere,
 			preview_lighting: PreviewLighting::Studio,
 			dirty: false,
 		})
 	}
 
-	pub fn material_mut(&mut self) -> &mut RawMaterial {
-		if self.asset.materials.is_empty() {
-			self.asset.materials.push(default_raw_material());
-			self.active_material_index = 0;
-		}
-		let idx = self.active_material_index.min(self.asset.materials.len() - 1);
-		&mut self.asset.materials[idx]
+	pub fn material_mut(&mut self) -> &mut Material {
+		&mut self.material
 	}
 
 	pub fn to_ron_string(&self) -> Result<String, String> {
-		ron::ser::to_string_pretty(&self.asset, ron::ser::PrettyConfig::default()).map_err(|e| format!("RON serialization error: {e}"))
+		ron::ser::to_string_pretty(&self.material, ron::ser::PrettyConfig::default()).map_err(|e| format!("RON serialization error: {e}"))
 	}
 
 	pub fn save(&mut self) -> Result<(), String> {
@@ -122,15 +97,9 @@ where
 			.asset_path
 			.file_name()
 			.and_then(|s| s.to_str())
-			.unwrap_or("material.masset.ron")
+			.unwrap_or("material.mmaterial.ron")
 			.to_string();
-		let mat = guard
-			.asset
-			.materials
-			.get(guard.active_material_index)
-			.cloned()
-			.unwrap_or_else(default_raw_material);
-		(name, mat)
+		(name, guard.material.clone())
 	};
 
 	tree.insert_child(
@@ -272,8 +241,7 @@ where
 			.build(),
 	);
 
-	// Texture FileDropFields (Albedo, Normal, Metallic/Roughness, Occlusion, Emissive)
-	let asset_dir = state.lock().unwrap().asset_path.parent().map(Path::to_path_buf);
+	let project_dir = state.lock().unwrap().project_dir.clone();
 
 	let st_albedo = Arc::clone(&state);
 	insert_file_drop_field(
@@ -283,7 +251,7 @@ where
 			label: "Albedo",
 			expected_kind: AssetKind::Texture,
 			current_path: mat.base_color_texture.as_deref().unwrap_or(""),
-			project_dir: asset_dir.as_deref(),
+			project_dir: Some(&project_dir),
 		},
 		move |val| {
 			let mut g = st_albedo.lock().unwrap();
@@ -300,7 +268,7 @@ where
 			label: "Normal",
 			expected_kind: AssetKind::Texture,
 			current_path: mat.normal_texture.as_deref().unwrap_or(""),
-			project_dir: asset_dir.as_deref(),
+			project_dir: Some(&project_dir),
 		},
 		move |val| {
 			let mut g = st_ntex.lock().unwrap();
@@ -314,31 +282,14 @@ where
 		tree,
 		root,
 		FileDropFieldConfig {
-			label: "Metallic/Roughness",
+			label: "Occlusion/Roughness/Metallic",
 			expected_kind: AssetKind::Texture,
-			current_path: mat.metallic_roughness_texture.as_deref().unwrap_or(""),
-			project_dir: asset_dir.as_deref(),
+			current_path: mat.orm_texture.as_deref().unwrap_or(""),
+			project_dir: Some(&project_dir),
 		},
 		move |val| {
 			let mut g = st_mr.lock().unwrap();
-			g.material_mut().metallic_roughness_texture = (!val.is_empty()).then_some(val);
-			g.dirty = true;
-		},
-	);
-
-	let st_occ = Arc::clone(&state);
-	insert_file_drop_field(
-		tree,
-		root,
-		FileDropFieldConfig {
-			label: "Occlusion",
-			expected_kind: AssetKind::Texture,
-			current_path: mat.occlusion_texture.as_deref().unwrap_or(""),
-			project_dir: asset_dir.as_deref(),
-		},
-		move |val| {
-			let mut g = st_occ.lock().unwrap();
-			g.material_mut().occlusion_texture = (!val.is_empty()).then_some(val);
+			g.material_mut().orm_texture = (!val.is_empty()).then_some(val);
 			g.dirty = true;
 		},
 	);
@@ -351,7 +302,7 @@ where
 			label: "Emissive",
 			expected_kind: AssetKind::Texture,
 			current_path: mat.emissive_texture.as_deref().unwrap_or(""),
-			project_dir: asset_dir.as_deref(),
+			project_dir: Some(&project_dir),
 		},
 		move |val| {
 			let mut g = st_etex.lock().unwrap();
@@ -365,7 +316,7 @@ where
 	let save_id = tree.insert_child(
 		root,
 		Button::builder()
-			.text("Save .masset.ron")
+			.text("Save")
 			.variant(ButtonVariant::Tonal)
 			.on_click(move || {
 				let res = {
@@ -410,7 +361,8 @@ pub fn open_material_editor_tab(
 		return;
 	}
 
-	let mat_state = match MaterialEditorState::load(&path) {
+	let project_dir = state.lock().unwrap().entry.project_dir.clone();
+	let mat_state = match MaterialEditorState::load(&project_dir, &path) {
 		Ok(ms) => ms,
 		Err(err) => {
 			push_console_log(tree, state, "MATERIAL", &err);
@@ -426,7 +378,7 @@ pub fn open_material_editor_tab(
 	let file_name = path
 		.file_name()
 		.and_then(|s| s.to_str())
-		.unwrap_or("material.masset.ron")
+		.unwrap_or("material.mmaterial.ron")
 		.to_string();
 	let title = format!("Material: {file_name}");
 
@@ -462,25 +414,19 @@ pub fn open_material_editor_tab(
 		tk_save.push_tree(move |tree| match res {
 			Ok(saved_path) => {
 				let project_dir = st.lock().unwrap().entry.project_dir.clone();
-				let cook_res = RawAsset::compile_file(&project_dir, &saved_path)
-					.map_err(|e| format!("{e}"))
-					.and_then(|bytes| {
-					let rel = saved_path
-						.strip_prefix(&project_dir)
-						.unwrap_or(&saved_path);
-					let rel_str = rel.to_string_lossy().replace('\\', "/");
-					let cooked_rel = rel_str
-						.strip_suffix(".masset.ron")
-						.map(|stem| format!("{stem}.masset"))
-						.unwrap_or(rel_str);
-					let out_path = project_dir.join("target").join(&cooked_rel);
-					if let Some(parent) = out_path.parent() {
-						fs::create_dir_all(parent).map_err(|e| format!("Folder error: {e}"))?;
-					}
-					fs::write(&out_path, &bytes).map_err(|e| format!("Write error: {e}"))?;
-					Ok((cooked_rel, bytes.len()))
-				});
-
+				let rel = saved_path.strip_prefix(&project_dir).unwrap_or(&saved_path).to_string_lossy().replace('\\', "/");
+				let cook_res = import::cook(&project_dir, &rel, TextureCompression::default())
+					.map_err(|e| e.to_string())
+					.and_then(|files| {
+						for file in &files {
+							let out_path = project_dir.join("target").join(&file.path);
+							if let Some(parent) = out_path.parent() {
+								fs::create_dir_all(parent).map_err(|e| format!("Folder error: {e}"))?;
+							}
+							fs::write(&out_path, &file.bytes).map_err(|e| format!("Write error: {e}"))?;
+						}
+						Ok((rel.clone(), files.iter().map(|f| f.bytes.len()).sum::<usize>()))
+					});
 				match cook_res {
 					Ok((cooked_rel, len)) => {
 						st.lock().unwrap().reload_viewport_scene();
@@ -546,36 +492,24 @@ pub fn handle_pane_closed(state: &Arc<Mutex<EditorState>>, title: &str) -> bool 
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use mochi_files::masset_raw::{AssetSource, CookOptions, PrimitiveKind};
 
 	#[test]
-	fn material_editor_roundtrips_masset_ron() {
-		let path = std::env::temp_dir().join(format!("mochi_mat_ed_{}.masset.ron", std::process::id()));
-		let raw = RawAsset {
-			name: "PreviewSphere".to_string(),
-			source: AssetSource::Primitive(PrimitiveKind::Sphere {
-				radius: 1.0,
-				segments: 16,
-				rings: 12,
-			}),
-			scale: 1.0,
-			forward: Default::default(),
-			exclude_meshes: Vec::new(),
-			materials: vec![default_raw_material()],
-			options: CookOptions::default(),
-		};
-		fs::write(&path, ron::ser::to_string_pretty(&raw, ron::ser::PrettyConfig::default()).unwrap()).unwrap();
+	fn material_editor_roundtrips_mmaterial_ron() {
+		let dir = std::env::temp_dir().join(format!("mochi_mat_ed_{}", std::process::id()));
+		fs::create_dir_all(&dir).unwrap();
+		let path = dir.join("gold.mmaterial.ron");
+		fs::write(&path, "(base_color: (1.0, 0.8, 0.3, 1.0))").unwrap();
 
-		let mut ed = MaterialEditorState::load(&path).unwrap();
+		let mut ed = MaterialEditorState::load(&dir, &path).unwrap();
 		ed.material_mut().roughness = 0.25;
 		ed.material_mut().metallic = 0.9;
 		ed.save().unwrap();
 
-		let reloaded = MaterialEditorState::load(&path).unwrap();
-		let mat = &reloaded.asset.materials[0];
-		assert!((mat.roughness - 0.25).abs() < 1e-6);
-		assert!((mat.metallic - 0.9).abs() < 1e-6);
+		let reloaded = MaterialEditorState::load(&dir, &path).unwrap();
+		assert!((reloaded.material.roughness - 0.25).abs() < 1e-6);
+		assert!((reloaded.material.metallic - 0.9).abs() < 1e-6);
+		assert_eq!(reloaded.material.base_color, [1.0, 0.8, 0.3, 1.0]);
 
-		let _ = fs::remove_file(&path);
+		let _ = fs::remove_dir_all(&dir);
 	}
 }

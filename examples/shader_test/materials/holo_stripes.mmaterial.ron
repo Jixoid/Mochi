@@ -1,0 +1,5 @@
+(
+	base_color: (0.1, 0.45, 0.85, 1.0),
+	roughness: 0.3,
+	shader: Some("shaders/holo_stripes.frag.qw"),
+)

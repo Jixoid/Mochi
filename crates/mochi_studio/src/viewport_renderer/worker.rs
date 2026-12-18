@@ -39,59 +39,52 @@ impl ProjectAssets {
 		std::fs::metadata(self.target_dir().join(rel)).and_then(|m| m.modified()).ok()
 	}
 
-	/// Cooks `rel` when the cooked file is missing, older than its source or built with another texture codec
-	fn cook_if_stale(&self, rel: &str) {
-		let cooked = self.target_dir().join(rel);
-		let raw_ron = self.root.join(format!("{rel}.ron"));
-		let source_mtime = std::fs::metadata(&raw_ron).and_then(|m| m.modified()).ok();
-		let Some(source_mtime) = source_mtime else { return };
-		let fresh = self.cooked_mtime(rel).is_some_and(|t| t >= source_mtime)
-			&& (!rel.ends_with(".masset") || TextureCompression::default().matches_cooked_file(&cooked));
-		if fresh {
-			return;
-		}
-		match RawAsset::compile_file(&self.root, &raw_ron) {
-			Ok(bytes) => {
-				if let Some(p) = cooked.parent() {
-					let _ = std::fs::create_dir_all(p);
-				}
-				if let Err(e) = std::fs::write(&cooked, bytes) {
-					mochi_error!("Failed to write {}: {e}", cooked.display());
-				}
-			}
-			Err(e) => mochi_error!("{rel} derlenemedi: {e}"),
-		}
-	}
-
-	/// Cooks a source file a scene refers to (`models/a.masset.ron`, `prefabs/b.mprefab.ron`) when it is stale.
-	/// Prefabs are cooked with the files they refer to.
-	fn cook_source(&self, source: &str, ext: &str) {
-		let cooked = cooked_path(source).to_string();
-		if ext == "mprefab" || cooked.ends_with(".mprefab") {
+	/// Cooks a project file a scene refers to (`models/car.glb`, `prefabs/door.mprefab.ron`) and what it needs, when
+	/// stale. Prefabs are cooked with the files they refer to.
+	fn cook_source(&self, source: &str) {
+		let source = split_label(source).0;
+		if AssetKind::of(source) == Some(AssetKind::Prefab) {
 			let Ok(text) = std::fs::read_to_string(self.root.join(source)) else {
 				return;
 			};
 			match Document::from_text(&text) {
 				Ok(doc) => {
 					self.cook_document_files(&doc);
-					let out = self.target_dir().join(&cooked);
-					if let Some(p) = out.parent() {
-						let _ = std::fs::create_dir_all(p);
-					}
-					if let Err(e) = std::fs::write(&out, doc.to_bytes(DocumentKind::Prefab)) {
-						mochi_error!("Failed to write {}: {e}", out.display());
-					}
+					self.write(&cooked_path(source), &doc.to_bytes(DocumentKind::Prefab));
 				}
 				Err(e) => mochi_error!("{source}: {e}"),
 			}
-		} else if cooked.ends_with(".masset") {
-			self.cook_if_stale(&cooked);
+			return;
+		}
+		if !import::is_cookable(source) {
+			return;
+		}
+		for dependency in import::dependencies(&self.root, source) {
+			self.cook_source(&dependency);
+		}
+		let compression = TextureCompression::default();
+		if import::is_cooked_current(&self.root, &self.target_dir(), source, compression) {
+			return;
+		}
+		match import::cook(&self.root, source, compression) {
+			Ok(files) => files.iter().for_each(|f| self.write(&f.path, &f.bytes)),
+			Err(e) => mochi_error!("Failed to cook '{source}': {e}"),
+		}
+	}
+
+	fn write(&self, cooked: &str, bytes: &[u8]) {
+		let out = self.target_dir().join(cooked);
+		if let Some(p) = out.parent() {
+			let _ = std::fs::create_dir_all(p);
+		}
+		if let Err(e) = std::fs::write(&out, bytes) {
+			mochi_error!("Failed to write {}: {e}", out.display());
 		}
 	}
 
 	fn cook_document_files(&self, doc: &Document) {
-		for (path, ext) in mochi::asset::document_files(registry(), doc) {
-			self.cook_source(&path, ext);
+		for (path, _) in mochi::asset::document_files(registry(), doc) {
+			self.cook_source(&path);
 		}
 	}
 
@@ -113,8 +106,8 @@ impl ProjectAssets {
 		let changed: Vec<String> = self
 			.manager
 			.loaded_paths()
-			.filter(|p| self.cooked_at.get(*p) != self.cooked_mtime(p).as_ref())
-			.map(str::to_string)
+			.into_iter()
+			.filter(|p| self.cooked_at.get(p) != self.cooked_mtime(p).as_ref())
 			.collect();
 		for path in changed {
 			self.manager.release(&path, device, rendering);
@@ -123,8 +116,7 @@ impl ProjectAssets {
 	}
 
 	fn record_loaded(&mut self) {
-		let paths: Vec<String> = self.manager.loaded_paths().map(str::to_string).collect();
-		for path in paths {
+		for path in self.manager.loaded_paths() {
 			if !self.cooked_at.contains_key(&path)
 				&& let Some(t) = self.cooked_mtime(&path)
 			{
@@ -384,8 +376,8 @@ pub(super) fn mochi_render_thread_main(
 					if let Some(pa) = project_assets.as_mut() {
 						let mut files = Vec::new();
 						mochi::asset::asset_paths(&info.type_info(), &value, &mut files);
-						for (path, ext) in files {
-							pa.cook_source(&path, ext);
+						for (path, _) in files {
+							pa.cook_source(&path);
 						}
 						pa.resolve(ctx);
 					}

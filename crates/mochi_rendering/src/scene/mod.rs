@@ -20,6 +20,7 @@ pub use components::*;
 pub use emitter::*;
 pub use mesh::*;
 pub use settings::*;
+pub use mochi_files::primitive::MeshSource;
 pub(crate) use skin::SkinCache;
 
 

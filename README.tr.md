@@ -21,10 +21,10 @@ Oynanabilir demolar: [MochiDemos](https://github.com/Jixoid/MochiDemos)
 - **Sahne ve Varlıklar:**
   - Varlık-bileşen (ECS) tabanlı sahneler ve glTF/GLB model içe aktarma (modeller pişirme sırasında motorun -Z ileri yönüne çevrilir; `forward: NegZ` modeli olduğu gibi bırakır).
   - Okunabilir `.ron` proje, sahne, prefab ve shader-graph dosyaları (`.mscene.ron`, `.mprefab.ron`, `.mshader.ron`) ile `.qw` GPU shader'ları. Sahneler ve prefab'lar genel varlık ağaçlarıdır: her bileşen (transform ve sahne ayarları dahil) adıyla saklanan bir `#[derive(Component)]` tipidir, prefab örnekleri yüklenirken açılır ve `mochi compile` bileşenleri, değerleri ve dosya yollarını doğrular.
-  - BC7/ASTC doku sıkıştırmalı derlenmiş ikili hat (`.masset`, `.mscene`, `.mpak`) ve VFS desteği.
+  - glTF, görsel ve shader dosyalarını olduğu gibi derleyen (isteğe bağlı `.meta.ron` içe aktarma ayarlarıyla), BC7/ASTC doku sıkıştırmalı derlenmiş ikili hat (`.mmesh`, `.mtexture`, `.mmaterial`, `.mscene`, `.mpak`) ve VFS desteği.
 - **Mochi Studio:**
   - **Viewport ve Çalışma Alanı:** Parçacık önizlemeli canlı 3D viewport, transform gizmo'ları, kalıcı panel (dock) düzeni, konsol ve GPU profiler (geçiş bazında süreler, draw/instance sayıları, VRAM).
-  - **Denetçiler ve Editörler:** Sahne hiyerarşisi ve her kayıtlı bileşeni bileşene özel arayüz kodu olmadan gösteren yansıma (reflection) tabanlı Bileşen Denetçisi (çoklu bileşen kopyala/yapıştır), düğüm tabanlı **PurplePrint Görsel Shader Editörü** (canlı Kaydet & Derle destekli `Post-Process` ve `Object Surface` grafikleri) ve `.masset.ron` için sekmeli **Materyal Editörü**.
+  - **Denetçiler ve Editörler:** Sahne hiyerarşisi ve her kayıtlı bileşeni bileşene özel arayüz kodu olmadan gösteren yansıma (reflection) tabanlı Bileşen Denetçisi (çoklu bileşen kopyala/yapıştır), düğüm tabanlı **PurplePrint Görsel Shader Editörü** (canlı Kaydet & Derle destekli `Post-Process` ve `Object Surface` grafikleri) ve `.mmaterial.ron` için sekmeli **Materyal Editörü**.
   - **Varlık Tarayıcı:** Yenileme butonlu VFS ağacı, `.hdr` dosyasından tek tıkla gökyüzü içe aktarma ve doğrudan editör açma.
 - **Modüler Fizik, Ses ve Script:**
   - **Fizik (PHI):** `--backend-phi` ile seçilebilen değiştirilebilir arka uçlar — **Baryon** *(varsayılan, saf Rust)*, **Jolt Physics** ve **NVIDIA PhysX**; alt nesnelerdeki collider'lardan oluşan bileşik gövdeler, eklemler (`Spring`, `Distance`, `Fixed`, açı sınırlı `Hinge`); ayrıca arka uçtan bağımsız kinematik kapsül `CharacterController` (eğim sınırı, otomatik basamak çıkma, zemine yapışma).

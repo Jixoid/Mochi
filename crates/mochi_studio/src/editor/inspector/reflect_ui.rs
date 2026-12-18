@@ -447,23 +447,20 @@ impl Ui<'_> {
 		self.tree.set_anchor(id, Some(Anchor::TopFill));
 	}
 
-	fn file(&mut self, parent: ObjectID, label: &str, ext: &str, current: &str, path: Vec<Seg>) {
+	fn file(&mut self, parent: ObjectID, label: &str, kind: &str, current: &str, path: Vec<Seg>) {
 		let target = self.target.clone();
 		let project_dir = target.state.lock().unwrap().entry.project_dir.clone();
 		let label_owned = label.to_string();
-		let is_masset = ext == "masset";
-		let project_dir_cb = project_dir.clone();
 		mochi_nimbus::insert_file_drop_field(
 			self.tree,
 			parent,
 			mochi_nimbus::FileDropFieldConfig {
 				label,
-				expected_kind: asset_kind(ext),
+				expected_kind: asset_kind(kind),
 				current_path: current,
 				project_dir: Some(&project_dir),
 			},
 			move |new_path: String| {
-				let new_path = if is_masset { wrap_image_as_texture_asset(&project_dir_cb, &new_path).unwrap_or(new_path) } else { new_path };
 				target.set(path.clone(), &label_owned, Refresh::Inspector, Value::String(new_path));
 			},
 		);
@@ -476,28 +473,6 @@ enum ListOp {
 	Up,
 	Down,
 	Remove,
-}
-
-
-const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "webp", "ktx2", "dds"];
-
-/// Turns a dropped image (`textures/smoke.png`) into a texture asset next to it (`textures/smoke.masset.ron`,
-/// created if missing) and returns the asset path.
-fn wrap_image_as_texture_asset(project_dir: &std::path::Path, rel: &str) -> Option<String> {
-	let rel_path = std::path::Path::new(rel);
-	let ext = rel_path.extension()?.to_str()?.to_ascii_lowercase();
-	if !IMAGE_EXTENSIONS.contains(&ext.as_str()) {
-		return None;
-	}
-	let file_name = rel_path.file_name()?.to_str()?;
-	let stem = rel_path.file_stem()?.to_str()?;
-	let asset_rel = rel_path.with_file_name(format!("{stem}.masset.ron"));
-	let asset_abs = project_dir.join(&asset_rel);
-	if !asset_abs.exists() {
-		let ron = format!("RawAsset(\n\tname: \"{stem}\",\n\tsource: File(\"{file_name}\"),\n)\n");
-		std::fs::write(&asset_abs, ron).ok()?;
-	}
-	Some(asset_rel.to_string_lossy().replace('\\', "/"))
 }
 
 
@@ -532,13 +507,18 @@ fn range_f32(attrs: FieldAttrs) -> (Option<f32>, Option<f32>) {
 	attrs.range.map_or((None, None), |(lo, hi)| (Some(lo as f32), Some(hi as f32)))
 }
 
-fn asset_kind(ext: &str) -> mochi_nimbus::AssetKind {
+/// The drop field kind for an asset kind named in `#[reflect(asset = "...")]`.
+fn asset_kind(kind: &str) -> mochi_nimbus::AssetKind {
 	use mochi_nimbus::AssetKind;
-	match ext {
-		"masset" | "mshader" | "mmaterial" => AssetKind::Material,
-		"qw" => AssetKind::Script,
-		"mscene" | "mprefab" => AssetKind::Scene,
-		"wav" | "ogg" | "flac" | "mp3" | "audio" => AssetKind::Audio,
+	match kind {
+		"scene" => AssetKind::Scene,
+		"prefab" => AssetKind::Prefab,
+		"mesh" => AssetKind::Model,
+		"material" => AssetKind::Material,
+		"texture" => AssetKind::Texture,
+		"shader" => AssetKind::Shader,
+		"script" => AssetKind::Script,
+		"audio" => AssetKind::Audio,
 		_ => AssetKind::Other,
 	}
 }

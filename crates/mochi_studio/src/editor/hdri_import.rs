@@ -7,7 +7,6 @@
 // Copyright Kadir Aydın
 
 
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use mochi::rendering::{SkyMode, SkySettings};
@@ -22,44 +21,16 @@ use super::state::EditorState;
 use super::viewport::update_header_and_status;
 
 
-/// Creates `<stem>.masset.ron` next to the `.hdr` and returns the cooked asset path the sky references
-pub fn ensure_hdri_asset(project_dir: &Path, hdr_rel: &str) -> Result<String, String> {
-	let hdr_rel = hdr_rel.trim_start_matches('/');
-	let hdr_path = project_dir.join(hdr_rel);
-	let file_name = hdr_path
-		.file_name()
-		.and_then(|n| n.to_str())
-		.ok_or_else(|| format!("Invalid HDR path: {hdr_rel}"))?;
-	let stem = hdr_path.file_stem().and_then(|s| s.to_str()).unwrap_or("sky");
-
-	let rel_dir = Path::new(hdr_rel)
-		.parent()
-		.map(|p| p.to_string_lossy().replace('\\', "/"))
-		.unwrap_or_default();
-	let asset_rel = if rel_dir.is_empty() {
-		format!("{stem}.masset")
-	} else {
-		format!("{rel_dir}/{stem}.masset")
-	};
-
-	let ron_path = project_dir.join(format!("{asset_rel}.ron"));
-	if !ron_path.exists() {
-		let src = format!("RawAsset(\n\tname: \"{stem}\",\n\tsource: Hdri(\"{file_name}\"),\n)\n");
-		std::fs::write(&ron_path, src).map_err(|e| format!("Failed to write {}: {e}", ron_path.display()))?;
-	}
-	Ok(asset_rel)
-}
-
-fn apply_hdri(state: &Arc<Mutex<EditorState>>, hdr_rel: &str) -> Result<String, String> {
+fn apply_hdri(state: &Arc<Mutex<EditorState>>, hdr_rel: &str) -> String {
+	let hdr_rel = hdr_rel.trim_start_matches('/').to_string();
 	let mut guard = state.lock().unwrap();
-	let asset_rel = ensure_hdri_asset(&guard.entry.project_dir, hdr_rel)?;
-	guard.record_undo(format!("Apply HDRI: {asset_rel}"));
-	let hdri_path = format!("{asset_rel}.ron");
+	guard.record_undo(format!("Apply HDRI: {hdr_rel}"));
+	let path = hdr_rel.clone();
 	guard.edit_environment(|sky: &mut SkySettings| {
 		sky.mode = SkyMode::Hdri;
-		sky.hdri_path = hdri_path;
+		sky.hdri_path = path;
 	});
-	Ok(asset_rel)
+	hdr_rel
 }
 
 pub fn open_hdri_import_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, hdr_rel: String) {
@@ -103,9 +74,7 @@ pub fn open_hdri_import_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>
 	let msg = tree.insert_child(
 		body,
 		Text::builder()
-			.text(format!(
-				"Create an HDRI asset (.masset.ron) for '{hdr_rel}' and apply it to the scene sky and IBL?"
-			))
+			.text(format!("Use '{hdr_rel}' as the scene sky and image-based lighting?"))
 			.font_size(13.0)
 			.color(DColor::from(MonetRole::OnSurface))
 			.build(),
@@ -135,21 +104,17 @@ pub fn open_hdri_import_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>
 		tree.insert_child(
 			actions,
 			Button::builder()
-				.text("Create and Apply")
+				.text("Apply")
 				.on_click(move || {
-					let result = apply_hdri(&state, &hdr_rel);
+					let hdri = apply_hdri(&state, &hdr_rel);
 					on_done();
 					let st = Arc::clone(&state);
 					let tk = tasks.clone();
-					tasks.push_tree(move |tree| match result {
-						Ok(asset) => {
-							let msg = format!("Applied HDRI sky: {asset}");
-							super::asset_browser::populate_asset_browser(tree, &st);
-							rebuild_inspector(tree, &st, &tk);
-							update_header_and_status(tree, &st, Some(msg.clone()));
-							push_console_log(tree, &st, "INFO", &msg);
-						}
-						Err(err) => push_console_log(tree, &st, "ERROR", &err),
+					tasks.push_tree(move |tree| {
+						let msg = format!("Applied HDRI sky: {hdri}");
+						rebuild_inspector(tree, &st, &tk);
+						update_header_and_status(tree, &st, Some(msg.clone()));
+						push_console_log(tree, &st, "INFO", &msg);
 					});
 				})
 				.build(),
@@ -160,26 +125,3 @@ pub fn open_hdri_import_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>
 	tree.needs_redraw = true;
 }
 
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn hdri_asset_is_created_next_to_the_hdr_and_reused() {
-		let dir = std::env::temp_dir().join(format!("mochi_hdri_import_{}", std::process::id()));
-		std::fs::create_dir_all(dir.join("textures")).unwrap();
-		std::fs::write(dir.join("textures/studio.hdr"), b"").unwrap();
-
-		let asset = ensure_hdri_asset(&dir, "textures/studio.hdr").unwrap();
-		assert_eq!(asset, "textures/studio.masset");
-		let ron = std::fs::read_to_string(dir.join("textures/studio.masset.ron")).unwrap();
-		assert!(ron.contains("Hdri(\"studio.hdr\")"));
-
-		std::fs::write(dir.join("textures/studio.masset.ron"), "custom").unwrap();
-		assert_eq!(ensure_hdri_asset(&dir, "textures/studio.hdr").unwrap(), "textures/studio.masset");
-		assert_eq!(std::fs::read_to_string(dir.join("textures/studio.masset.ron")).unwrap(), "custom");
-
-		let _ = std::fs::remove_dir_all(&dir);
-	}
-}

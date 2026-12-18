@@ -7,21 +7,32 @@
 // Copyright Kadir Aydın
 
 
+pub mod asset_path;
+mod container;
 pub mod document;
-pub mod manimgraph;
-pub mod masset;
-pub mod mnav;
 #[cfg(feature = "raw")]
-pub mod masset_raw;
+pub mod import;
+pub mod manimgraph;
+pub mod mmaterial;
+pub mod mmesh;
+pub mod mnav;
 pub mod mpak;
+pub mod mshader;
+pub mod mtexture;
+pub mod primitive;
 pub mod shader_graph;
+
+pub use container::{AssetFileError, BlobSlice, HEADER_PROBE_SIZE, cooked_codec};
 
 
 const MAGIC: [u8; 10] = *b"\x1b<<QAOS!>>";
 
-const MASSET_MAGIC:  [u8; 22] = *b"mochi-engine-assetpack";
 const MSCENE_MAGIC:  [u8; 22] = *b"mochi-engine-scenepack";
 const MPREFAB_MAGIC: [u8; 22] = *b"mochi-engine-prefabpak";
 const MRTPAK_MAGIC:  [u8; 22] = *b"mochi-engine-rtpackage";
 const MANIMGRAPH_MAGIC: [u8; 22] = *b"mochi-engine-animgraph";
 const MNAV_MAGIC:       [u8; 22] = *b"mochi-engine-navmeshpk";
+const MTEXTURE_MAGIC:   [u8; 22] = *b"mochi-engine-texturepk";
+const MMESH_MAGIC:      [u8; 22] = *b"mochi-engine-meshasset";
+const MMATERIAL_MAGIC:  [u8; 22] = *b"mochi-engine-materials";
+const MSHADER_MAGIC:    [u8; 22] = *b"mochi-engine-shaderpak";

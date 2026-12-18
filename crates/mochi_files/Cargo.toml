@@ -11,6 +11,7 @@ compress = ["raw", "dep:intel_tex_2", "dep:ctt-astcenc"]
 
 [dependencies]
 mochi_reflect = { path = "../mochi_reflect" }
+mochi_math = { path = "../mochi_math" }
 postcard = { version = "1.2.0", default-features = false, features = ["use-std"] }
 serde = { version = "1.0", features = ["derive"] }
 ron = { version = "0.8", optional = true }

@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use std::f32::consts::{PI, TAU};
+
+use mochi_math::{Vec2, Vec3};
+use mochi_reflect::Reflect;
+
+use crate::mmesh::{Position, VertexAttr};
+
+
+/// The geometry a `Model` draws: a mesh file or a shape built at load time. A shape's zero (unset) sizes and counts
+/// take a default: 1 m sides and heights, 0.5 m radii, 32 segments, 16 rings.
+#[derive(Reflect, Clone, Debug, PartialEq)]
+pub enum MeshSource {
+	/// A model file (`models/car.glb`).
+	Asset {
+		#[reflect(asset = "mesh")]
+		path: String,
+	},
+	Box {
+		size: Vec3<f32>,
+	},
+	/// A horizontal plane facing +Y.
+	Plane {
+		size: Vec2<f32>,
+		double_sided: bool,
+	},
+	Sphere {
+		radius: f32,
+		#[reflect(range(3, 256))]
+		segments: u32,
+		#[reflect(range(2, 256))]
+		rings: u32,
+	},
+	Cylinder {
+		radius: f32,
+		height: f32,
+		#[reflect(range(3, 256))]
+		segments: u32,
+	},
+}
+
+impl Default for MeshSource {
+	fn default() -> Self {
+		Self::asset("")
+	}
+}
+
+/// Vertices and triangle indices of a built shape.
+pub struct MeshData {
+	pub positions: Vec<Position>,
+	pub attributes: Vec<VertexAttr>,
+	pub indices: Vec<u32>,
+}
+
+impl MeshSource {
+	pub fn asset(path: impl Into<String>) -> Self {
+		Self::Asset { path: path.into() }
+	}
+
+	pub fn cube(size: f32) -> Self {
+		Self::Box {
+			size: Vec3::new(size, size, size),
+		}
+	}
+
+	/// The mesh file, for `Asset` sources.
+	pub fn path(&self) -> Option<&str> {
+		match self {
+			Self::Asset { path } if !path.is_empty() => Some(path),
+			_ => None,
+		}
+	}
+
+	/// The built geometry of a shape; `None` for `Asset` sources.
+	pub fn shape_geometry(&self) -> Option<MeshData> {
+		let mut positions = Vec::new();
+		let mut attrs = Vec::new();
+		let mut indices = Vec::new();
+
+		let push_quad = |positions: &mut Vec<Position>,
+		                 attrs: &mut Vec<VertexAttr>,
+		                 indices: &mut Vec<u32>,
+		                 corners: [[f32; 3]; 4],
+		                 normal: [f32; 3],
+		                 tangent: [f32; 3]| {
+			let base = positions.len() as u32;
+			let uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+			let n_oct = encode_oct_snorm16(normal);
+			let t_oct = encode_oct_snorm16(tangent);
+			for i in 0..4 {
+				positions.push(Position {
+					pos: corners[i],
+				});
+				attrs.push(VertexAttr {
+					normal_oct: n_oct,
+					tangent_oct: t_oct,
+					uv: uvs[i],
+					color: [255, 255, 255, 255],
+				});
+			}
+			indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+		};
+
+		match *self {
+			Self::Asset { .. } => return None,
+			Self::Box { size } => {
+				let (hx, hy, hz) = (or(size.x, 1.0) * 0.5, or(size.y, 1.0) * 0.5, or(size.z, 1.0) * 0.5);
+				// +Z
+				push_quad(
+					&mut positions,
+					&mut attrs,
+					&mut indices,
+					[[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]],
+					[0.0, 0.0, 1.0],
+					[1.0, 0.0, 0.0],
+				);
+				// -Z
+				push_quad(
+					&mut positions,
+					&mut attrs,
+					&mut indices,
+					[[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]],
+					[0.0, 0.0, -1.0],
+					[-1.0, 0.0, 0.0],
+				);
+				// +Y
+				push_quad(
+					&mut positions,
+					&mut attrs,
+					&mut indices,
+					[[-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz]],
+					[0.0, 1.0, 0.0],
+					[1.0, 0.0, 0.0],
+				);
+				// -Y
+				push_quad(
+					&mut positions,
+					&mut attrs,
+					&mut indices,
+					[[-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz]],
+					[0.0, -1.0, 0.0],
+					[1.0, 0.0, 0.0],
+				);
+				// +X
+				push_quad(
+					&mut positions,
+					&mut attrs,
+					&mut indices,
+					[[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]],
+					[1.0, 0.0, 0.0],
+					[0.0, 0.0, -1.0],
+				);
+				// -X
+				push_quad(
+					&mut positions,
+					&mut attrs,
+					&mut indices,
+					[[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]],
+					[-1.0, 0.0, 0.0],
+					[0.0, 0.0, 1.0],
+				);
+			}
+			Self::Plane { size, double_sided } => {
+				let (hx, hz) = (or(size.x, 1.0) * 0.5, or(size.y, 1.0) * 0.5);
+				push_quad(
+					&mut positions,
+					&mut attrs,
+					&mut indices,
+					[[-hx, 0.0, hz], [hx, 0.0, hz], [hx, 0.0, -hz], [-hx, 0.0, -hz]],
+					[0.0, 1.0, 0.0],
+					[1.0, 0.0, 0.0],
+				);
+				if double_sided {
+					push_quad(
+						&mut positions,
+						&mut attrs,
+						&mut indices,
+						[[-hx, 0.0, -hz], [hx, 0.0, -hz], [hx, 0.0, hz], [-hx, 0.0, hz]],
+						[0.0, -1.0, 0.0],
+						[1.0, 0.0, 0.0],
+					);
+				}
+			}
+			Self::Sphere { radius, segments, rings } => {
+				let segs = if segments == 0 { 32 } else { segments.max(3) };
+				let rngs = if rings == 0 { 16 } else { rings.max(2) };
+				let r = or(radius, 0.5);
+
+				for y in 0..=rngs {
+					let v = y as f32 / rngs as f32;
+					let phi = v * PI;
+					let sin_phi = phi.sin();
+					let cos_phi = phi.cos();
+
+					for x in 0..=segs {
+						let u = x as f32 / segs as f32;
+						let theta = u * TAU;
+						let nx = sin_phi * theta.cos();
+						let ny = cos_phi;
+						let nz = sin_phi * theta.sin();
+
+						positions.push(Position {
+							pos: [nx * r, ny * r, nz * r],
+						});
+						attrs.push(VertexAttr {
+							normal_oct: encode_oct_snorm16([nx, ny, nz]),
+							tangent_oct: encode_oct_snorm16([-theta.sin(), 0.0, theta.cos()]),
+							uv: [u, v],
+							color: [255, 255, 255, 255],
+						});
+					}
+				}
+
+				let stride = segs + 1;
+				for y in 0..rngs {
+					for x in 0..segs {
+						let a = y * stride + x;
+						let b = a + stride;
+						indices.extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
+					}
+				}
+			}
+			Self::Cylinder { radius, height, segments } => {
+				let segs = if segments == 0 { 32 } else { segments.max(3) };
+				let r = or(radius, 0.5);
+				let hh = or(height, 1.0) * 0.5;
+
+				let side_base = positions.len() as u32;
+				for i in 0..=segs {
+					let u = i as f32 / segs as f32;
+					let theta = u * TAU;
+					let (ct, st) = (theta.cos(), theta.sin());
+					let n_oct = encode_oct_snorm16([ct, 0.0, st]);
+					let t_oct = encode_oct_snorm16([-st, 0.0, ct]);
+
+					positions.push(Position {
+						pos: [ct * r, -hh, st * r],
+					});
+					attrs.push(VertexAttr {
+						normal_oct: n_oct,
+						tangent_oct: t_oct,
+						uv: [u, 0.0],
+						color: [255, 255, 255, 255],
+					});
+
+					positions.push(Position { pos: [ct * r, hh, st * r] });
+					attrs.push(VertexAttr {
+						normal_oct: n_oct,
+						tangent_oct: t_oct,
+						uv: [u, 1.0],
+						color: [255, 255, 255, 255],
+					});
+				}
+				for i in 0..segs {
+					let a = side_base + i * 2;
+					// Counter-clockwise seen from outside, matching the caps
+					indices.extend_from_slice(&[a, a + 1, a + 2, a + 1, a + 3, a + 2]);
+				}
+
+				for &(y, ny) in &[(hh, 1.0f32), (-hh, -1.0f32)] {
+					let center = positions.len() as u32;
+					let n_oct = encode_oct_snorm16([0.0, ny, 0.0]);
+					let t_oct = encode_oct_snorm16([1.0, 0.0, 0.0]);
+					positions.push(Position { pos: [0.0, y, 0.0] });
+					attrs.push(VertexAttr {
+						normal_oct: n_oct,
+						tangent_oct: t_oct,
+						uv: [0.5, 0.5],
+						color: [255, 255, 255, 255],
+					});
+
+					for i in 0..=segs {
+						let theta = (i as f32 / segs as f32) * TAU;
+						let (ct, st) = (theta.cos(), theta.sin());
+						positions.push(Position { pos: [ct * r, y, st * r] });
+						attrs.push(VertexAttr {
+							normal_oct: n_oct,
+							tangent_oct: t_oct,
+							uv: [0.5 + ct * 0.5, 0.5 + st * 0.5],
+							color: [255, 255, 255, 255],
+						});
+					}
+					for i in 0..segs {
+						if ny > 0.0 {
+							indices.extend_from_slice(&[center, center + 1 + i + 1, center + 1 + i]);
+						} else {
+							indices.extend_from_slice(&[center, center + 1 + i, center + 1 + i + 1]);
+						}
+					}
+				}
+			}
+		}
+
+		Some(MeshData {
+			positions,
+			attributes: attrs,
+			indices,
+		})
+	}
+}
+
+/// `value`, or `default` when it is zero.
+fn or(value: f32, default: f32) -> f32 {
+	if value == 0.0 { default } else { value }
+}
+
+pub fn encode_oct_snorm16(v: [f32; 3]) -> [i16; 2] {
+	let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+	let (x, y, z) = if len > 1e-6 { (v[0] / len, v[1] / len, v[2] / len) } else { (0.0, 1.0, 0.0) };
+
+	let l1 = x.abs() + y.abs() + z.abs();
+	let mut ox = x / l1;
+	let mut oy = y / l1;
+	if z < 0.0 {
+		let old_x = ox;
+		ox = (1.0 - oy.abs()) * if old_x >= 0.0 { 1.0 } else { -1.0 };
+		oy = (1.0 - old_x.abs()) * if oy >= 0.0 { 1.0 } else { -1.0 };
+	}
+	[(ox.clamp(-1.0, 1.0) * 32767.0).round() as i16, (oy.clamp(-1.0, 1.0) * 32767.0).round() as i16]
+}
+
+pub fn decode_oct_snorm16(oct: [i16; 2]) -> [f32; 3] {
+	let mut x = (oct[0] as f32 / 32767.0).clamp(-1.0, 1.0);
+	let mut y = (oct[1] as f32 / 32767.0).clamp(-1.0, 1.0);
+	let z = 1.0 - x.abs() - y.abs();
+	if z < 0.0 {
+		let old_x = x;
+		x = (1.0 - y.abs()) * if old_x >= 0.0 { 1.0 } else { -1.0 };
+		y = (1.0 - old_x.abs()) * if y >= 0.0 { 1.0 } else { -1.0 };
+	}
+	let len = (x * x + y * y + z * z).sqrt().max(1e-6);
+	[x / len, y / len, z / len]
+}

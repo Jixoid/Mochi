@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::sync::{Arc, Mutex};
 
-use mochi_files::masset_raw::{AssetSource, CookOptions, RawAsset};
+use mochi_files::import::{self, TextureCompression};
 use mochi_files::shader_graph::{ShaderGraph, ShaderGraphLink, ShaderGraphNode, ShaderKind, ShaderNodeCategory, ShaderNodeKind};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::ext::dock::{DockArea, DockPane, DockZone};
@@ -244,10 +244,10 @@ fn save_and_compile_graph(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 		return;
 	}
 
-	let graph_path = shaders_dir.join(format!("{safe_name}.mshader.ron"));
-	let qw_path = shaders_dir.join(format!("{safe_name}.qw"));
-	let asset_ron_path = shaders_dir.join(format!("{safe_name}.masset.ron"));
-	let compiled_path = target_shaders_dir.join(format!("{safe_name}.masset"));
+	let graph_rel = format!("shaders/{safe_name}.mshader.ron");
+	let graph_path = project_dir.join(&graph_rel);
+	// The generated code is kept next to the cooked shader for reading, out of the project's sources.
+	let qw_path = target_shaders_dir.join(format!("{safe_name}.generated.qw"));
 
 	let graph_ron = match ron::ser::to_string_pretty(&graph, ron::ser::PrettyConfig::default()) {
 		Ok(s) => s,
@@ -258,27 +258,8 @@ fn save_and_compile_graph(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 		}
 	};
 
-	let raw_asset = RawAsset {
-		name: safe_name.clone(),
-		source: AssetSource::ShaderGraph(format!("shaders/{safe_name}.mshader.ron")),
-		scale: 1.0,
-		forward: Default::default(),
-		exclude_meshes: Vec::new(),
-		materials: Vec::new(),
-		options: CookOptions::default(),
-	};
-	let asset_ron = match ron::ser::to_string_pretty(&raw_asset, ron::ser::PrettyConfig::default()) {
-		Ok(s) => s,
-		Err(err) => {
-			let msg = format!("Asset RON error: {err}");
-			push_console_log(tree, state, "SHADER", &msg);
-			return;
-		}
-	};
-
 	if let Err(err) = fs::write(&graph_path, &graph_ron)
 		.and_then(|_| fs::write(&qw_path, &qw_src))
-		.and_then(|_| fs::write(&asset_ron_path, &asset_ron))
 	{
 		let msg = format!("Failed to write file: {err}");
 		push_console_log(tree, state, "SHADER", &msg);
@@ -286,16 +267,18 @@ fn save_and_compile_graph(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 		return;
 	}
 
-	match RawAsset::compile_file(&project_dir, &asset_ron_path) {
-		Ok(compiled_bytes) => {
-			if let Err(err) = fs::write(&compiled_path, &compiled_bytes) {
-				let msg = format!("Failed to write compiled .masset: {err}");
-				push_console_log(tree, state, "SHADER", &msg);
-				Toast::builder().title("Shader Error").message(msg).kind(ToastKind::Error).show(tree);
-				return;
+	match import::cook(&project_dir, &graph_rel, TextureCompression::default()) {
+		Ok(files) => {
+			for file in &files {
+				if let Err(err) = fs::write(project_dir.join("target").join(&file.path), &file.bytes) {
+					let msg = format!("Failed to write {}: {err}", file.path);
+					push_console_log(tree, state, "SHADER", &msg);
+					Toast::builder().title("Shader Error").message(msg).kind(ToastKind::Error).show(tree);
+					return;
+				}
 			}
 			state.lock().unwrap().reload_viewport_scene();
-			let msg = format!("Shader compiled: shaders/{safe_name}.masset ({} B)", compiled_bytes.len());
+			let msg = format!("Shader compiled: {graph_rel}");
 			push_console_log(tree, state, "SHADER", &msg);
 			update_header_and_status(tree, state, Some(msg.clone()));
 			Toast::builder()

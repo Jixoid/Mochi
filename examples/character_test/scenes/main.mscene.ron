@@ -47,7 +47,10 @@
                     components: {
                         "Name": "PlayerMesh",
                         "Transform": (),
-                        "Model": (asset: "models/player.masset.ron"),
+                        "Model": (
+                            mesh: Cylinder(radius: 0.35, height: 1.8, segments: 32),
+                            materials: ["materials/player.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -66,7 +69,10 @@
                     components: {
                         "Name": "GroundMesh",
                         "Transform": (translation: (0.0, 0.5, 0.0), scale: (30.0, 1.0, 30.0)),
-                        "Model": (asset: "models/floor.masset.ron"),
+                        "Model": (
+                            mesh: Plane(size: (2.0, 2.0), double_sided: true),
+                            materials: ["materials/floor.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -85,7 +91,7 @@
                     components: {
                         "Name": "WallMesh",
                         "Transform": (scale: (1.0, 3.0, 12.0)),
-                        "Model": (asset: "models/block.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/block.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -104,7 +110,7 @@
                     components: {
                         "Name": "Step1Mesh",
                         "Transform": (scale: (3.0, 0.25, 0.6)),
-                        "Model": (asset: "models/block.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/block.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -123,7 +129,7 @@
                     components: {
                         "Name": "Step2Mesh",
                         "Transform": (scale: (3.0, 0.5, 0.6)),
-                        "Model": (asset: "models/block.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/block.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -142,7 +148,7 @@
                     components: {
                         "Name": "Step3Mesh",
                         "Transform": (scale: (3.0, 0.75, 0.6)),
-                        "Model": (asset: "models/block.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/block.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -161,7 +167,7 @@
                     components: {
                         "Name": "Step4Mesh",
                         "Transform": (scale: (3.0, 1.0, 0.6)),
-                        "Model": (asset: "models/block.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/block.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -180,7 +186,7 @@
                     components: {
                         "Name": "Step5Mesh",
                         "Transform": (scale: (3.0, 1.25, 0.6)),
-                        "Model": (asset: "models/block.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/block.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -199,7 +205,7 @@
                     components: {
                         "Name": "LandingMesh",
                         "Transform": (scale: (3.0, 1.25, 3.0)),
-                        "Model": (asset: "models/block.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/block.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -218,7 +224,10 @@
                     components: {
                         "Name": "RampWalkableMesh",
                         "Transform": (scale: (3.0, 0.2, 6.0)),
-                        "Model": (asset: "models/accent_block.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/accent.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -237,7 +246,10 @@
                     components: {
                         "Name": "RampSteepMesh",
                         "Transform": (scale: (3.0, 0.2, 5.0)),
-                        "Model": (asset: "models/accent_block.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/accent.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -256,7 +268,10 @@
                     components: {
                         "Name": "JumpBox1Mesh",
                         "Transform": (scale: (1.2, 0.8, 1.2)),
-                        "Model": (asset: "models/accent_block.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/accent.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -275,7 +290,10 @@
                     components: {
                         "Name": "JumpBox2Mesh",
                         "Transform": (scale: (1.2, 1.8, 1.2)),
-                        "Model": (asset: "models/accent_block.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/accent.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],

@@ -14,7 +14,7 @@ use mochi::math::{Quat, Rad, Vec3};
 use mochi::asset::read_component;
 use mochi::ecs::Component;
 use mochi::physics::{BodyKind, BoxCollider, CapsuleCollider, CylinderCollider, RigidBody, SphereCollider};
-use mochi::rendering::{Camera, DirectionalLight, Model, ParticleEmitter, PointLight, SpotLight};
+use mochi::rendering::{Camera, DirectionalLight, MeshSource, Model, ParticleEmitter, PointLight, SpotLight};
 use mochi_files::document::{Document, EntityDocument};
 
 use super::scene_doc::{component, new_entity, transform};
@@ -477,7 +477,7 @@ impl EntityPreset {
 				format!("PhysicsCube_{index:02}"),
 				Vec3::new(0.0, 3.0, 0.0),
 				vec![
-					component(Model::new("models/cube.masset.ron")),
+					component(Model::new(MeshSource::cube(1.0))),
 					component(RigidBody {
 						kind: BodyKind::Dynamic,
 						..Default::default()
@@ -599,7 +599,7 @@ impl EditorState {
 			.unwrap_or(&self.entry.scene_path)
 			.to_string_lossy()
 			.replace('\\', "/");
-		self.entry.project_dir.join("target").join(mochi_files::document::navmesh_path_for_scene(&rel))
+		self.entry.project_dir.join("target").join(mochi_files::asset_path::navmesh_path_for_scene(&rel))
 	}
 
 	pub fn sync_active_tab_from_live(&mut self) {

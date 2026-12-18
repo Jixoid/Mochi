@@ -42,7 +42,10 @@
                     components: {
                         "Name": "GroundMesh",
                         "Transform": (translation: (0.0, 0.5, 0.0), scale: (30.0, 1.0, 30.0)),
-                        "Model": (asset: "models/floor.masset.ron"),
+                        "Model": (
+                            mesh: Plane(size: (2.0, 2.0), double_sided: true),
+                            materials: ["materials/floor.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -61,7 +64,10 @@
                     components: {
                         "Name": "PlayerMesh",
                         "Transform": (),
-                        "Model": (asset: "models/player.masset.ron"),
+                        "Model": (
+                            mesh: Cylinder(radius: 0.35, height: 1.8, segments: 32),
+                            materials: ["materials/player.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -80,7 +86,7 @@
                     components: {
                         "Name": "BallShelfMesh",
                         "Transform": (scale: (2.0, 1.0, 2.0)),
-                        "Model": (asset: "models/post.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/post.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -99,7 +105,10 @@
                     components: {
                         "Name": "BallTemplateMesh",
                         "Transform": (),
-                        "Model": (asset: "models/ball.masset.ron"),
+                        "Model": (
+                            mesh: Sphere(radius: 0.3, segments: 32, rings: 16),
+                            materials: ["materials/ball.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -118,7 +127,7 @@
                     components: {
                         "Name": "SpringAnchorMesh",
                         "Transform": (scale: (0.3, 0.3, 0.3)),
-                        "Model": (asset: "models/post.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/post.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -143,7 +152,10 @@
                     components: {
                         "Name": "Spring_0Mesh",
                         "Transform": (scale: (0.4, 0.4, 0.4)),
-                        "Model": (asset: "models/spring_link.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/spring_link.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -168,7 +180,10 @@
                     components: {
                         "Name": "Spring_1Mesh",
                         "Transform": (scale: (0.4, 0.4, 0.4)),
-                        "Model": (asset: "models/spring_link.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/spring_link.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -193,7 +208,10 @@
                     components: {
                         "Name": "Spring_2Mesh",
                         "Transform": (scale: (0.4, 0.4, 0.4)),
-                        "Model": (asset: "models/spring_link.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/spring_link.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -218,7 +236,10 @@
                     components: {
                         "Name": "Spring_3Mesh",
                         "Transform": (scale: (0.4, 0.4, 0.4)),
-                        "Model": (asset: "models/spring_link.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/spring_link.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -243,7 +264,10 @@
                     components: {
                         "Name": "Spring_4Mesh",
                         "Transform": (scale: (0.4, 0.4, 0.4)),
-                        "Model": (asset: "models/spring_link.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/spring_link.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -262,7 +286,7 @@
                     components: {
                         "Name": "ChainAnchorMesh",
                         "Transform": (scale: (0.3, 0.3, 0.3)),
-                        "Model": (asset: "models/post.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/post.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -288,7 +312,7 @@
                     components: {
                         "Name": "Chain_0Mesh",
                         "Transform": (scale: (0.44, 0.12, 0.12)),
-                        "Model": (asset: "models/link.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/link.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -314,7 +338,7 @@
                     components: {
                         "Name": "Chain_1Mesh",
                         "Transform": (scale: (0.44, 0.12, 0.12)),
-                        "Model": (asset: "models/link.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/link.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -340,7 +364,7 @@
                     components: {
                         "Name": "Chain_2Mesh",
                         "Transform": (scale: (0.44, 0.12, 0.12)),
-                        "Model": (asset: "models/link.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/link.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -366,7 +390,7 @@
                     components: {
                         "Name": "Chain_3Mesh",
                         "Transform": (scale: (0.44, 0.12, 0.12)),
-                        "Model": (asset: "models/link.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/link.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -392,7 +416,7 @@
                     components: {
                         "Name": "Chain_4Mesh",
                         "Transform": (scale: (0.44, 0.12, 0.12)),
-                        "Model": (asset: "models/link.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/link.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -418,7 +442,7 @@
                     components: {
                         "Name": "Chain_5Mesh",
                         "Transform": (scale: (0.44, 0.12, 0.12)),
-                        "Model": (asset: "models/link.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/link.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -444,7 +468,7 @@
                     components: {
                         "Name": "Chain_6Mesh",
                         "Transform": (scale: (0.44, 0.12, 0.12)),
-                        "Model": (asset: "models/link.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/link.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -470,7 +494,7 @@
                     components: {
                         "Name": "Chain_7Mesh",
                         "Transform": (scale: (0.44, 0.12, 0.12)),
-                        "Model": (asset: "models/link.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/link.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -489,7 +513,7 @@
                     components: {
                         "Name": "DoorPostMesh",
                         "Transform": (scale: (0.2, 2.5, 0.2)),
-                        "Model": (asset: "models/post.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/post.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -516,7 +540,7 @@
                     components: {
                         "Name": "DoorMesh",
                         "Transform": (scale: (1.2, 2.0, 0.1)),
-                        "Model": (asset: "models/door.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/door.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -535,7 +559,7 @@
                     components: {
                         "Name": "BridgePostLMesh",
                         "Transform": (scale: (0.4, 2.0, 1.6)),
-                        "Model": (asset: "models/post.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/post.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -554,7 +578,7 @@
                     components: {
                         "Name": "BridgePostRMesh",
                         "Transform": (scale: (0.4, 2.0, 1.6)),
-                        "Model": (asset: "models/post.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/post.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -589,7 +613,7 @@
                     components: {
                         "Name": "Plank_0Mesh",
                         "Transform": (scale: (0.8, 0.1, 1.2)),
-                        "Model": (asset: "models/plank.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/plank.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -624,7 +648,7 @@
                     components: {
                         "Name": "Plank_1Mesh",
                         "Transform": (scale: (0.8, 0.1, 1.2)),
-                        "Model": (asset: "models/plank.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/plank.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -659,7 +683,7 @@
                     components: {
                         "Name": "Plank_2Mesh",
                         "Transform": (scale: (0.8, 0.1, 1.2)),
-                        "Model": (asset: "models/plank.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/plank.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -694,7 +718,7 @@
                     components: {
                         "Name": "Plank_3Mesh",
                         "Transform": (scale: (0.8, 0.1, 1.2)),
-                        "Model": (asset: "models/plank.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/plank.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -729,7 +753,7 @@
                     components: {
                         "Name": "Plank_4Mesh",
                         "Transform": (scale: (0.8, 0.1, 1.2)),
-                        "Model": (asset: "models/plank.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/plank.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -764,7 +788,7 @@
                     components: {
                         "Name": "Plank_5Mesh",
                         "Transform": (scale: (0.8, 0.1, 1.2)),
-                        "Model": (asset: "models/plank.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/plank.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -799,7 +823,7 @@
                     components: {
                         "Name": "Plank_6Mesh",
                         "Transform": (scale: (0.8, 0.1, 1.2)),
-                        "Model": (asset: "models/plank.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/plank.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -834,7 +858,7 @@
                     components: {
                         "Name": "Plank_7Mesh",
                         "Transform": (scale: (0.8, 0.1, 1.2)),
-                        "Model": (asset: "models/plank.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/plank.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -885,7 +909,7 @@
                     components: {
                         "Name": "Plank_8Mesh",
                         "Transform": (scale: (0.8, 0.1, 1.2)),
-                        "Model": (asset: "models/plank.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/plank.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -904,7 +928,7 @@
                     components: {
                         "Name": "WeldAMesh",
                         "Transform": (scale: (1.0, 0.3, 0.3)),
-                        "Model": (asset: "models/weld.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/weld.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -928,7 +952,7 @@
                     components: {
                         "Name": "WeldBMesh",
                         "Transform": (scale: (0.3, 1.0, 0.3)),
-                        "Model": (asset: "models/weld.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/weld.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -948,7 +972,10 @@
                     components: {
                         "Name": "PlatformSlideMesh",
                         "Transform": (scale: (3.0, 0.3, 3.0)),
-                        "Model": (asset: "models/platform.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/platform.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -968,7 +995,10 @@
                     components: {
                         "Name": "PlatformLiftMesh",
                         "Transform": (scale: (3.0, 0.3, 3.0)),
-                        "Model": (asset: "models/platform.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/platform.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -987,7 +1017,7 @@
                     components: {
                         "Name": "LiftTopMesh",
                         "Transform": (scale: (3.0, 0.3, 3.0)),
-                        "Model": (asset: "models/post.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/post.mmaterial.ron"]),
                     },
                 ),
             ],

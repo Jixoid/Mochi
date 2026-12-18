@@ -52,7 +52,7 @@ impl HotReloadWatcher {
 		if name.ends_with(".spv") || name.ends_with(".vert") || name.ends_with(".frag") || name.ends_with(".comp") {
 			return Some(HotReloadKind::Shader);
 		}
-		if name.ends_with(".masset.ron") {
+		if name.ends_with(".mmaterial.ron") {
 			return Some(HotReloadKind::Material);
 		}
 		if name.ends_with(".mscene.ron") {

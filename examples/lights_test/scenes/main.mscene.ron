@@ -46,7 +46,10 @@
                     components: {
                         "Name": "GroundMesh",
                         "Transform": (translation: (0.0, 0.5, 0.0), scale: (12.0, 1.0, 12.0)),
-                        "Model": (asset: "models/floor.masset.ron"),
+                        "Model": (
+                            mesh: Plane(size: (2.0, 2.0), double_sided: true),
+                            materials: ["materials/floor.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -65,7 +68,7 @@
                     components: {
                         "Name": "WallNorthMesh",
                         "Transform": (scale: (25.0, 4.0, 0.5)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -84,7 +87,7 @@
                     components: {
                         "Name": "WallSouthMesh",
                         "Transform": (scale: (25.0, 4.0, 0.5)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -103,7 +106,7 @@
                     components: {
                         "Name": "WallEastMesh",
                         "Transform": (scale: (0.5, 4.0, 24.0)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -122,7 +125,7 @@
                     components: {
                         "Name": "WallWestMesh",
                         "Transform": (scale: (0.5, 4.0, 24.0)),
-                        "Model": (asset: "models/wall.masset.ron"),
+                        "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/wall.mmaterial.ron"]),
                     },
                 ),
             ],
@@ -1293,7 +1296,10 @@
                     components: {
                         "Name": "Pillar0Mesh",
                         "Transform": (scale: (0.7, 3.0, 0.7)),
-                        "Model": (asset: "models/pillar.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/pillar.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -1312,7 +1318,10 @@
                     components: {
                         "Name": "Pillar1Mesh",
                         "Transform": (scale: (0.7, 3.0, 0.7)),
-                        "Model": (asset: "models/pillar.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/pillar.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -1331,7 +1340,10 @@
                     components: {
                         "Name": "Pillar2Mesh",
                         "Transform": (scale: (0.7, 3.0, 0.7)),
-                        "Model": (asset: "models/pillar.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/pillar.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -1350,7 +1362,10 @@
                     components: {
                         "Name": "Pillar3Mesh",
                         "Transform": (scale: (0.7, 3.0, 0.7)),
-                        "Model": (asset: "models/pillar.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/pillar.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -1369,7 +1384,10 @@
                     components: {
                         "Name": "Pillar4Mesh",
                         "Transform": (scale: (0.7, 3.0, 0.7)),
-                        "Model": (asset: "models/pillar.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/pillar.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -1388,7 +1406,10 @@
                     components: {
                         "Name": "Pillar5Mesh",
                         "Transform": (scale: (0.7, 3.0, 0.7)),
-                        "Model": (asset: "models/pillar.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/pillar.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -1399,7 +1420,11 @@
                 "Name": "StaticShadowLightA",
                 "Transform": (translation: (-4.5, 2.6, -6.5)),
                 "PointLight": (color: (1.0, 0.85, 0.6), intensity: 18.0, radius: 9.0, cast_shadows: true),
-                "Model": (asset: "models/bulb.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Sphere(radius: 0.12, segments: 12, rings: 8),
+                    materials: ["materials/bulb.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1408,7 +1433,11 @@
                 "Name": "StaticShadowLightB",
                 "Transform": (translation: (4.5, 2.6, -6.5)),
                 "PointLight": (color: (0.6, 0.8, 1.0), intensity: 18.0, radius: 9.0, cast_shadows: true),
-                "Model": (asset: "models/bulb.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Sphere(radius: 0.12, segments: 12, rings: 8),
+                    materials: ["materials/bulb.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1416,7 +1445,10 @@
             components: {
                 "Name": "Spinner",
                 "Transform": (translation: (4.5, 1.2, -4.2), scale: (1.2, 0.3, 0.3)),
-                "Model": (asset: "models/spinner.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/spinner.mmaterial.ron"],
+                ),
                 "Scripts": (slots: [(path: "scripts/spin.qw", is_active: true)]),
             },
         ),
@@ -1434,7 +1466,11 @@
                         "Name": "OrbitLight",
                         "Transform": (translation: (3.2, 0.0, 0.0)),
                         "PointLight": (color: (1.0, 0.3, 0.3), intensity: 14.0, radius: 7.0, cast_shadows: true),
-                        "Model": (asset: "models/bulb.masset.ron", cast_shadows: false),
+                        "Model": (
+                            mesh: Sphere(radius: 0.12, segments: 12, rings: 8),
+                            materials: ["materials/bulb.mmaterial.ron"],
+                            cast_shadows: false,
+                        ),
                     },
                 ),
             ],

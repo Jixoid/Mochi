@@ -13,14 +13,14 @@
                     custom_stages: [
                         (
                             name: "Chromatic HDR",
-                            shader_asset: "shaders/chromatic_hdr.masset.ron",
+                            shader_asset: "shaders/chromatic_hdr.frag.qw",
                             injection: BeforeTonemap,
                             enabled: true,
                             params: [0.012, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
                         ),
                         (
                             name: "Noir Mix",
-                            shader_asset: "shaders/noir_mix.masset.ron",
+                            shader_asset: "shaders/noir_mix.mshader.ron",
                             injection: AfterTonemap,
                             enabled: true,
                             params: [0.35, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -58,7 +58,10 @@
             components: {
                 "Name": "Floor",
                 "Transform": (scale: (12.0, 1.0, 12.0)),
-                "Model": (asset: "models/floor.masset.ron"),
+                "Model": (
+                    mesh: Plane(size: (2.0, 2.0), double_sided: true),
+                    materials: ["materials/floor.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -66,7 +69,10 @@
             components: {
                 "Name": "PBR Gold Sphere",
                 "Transform": (translation: (-3.2, 1.2, 0.0)),
-                "Model": (asset: "models/pbr_sphere.masset.ron"),
+                "Model": (
+                    mesh: Sphere(radius: 1.0, segments: 32, rings: 16),
+                    materials: ["materials/pbr_gold.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -74,7 +80,10 @@
             components: {
                 "Name": "Fresnel Rim Sphere (PurplePrint)",
                 "Transform": (translation: (0.0, 1.2, 0.0)),
-                "Model": (asset: "models/rim_sphere.masset.ron"),
+                "Model": (
+                    mesh: Sphere(radius: 1.0, segments: 32, rings: 16),
+                    materials: ["materials/fresnel_rim.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -82,7 +91,10 @@
             components: {
                 "Name": "Holo Stripes Cube (QW Shader)",
                 "Transform": (translation: (3.2, 1.2, 0.0), rotation: (0.0, 0.22, 0.0, 0.975)),
-                "Model": (asset: "models/holo_cube.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.5, 1.5, 1.5)),
+                    materials: ["materials/holo_stripes.mmaterial.ron"],
+                ),
             },
         ),
     ],

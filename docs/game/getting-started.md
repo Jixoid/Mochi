@@ -125,7 +125,18 @@ Scene settings (sky, fog, post-processing, ambient light, gravity, navigation) a
 the `Environment` component. An entity with `prefab: "prefabs/crate.mprefab.ron"` places a copy of that prefab; its own
 components are applied on top of the prefab's root.
 
-Paths inside scene files (models, scripts, audio) are relative to the project root. Components and their fields are the
+Paths inside scene files (models, scripts, audio) are relative to the project root. A `Model` draws a mesh file or a
+built-in shape, with optional materials per slot (unset slots keep the file's own material):
+
+```ron
+"Model": (mesh: Asset(path: "models/duck.glb")),
+"Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/gold.mmaterial.ron"]),
+```
+
+A material (`.mmaterial.ron`) lists only what differs from the defaults, for example
+`(base_color: (1.0, 0.8, 0.2, 1.0), metallic: 0.9, base_color_texture: Some("textures/gold.png"))`. Models, images
+and shaders are used as they are; to change how one is imported (scale, forward axis, mipmaps), add
+`<file>.meta.ron` next to it, e.g. `models/duck.glb.meta.ron` with `(scale: 0.01)`. Components and their fields are the
 `#[derive(Component)]` types listed in
 [`crates/mochi_asset/src/components.rs`](../../crates/mochi_asset/src/components.rs); `mochi compile` reports unknown
 components, bad values and missing files. You can also edit scenes in Mochi Studio instead of by hand: its inspector

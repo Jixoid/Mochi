@@ -1,4 +1,0 @@
-RawAsset(
-	name: "Smoke",
-	source: File("smoke.png"),
-)

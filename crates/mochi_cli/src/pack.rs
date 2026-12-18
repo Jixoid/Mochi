@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 
 use mochi::core::ProjectConfig;
 use mochi_files::mpak::MPakWriter;
-use mochi_files::document::{Document, DocumentKind, cooked_path, navmesh_path_for_scene};
+use mochi_files::asset_path::navmesh_path_for_scene;
+use mochi_files::document::{Document, DocumentKind};
 use owo_colors::OwoColorize;
 
 use crate::compile::CompileInfo;
@@ -100,14 +101,11 @@ fn pack_compiled_scene(mpak: &mut MPakWriter, target_dir: &Path, scene_rel: &str
 	let doc = Document::from_bytes(DocumentKind::Scene, &scene_bytes)
 		.unwrap_or_else(|e| exit_panic!("invalid compiled scene `{}`: {e}", scene_path.display()));
 
-	for (path, ext) in mochi::asset::document_files(&mochi::asset::engine_components(), &doc) {
-		let cooked = if ext == "qw" {
-			mochi::script::ScriptSystem::compiled_script_key(&path)
-		} else {
-			cooked_path(&path).to_string()
-		};
+	let registry = mochi::asset::engine_components();
+	for cooked in mochi::asset::cooked_files(&registry, &doc, |p| fs::read(target_dir.join(p)).ok()) {
+		let cooked = if cooked.ends_with(".qw") { mochi::script::ScriptSystem::compiled_script_key(&cooked) } else { cooked };
 		if target_dir.join(&cooked).is_file() {
-			push_file(mpak, target_dir, Path::new(&cooked), ext == "masset");
+			push_file(mpak, target_dir, Path::new(&cooked), is_large(&cooked));
 		}
 	}
 
@@ -148,6 +146,11 @@ fn collect_audio_files(project_dir: &Path, dir: &Path, out: &mut Vec<std::path::
 	}
 }
 
+
+/// Meshes and textures are stored apart from the small files of a package.
+fn is_large(cooked: &str) -> bool {
+	cooked.ends_with(".mmesh") || cooked.ends_with(".mtexture")
+}
 
 fn push_file(mpak: &mut MPakWriter, base_dir: &Path, rel_path: &Path, huge: bool) {
 	let full = base_dir.join(rel_path);

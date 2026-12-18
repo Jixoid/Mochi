@@ -14,8 +14,9 @@ use std::time::{Instant, SystemTime};
 
 use clap::ValueEnum;
 use mochi::core::ProjectConfig;
-use mochi_files::masset_raw::{RawAsset, TextureCompression};
-use mochi_files::document::{Document, DocumentKind, cooked_path, navmesh_path_for_scene};
+use mochi_files::asset_path::{AssetKind, cooked_path, navmesh_path_for_scene, split_label};
+use mochi_files::document::{Document, DocumentKind};
+use mochi_files::import::{self, TextureCompression};
 use mochi_nav::gather_scene_geometry;
 use owo_colors::OwoColorize;
 
@@ -108,28 +109,32 @@ impl CompileInfo {
 			ScriptTarget::Host => std::env::consts::DLL_EXTENSION,
 		};
 
+		let asset_sources = referenced_assets(project_dir, &sources);
 		let mut skipped = 0;
 		let mut plan = |kind: JobKind, mut srcs: Vec<PathBuf>| -> Vec<Job> {
 			srcs.sort();
 			let mut jobs = Vec::new();
 			for src in srcs {
 				let rel = src.strip_prefix(project_dir).unwrap_or(&src).to_path_buf();
+				let rel_str = rel.to_string_lossy().replace('\\', "/");
 				let out_rel = match kind {
 					JobKind::Script => rel.with_extension(script_ext),
-					_ => strip_ron_suffix(&rel),
+					_ => PathBuf::from(cooked_path(&rel_str)),
 				};
 				let out_path = target_dir.join(&out_rel);
-				let up_to_date = is_up_to_date(&src, &out_path)
-					&& match kind {
-						JobKind::Asset => compression.matches_cooked_file(&out_path),
-						JobKind::Scene => cooked_document_is_current(&out_path, DocumentKind::Scene),
-						JobKind::Prefab => cooked_document_is_current(&out_path, DocumentKind::Prefab),
-						JobKind::AnimGraph => true,
-						JobKind::Script => match script_target {
-							ScriptTarget::Android { runtime_so, .. } => is_up_to_date(runtime_so, &out_path),
-							ScriptTarget::Host => true,
-						},
-					};
+				let up_to_date = match kind {
+					JobKind::Asset => import::is_cooked_current(project_dir, target_dir, &rel_str, compression),
+					JobKind::Scene => is_up_to_date(&src, &out_path) && cooked_document_is_current(&out_path, DocumentKind::Scene),
+					JobKind::Prefab => is_up_to_date(&src, &out_path) && cooked_document_is_current(&out_path, DocumentKind::Prefab),
+					JobKind::AnimGraph => is_up_to_date(&src, &out_path),
+					JobKind::Script => {
+						is_up_to_date(&src, &out_path)
+							&& match script_target {
+								ScriptTarget::Android { runtime_so, .. } => is_up_to_date(runtime_so, &out_path),
+								ScriptTarget::Host => true,
+							}
+					}
+				};
 				if !force && up_to_date {
 					skipped += 1;
 				} else {
@@ -139,13 +144,14 @@ impl CompileInfo {
 						rel,
 						out_rel,
 						out_path,
+						target_dir: target_dir.to_path_buf(),
 					});
 				}
 			}
 			jobs
 		};
 		let scene_sources = sources.mscenes.clone();
-		let assets = plan(JobKind::Asset, sources.massets);
+		let assets = plan(JobKind::Asset, asset_sources);
 		let rest: Vec<Job> = [
 			plan(JobKind::Scene, sources.mscenes),
 			plan(JobKind::Prefab, sources.mprefabs),
@@ -248,11 +254,13 @@ struct Job {
 	rel: PathBuf,
 	out_rel: PathBuf,
 	out_path: PathBuf,
+	target_dir: PathBuf,
 }
 
 #[derive(Default)]
 struct Sources {
-	massets: Vec<PathBuf>,
+	/// Materials and shaders, cooked whether or not something refers to them.
+	assets: Vec<PathBuf>,
 	mscenes: Vec<PathBuf>,
 	mprefabs: Vec<PathBuf>,
 	manimgraphs: Vec<PathBuf>,
@@ -265,9 +273,9 @@ fn run_job(job: &Job, project_dir: &Path, compression: TextureCompression, scrip
 	progress.start(&name);
 	let rel = job.rel.display();
 	let result: Result<(), String> = match job.kind {
-		JobKind::Asset => RawAsset::compile_file_with_compression(project_dir, &job.src, compression)
+		JobKind::Asset => import::cook(project_dir, &rel.to_string().replace('\\', "/"), compression)
 			.map_err(|e| format!("failed to compile asset `{rel}`: {e}"))
-			.and_then(|bytes| write_output(&job.out_path, &bytes)),
+			.and_then(|files| files.iter().try_for_each(|f| write_output(&job.target_dir.join(&f.path), &f.bytes))),
 		JobKind::Scene => cook_document(project_dir, &job.src, DocumentKind::Scene)
 			.map_err(|e| format!("failed to compile scene `{rel}`: {e}"))
 			.and_then(|bytes| write_output(&job.out_path, &bytes)),
@@ -322,7 +330,7 @@ fn bake_navmeshes(project_dir: &Path, target_dir: &Path, scenes: &[PathBuf], for
 	let mut scenes = scenes.to_vec();
 	scenes.sort();
 	for src in scenes {
-		let rel = strip_ron_suffix(src.strip_prefix(project_dir).unwrap_or(&src));
+		let rel = PathBuf::from(cooked_path(&src.strip_prefix(project_dir).unwrap_or(&src).to_string_lossy().replace('\\', "/")));
 		let cooked = target_dir.join(&rel);
 		let Ok(bytes) = fs::read(&cooked) else {
 			continue;
@@ -340,10 +348,7 @@ fn bake_navmeshes(project_dir: &Path, target_dir: &Path, scenes: &[PathBuf], for
 		let models: Vec<String> = data
 			.flatten()
 			.iter()
-			.filter_map(|(_, e)| match e.component("Model")?.field("asset")? {
-				mochi::reflect::Value::String(a) => Some(cooked_path(a).to_string()),
-				_ => None,
-			})
+			.filter_map(|(_, e)| Some(cooked_path(mochi::asset::read_component::<mochi::rendering::Model>(e)?.mesh.path()?)))
 			.collect();
 		let inputs_older = is_up_to_date(&cooked, &out_path) && models.iter().all(|a| is_up_to_date(&target_dir.join(a), &out_path));
 		if !force && inputs_older {
@@ -416,31 +421,38 @@ fn collect_sources(project_dir: &Path, dir: &Path, out: &mut Sources) {
 				continue;
 			}
 			collect_sources(project_dir, &path, out);
-		} else if name.ends_with(".masset.ron") {
-			out.massets.push(path);
-		} else if name.ends_with(".mscene.ron") {
-			out.mscenes.push(path);
-		} else if name.ends_with(".mprefab.ron") {
-			out.mprefabs.push(path);
-		} else if name.ends_with(".manimgraph.ron") {
-			out.manimgraphs.push(path);
-		} else if name.ends_with(".qw")
-			&& !path
-				.strip_prefix(project_dir)
-				.is_ok_and(|rel| rel.starts_with("shaders"))
-		{
-			out.scripts.push(path);
+		} else {
+			match AssetKind::of(&name) {
+				Some(AssetKind::Material | AssetKind::Shader) => out.assets.push(path),
+				Some(AssetKind::Scene) => out.mscenes.push(path),
+				Some(AssetKind::Prefab) => out.mprefabs.push(path),
+				Some(AssetKind::AnimGraph) => out.manimgraphs.push(path),
+				Some(AssetKind::Script) => out.scripts.push(path),
+				_ => {}
+			}
 		}
 	}
 }
 
-fn strip_ron_suffix(rel: &Path) -> PathBuf {
-	let s = rel.to_string_lossy();
-	if let Some(stripped) = s.strip_suffix(".ron") {
-		PathBuf::from(stripped)
-	} else {
-		rel.to_path_buf()
+/// The project files the asset pipeline cooks: materials and shaders, the files scenes and prefabs refer to, and what
+/// those need in turn.
+fn referenced_assets(project_dir: &Path, sources: &Sources) -> Vec<PathBuf> {
+	let rel = |p: &Path| p.strip_prefix(project_dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
+	let registry = mochi::asset::engine_components();
+	let mut pending: Vec<String> = sources.assets.iter().map(|p| rel(p)).collect();
+	for doc_path in sources.mscenes.iter().chain(&sources.mprefabs) {
+		let Some(doc) = fs::read_to_string(doc_path).ok().and_then(|t| Document::from_text(&t).ok()) else {
+			continue;
+		};
+		pending.extend(mochi::asset::document_files(&registry, &doc).into_iter().map(|(path, _)| split_label(&path).0.to_string()));
 	}
+	let mut seen = std::collections::BTreeSet::new();
+	while let Some(source) = pending.pop() {
+		if import::is_cookable(&source) && project_dir.join(&source).is_file() && seen.insert(source.clone()) {
+			pending.extend(import::dependencies(project_dir, &source));
+		}
+	}
+	seen.into_iter().map(|s| project_dir.join(s)).collect()
 }
 
 fn is_up_to_date(src: &Path, out: &Path) -> bool {

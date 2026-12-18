@@ -10,12 +10,13 @@
 use std::collections::HashMap;
 use mochi_ecs::{Component, LocalTransform};
 use mochi_except::*;
-use mochi_files::document::{Document, EntityDocument, cooked_path};
-use mochi_files::masset::{IndexFormat, MAssetReader};
+use mochi_files::document::{Document, EntityDocument};
+use mochi_files::mmesh::{IndexFormat, MeshFile};
+use mochi_files::primitive::MeshSource;
 use mochi_files::mnav::{NavGeometrySource, NavLink, NavSettings};
 use mochi_math::{Mat4x4, Vec3, Vec4};
 use mochi_physics::{BodyKind, BoxCollider, CapsuleCollider, CharacterController, CylinderCollider, RigidBody, SphereCollider};
-use mochi_reflect::Value;
+use mochi_reflect::Reflect;
 use crate::{NavAgent, NavObstacle, NavigationSettings, OffMeshLink, NavGeometry, box_corners};
 
 
@@ -58,7 +59,8 @@ pub fn scene_nav_settings(scene: &Document) -> Option<NavSettings> {
 	scene.flatten().into_iter().find_map(|(_, e)| component::<NavigationSettings>(e)).map(|n| n.0)
 }
 
-/// Collects the static walkable geometry of a scene document. `read_asset` returns cooked `.masset` bytes by path.
+/// Collects the static walkable geometry of a scene document. `read_asset` returns cooked `.mmesh` bytes by cooked
+/// path.
 /// Entities instantiated from prefabs are not included.
 pub fn gather_scene_geometry(
 	scene: &Document,
@@ -75,11 +77,16 @@ pub fn gather_scene_geometry(
 
 	for p in placed(scene).into_iter().filter(|p| !p.moving) {
 		let m = p.world;
-		if use_meshes && let Some(Value::String(asset)) = p.entity.component("Model").and_then(|v| v.field("asset")) {
-			let tris = meshes.entry(asset.clone()).or_insert_with(|| {
-				let path = cooked_path(asset);
-				let bytes = read_asset(path)?;
-				load_mesh(path, &bytes)
+		if use_meshes && let Some(mesh) = model_mesh(p.entity) {
+			let tris = meshes.entry(format!("{mesh:?}")).or_insert_with(|| match mesh.path() {
+				Some(path) => {
+					let path = mochi_files::asset_path::cooked_path(path);
+					load_mesh(&path, &read_asset(&path)?)
+				}
+				None => mesh.shape_geometry().map(|data| MeshTris {
+					vertices: data.positions.iter().map(|p| p.pos).collect(),
+					triangles: data.indices.as_chunks::<3>().0.to_vec(),
+				}),
 			});
 			if let Some(t) = tris {
 				geometry.append(t.vertices.iter().map(|&v| transform(&m, v)), t.triangles.iter().copied());
@@ -135,9 +142,17 @@ struct MeshTris {
 	triangles: Vec<[u32; 3]>,
 }
 
-/// Non-skinned submesh triangles of a cooked asset, in model space.
+/// The mesh a document entity's `Model` draws.
+fn model_mesh(entity: &EntityDocument) -> Option<MeshSource> {
+	let value = entity.component("Model")?.field("mesh")?;
+	let mut mesh = MeshSource::default();
+	mesh.apply(value).ok()?;
+	Some(mesh)
+}
+
+/// Non-skinned submesh triangles of a cooked mesh, in model space.
 fn load_mesh(path: &str, bytes: &[u8]) -> Option<MeshTris> {
-	let reader = match MAssetReader::load(bytes) {
+	let reader = match MeshFile::load(bytes) {
 		Ok(r) => r,
 		Err(e) => {
 			mochi_warn!("Navmesh bake: cannot read '{path}': {e:?}");

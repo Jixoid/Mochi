@@ -13,7 +13,11 @@
                     components: {
                         "Name": "OrbMesh",
                         "Transform": (),
-                        "Model": (asset: "models/orb.masset.ron", cast_shadows: false),
+                        "Model": (
+                            mesh: Sphere(radius: 0.35, segments: 32, rings: 16),
+                            materials: ["materials/orb.mmaterial.ron"],
+                            cast_shadows: false,
+                        ),
                     },
                 ),
                 (

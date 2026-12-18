@@ -21,9 +21,11 @@ pub const DND_KIND_EXTERNAL_FILE: &str = "mochi/external_file";
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AssetKind {
 	Scene,
+	Prefab,
 	Model,
 	Material,
 	Texture,
+	Shader,
 	Script,
 	Audio,
 	Other,
@@ -38,11 +40,17 @@ impl AssetKind {
 			.unwrap_or_default()
 			.to_ascii_lowercase();
 
-		if name.ends_with(".mscene.ron") || name.ends_with(".mscene") {
-			return Self::Scene;
-		}
-		if name.ends_with(".masset.ron") || name.ends_with(".masset") {
-			return Self::Material;
+		let suffixes = [
+			(".mscene.ron", Self::Scene),
+			(".mprefab.ron", Self::Prefab),
+			(".mmaterial.ron", Self::Material),
+			(".mshader.ron", Self::Shader),
+			(".vert.qw", Self::Shader),
+			(".frag.qw", Self::Shader),
+			(".comp.qw", Self::Shader),
+		];
+		if let Some((_, kind)) = suffixes.iter().find(|(suffix, _)| name.ends_with(suffix)) {
+			return *kind;
 		}
 
 		match path
@@ -53,8 +61,8 @@ impl AssetKind {
 			.to_ascii_lowercase()
 			.as_str()
 		{
-			"glb" | "gltf" | "obj" | "fbx" => Self::Model,
-			"png" | "jpg" | "jpeg" | "webp" | "ktx2" | "dds" | "hdr" => Self::Texture,
+			"glb" | "gltf" => Self::Model,
+			"png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" => Self::Texture,
 			"qw" => Self::Script,
 			"wav" | "ogg" | "flac" | "mp3" => Self::Audio,
 			_ => Self::Other,
@@ -64,9 +72,11 @@ impl AssetKind {
 	pub fn badge(self) -> &'static str {
 		match self {
 			Self::Scene => "SCN",
+			Self::Prefab => "PFB",
 			Self::Model => "MDL",
 			Self::Material => "MAT",
 			Self::Texture => "TEX",
+			Self::Shader => "SHD",
 			Self::Script => "QW",
 			Self::Audio => "AUD",
 			Self::Other => "FILE",
@@ -119,7 +129,9 @@ mod tests {
 	#[test]
 	fn asset_kind_detects_mochi_and_standard_extensions() {
 		assert_eq!(AssetKind::from_path("scenes/main.mscene.ron"), AssetKind::Scene);
-		assert_eq!(AssetKind::from_path("assets/brick.masset.ron"), AssetKind::Material);
+		assert_eq!(AssetKind::from_path("materials/brick.mmaterial.ron"), AssetKind::Material);
+		assert_eq!(AssetKind::from_path("prefabs/door.mprefab.ron"), AssetKind::Prefab);
+		assert_eq!(AssetKind::from_path("shaders/rim.frag.qw"), AssetKind::Shader);
 		assert_eq!(AssetKind::from_path("models/hero.glb"), AssetKind::Model);
 		assert_eq!(AssetKind::from_path("textures/albedo.png"), AssetKind::Texture);
 		assert_eq!(AssetKind::from_path("scripts/player.qw"), AssetKind::Script);
@@ -129,7 +141,7 @@ mod tests {
 	#[test]
 	fn studio_drag_payload_roundtrips_through_nimbus_dnd() {
 		let payload = StudioDragPayload::AssetRef {
-			vfs_path: "res://assets/hero.masset.ron".to_string(),
+			vfs_path: "res://materials/hero.mmaterial.ron".to_string(),
 			kind: AssetKind::Material,
 		};
 		let nimbus_p = payload.clone().to_nimbus_payload();

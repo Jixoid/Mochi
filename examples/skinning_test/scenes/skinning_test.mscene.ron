@@ -52,7 +52,10 @@
             components: {
                 "Name": "Floor",
                 "Transform": (scale: (20.0, 1.0, 20.0)),
-                "Model": (asset: "models/floor.masset.ron"),
+                "Model": (
+                    mesh: Plane(size: (2.0, 2.0), double_sided: true),
+                    materials: ["materials/floor.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -60,7 +63,10 @@
             components: {
                 "Name": "CesiumManPedestal",
                 "Transform": (translation: (-1.2, 0.2, 0.0), scale: (1.6, 0.4, 1.6)),
-                "Model": (asset: "models/pedestal.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pedestal.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -68,7 +74,7 @@
             components: {
                 "Name": "CesiumMan",
                 "Transform": (translation: (-1.2, 0.4, 0.0), rotation: (-0.0, 1.0, 0.0, -0.0)),
-                "Model": (asset: "models/cesium_man.masset.ron"),
+                "Model": (mesh: Asset(path: "models/cesium_man.glb")),
             },
         ),
         (
@@ -76,7 +82,10 @@
             components: {
                 "Name": "RiggedFigurePedestal",
                 "Transform": (translation: (1.2, 0.2, 0.0), scale: (1.6, 0.4, 1.6)),
-                "Model": (asset: "models/pedestal.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pedestal.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -84,7 +93,7 @@
             components: {
                 "Name": "RiggedFigure",
                 "Transform": (translation: (1.2, 0.4, 0.0), rotation: (-0.0, 1.0, 0.0, -0.0)),
-                "Model": (asset: "models/rigged_figure.masset.ron"),
+                "Model": (mesh: Asset(path: "models/rigged_figure.glb")),
             },
         ),
     ],

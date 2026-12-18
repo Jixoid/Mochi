@@ -12,12 +12,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mochi_except::*;
-use mochi_files::masset::{
-	AlphaMode, AnimationInterpolation, AnimationPath, IndexFormat, MAssetReader, Position, SubmeshDesc, TextureDesc, TextureFormat,
-	VertexAttr, VertexSkin, VertexUv1,
-};
-use mochi_files::document::{Document, DocumentKind, EntityDocument, cooked_path, navmesh_path_for_scene};
-use mochi_material::{MaterialInstance, PbrProperties, TextureManager};
+use mochi_files::asset_path::{cooked_path, navmesh_path_for_scene};
+use mochi_files::document::{Document, DocumentKind, EntityDocument};
+use mochi_files::mmaterial::{AlphaMode, Material};
+use mochi_files::mmesh::{AnimationInterpolation, AnimationPath, IndexFormat, MeshFile, Position, SubmeshDesc, VertexAttr, VertexSkin, VertexUv1};
+use mochi_files::mshader::ShaderFile;
+use mochi_files::mtexture::{TextureFile, TextureFormat};
+use mochi_files::primitive::{MeshSource, decode_oct_snorm16};
+use mochi_material::{MaterialInstance, PbrProperties};
 use mochi_math::{Quat, Vec3, Vec4};
 use mochi_rendering::RenderingSystem;
 use mochi_rhi as rhi;
@@ -32,70 +34,22 @@ use mochi_rendering::{Mesh, MeshRenderer, Model, ModelState, ParticleEmitter, Su
 use crate::source::{AssetError, AssetSource, DirSource, PakSource};
 
 
-#[derive(Clone)]
-pub struct LoadedModel {
-	pub submeshes: Vec<(Arc<Mesh>, Arc<MaterialInstance>)>,
-	pub materials: Vec<Arc<MaterialInstance>>,
-	pub submesh_skins: Vec<Option<usize>>,
+/// A mesh on the GPU: its submeshes, the material each slot uses by default and, for skinned meshes, the rig.
+pub struct LoadedMesh {
+	pub submeshes: Vec<LoadedSubmesh>,
+	/// Cooked material path per slot; empty for the default material.
+	pub slots: Vec<String>,
 	pub rig: Option<Arc<SkeletonRig>>,
 	pub joint_count: Option<usize>,
 }
 
-
-/// GPU textures keyed by content, so an image cooked into several assets is uploaded once
-#[derive(Default)]
-struct SharedTextures {
-	by_content: HashMap<u64, u32>,
-	/// id -> (content key, asset references)
-	refs: HashMap<u32, (u64, u32)>,
+pub struct LoadedSubmesh {
+	pub mesh: Arc<Mesh>,
+	pub slot: usize,
+	/// Index of the rig skin that deforms this submesh.
+	pub skin: Option<usize>,
 }
 
-impl SharedTextures {
-	fn content_key(tex: &TextureDesc, data: &[u8]) -> u64 {
-		use std::hash::{Hash, Hasher};
-		let mut h = std::hash::DefaultHasher::new();
-		(tex.width, tex.height, tex.mip_levels, std::mem::discriminant(&tex.format)).hash(&mut h);
-		h.write(data);
-		h.finish()
-	}
-
-	#[allow(clippy::too_many_arguments)]
-	fn acquire(
-		&mut self,
-		tex_mng: &mut TextureManager,
-		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		uploader: &dyn rhi::Uploader,
-		tex: &TextureDesc,
-		data: &[u8],
-	) -> u32 {
-		let key = Self::content_key(tex, data);
-		if let Some(&id) = self.by_content.get(&key)
-			&& let Some((_, count)) = self.refs.get_mut(&id)
-		{
-			*count += 1;
-			return id;
-		}
-		let mips = texture_mip_slices(tex, data);
-		let id = tex_mng.load_texture_mips(device, alloc, uploader, tex.width, tex.height, texture_format_to_rhi(tex.format), &mips);
-		self.by_content.insert(key, id);
-		self.refs.insert(id, (key, 1));
-		id
-	}
-
-	fn release(&mut self, tex_mng: &mut TextureManager, device: &dyn rhi::Device, id: u32) {
-		if let Some((key, count)) = self.refs.get_mut(&id) {
-			*count -= 1;
-			if *count > 0 {
-				return;
-			}
-			let key = *key;
-			self.refs.remove(&id);
-			self.by_content.remove(&key);
-		}
-		tex_mng.release(device, id);
-	}
-}
 
 #[derive(Clone)]
 pub struct LoadedShaderCode {
@@ -114,12 +68,13 @@ impl LoadedShaderCode {
 
 pub struct AssetManager {
 	source: Box<dyn AssetSource>,
-	shared_textures: SharedTextures,
-	models: HashMap<String, Arc<LoadedModel>>,
-	textures: HashMap<String, u32>,
+	/// By cooked path; shapes by their description.
+	meshes: HashMap<String, Arc<LoadedMesh>>,
+	materials: HashMap<String, Arc<MaterialInstance>>,
+	default_material: Option<Arc<MaterialInstance>>,
+	/// GPU texture per (cooked path, sRGB view).
+	textures: HashMap<(String, bool), u32>,
 	shaders: std::sync::RwLock<HashMap<String, LoadedShaderCode>>,
-	/// GPU textures uploaded per asset path, so they can be released when the asset is dropped or re-cooked
-	owned_textures: HashMap<String, Vec<u32>>,
 	anim_graphs: HashMap<String, Arc<AnimGraph>>,
 	prefabs: HashMap<String, Arc<Document>>,
 	registry: ComponentRegistry,
@@ -147,11 +102,11 @@ impl AssetManager {
 	pub fn from_source(source: Box<dyn AssetSource>) -> Self {
 		Self {
 			source,
-			shared_textures: SharedTextures::default(),
-			models: HashMap::new(),
+			meshes: HashMap::new(),
+			materials: HashMap::new(),
+			default_material: None,
 			textures: HashMap::new(),
 			shaders: std::sync::RwLock::new(HashMap::new()),
-			owned_textures: HashMap::new(),
 			anim_graphs: HashMap::new(),
 			prefabs: HashMap::new(),
 			registry: crate::engine_components(),
@@ -173,7 +128,9 @@ impl AssetManager {
 	}
 
 	pub fn clear_cache(&mut self) {
-		self.models.clear();
+		self.meshes.clear();
+		self.materials.clear();
+		self.default_material = None;
 		self.textures.clear();
 		self.anim_graphs.clear();
 		self.prefabs.clear();
@@ -197,46 +154,31 @@ impl AssetManager {
 		Ok(graph)
 	}
 
+	/// Loads (and caches) shader code from a `.mshader` (a project path or its cooked path).
 	pub fn load_shader_code(&self, path: &str) -> Result<LoadedShaderCode, AssetError> {
-		let norm_path = if let Some(stem) = path.strip_suffix(".masset.ron") {
-			format!("{stem}.masset")
-		} else {
-			path.to_string()
-		};
-
+		let path = cooked_path(path);
 		if let Ok(cache) = self.shaders.read()
-			&& let Some(code) = cache.get(&norm_path)
+			&& let Some(code) = cache.get(&path)
 		{
 			return Ok(code.clone());
 		}
-
-		let bytes = self.source.read(&norm_path)?;
-		let reader = MAssetReader::load(&bytes)?;
-		let shader_desc = reader
-			.meta()
-			.shaders
-			.first()
-			.ok_or_else(|| AssetError::Runtime(format!("Asset '{norm_path}' contains no shaders")))?;
+		let bytes = self.source.read(&path)?;
+		let file = ShaderFile::load(&bytes)?;
 		let code = LoadedShaderCode {
-			spirv: Arc::new(reader.blob(shader_desc.spirv).to_vec()),
-			dxil: Arc::new(reader.blob(shader_desc.dxil).to_vec()),
+			spirv: Arc::new(file.spirv.to_vec()),
+			dxil: Arc::new(file.dxil.to_vec()),
 		};
-
 		if let Ok(mut cache) = self.shaders.write() {
-			cache.insert(norm_path, code.clone());
+			cache.insert(path, code.clone());
 		}
 		Ok(code)
 	}
 
-	pub fn load_shader_spirv(&self, path: &str) -> Result<Arc<Vec<u8>>, AssetError> {
-		Ok(self.load_shader_code(path)?.spirv)
-	}
-
 	pub fn resolve_post_process_shaders(&self, pp: &mut mochi_rendering::PostProcessSettings) {
 		for stage in &mut pp.custom_stages {
+			stage.spirv = None;
+			stage.dxil = None;
 			if stage.shader_asset.is_empty() {
-				stage.spirv = None;
-				stage.dxil = None;
 				continue;
 			}
 			match self.load_shader_code(&stage.shader_asset) {
@@ -244,237 +186,91 @@ impl AssetManager {
 					stage.spirv = (!code.spirv.is_empty()).then_some(code.spirv);
 					stage.dxil = (!code.dxil.is_empty()).then_some(code.dxil);
 				}
-				Err(err) => {
-					mochi_except::mochi_warn!("Failed to load custom post-process shader '{}': {err}", stage.shader_asset);
-					stage.spirv = None;
-					stage.dxil = None;
-				}
+				Err(err) => mochi_warn!("Failed to load custom post-process shader '{}': {err}", stage.shader_asset),
 			}
 		}
 	}
 
-	/// Drops the cached asset at `path` and frees its GPU textures. The GPU must be idle and no scene may still use it
+	/// Drops what is cached for the cooked file `path` and frees its GPU textures. The GPU must be idle and no scene
+	/// may still use it.
 	pub fn release(&mut self, path: &str, device: &dyn rhi::Device, rendering: &mut RenderingSystem) {
-		if self.hdri.as_deref().map(cooked_path) == Some(path) {
+		if self.hdri.as_deref().map(cooked_path).as_deref() == Some(path) {
 			self.hdri = None;
 		}
-		self.models.remove(path);
-		self.textures.remove(path);
-		if let Some(ids) = self.owned_textures.remove(path)
-			&& let Some(tex_mng) = rendering.texture_manager_mut()
-		{
-			for id in ids {
-				self.shared_textures.release(tex_mng, device, id);
+		self.meshes.remove(path);
+		self.materials.remove(path);
+		if let Ok(mut cache) = self.shaders.write() {
+			cache.remove(path);
+		}
+		let released: Vec<(String, bool)> = self.textures.keys().filter(|(p, _)| p == path).cloned().collect();
+		if released.is_empty() {
+			return;
+		}
+		// Materials hold the ids of the textures they use.
+		self.materials.clear();
+		for key in released {
+			if let Some(id) = self.textures.remove(&key)
+				&& let Some(tex_mng) = rendering.texture_manager_mut()
+			{
+				tex_mng.release(device, id);
 			}
 		}
 	}
 
 	pub fn release_all(&mut self, device: &dyn rhi::Device, rendering: &mut RenderingSystem) {
-		let paths: Vec<String> = self.owned_textures.keys().cloned().collect();
-		for path in paths {
-			self.release(&path, device, rendering);
+		if let Some(tex_mng) = rendering.texture_manager_mut() {
+			for (_, id) in self.textures.drain() {
+				tex_mng.release(device, id);
+			}
 		}
 		self.clear_cache();
 	}
 
-	pub fn loaded_paths(&self) -> impl Iterator<Item = &str> {
-		self.owned_textures.keys().map(String::as_str)
+	/// Cooked files with something cached.
+	pub fn loaded_paths(&self) -> Vec<String> {
+		let mut paths: Vec<String> = self
+			.meshes
+			.keys()
+			.chain(self.materials.keys())
+			.chain(self.textures.keys().map(|(p, _)| p))
+			.filter(|p| !p.starts_with(SHAPE_KEY))
+			.cloned()
+			.collect();
+		if let Ok(cache) = self.shaders.read() {
+			paths.extend(cache.keys().cloned());
+		}
+		paths.sort_unstable();
+		paths.dedup();
+		paths
 	}
 
+	/// Loads a `.mtexture` (a project path or its cooked path) into the texture heap. `srgb` reads 8-bit color as
+	/// sRGB, for color textures.
 	pub fn load_texture(
 		&mut self,
 		path: &str,
+		srgb: bool,
 		device: &dyn rhi::Device,
 		alloc: &dyn rhi::Allocator,
 		uploader: &dyn rhi::Uploader,
 		rendering: &mut RenderingSystem,
 	) -> Result<u32, AssetError> {
-		if let Some(&id) = self.textures.get(path) {
+		let key = (cooked_path(path), srgb);
+		if let Some(&id) = self.textures.get(&key) {
 			return Ok(id);
 		}
-		let bytes = self.source.read(path)?;
-		let reader = MAssetReader::load(&bytes)?;
-		let tex = reader
-			.meta()
-			.textures
-			.first()
-			.ok_or_else(|| AssetError::Runtime(format!("Texture asset '{path}' contains no textures")))?;
+		let bytes = self.source.read(&key.0)?;
+		let file = TextureFile::load(&bytes)?;
 		let tex_mng = rendering
 			.texture_manager_mut()
 			.ok_or_else(|| AssetError::Runtime("TextureManager not initialized".into()))?;
-		let id = self.shared_textures.acquire(tex_mng, device, alloc, uploader, tex, reader.blob(tex.data));
-		self.textures.insert(path.to_string(), id);
-		self.owned_textures.insert(path.to_string(), vec![id]);
+		let format = texture_format_to_rhi(file.meta.format, srgb);
+		let id = tex_mng.load_texture_mips(device, alloc, uploader, file.meta.width, file.meta.height, format, &file.mips());
+		self.textures.insert(key, id);
 		Ok(id)
 	}
 
-	/// Loads a cooked `.masset` HDRI environment texture (`TextureFormat::Rgba16F`) into the GPU texture heap.
-	pub fn load_hdri_texture(
-		&mut self,
-		path: &str,
-		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		uploader: &dyn rhi::Uploader,
-		rendering: &mut RenderingSystem,
-	) -> Result<u32, AssetError> {
-		if let Some(&id) = self.textures.get(path) {
-			return Ok(id);
-		}
-		let bytes = self.source.read(path)?;
-		let reader = MAssetReader::load(&bytes)?;
-		let meta = reader.meta();
-		let tex = meta
-			.textures
-			.first()
-			.ok_or_else(|| AssetError::Runtime(format!("HDRI asset '{path}' contains no textures")))?;
-		let data = reader.blob(tex.data);
-		let rhi_fmt = texture_format_to_rhi(tex.format);
-		let tex_mng = rendering
-			.texture_manager_mut()
-			.ok_or_else(|| AssetError::Runtime("TextureManager not initialized".into()))?;
-		let id = tex_mng.load_texture_mips(device, alloc, uploader, tex.width, tex.height, rhi_fmt, &[data]);
-		self.textures.insert(path.to_string(), id);
-		self.owned_textures.insert(path.to_string(), vec![id]);
-		Ok(id)
-	}
-
-	/// .masset
-	pub fn load_model(
-		&mut self,
-		path: &str,
-		device: &dyn rhi::Device,
-		alloc: &dyn rhi::Allocator,
-		uploader: &dyn rhi::Uploader,
-		rendering: &mut RenderingSystem,
-	) -> Result<Arc<LoadedModel>, AssetError> {
-		if let Some(cached) = self.models.get(path) {
-			return Ok(Arc::clone(cached));
-		}
-
-		let template = rendering
-			.default_template()
-			.ok_or_else(|| AssetError::Runtime("Default MaterialTemplate not available in RenderingSystem".into()))?;
-		let transparent_template = rendering
-			.transparent_template()
-			.ok_or_else(|| AssetError::Runtime("Transparent MaterialTemplate not available in RenderingSystem".into()))?;
-
-		let bytes = self.source.read(path)?;
-		let reader = MAssetReader::load(&bytes)?;
-		let meta = reader.meta();
-
-		// Dokuları GPU'ya yükle
-		let mut tex_ids = Vec::with_capacity(meta.textures.len());
-		if let Some(tex_mng) = rendering.texture_manager_mut() {
-			for tex in &meta.textures {
-				let id = self.shared_textures.acquire(tex_mng, device, alloc, uploader, tex, reader.blob(tex.data));
-				tex_ids.push(id);
-			}
-		}
-
-		// Materyal örneklerini oluştur
-		let mut mat_instances: Vec<Arc<MaterialInstance>> = Vec::with_capacity(meta.materials.len());
-		for mat in &meta.materials {
-			let mut props = PbrProperties {
-				base_color: Vec4::new_with(mat.base_color[0], mat.base_color[1], mat.base_color[2], mat.base_color[3]),
-				roughness: mat.roughness,
-				metallic: mat.metallic,
-				emissive: Vec3::new(mat.emissive[0], mat.emissive[1], mat.emissive[2]),
-				emissive_intensity: if mat.emissive != [0.0, 0.0, 0.0] { 1.0 } else { 0.0 },
-				alpha_cutoff: if mat.alpha_mode == AlphaMode::Mask { mat.alpha_cutoff } else { 0.0 },
-				..Default::default()
-			};
-
-			if let Some(id) = mat.base_color_texture.and_then(|i| tex_ids.get(i as usize).copied()) {
-				props.albedo_texture_id = Some(id);
-			}
-			if let Some(id) = mat.normal_texture.and_then(|i| tex_ids.get(i as usize).copied()) {
-				props.normal_texture_id = Some(id);
-			}
-			if let Some(id) = mat.metallic_roughness_texture.and_then(|i| tex_ids.get(i as usize).copied()) {
-				props.orm_texture_id = Some(id);
-			}
-			if let Some(id) = mat.emissive_texture.and_then(|i| tex_ids.get(i as usize).copied()) {
-				props.emissive_texture_id = Some(id);
-			}
-
-			let is_transparent = mat.alpha_mode == AlphaMode::Blend || mat.base_color[3] < 0.999;
-			let mut chosen_template = if is_transparent {
-				Arc::clone(&transparent_template)
-			} else {
-				Arc::clone(&template)
-			};
-
-			if let Some(shader_path) = mat.shader_asset.as_deref().filter(|s| !s.is_empty()) {
-				let shader_fmt = rendering.gpu().device.shader_format();
-				match self.load_shader_code(shader_path) {
-					Ok(code) => {
-						let bytecode = code.for_format(shader_fmt);
-						if bytecode.is_empty() {
-							mochi_except::mochi_warn!("Custom object shader '{shader_path}' has no bytecode for {shader_fmt:?}");
-						} else {
-							match rendering.get_or_create_custom_material_template(bytecode, is_transparent) {
-								Ok(custom_tpl) => chosen_template = custom_tpl,
-								Err(err) => {
-									mochi_except::mochi_warn!("Failed to build custom object shader '{shader_path}': {err}");
-								}
-							}
-						}
-					}
-					Err(err) => {
-						mochi_except::mochi_warn!("Failed to load custom object shader '{shader_path}': {err}");
-					}
-				}
-			}
-
-			mat_instances.push(MaterialInstance::new(chosen_template, props));
-		}
-
-		let fallback_mat = MaterialInstance::new_default(Arc::clone(&template));
-
-		// Submesh GPU buffer'larını oluştur
-		let mut submeshes = Vec::with_capacity(meta.submeshes.len());
-		for sub in &meta.submeshes {
-			let mesh = build_mesh_from_submesh(alloc, uploader, &reader, sub);
-			let mat = mat_instances
-				.get(sub.material_index as usize)
-				.cloned()
-				.unwrap_or_else(|| Arc::clone(&fallback_mat));
-			submeshes.push((mesh, mat));
-		}
-
-		let joint_count = meta.skins.first().map(|s| s.joint_node_indices.len());
-		let rig = build_skeleton_rig(&reader);
-		let mut submesh_skins: Vec<Option<usize>> = vec![None; submeshes.len()];
-		if rig.is_some() {
-			for node in &meta.nodes {
-				if let Some(sk) = node.skin_index {
-					for &sub_idx in &node.submesh_indices {
-						if let Some(slot) = submesh_skins.get_mut(sub_idx as usize) {
-							*slot = Some(sk as usize);
-						}
-					}
-				}
-			}
-			for (idx, sub) in meta.submeshes.iter().enumerate() {
-				if sub.skin.is_some() && submesh_skins[idx].is_none() && !meta.skins.is_empty() {
-					submesh_skins[idx] = Some(0);
-				}
-			}
-		}
-
-		let loaded = Arc::new(LoadedModel {
-			submeshes,
-			materials: mat_instances,
-			submesh_skins,
-			rig,
-			joint_count,
-		});
-		self.models.insert(path.to_string(), Arc::clone(&loaded));
-		self.owned_textures.insert(path.to_string(), tex_ids);
-		Ok(loaded)
-	}
-
-	/// Standalone material `.masset` loader (returns the first `MaterialInstance`).
+	/// Loads a `.mmaterial` (a project path or its cooked path) with its textures and shader.
 	pub fn load_material(
 		&mut self,
 		path: &str,
@@ -483,12 +279,151 @@ impl AssetManager {
 		uploader: &dyn rhi::Uploader,
 		rendering: &mut RenderingSystem,
 	) -> Result<Arc<MaterialInstance>, AssetError> {
-		let model = self.load_model(path, device, alloc, uploader, rendering)?;
-		model
-			.materials
-			.first()
-			.cloned()
-			.ok_or_else(|| AssetError::Runtime(format!("Asset '{path}' contains no materials")))
+		let path = cooked_path(path);
+		if let Some(m) = self.materials.get(&path) {
+			return Ok(Arc::clone(m));
+		}
+		let material = Material::from_bytes(&self.source.read(&path)?)?;
+		let instance = self.build_material(&material, device, alloc, uploader, rendering)?;
+		self.materials.insert(path, Arc::clone(&instance));
+		Ok(instance)
+	}
+
+	/// The engine's default material, for slots without one.
+	pub fn default_material(&mut self, rendering: &RenderingSystem) -> Result<Arc<MaterialInstance>, AssetError> {
+		if let Some(m) = &self.default_material {
+			return Ok(Arc::clone(m));
+		}
+		let template = rendering
+			.default_template()
+			.ok_or_else(|| AssetError::Runtime("default material template not available".into()))?;
+		let m = MaterialInstance::new_default(template);
+		self.default_material = Some(Arc::clone(&m));
+		Ok(m)
+	}
+
+	fn build_material(
+		&mut self,
+		mat: &Material,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+	) -> Result<Arc<MaterialInstance>, AssetError> {
+		let mut texture = |path: &Option<String>, srgb: bool| -> Option<u32> {
+			let path = path.as_deref().filter(|p| !p.is_empty())?;
+			self.load_texture(path, srgb, device, alloc, uploader, rendering)
+				.inspect_err(|err| mochi_error!("Failed to load texture '{path}': {err}"))
+				.ok()
+		};
+		let props = PbrProperties {
+			base_color: Vec4::new_with(mat.base_color[0], mat.base_color[1], mat.base_color[2], mat.base_color[3]),
+			roughness: mat.roughness,
+			metallic: mat.metallic,
+			emissive: Vec3::new(mat.emissive[0], mat.emissive[1], mat.emissive[2]),
+			emissive_intensity: if mat.emissive != [0.0, 0.0, 0.0] { 1.0 } else { 0.0 },
+			alpha_cutoff: if mat.alpha_mode == AlphaMode::Mask { mat.alpha_cutoff } else { 0.0 },
+			albedo_texture_id: texture(&mat.base_color_texture, true),
+			normal_texture_id: texture(&mat.normal_texture, false),
+			orm_texture_id: texture(&mat.orm_texture, false),
+			emissive_texture_id: texture(&mat.emissive_texture, true),
+			..Default::default()
+		};
+
+		let is_transparent = mat.alpha_mode == AlphaMode::Blend || mat.base_color[3] < 0.999;
+		let template = if is_transparent { rendering.transparent_template() } else { rendering.default_template() };
+		let mut template = template.ok_or_else(|| AssetError::Runtime("material templates not available".into()))?;
+
+		if let Some(shader) = mat.shader.as_deref().filter(|s| !s.is_empty()) {
+			let format = rendering.gpu().device.shader_format();
+			match self.load_shader_code(shader) {
+				Ok(code) if code.for_format(format).is_empty() => mochi_warn!("Shader '{shader}' has no bytecode for {format:?}"),
+				Ok(code) => match rendering.get_or_create_custom_material_template(code.for_format(format), is_transparent) {
+					Ok(custom) => template = custom,
+					Err(err) => mochi_warn!("Failed to build shader '{shader}': {err}"),
+				},
+				Err(err) => mochi_warn!("Failed to load shader '{shader}': {err}"),
+			}
+		}
+		Ok(MaterialInstance::new(template, props))
+	}
+
+	/// Loads a `.mmesh` (a project path or its cooked path) onto the GPU.
+	pub fn load_mesh(&mut self, path: &str, alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader) -> Result<Arc<LoadedMesh>, AssetError> {
+		let path = cooked_path(path);
+		if let Some(m) = self.meshes.get(&path) {
+			return Ok(Arc::clone(m));
+		}
+		let bytes = self.source.read(&path)?;
+		let file = MeshFile::load(&bytes)?;
+		let meta = file.meta();
+		let rig = build_skeleton_rig(&file);
+
+		// A submesh is skinned by the skin of the node that draws it.
+		let mut skins: Vec<Option<usize>> = vec![None; meta.submeshes.len()];
+		if rig.is_some() {
+			for node in &meta.nodes {
+				if let Some(skin) = node.skin_index {
+					for &sub in &node.submesh_indices {
+						if let Some(slot) = skins.get_mut(sub as usize) {
+							*slot = Some(skin as usize);
+						}
+					}
+				}
+			}
+			for (index, sub) in meta.submeshes.iter().enumerate() {
+				if sub.skin.is_some() && skins[index].is_none() {
+					skins[index] = Some(0);
+				}
+			}
+		}
+
+		let loaded = Arc::new(LoadedMesh {
+			submeshes: meta
+				.submeshes
+				.iter()
+				.zip(skins)
+				.map(|(sub, skin)| LoadedSubmesh {
+					mesh: submesh_to_gpu(alloc, uploader, &file, sub),
+					slot: sub.slot as usize,
+					skin,
+				})
+				.collect(),
+			slots: meta.slots.iter().map(|s| s.material.clone()).collect(),
+			joint_count: meta.skins.first().map(|s| s.joint_node_indices.len()),
+			rig,
+		});
+		self.meshes.insert(path, Arc::clone(&loaded));
+		Ok(loaded)
+	}
+
+	/// The mesh of a `Model`'s source: a mesh file or a built shape. `None` for an empty asset path.
+	pub fn load_mesh_source(
+		&mut self,
+		source: &MeshSource,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+	) -> Option<Result<Arc<LoadedMesh>, AssetError>> {
+		if let MeshSource::Asset { path } = source {
+			return (!path.is_empty()).then(|| self.load_mesh(path, alloc, uploader));
+		}
+		let key = format!("{SHAPE_KEY}{source:?}");
+		if let Some(m) = self.meshes.get(&key) {
+			return Some(Ok(Arc::clone(m)));
+		}
+		let data = source.shape_geometry()?;
+		let loaded = Arc::new(LoadedMesh {
+			submeshes: vec![LoadedSubmesh {
+				mesh: gpu_mesh(alloc, uploader, &data.positions, &data.attributes, None, None, &data.indices),
+				slot: 0,
+				skin: None,
+			}],
+			slots: vec![String::new()],
+			rig: None,
+			joint_count: None,
+		});
+		self.meshes.insert(key, Arc::clone(&loaded));
+		Some(Ok(loaded))
 	}
 
 	/// Loads a cooked scene into `scene` (adding to what is there) with its navmesh, and builds the runtime parts of
@@ -502,7 +437,7 @@ impl AssetManager {
 		rendering: &mut RenderingSystem,
 		scene: &mut Scene,
 	) -> Result<Vec<Entity>, AssetError> {
-		let path = cooked_path(path);
+		let path = &cooked_path(path);
 		let doc = Document::from_bytes(DocumentKind::Scene, &self.source.read(path)?).map_err(|e| AssetError::Runtime(format!("'{path}': {e}")))?;
 		let spawned = self.spawn_document(&doc, scene)?;
 		self.resolve(device, alloc, uploader, rendering, scene);
@@ -643,7 +578,7 @@ impl AssetManager {
 	}
 
 	fn load_prefab(&mut self, path: &str) -> Result<Arc<Document>, AssetError> {
-		let path = cooked_path(path);
+		let path = &cooked_path(path);
 		if let Some(doc) = self.prefabs.get(path) {
 			return Ok(Arc::clone(doc));
 		}
@@ -675,7 +610,7 @@ impl AssetManager {
 			.map(|(entity, e)| (entity, e.settings.texture.clone()))
 			.collect();
 		for (entity, texture) in pending {
-			match self.load_texture(cooked_path(&texture), device, alloc, uploader, rendering) {
+			match self.load_texture(&texture, true, device, alloc, uploader, rendering) {
 				Ok(id) => {
 					if let Ok(mut e) = scene.world_mut().get::<&mut ParticleEmitter>(entity) {
 						e.texture_id = Some(id);
@@ -697,7 +632,7 @@ impl AssetManager {
 		let sky = mochi_ecs::environment::<mochi_rendering::SkySettings>(scene.world());
 		let hdri = (sky.mode == mochi_rendering::SkyMode::Hdri && !sky.hdri_path.is_empty()).then_some(sky.hdri_path);
 		if hdri != self.hdri {
-			let tex = hdri.as_deref().and_then(|path| match self.load_hdri_texture(cooked_path(path), device, alloc, uploader, rendering) {
+			let tex = hdri.as_deref().and_then(|path| match self.load_texture(path, false, device, alloc, uploader, rendering) {
 				Ok(id) => Some(id),
 				Err(err) => {
 					mochi_error!("Failed to load HDRI environment '{path}': {err}");
@@ -726,8 +661,8 @@ impl AssetManager {
 
 		for (entity, model, state) in models {
 			let target = ModelState {
-				asset: model.asset.clone(),
-				material: model.material.clone(),
+				mesh: model.mesh.clone(),
+				materials: model.materials.clone(),
 			};
 			if state.as_ref() == Some(&target) {
 				// Only the flags may have changed.
@@ -743,26 +678,27 @@ impl AssetManager {
 
 			clear_model(scene, entity);
 			let _ = scene.world_mut().insert_one(entity, target);
-			if model.asset.is_empty() {
-				continue;
-			}
-			let loaded = match self.load_model(cooked_path(&model.asset), device, alloc, uploader, rendering) {
-				Ok(m) => m,
-				Err(err) => {
-					mochi_error!("Failed to load model '{}': {err}", model.asset);
+			let loaded = match self.load_mesh_source(&model.mesh, alloc, uploader) {
+				None => continue,
+				Some(Ok(m)) => m,
+				Some(Err(err)) => {
+					mochi_error!("Failed to load mesh {:?}: {err}", model.mesh);
 					continue;
 				}
 			};
-			let material = model.material.as_deref().and_then(|path| match self.load_material(cooked_path(path), device, alloc, uploader, rendering) {
-				Ok(m) => Some(m),
+			let materials: Vec<Arc<MaterialInstance>> = match (0..loaded.slots.len())
+				.map(|slot| self.slot_material(&model, &loaded, slot, device, alloc, uploader, rendering))
+				.collect()
+			{
+				Ok(m) => m,
 				Err(err) => {
-					mochi_error!("Failed to load material '{path}': {err}");
-					None
+					mochi_error!("{err}");
+					continue;
 				}
-			});
+			};
 
-			for (index, (mesh, own_material)) in loaded.submeshes.iter().enumerate() {
-				let mut renderer = MeshRenderer::new(Arc::clone(mesh), Arc::clone(material.as_ref().unwrap_or(own_material)));
+			for (index, sub) in loaded.submeshes.iter().enumerate() {
+				let mut renderer = MeshRenderer::new(Arc::clone(&sub.mesh), Arc::clone(&materials[sub.slot]));
 				renderer.is_visible = model.visible;
 				renderer.cast_shadows = model.cast_shadows;
 				renderer.receive_shadows = model.receive_shadows;
@@ -777,7 +713,7 @@ impl AssetManager {
 				};
 				let world = scene.world_mut();
 				let _ = world.insert_one(part, renderer);
-				if let (Some(rig), Some(skin)) = (&loaded.rig, loaded.submesh_skins.get(index).copied().flatten()) {
+				if let (Some(rig), Some(skin)) = (&loaded.rig, sub.skin) {
 					let joints = rig.skins.get(skin).map_or(0, |s| s.joint_node_indices.len());
 					let mut skeleton = Skeleton::new(joints);
 					let mut player = AnimationPlayer::new(Arc::clone(rig), skin);
@@ -788,6 +724,29 @@ impl AssetManager {
 				}
 			}
 		}
+	}
+
+	/// The material a model draws a mesh slot with: its override, else the mesh's own, else the default. A material
+	/// that fails to load is reported and replaced by the default.
+	#[allow(clippy::too_many_arguments)]
+	fn slot_material(
+		&mut self,
+		model: &Model,
+		mesh: &LoadedMesh,
+		slot: usize,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+	) -> Result<Arc<MaterialInstance>, AssetError> {
+		let chosen = model.materials.get(slot).filter(|p| !p.is_empty()).or_else(|| mesh.slots.get(slot).filter(|p| !p.is_empty()));
+		if let Some(path) = chosen {
+			match self.load_material(path, device, alloc, uploader, rendering) {
+				Ok(m) => return Ok(m),
+				Err(err) => mochi_error!("Failed to load material '{path}': {err}"),
+			}
+		}
+		self.default_material(rendering)
 	}
 
 	fn resolve_animators(&mut self, scene: &mut Scene) {
@@ -802,7 +761,7 @@ impl AssetManager {
 			let graph = if graph_path.is_empty() {
 				None
 			} else {
-				match self.load_anim_graph(cooked_path(&graph_path)) {
+				match self.load_anim_graph(&cooked_path(&graph_path)) {
 					Ok(g) => Some(g),
 					Err(err) => {
 						mochi_error!("{err}");
@@ -878,142 +837,84 @@ fn collect_subtree(world: &mochi_ecs::World, root: Entity, out: &mut Vec<Entity>
 }
 
 
-// Submesh
+/// Key prefix of meshes built from shapes, which have no file.
+const SHAPE_KEY: &str = "shape:";
 
-fn build_mesh_from_submesh(
+fn submesh_to_gpu(alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader, file: &MeshFile<'_>, sub: &SubmeshDesc) -> Arc<Mesh> {
+	fn read<T, const N: usize>(bytes: &[u8], decode: impl Fn([u8; N]) -> T) -> Vec<T> {
+		bytes.as_chunks::<N>().0.iter().map(|&c| decode(c)).collect()
+	}
+	let f32_at = |b: &[u8], i: usize| f32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+	let i16_at = |b: &[u8], i: usize| i16::from_le_bytes([b[i], b[i + 1]]);
+	let u16_at = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+
+	let positions = read(file.blob(sub.positions), |b: [u8; 12]| Position {
+		pos: [f32_at(&b, 0), f32_at(&b, 4), f32_at(&b, 8)],
+	});
+	let attributes = read(file.blob(sub.attributes), |b: [u8; 20]| VertexAttr {
+		normal_oct: [i16_at(&b, 0), i16_at(&b, 2)],
+		tangent_oct: [i16_at(&b, 4), i16_at(&b, 6)],
+		uv: [f32_at(&b, 8), f32_at(&b, 12)],
+		color: [b[16], b[17], b[18], b[19]],
+	});
+	let uv1 = sub.uv1.map(|s| read(file.blob(s), |b: [u8; 8]| VertexUv1 { uv1: [f32_at(&b, 0), f32_at(&b, 4)] }));
+	let skin = sub.skin.map(|s| {
+		read(file.blob(s), |b: [u8; 12]| VertexSkin {
+			joints: [u16_at(&b, 0), u16_at(&b, 2), u16_at(&b, 4), u16_at(&b, 6)],
+			weights: [b[8], b[9], b[10], b[11]],
+		})
+	});
+	let index_bytes = file.blob(sub.indices);
+	let indices: Vec<u32> = match sub.index_format {
+		IndexFormat::U16 => read(index_bytes, |c: [u8; 2]| u16::from_le_bytes(c) as u32),
+		IndexFormat::U32 => read(index_bytes, u32::from_le_bytes),
+	};
+	let count = sub.vertex_count as usize;
+	if positions.len() < count || attributes.len() < count {
+		mochi_error!("Submesh '{}' has fewer vertices than it declares", sub.name);
+	}
+	gpu_mesh(alloc, uploader, &positions, &attributes, uv1.as_deref(), skin.as_deref(), &indices)
+}
+
+fn gpu_mesh(
 	alloc: &dyn rhi::Allocator,
 	uploader: &dyn rhi::Uploader,
-	reader: &MAssetReader<'_>,
-	sub: &SubmeshDesc,
+	positions: &[Position],
+	attributes: &[VertexAttr],
+	uv1: Option<&[VertexUv1]>,
+	skin: Option<&[VertexSkin]>,
+	indices: &[u32],
 ) -> Arc<Mesh> {
-	let vcount = sub.vertex_count as usize;
-	let pos_bytes = reader.blob(sub.positions);
-	let attr_bytes = reader.blob(sub.attributes);
-	let uv1_bytes = sub.uv1.map(|s| reader.blob(s));
-	let skin_bytes = sub.skin.map(|s| reader.blob(s));
-
-	let mut vertices = Vec::with_capacity(vcount);
-	let pos_stride = std::mem::size_of::<Position>();
-	let attr_stride = std::mem::size_of::<VertexAttr>();
-	let uv1_stride = std::mem::size_of::<VertexUv1>();
-	let skin_stride = std::mem::size_of::<VertexSkin>();
-
-	for i in 0..vcount {
-		let p = read_position(&pos_bytes[i * pos_stride..(i + 1) * pos_stride]);
-		let a = read_attr(&attr_bytes[i * attr_stride..(i + 1) * attr_stride]);
-		let n = decode_oct_snorm16(a.normal_oct);
-		let t = decode_oct_snorm16(a.tangent_oct);
-		let uv1 = uv1_bytes
-			.map(|b| read_uv1(&b[i * uv1_stride..(i + 1) * uv1_stride]).uv1)
-			.unwrap_or([0.0, 0.0]);
-		let (joints, weights) = skin_bytes
-			.map(|b| {
-				let s = read_skin(&b[i * skin_stride..(i + 1) * skin_stride]);
-				(
-					[s.joints[0] as u32, s.joints[1] as u32, s.joints[2] as u32, s.joints[3] as u32],
-					[
-						s.weights[0] as f32 / 255.0,
-						s.weights[1] as f32 / 255.0,
-						s.weights[2] as f32 / 255.0,
-						s.weights[3] as f32 / 255.0,
-					],
-				)
-			})
-			.unwrap_or(([0, 0, 0, 0], [0.0, 0.0, 0.0, 0.0]));
-
-		vertices.push(Vertex {
-			pos: [p.pos[0], p.pos[1], p.pos[2], 1.0],
-			normal: [n[0], n[1], n[2], 0.0],
-			tangent: [t[0], t[1], t[2], 1.0],
-			color: [
-				a.color[0] as f32 / 255.0,
-				a.color[1] as f32 / 255.0,
-				a.color[2] as f32 / 255.0,
-				a.color[3] as f32 / 255.0,
-			],
-			uv0: a.uv,
-			uv1,
-			joints,
-			weights,
-		});
-	}
-
-	let idx_bytes = reader.blob(sub.indices);
-	let indices: Vec<u32> = match sub.index_format {
-		IndexFormat::U16 => idx_bytes.as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c) as u32).collect(),
-		IndexFormat::U32 => idx_bytes.as_chunks::<4>().0.iter().map(|&c| u32::from_le_bytes(c)).collect(),
-	};
-
+	let vertices: Vec<Vertex> = positions
+		.iter()
+		.zip(attributes)
+		.enumerate()
+		.map(|(i, (p, a))| {
+			let n = decode_oct_snorm16(a.normal_oct);
+			let t = decode_oct_snorm16(a.tangent_oct);
+			let (joints, weights) = skin.and_then(|s| s.get(i)).map_or(([0; 4], [0.0; 4]), |s| {
+				(s.joints.map(u32::from), s.weights.map(|w| w as f32 / 255.0))
+			});
+			Vertex {
+				pos: [p.pos[0], p.pos[1], p.pos[2], 1.0],
+				normal: [n[0], n[1], n[2], 0.0],
+				tangent: [t[0], t[1], t[2], 1.0],
+				color: a.color.map(|c| c as f32 / 255.0),
+				uv0: a.uv,
+				uv1: uv1.and_then(|u| u.get(i)).map_or([0.0, 0.0], |u| u.uv1),
+				joints,
+				weights,
+			}
+		})
+		.collect();
 	if indices.is_empty() {
 		Mesh::new_unindexed_uploaded(alloc, uploader, &vertices)
 	} else {
-		Mesh::new_with_indices_uploaded(alloc, uploader, &vertices, &indices)
+		Mesh::new_with_indices_uploaded(alloc, uploader, &vertices, indices)
 	}
 }
 
-fn read_position(b: &[u8]) -> Position {
-	Position {
-		pos: [
-			f32::from_le_bytes(b[0..4].try_into().unwrap()),
-			f32::from_le_bytes(b[4..8].try_into().unwrap()),
-			f32::from_le_bytes(b[8..12].try_into().unwrap()),
-		],
-	}
-}
-
-fn read_attr(b: &[u8]) -> VertexAttr {
-	VertexAttr {
-		normal_oct: [
-			i16::from_le_bytes(b[0..2].try_into().unwrap()),
-			i16::from_le_bytes(b[2..4].try_into().unwrap()),
-		],
-		tangent_oct: [
-			i16::from_le_bytes(b[4..6].try_into().unwrap()),
-			i16::from_le_bytes(b[6..8].try_into().unwrap()),
-		],
-		uv: [
-			f32::from_le_bytes(b[8..12].try_into().unwrap()),
-			f32::from_le_bytes(b[12..16].try_into().unwrap()),
-		],
-		color: [b[16], b[17], b[18], b[19]],
-	}
-}
-
-fn read_uv1(b: &[u8]) -> VertexUv1 {
-	VertexUv1 {
-		uv1: [
-			f32::from_le_bytes(b[0..4].try_into().unwrap()),
-			f32::from_le_bytes(b[4..8].try_into().unwrap()),
-		],
-	}
-}
-
-fn read_skin(b: &[u8]) -> VertexSkin {
-	VertexSkin {
-		joints: [
-			u16::from_le_bytes(b[0..2].try_into().unwrap()),
-			u16::from_le_bytes(b[2..4].try_into().unwrap()),
-			u16::from_le_bytes(b[4..6].try_into().unwrap()),
-			u16::from_le_bytes(b[6..8].try_into().unwrap()),
-		],
-		weights: [b[8], b[9], b[10], b[11]],
-	}
-}
-
-fn decode_oct_snorm16(oct: [i16; 2]) -> [f32; 3] {
-	let mut x = (oct[0] as f32 / 32767.0).clamp(-1.0, 1.0);
-	let mut y = (oct[1] as f32 / 32767.0).clamp(-1.0, 1.0);
-	let z = 1.0 - x.abs() - y.abs();
-	if z < 0.0 {
-		let old_x = x;
-		x = (1.0 - y.abs()) * if old_x >= 0.0 { 1.0 } else { -1.0 };
-		y = (1.0 - old_x.abs()) * if y >= 0.0 { 1.0 } else { -1.0 };
-	}
-	let len = (x * x + y * y + z * z).sqrt().max(1e-6);
-	[x / len, y / len, z / len]
-}
-
-fn build_skeleton_rig(reader: &MAssetReader<'_>) -> Option<Arc<SkeletonRig>> {
+fn build_skeleton_rig(reader: &MeshFile<'_>) -> Option<Arc<SkeletonRig>> {
 	let meta = reader.meta();
 	if meta.skins.is_empty() {
 		return None;
@@ -1099,36 +1000,17 @@ fn build_skeleton_rig(reader: &MAssetReader<'_>) -> Option<Arc<SkeletonRig>> {
 }
 
 
-fn texture_format_to_rhi(format: TextureFormat) -> rhi::Format {
-	match format {
-		TextureFormat::Rgba8Unorm => rhi::Format::RGBA8_UNORM,
-		TextureFormat::Rgba8Srgb => rhi::Format::RGBA8_SRGB,
-		TextureFormat::Rg8Unorm => rhi::Format::V2Norm8U,
-		TextureFormat::R8Unorm => rhi::Format::Norm8U,
-		TextureFormat::Bc5Unorm => rhi::Format::Bc5Unorm,
-		TextureFormat::Bc7Unorm => rhi::Format::Bc7Unorm,
-		TextureFormat::Bc7Srgb => rhi::Format::Bc7Srgb,
-		TextureFormat::Astc4x4Unorm => rhi::Format::Astc4x4Unorm,
-		TextureFormat::Astc4x4Srgb => rhi::Format::Astc4x4Srgb,
-		TextureFormat::Rgba16F => rhi::Format::V4Float16,
+fn texture_format_to_rhi(format: TextureFormat, srgb: bool) -> rhi::Format {
+	match (format, srgb) {
+		(TextureFormat::Rgba8, false) => rhi::Format::RGBA8_UNORM,
+		(TextureFormat::Rgba8, true) => rhi::Format::RGBA8_SRGB,
+		(TextureFormat::Rg8, _) => rhi::Format::V2Norm8U,
+		(TextureFormat::R8, _) => rhi::Format::Norm8U,
+		(TextureFormat::Bc5, _) => rhi::Format::Bc5Unorm,
+		(TextureFormat::Bc7, false) => rhi::Format::Bc7Unorm,
+		(TextureFormat::Bc7, true) => rhi::Format::Bc7Srgb,
+		(TextureFormat::Astc4x4, false) => rhi::Format::Astc4x4Unorm,
+		(TextureFormat::Astc4x4, true) => rhi::Format::Astc4x4Srgb,
+		(TextureFormat::Rgba16F, _) => rhi::Format::V4Float16,
 	}
-}
-
-fn texture_mip_slices<'a>(tex: &TextureDesc, data: &'a [u8]) -> Vec<&'a [u8]> {
-	if tex.mip_offsets.is_empty() {
-		return vec![data];
-	}
-	let mut mips = Vec::with_capacity(tex.mip_offsets.len());
-	for i in 0..tex.mip_offsets.len() {
-		let start = (tex.mip_offsets[i] as usize).min(data.len());
-		let end = tex
-			.mip_offsets
-			.get(i + 1)
-			.map(|&off| (off as usize).min(data.len()))
-			.unwrap_or(data.len());
-		if start < end {
-			mips.push(&data[start..end]);
-		}
-	}
-	mips
 }

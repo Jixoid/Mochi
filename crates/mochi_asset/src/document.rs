@@ -8,7 +8,10 @@
 
 
 use mochi_ecs::{Component, ComponentRegistry, World};
-use mochi_files::document::{Document, EntityDocument};
+use mochi_files::asset_path::{AssetKind, cooked_path, split_label};
+use mochi_files::document::{Document, DocumentKind, EntityDocument};
+use mochi_files::mmaterial::Material;
+use mochi_files::mmesh::MeshFile;
 use mochi_reflect::{FieldInfo, TypeInfo, Value};
 
 
@@ -49,17 +52,20 @@ fn check_entity(
 		let _ = world.despawn(probe);
 		let mut paths = Vec::new();
 		asset_paths(&info.type_info(), value, &mut paths);
-		for (path, ext) in paths {
-			if !exists(&path) {
+		for (path, kind) in paths {
+			let wanted = AssetKind::from_name(kind);
+			if !kind.is_empty() && wanted.is_none() {
+				problems.push(format!("{who}: component '{name}': unknown asset kind '{kind}'"));
+			} else if !exists(split_label(&path).0) {
 				problems.push(format!("{who}: component '{name}': file '{path}' not found"));
-			} else if !ext.is_empty() && !path.strip_suffix(".ron").unwrap_or(&path).ends_with(&format!(".{ext}")) {
-				problems.push(format!("{who}: component '{name}': '{path}' is not a .{ext} file"));
+			} else if wanted.is_some_and(|w| AssetKind::of(&path) != Some(w)) {
+				problems.push(format!("{who}: component '{name}': '{path}' is not a {kind} file"));
 			}
 		}
 	}
 }
 
-/// The non-empty strings of `value` that its type marks as asset paths, with the required extension (or "").
+/// The non-empty strings of `value` that its type marks as asset paths, with the asset kind they must be (or "").
 pub fn asset_paths(ty: &TypeInfo, value: &Value, out: &mut Vec<(String, &'static str)>) {
 	let fields = |infos: &[FieldInfo], values: &[(String, Value)], out: &mut Vec<(String, &'static str)>| {
 		for (name, v) in values {
@@ -91,12 +97,12 @@ pub fn asset_paths(ty: &TypeInfo, value: &Value, out: &mut Vec<(String, &'static
 	}
 }
 
-/// Every file a document refers to (asset fields and prefabs) as `(source path, extension)`, without duplicates.
+/// Every file a document refers to (asset fields and prefabs) as `(path, asset kind)`, without duplicates.
 pub fn document_files(registry: &ComponentRegistry, doc: &Document) -> Vec<(String, &'static str)> {
 	let mut out = Vec::new();
 	for (_, entity) in doc.flatten() {
 		if let Some(prefab) = &entity.prefab {
-			out.push((prefab.clone(), "mprefab"));
+			out.push((prefab.clone(), "prefab"));
 		}
 		for (name, value) in &entity.components {
 			if let Some(info) = registry.get(name) {
@@ -119,4 +125,29 @@ pub fn read_component<T: Component>(entity: &EntityDocument) -> Option<T> {
 /// Stores `c` in a document entity, leaving out what matches the default.
 pub fn write_component<T: Component>(entity: &mut EntityDocument, c: &T) {
 	entity.set_component(T::NAME, c.to_value().minimal(&T::default().to_value()));
+}
+
+/// Every cooked file a cooked document needs at runtime: the files it refers to, and what those refer to in turn
+/// (a prefab's files, a mesh's materials, a material's textures and shader). `read` returns a cooked file's bytes.
+/// Scripts are listed by their source path.
+pub fn cooked_files(registry: &ComponentRegistry, doc: &Document, read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<String> {
+	let refs = |doc: &Document| document_files(registry, doc).into_iter().map(|(p, _)| cooked_path(&p));
+	let mut pending: Vec<String> = refs(doc).collect();
+	let mut out = std::collections::BTreeSet::new();
+	while let Some(path) = pending.pop() {
+		if !out.insert(path.clone()) {
+			continue;
+		}
+		let extension = path.rsplit_once('.').map_or("", |(_, e)| e);
+		let Some(bytes) = matches!(extension, "mprefab" | "mmesh" | "mmaterial").then(|| read(&path)).flatten() else {
+			continue;
+		};
+		match extension {
+			"mprefab" => pending.extend(Document::from_bytes(DocumentKind::Prefab, &bytes).iter().flat_map(refs)),
+			"mmesh" => pending.extend(MeshFile::load(&bytes).iter().flat_map(|m| m.meta().slots.iter().map(|s| s.material.clone()))),
+			_ => pending.extend(Material::from_bytes(&bytes).iter().flat_map(|m| m.files().into_iter().map(str::to_string))),
+		}
+		pending.retain(|p| !p.is_empty());
+	}
+	out.into_iter().collect()
 }

@@ -23,8 +23,9 @@ use mochi::rhi::{Device as MochiDevice, ExternalMemoryHandle as MochiExternalMem
 use mochi::rendering::{Camera, ParticleEmitter};
 use mochi::ecs::{Component, Entity, LocalTransform, Scene};
 use mochi::reflect::{Reflect, Value};
-use mochi_files::document::{Document, DocumentKind, EntityDocument, cooked_path};
-use mochi_files::masset_raw::{RawAsset, TextureCompression};
+use mochi_files::asset_path::{AssetKind, cooked_path, split_label};
+use mochi_files::document::{Document, DocumentKind, EntityDocument};
+use mochi_files::import::{self, TextureCompression};
 use nimbus::core::{ObjectID, TaskQueue, Window};
 use nimbus::rhi::{
 	CommandManager as NimbusCommandManager, Device as NimbusDevice, ExternalMemoryHandle as NimbusExternalMemoryHandle,

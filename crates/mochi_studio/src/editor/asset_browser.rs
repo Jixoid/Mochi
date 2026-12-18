@@ -103,10 +103,11 @@ pub fn reveal_in_file_manager(path: &Path) {
 
 fn asset_kind_color(kind: AssetKind) -> DColor {
 	match kind {
-		AssetKind::Scene => DColor::from(MonetRole::Primary),
+		AssetKind::Scene | AssetKind::Prefab => DColor::from(MonetRole::Primary),
 		AssetKind::Model => DColor::from(Color::rgb(0.45, 0.78, 0.96)),
 		AssetKind::Material => DColor::from(Color::rgb(0.92, 0.65, 0.35)),
 		AssetKind::Texture => DColor::from(Color::rgb(0.45, 0.85, 0.55)),
+		AssetKind::Shader => DColor::from(Color::rgb(0.98, 0.82, 0.38)),
 		AssetKind::Script => DColor::from(Color::rgb(0.76, 0.58, 0.96)),
 		AssetKind::Audio => DColor::from(Color::rgb(0.95, 0.52, 0.62)),
 		AssetKind::Other => DColor::from(MonetRole::OnSurfaceVariant),

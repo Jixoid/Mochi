@@ -13,9 +13,9 @@ use std::process::Command;
 
 use clap::ValueEnum;
 use mochi::core::ProjectConfig;
-use mochi_files::masset_raw::TextureCompression;
+use mochi_files::import::TextureCompression;
 use mochi_files::mpak::MPakWriter;
-use mochi_files::document::{Document, DocumentKind, cooked_path};
+use mochi_files::document::{Document, DocumentKind};
 use owo_colors::OwoColorize;
 
 use crate::compile::{CompileInfo, ScriptTarget};
@@ -318,8 +318,9 @@ fn build_android_mpak(project_dir: &Path, target_dir: &Path, scene_rel: &str) ->
 	let doc = Document::from_bytes(DocumentKind::Scene, &scene_bytes)
 		.unwrap_or_else(|e| exit_panic!("invalid compiled scene `{}`: {e}", scene_path.display()));
 
-	for (path, ext) in mochi::asset::document_files(&mochi::asset::engine_components(), &doc) {
-		if ext == "qw" {
+	let registry = mochi::asset::engine_components();
+	for path in mochi::asset::cooked_files(&registry, &doc, |p| fs::read(target_dir.join(p)).ok()) {
+		if path.ends_with(".qw") {
 			let compiled_rel = Path::new(&path).with_extension("so");
 			let full = target_dir.join(&compiled_rel);
 			if full.is_file() {
@@ -335,11 +336,10 @@ fn build_android_mpak(project_dir: &Path, target_dir: &Path, scene_rel: &str) ->
 			}
 			continue;
 		}
-		let cooked = cooked_path(&path);
-		let full = target_dir.join(cooked);
+		let full = target_dir.join(&path);
 		if full.is_file() {
 			let bytes = fs::read(&full).unwrap_or_else(|e| exit_panic!("could not read compiled asset `{}`: {e}", full.display()));
-			mpak.push_huge(cooked.replace('\\', "/"), bytes);
+			mpak.push_huge(path.replace('\\', "/"), bytes);
 		}
 	}
 

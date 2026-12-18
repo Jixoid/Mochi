@@ -48,7 +48,10 @@
                     components: {
                         "Name": "GroundMesh",
                         "Transform": (translation: (0.0, 0.5, 0.0), scale: (6.0, 1.0, 46.0)),
-                        "Model": (asset: "models/floor.masset.ron"),
+                        "Model": (
+                            mesh: Plane(size: (2.0, 2.0), double_sided: true),
+                            materials: ["materials/floor.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -58,7 +61,10 @@
             components: {
                 "Name": "Pillar_0_L",
                 "Transform": (translation: (-4.5, 2.0, 0.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -66,7 +72,10 @@
             components: {
                 "Name": "Pillar_0_R",
                 "Transform": (translation: (4.5, 2.0, 0.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -74,7 +83,11 @@
             components: {
                 "Name": "Rail_0_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -2.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -82,7 +95,11 @@
             components: {
                 "Name": "Rail_0_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -2.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -90,7 +107,11 @@
             components: {
                 "Name": "Rail_0_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -2.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -98,7 +119,11 @@
             components: {
                 "Name": "Rail_0_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -2.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -106,7 +131,11 @@
             components: {
                 "Name": "Rail_0_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -2.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -114,7 +143,11 @@
             components: {
                 "Name": "Rail_0_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -2.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -122,7 +155,11 @@
             components: {
                 "Name": "Stripe_0",
                 "Transform": (translation: (0.0, 4.2, 0.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -130,7 +167,10 @@
             components: {
                 "Name": "Pillar_1_L",
                 "Transform": (translation: (-4.5, 2.0, -4.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -138,7 +178,10 @@
             components: {
                 "Name": "Pillar_1_R",
                 "Transform": (translation: (4.5, 2.0, -4.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -146,7 +189,11 @@
             components: {
                 "Name": "Rail_1_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -6.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -154,7 +201,11 @@
             components: {
                 "Name": "Rail_1_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -6.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -162,7 +213,11 @@
             components: {
                 "Name": "Rail_1_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -6.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -170,7 +225,11 @@
             components: {
                 "Name": "Rail_1_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -6.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -178,7 +237,11 @@
             components: {
                 "Name": "Rail_1_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -6.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -186,7 +249,11 @@
             components: {
                 "Name": "Rail_1_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -6.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -194,7 +261,11 @@
             components: {
                 "Name": "Stripe_1",
                 "Transform": (translation: (0.0, 4.2, -4.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -202,7 +273,10 @@
             components: {
                 "Name": "Pillar_2_L",
                 "Transform": (translation: (-4.5, 2.0, -8.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -210,7 +284,10 @@
             components: {
                 "Name": "Pillar_2_R",
                 "Transform": (translation: (4.5, 2.0, -8.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -218,7 +295,11 @@
             components: {
                 "Name": "Rail_2_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -10.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -226,7 +307,11 @@
             components: {
                 "Name": "Rail_2_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -10.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -234,7 +319,11 @@
             components: {
                 "Name": "Rail_2_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -10.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -242,7 +331,11 @@
             components: {
                 "Name": "Rail_2_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -10.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -250,7 +343,11 @@
             components: {
                 "Name": "Rail_2_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -10.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -258,7 +355,11 @@
             components: {
                 "Name": "Rail_2_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -10.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -266,7 +367,11 @@
             components: {
                 "Name": "Stripe_2",
                 "Transform": (translation: (0.0, 4.2, -8.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -274,7 +379,10 @@
             components: {
                 "Name": "Pillar_3_L",
                 "Transform": (translation: (-4.5, 2.0, -12.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -282,7 +390,10 @@
             components: {
                 "Name": "Pillar_3_R",
                 "Transform": (translation: (4.5, 2.0, -12.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -290,7 +401,11 @@
             components: {
                 "Name": "Rail_3_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -14.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -298,7 +413,11 @@
             components: {
                 "Name": "Rail_3_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -14.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -306,7 +425,11 @@
             components: {
                 "Name": "Rail_3_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -14.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -314,7 +437,11 @@
             components: {
                 "Name": "Rail_3_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -14.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -322,7 +449,11 @@
             components: {
                 "Name": "Rail_3_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -14.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -330,7 +461,11 @@
             components: {
                 "Name": "Rail_3_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -14.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -338,7 +473,11 @@
             components: {
                 "Name": "Stripe_3",
                 "Transform": (translation: (0.0, 4.2, -12.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -346,7 +485,10 @@
             components: {
                 "Name": "Pillar_4_L",
                 "Transform": (translation: (-4.5, 2.0, -16.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -354,7 +496,10 @@
             components: {
                 "Name": "Pillar_4_R",
                 "Transform": (translation: (4.5, 2.0, -16.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -362,7 +507,11 @@
             components: {
                 "Name": "Rail_4_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -18.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -370,7 +519,11 @@
             components: {
                 "Name": "Rail_4_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -18.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -378,7 +531,11 @@
             components: {
                 "Name": "Rail_4_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -18.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -386,7 +543,11 @@
             components: {
                 "Name": "Rail_4_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -18.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -394,7 +555,11 @@
             components: {
                 "Name": "Rail_4_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -18.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -402,7 +567,11 @@
             components: {
                 "Name": "Rail_4_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -18.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -410,7 +579,11 @@
             components: {
                 "Name": "Stripe_4",
                 "Transform": (translation: (0.0, 4.2, -16.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -418,7 +591,10 @@
             components: {
                 "Name": "Pillar_5_L",
                 "Transform": (translation: (-4.5, 2.0, -20.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -426,7 +602,10 @@
             components: {
                 "Name": "Pillar_5_R",
                 "Transform": (translation: (4.5, 2.0, -20.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -434,7 +613,11 @@
             components: {
                 "Name": "Rail_5_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -22.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -442,7 +625,11 @@
             components: {
                 "Name": "Rail_5_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -22.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -450,7 +637,11 @@
             components: {
                 "Name": "Rail_5_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -22.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -458,7 +649,11 @@
             components: {
                 "Name": "Rail_5_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -22.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -466,7 +661,11 @@
             components: {
                 "Name": "Rail_5_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -22.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -474,7 +673,11 @@
             components: {
                 "Name": "Rail_5_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -22.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -482,7 +685,11 @@
             components: {
                 "Name": "Stripe_5",
                 "Transform": (translation: (0.0, 4.2, -20.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -490,7 +697,10 @@
             components: {
                 "Name": "Pillar_6_L",
                 "Transform": (translation: (-4.5, 2.0, -24.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -498,7 +708,10 @@
             components: {
                 "Name": "Pillar_6_R",
                 "Transform": (translation: (4.5, 2.0, -24.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -506,7 +719,11 @@
             components: {
                 "Name": "Rail_6_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -26.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -514,7 +731,11 @@
             components: {
                 "Name": "Rail_6_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -26.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -522,7 +743,11 @@
             components: {
                 "Name": "Rail_6_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -26.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -530,7 +755,11 @@
             components: {
                 "Name": "Rail_6_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -26.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -538,7 +767,11 @@
             components: {
                 "Name": "Rail_6_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -26.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -546,7 +779,11 @@
             components: {
                 "Name": "Rail_6_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -26.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -554,7 +791,11 @@
             components: {
                 "Name": "Stripe_6",
                 "Transform": (translation: (0.0, 4.2, -24.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -562,7 +803,10 @@
             components: {
                 "Name": "Pillar_7_L",
                 "Transform": (translation: (-4.5, 2.0, -28.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -570,7 +814,10 @@
             components: {
                 "Name": "Pillar_7_R",
                 "Transform": (translation: (4.5, 2.0, -28.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -578,7 +825,11 @@
             components: {
                 "Name": "Rail_7_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -30.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -586,7 +837,11 @@
             components: {
                 "Name": "Rail_7_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -30.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -594,7 +849,11 @@
             components: {
                 "Name": "Rail_7_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -30.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -602,7 +861,11 @@
             components: {
                 "Name": "Rail_7_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -30.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -610,7 +873,11 @@
             components: {
                 "Name": "Rail_7_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -30.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -618,7 +885,11 @@
             components: {
                 "Name": "Rail_7_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -30.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -626,7 +897,11 @@
             components: {
                 "Name": "Stripe_7",
                 "Transform": (translation: (0.0, 4.2, -28.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -634,7 +909,10 @@
             components: {
                 "Name": "Pillar_8_L",
                 "Transform": (translation: (-4.5, 2.0, -32.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -642,7 +920,10 @@
             components: {
                 "Name": "Pillar_8_R",
                 "Transform": (translation: (4.5, 2.0, -32.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -650,7 +931,11 @@
             components: {
                 "Name": "Rail_8_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -34.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -658,7 +943,11 @@
             components: {
                 "Name": "Rail_8_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -34.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -666,7 +955,11 @@
             components: {
                 "Name": "Rail_8_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -34.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -674,7 +967,11 @@
             components: {
                 "Name": "Rail_8_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -34.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -682,7 +979,11 @@
             components: {
                 "Name": "Rail_8_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -34.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -690,7 +991,11 @@
             components: {
                 "Name": "Rail_8_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -34.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -698,7 +1003,11 @@
             components: {
                 "Name": "Stripe_8",
                 "Transform": (translation: (0.0, 4.2, -32.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -706,7 +1015,10 @@
             components: {
                 "Name": "Pillar_9_L",
                 "Transform": (translation: (-4.5, 2.0, -36.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -714,7 +1026,10 @@
             components: {
                 "Name": "Pillar_9_R",
                 "Transform": (translation: (4.5, 2.0, -36.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -722,7 +1037,11 @@
             components: {
                 "Name": "Rail_9_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -38.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -730,7 +1049,11 @@
             components: {
                 "Name": "Rail_9_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -38.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -738,7 +1061,11 @@
             components: {
                 "Name": "Rail_9_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -38.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -746,7 +1073,11 @@
             components: {
                 "Name": "Rail_9_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -38.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -754,7 +1085,11 @@
             components: {
                 "Name": "Rail_9_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -38.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -762,7 +1097,11 @@
             components: {
                 "Name": "Rail_9_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -38.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -770,7 +1109,11 @@
             components: {
                 "Name": "Stripe_9",
                 "Transform": (translation: (0.0, 4.2, -36.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -778,7 +1121,10 @@
             components: {
                 "Name": "Pillar_10_L",
                 "Transform": (translation: (-4.5, 2.0, -40.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -786,7 +1132,10 @@
             components: {
                 "Name": "Pillar_10_R",
                 "Transform": (translation: (4.5, 2.0, -40.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -794,7 +1143,11 @@
             components: {
                 "Name": "Rail_10_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -42.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -802,7 +1155,11 @@
             components: {
                 "Name": "Rail_10_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -42.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -810,7 +1167,11 @@
             components: {
                 "Name": "Rail_10_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -42.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -818,7 +1179,11 @@
             components: {
                 "Name": "Rail_10_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -42.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -826,7 +1191,11 @@
             components: {
                 "Name": "Rail_10_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -42.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -834,7 +1203,11 @@
             components: {
                 "Name": "Rail_10_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -42.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -842,7 +1215,11 @@
             components: {
                 "Name": "Stripe_10",
                 "Transform": (translation: (0.0, 4.2, -40.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -850,7 +1227,10 @@
             components: {
                 "Name": "Pillar_11_L",
                 "Transform": (translation: (-4.5, 2.0, -44.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -858,7 +1238,10 @@
             components: {
                 "Name": "Pillar_11_R",
                 "Transform": (translation: (4.5, 2.0, -44.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -866,7 +1249,11 @@
             components: {
                 "Name": "Rail_11_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -46.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -874,7 +1261,11 @@
             components: {
                 "Name": "Rail_11_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -46.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -882,7 +1273,11 @@
             components: {
                 "Name": "Rail_11_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -46.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -890,7 +1285,11 @@
             components: {
                 "Name": "Rail_11_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -46.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -898,7 +1297,11 @@
             components: {
                 "Name": "Rail_11_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -46.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -906,7 +1309,11 @@
             components: {
                 "Name": "Rail_11_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -46.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -914,7 +1321,11 @@
             components: {
                 "Name": "Stripe_11",
                 "Transform": (translation: (0.0, 4.2, -44.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -922,7 +1333,10 @@
             components: {
                 "Name": "Pillar_12_L",
                 "Transform": (translation: (-4.5, 2.0, -48.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -930,7 +1344,10 @@
             components: {
                 "Name": "Pillar_12_R",
                 "Transform": (translation: (4.5, 2.0, -48.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -938,7 +1355,11 @@
             components: {
                 "Name": "Rail_12_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -50.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -946,7 +1367,11 @@
             components: {
                 "Name": "Rail_12_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -50.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -954,7 +1379,11 @@
             components: {
                 "Name": "Rail_12_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -50.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -962,7 +1391,11 @@
             components: {
                 "Name": "Rail_12_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -50.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -970,7 +1403,11 @@
             components: {
                 "Name": "Rail_12_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -50.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -978,7 +1415,11 @@
             components: {
                 "Name": "Rail_12_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -50.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -986,7 +1427,11 @@
             components: {
                 "Name": "Stripe_12",
                 "Transform": (translation: (0.0, 4.2, -48.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -994,7 +1439,10 @@
             components: {
                 "Name": "Pillar_13_L",
                 "Transform": (translation: (-4.5, 2.0, -52.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1002,7 +1450,10 @@
             components: {
                 "Name": "Pillar_13_R",
                 "Transform": (translation: (4.5, 2.0, -52.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1010,7 +1461,11 @@
             components: {
                 "Name": "Rail_13_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -54.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1018,7 +1473,11 @@
             components: {
                 "Name": "Rail_13_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -54.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1026,7 +1485,11 @@
             components: {
                 "Name": "Rail_13_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -54.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1034,7 +1497,11 @@
             components: {
                 "Name": "Rail_13_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -54.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1042,7 +1509,11 @@
             components: {
                 "Name": "Rail_13_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -54.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1050,7 +1521,11 @@
             components: {
                 "Name": "Rail_13_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -54.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1058,7 +1533,11 @@
             components: {
                 "Name": "Stripe_13",
                 "Transform": (translation: (0.0, 4.2, -52.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1066,7 +1545,10 @@
             components: {
                 "Name": "Pillar_14_L",
                 "Transform": (translation: (-4.5, 2.0, -56.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1074,7 +1556,10 @@
             components: {
                 "Name": "Pillar_14_R",
                 "Transform": (translation: (4.5, 2.0, -56.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1082,7 +1567,11 @@
             components: {
                 "Name": "Rail_14_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -58.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1090,7 +1579,11 @@
             components: {
                 "Name": "Rail_14_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -58.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1098,7 +1591,11 @@
             components: {
                 "Name": "Rail_14_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -58.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1106,7 +1603,11 @@
             components: {
                 "Name": "Rail_14_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -58.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1114,7 +1615,11 @@
             components: {
                 "Name": "Rail_14_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -58.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1122,7 +1627,11 @@
             components: {
                 "Name": "Rail_14_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -58.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1130,7 +1639,11 @@
             components: {
                 "Name": "Stripe_14",
                 "Transform": (translation: (0.0, 4.2, -56.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1138,7 +1651,10 @@
             components: {
                 "Name": "Pillar_15_L",
                 "Transform": (translation: (-4.5, 2.0, -60.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1146,7 +1662,10 @@
             components: {
                 "Name": "Pillar_15_R",
                 "Transform": (translation: (4.5, 2.0, -60.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1154,7 +1673,11 @@
             components: {
                 "Name": "Rail_15_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -62.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1162,7 +1685,11 @@
             components: {
                 "Name": "Rail_15_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -62.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1170,7 +1697,11 @@
             components: {
                 "Name": "Rail_15_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -62.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1178,7 +1709,11 @@
             components: {
                 "Name": "Rail_15_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -62.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1186,7 +1721,11 @@
             components: {
                 "Name": "Rail_15_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -62.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1194,7 +1733,11 @@
             components: {
                 "Name": "Rail_15_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -62.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1202,7 +1745,11 @@
             components: {
                 "Name": "Stripe_15",
                 "Transform": (translation: (0.0, 4.2, -60.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1210,7 +1757,10 @@
             components: {
                 "Name": "Pillar_16_L",
                 "Transform": (translation: (-4.5, 2.0, -64.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1218,7 +1768,10 @@
             components: {
                 "Name": "Pillar_16_R",
                 "Transform": (translation: (4.5, 2.0, -64.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1226,7 +1779,11 @@
             components: {
                 "Name": "Rail_16_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -66.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1234,7 +1791,11 @@
             components: {
                 "Name": "Rail_16_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -66.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1242,7 +1803,11 @@
             components: {
                 "Name": "Rail_16_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -66.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1250,7 +1815,11 @@
             components: {
                 "Name": "Rail_16_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -66.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1258,7 +1827,11 @@
             components: {
                 "Name": "Rail_16_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -66.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1266,7 +1839,11 @@
             components: {
                 "Name": "Rail_16_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -66.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1274,7 +1851,11 @@
             components: {
                 "Name": "Stripe_16",
                 "Transform": (translation: (0.0, 4.2, -64.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1282,7 +1863,10 @@
             components: {
                 "Name": "Pillar_17_L",
                 "Transform": (translation: (-4.5, 2.0, -68.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1290,7 +1874,10 @@
             components: {
                 "Name": "Pillar_17_R",
                 "Transform": (translation: (4.5, 2.0, -68.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1298,7 +1885,11 @@
             components: {
                 "Name": "Rail_17_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -70.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1306,7 +1897,11 @@
             components: {
                 "Name": "Rail_17_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -70.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1314,7 +1909,11 @@
             components: {
                 "Name": "Rail_17_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -70.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1322,7 +1921,11 @@
             components: {
                 "Name": "Rail_17_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -70.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1330,7 +1933,11 @@
             components: {
                 "Name": "Rail_17_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -70.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1338,7 +1945,11 @@
             components: {
                 "Name": "Rail_17_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -70.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1346,7 +1957,11 @@
             components: {
                 "Name": "Stripe_17",
                 "Transform": (translation: (0.0, 4.2, -68.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1354,7 +1969,10 @@
             components: {
                 "Name": "Pillar_18_L",
                 "Transform": (translation: (-4.5, 2.0, -72.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1362,7 +1980,10 @@
             components: {
                 "Name": "Pillar_18_R",
                 "Transform": (translation: (4.5, 2.0, -72.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1370,7 +1991,11 @@
             components: {
                 "Name": "Rail_18_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -74.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1378,7 +2003,11 @@
             components: {
                 "Name": "Rail_18_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -74.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1386,7 +2015,11 @@
             components: {
                 "Name": "Rail_18_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -74.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1394,7 +2027,11 @@
             components: {
                 "Name": "Rail_18_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -74.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1402,7 +2039,11 @@
             components: {
                 "Name": "Rail_18_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -74.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1410,7 +2051,11 @@
             components: {
                 "Name": "Rail_18_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -74.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1418,7 +2063,11 @@
             components: {
                 "Name": "Stripe_18",
                 "Transform": (translation: (0.0, 4.2, -72.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1426,7 +2075,10 @@
             components: {
                 "Name": "Pillar_19_L",
                 "Transform": (translation: (-4.5, 2.0, -76.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1434,7 +2086,10 @@
             components: {
                 "Name": "Pillar_19_R",
                 "Transform": (translation: (4.5, 2.0, -76.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1442,7 +2097,11 @@
             components: {
                 "Name": "Rail_19_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -78.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1450,7 +2109,11 @@
             components: {
                 "Name": "Rail_19_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -78.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1458,7 +2121,11 @@
             components: {
                 "Name": "Rail_19_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -78.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1466,7 +2133,11 @@
             components: {
                 "Name": "Rail_19_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -78.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1474,7 +2145,11 @@
             components: {
                 "Name": "Rail_19_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -78.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1482,7 +2157,11 @@
             components: {
                 "Name": "Rail_19_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -78.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1490,7 +2169,11 @@
             components: {
                 "Name": "Stripe_19",
                 "Transform": (translation: (0.0, 4.2, -76.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1498,7 +2181,10 @@
             components: {
                 "Name": "Pillar_20_L",
                 "Transform": (translation: (-4.5, 2.0, -80.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1506,7 +2192,10 @@
             components: {
                 "Name": "Pillar_20_R",
                 "Transform": (translation: (4.5, 2.0, -80.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1514,7 +2203,11 @@
             components: {
                 "Name": "Rail_20_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -82.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1522,7 +2215,11 @@
             components: {
                 "Name": "Rail_20_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -82.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1530,7 +2227,11 @@
             components: {
                 "Name": "Rail_20_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -82.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1538,7 +2239,11 @@
             components: {
                 "Name": "Rail_20_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -82.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1546,7 +2251,11 @@
             components: {
                 "Name": "Rail_20_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -82.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1554,7 +2263,11 @@
             components: {
                 "Name": "Rail_20_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -82.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1562,7 +2275,11 @@
             components: {
                 "Name": "Stripe_20",
                 "Transform": (translation: (0.0, 4.2, -80.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1570,7 +2287,10 @@
             components: {
                 "Name": "Pillar_21_L",
                 "Transform": (translation: (-4.5, 2.0, -84.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1578,7 +2298,10 @@
             components: {
                 "Name": "Pillar_21_R",
                 "Transform": (translation: (4.5, 2.0, -84.0), scale: (0.5, 4.0, 0.5)),
-                "Model": (asset: "models/pillar.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/pillar.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -1586,7 +2309,11 @@
             components: {
                 "Name": "Rail_21_-1_0.6",
                 "Transform": (translation: (-3.6, 0.6, -86.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1594,7 +2321,11 @@
             components: {
                 "Name": "Rail_21_-1_0.9",
                 "Transform": (translation: (-3.6, 0.9, -86.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1602,7 +2333,11 @@
             components: {
                 "Name": "Rail_21_-1_1.2",
                 "Transform": (translation: (-3.6, 1.2, -86.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1610,7 +2345,11 @@
             components: {
                 "Name": "Rail_21_1_0.6",
                 "Transform": (translation: (3.6, 0.6, -86.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1618,7 +2357,11 @@
             components: {
                 "Name": "Rail_21_1_0.9",
                 "Transform": (translation: (3.6, 0.9, -86.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1626,7 +2369,11 @@
             components: {
                 "Name": "Rail_21_1_1.2",
                 "Transform": (translation: (3.6, 1.2, -86.0), scale: (0.02, 0.02, 4.0)),
-                "Model": (asset: "models/rail.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/rail.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1634,7 +2381,11 @@
             components: {
                 "Name": "Stripe_21",
                 "Transform": (translation: (0.0, 4.2, -84.0), scale: (9.0, 0.04, 0.04)),
-                "Model": (asset: "models/stripe.masset.ron", cast_shadows: false),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/stripe.mmaterial.ron"],
+                    cast_shadows: false,
+                ),
             },
         ),
         (
@@ -1650,7 +2401,10 @@
                     components: {
                         "Name": "Fan_0_A",
                         "Transform": (scale: (3.0, 0.25, 0.08)),
-                        "Model": (asset: "models/fan_blade.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/fan_blade.mmaterial.ron"],
+                        ),
                     },
                 ),
                 (
@@ -1658,7 +2412,10 @@
                     components: {
                         "Name": "Fan_0_B",
                         "Transform": (scale: (0.25, 3.0, 0.08)),
-                        "Model": (asset: "models/fan_blade.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/fan_blade.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -1676,7 +2433,10 @@
                     components: {
                         "Name": "Fan_1_A",
                         "Transform": (scale: (3.0, 0.25, 0.08)),
-                        "Model": (asset: "models/fan_blade.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/fan_blade.mmaterial.ron"],
+                        ),
                     },
                 ),
                 (
@@ -1684,7 +2444,10 @@
                     components: {
                         "Name": "Fan_1_B",
                         "Transform": (scale: (0.25, 3.0, 0.08)),
-                        "Model": (asset: "models/fan_blade.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/fan_blade.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -1702,7 +2465,10 @@
                     components: {
                         "Name": "Fan_2_A",
                         "Transform": (scale: (3.0, 0.25, 0.08)),
-                        "Model": (asset: "models/fan_blade.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/fan_blade.mmaterial.ron"],
+                        ),
                     },
                 ),
                 (
@@ -1710,7 +2476,10 @@
                     components: {
                         "Name": "Fan_2_B",
                         "Transform": (scale: (0.25, 3.0, 0.08)),
-                        "Model": (asset: "models/fan_blade.masset.ron"),
+                        "Model": (
+                            mesh: Box(size: (1.0, 1.0, 1.0)),
+                            materials: ["materials/fan_blade.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -1720,7 +2489,10 @@
             components: {
                 "Name": "FocusTarget",
                 "Transform": (translation: (1.5, 1.2, -6.0)),
-                "Model": (asset: "models/focus_target.masset.ron"),
+                "Model": (
+                    mesh: Sphere(radius: 0.6, segments: 32, rings: 16),
+                    materials: ["materials/focus_target.mmaterial.ron"],
+                ),
             },
         ),
     ],

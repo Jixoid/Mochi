@@ -48,7 +48,10 @@
                     components: {
                         "Name": "GroundMesh",
                         "Transform": (translation: (0.0, 0.5, 0.0), scale: (20.0, 1.0, 20.0)),
-                        "Model": (asset: "models/floor.masset.ron"),
+                        "Model": (
+                            mesh: Plane(size: (2.0, 2.0), double_sided: true),
+                            materials: ["materials/floor.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -58,7 +61,10 @@
             components: {
                 "Name": "EaseMarker_Linear",
                 "Transform": (translation: (-6.0, 0.05, -4.0), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -66,7 +72,10 @@
             components: {
                 "Name": "EaseMarkerEnd_Linear",
                 "Transform": (translation: (2.0, 0.05, -4.0), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -74,7 +83,7 @@
             components: {
                 "Name": "Ease_Linear",
                 "Transform": (translation: (-6.0, 0.5, -4.0), scale: (0.6, 0.6, 0.6)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/cube.mmaterial.ron"]),
             },
         ),
         (
@@ -82,7 +91,10 @@
             components: {
                 "Name": "EaseMarker_InOutSine",
                 "Transform": (translation: (-6.0, 0.05, -2.8), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -90,7 +102,10 @@
             components: {
                 "Name": "EaseMarkerEnd_InOutSine",
                 "Transform": (translation: (2.0, 0.05, -2.8), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -98,7 +113,7 @@
             components: {
                 "Name": "Ease_InOutSine",
                 "Transform": (translation: (-6.0, 0.5, -2.8), scale: (0.6, 0.6, 0.6)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/cube.mmaterial.ron"]),
             },
         ),
         (
@@ -106,7 +121,10 @@
             components: {
                 "Name": "EaseMarker_OutQuad",
                 "Transform": (translation: (-6.0, 0.05, -1.6), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -114,7 +132,10 @@
             components: {
                 "Name": "EaseMarkerEnd_OutQuad",
                 "Transform": (translation: (2.0, 0.05, -1.6), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -122,7 +143,7 @@
             components: {
                 "Name": "Ease_OutQuad",
                 "Transform": (translation: (-6.0, 0.5, -1.6), scale: (0.6, 0.6, 0.6)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/cube.mmaterial.ron"]),
             },
         ),
         (
@@ -130,7 +151,10 @@
             components: {
                 "Name": "EaseMarker_InOutCubic",
                 "Transform": (translation: (-6.0, 0.05, -0.4), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -138,7 +162,10 @@
             components: {
                 "Name": "EaseMarkerEnd_InOutCubic",
                 "Transform": (translation: (2.0, 0.05, -0.4), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -146,7 +173,7 @@
             components: {
                 "Name": "Ease_InOutCubic",
                 "Transform": (translation: (-6.0, 0.5, -0.4), scale: (0.6, 0.6, 0.6)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/cube.mmaterial.ron"]),
             },
         ),
         (
@@ -154,7 +181,10 @@
             components: {
                 "Name": "EaseMarker_OutExpo",
                 "Transform": (translation: (-6.0, 0.05, 0.8), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -162,7 +192,10 @@
             components: {
                 "Name": "EaseMarkerEnd_OutExpo",
                 "Transform": (translation: (2.0, 0.05, 0.8), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -170,7 +203,7 @@
             components: {
                 "Name": "Ease_OutExpo",
                 "Transform": (translation: (-6.0, 0.5, 0.8), scale: (0.6, 0.6, 0.6)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/cube.mmaterial.ron"]),
             },
         ),
         (
@@ -178,7 +211,10 @@
             components: {
                 "Name": "EaseMarker_InOutCirc",
                 "Transform": (translation: (-6.0, 0.05, 2.0), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -186,7 +222,10 @@
             components: {
                 "Name": "EaseMarkerEnd_InOutCirc",
                 "Transform": (translation: (2.0, 0.05, 2.0), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -194,7 +233,7 @@
             components: {
                 "Name": "Ease_InOutCirc",
                 "Transform": (translation: (-6.0, 0.5, 2.0), scale: (0.6, 0.6, 0.6)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/cube.mmaterial.ron"]),
             },
         ),
         (
@@ -202,7 +241,10 @@
             components: {
                 "Name": "EaseMarker_OutBack",
                 "Transform": (translation: (-6.0, 0.05, 3.2), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -210,7 +252,10 @@
             components: {
                 "Name": "EaseMarkerEnd_OutBack",
                 "Transform": (translation: (2.0, 0.05, 3.2), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -218,7 +263,7 @@
             components: {
                 "Name": "Ease_OutBack",
                 "Transform": (translation: (-6.0, 0.5, 3.2), scale: (0.6, 0.6, 0.6)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/cube.mmaterial.ron"]),
             },
         ),
         (
@@ -226,7 +271,10 @@
             components: {
                 "Name": "EaseMarker_OutElastic",
                 "Transform": (translation: (-6.0, 0.05, 4.4), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -234,7 +282,10 @@
             components: {
                 "Name": "EaseMarkerEnd_OutElastic",
                 "Transform": (translation: (2.0, 0.05, 4.4), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -242,7 +293,7 @@
             components: {
                 "Name": "Ease_OutElastic",
                 "Transform": (translation: (-6.0, 0.5, 4.4), scale: (0.6, 0.6, 0.6)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/cube.mmaterial.ron"]),
             },
         ),
         (
@@ -250,7 +301,10 @@
             components: {
                 "Name": "EaseMarker_OutBounce",
                 "Transform": (translation: (-6.0, 0.05, 5.6), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -258,7 +312,10 @@
             components: {
                 "Name": "EaseMarkerEnd_OutBounce",
                 "Transform": (translation: (2.0, 0.05, 5.6), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -266,7 +323,7 @@
             components: {
                 "Name": "Ease_OutBounce",
                 "Transform": (translation: (-6.0, 0.5, 5.6), scale: (0.6, 0.6, 0.6)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/cube.mmaterial.ron"]),
             },
         ),
         (
@@ -274,7 +331,10 @@
             components: {
                 "Name": "EaseMarker_InOutBounce",
                 "Transform": (translation: (-6.0, 0.05, 6.8), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -282,7 +342,10 @@
             components: {
                 "Name": "EaseMarkerEnd_InOutBounce",
                 "Transform": (translation: (2.0, 0.05, 6.8), scale: (0.3, 0.1, 0.3)),
-                "Model": (asset: "models/marker.masset.ron"),
+                "Model": (
+                    mesh: Box(size: (1.0, 1.0, 1.0)),
+                    materials: ["materials/marker.mmaterial.ron"],
+                ),
             },
         ),
         (
@@ -290,7 +353,7 @@
             components: {
                 "Name": "Ease_InOutBounce",
                 "Transform": (translation: (-6.0, 0.5, 6.8), scale: (0.6, 0.6, 0.6)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/cube.mmaterial.ron"]),
             },
         ),
         (
@@ -298,7 +361,7 @@
             components: {
                 "Name": "ChainCube",
                 "Transform": (translation: (6.0, 0.5, 0.0)),
-                "Model": (asset: "models/cube.masset.ron"),
+                "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/cube.mmaterial.ron"]),
             },
         ),
         (
@@ -306,7 +369,10 @@
             components: {
                 "Name": "ColorSphere",
                 "Transform": (translation: (6.0, 1.0, 4.0)),
-                "Model": (asset: "models/sphere.masset.ron"),
+                "Model": (
+                    mesh: Sphere(radius: 0.6, segments: 32, rings: 16),
+                    materials: ["materials/sphere.mmaterial.ron"],
+                ),
             },
         ),
         (

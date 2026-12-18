@@ -49,7 +49,10 @@
                     components: {
                         "Name": "GroundMesh",
                         "Transform": (translation: (0.0, 0.5, 0.0), scale: (30.0, 1.0, 30.0)),
-                        "Model": (asset: "models/floor.masset.ron"),
+                        "Model": (
+                            mesh: Plane(size: (2.0, 2.0), double_sided: true),
+                            materials: ["materials/floor.mmaterial.ron"],
+                        ),
                     },
                 ),
             ],
@@ -81,7 +84,10 @@
                     components: {
                         "Name": "PylonLinearBase",
                         "Transform": (translation: (0.0, 1.0, 0.0)),
-                        "Model": (asset: "models/pylon.masset.ron"),
+                        "Model": (
+                            mesh: Cylinder(radius: 0.35, height: 2.0, segments: 32),
+                            materials: ["materials/pylon.mmaterial.ron"],
+                        ),
                     },
                 ),
                 (
@@ -89,7 +95,11 @@
                     components: {
                         "Name": "SourceLinear",
                         "Transform": (translation: (0.0, 2.5, 0.0)),
-                        "Model": (asset: "models/emitter_red.masset.ron", cast_shadows: false),
+                        "Model": (
+                            mesh: Sphere(radius: 0.4, segments: 32, rings: 16),
+                            materials: ["materials/emitter_red.mmaterial.ron"],
+                            cast_shadows: false,
+                        ),
                         "AudioSource": (
                             clip: "audio/coin_toss.wav",
                             looping: true,
@@ -122,7 +132,10 @@
                     components: {
                         "Name": "PylonInverseBase",
                         "Transform": (translation: (0.0, 1.0, 0.0)),
-                        "Model": (asset: "models/pylon.masset.ron"),
+                        "Model": (
+                            mesh: Cylinder(radius: 0.35, height: 2.0, segments: 32),
+                            materials: ["materials/pylon.mmaterial.ron"],
+                        ),
                     },
                 ),
                 (
@@ -130,7 +143,11 @@
                     components: {
                         "Name": "SourceInverse",
                         "Transform": (translation: (0.0, 2.5, 0.0)),
-                        "Model": (asset: "models/emitter_green.masset.ron", cast_shadows: false),
+                        "Model": (
+                            mesh: Sphere(radius: 0.4, segments: 32, rings: 16),
+                            materials: ["materials/emitter_green.mmaterial.ron"],
+                            cast_shadows: false,
+                        ),
                         "AudioSource": (
                             clip: "audio/coin_toss.wav",
                             looping: true,
@@ -162,7 +179,10 @@
                     components: {
                         "Name": "PylonInverseSquareBase",
                         "Transform": (translation: (0.0, 1.0, 0.0)),
-                        "Model": (asset: "models/pylon.masset.ron"),
+                        "Model": (
+                            mesh: Cylinder(radius: 0.35, height: 2.0, segments: 32),
+                            materials: ["materials/pylon.mmaterial.ron"],
+                        ),
                     },
                 ),
                 (
@@ -170,7 +190,11 @@
                     components: {
                         "Name": "SourceInverseSquare",
                         "Transform": (translation: (0.0, 2.5, 0.0)),
-                        "Model": (asset: "models/emitter_blue.masset.ron", cast_shadows: false),
+                        "Model": (
+                            mesh: Sphere(radius: 0.4, segments: 32, rings: 16),
+                            materials: ["materials/emitter_blue.mmaterial.ron"],
+                            cast_shadows: false,
+                        ),
                         "AudioSource": (
                             clip: "audio/coin_toss.wav",
                             looping: true,
@@ -203,7 +227,10 @@
                     components: {
                         "Name": "PylonNoneBase",
                         "Transform": (translation: (0.0, 1.0, 0.0)),
-                        "Model": (asset: "models/pylon.masset.ron"),
+                        "Model": (
+                            mesh: Cylinder(radius: 0.35, height: 2.0, segments: 32),
+                            materials: ["materials/pylon.mmaterial.ron"],
+                        ),
                     },
                 ),
                 (
@@ -211,7 +238,11 @@
                     components: {
                         "Name": "SourceNone",
                         "Transform": (translation: (0.0, 2.5, 0.0)),
-                        "Model": (asset: "models/emitter_white.masset.ron", cast_shadows: false),
+                        "Model": (
+                            mesh: Sphere(radius: 0.4, segments: 32, rings: 16),
+                            materials: ["materials/emitter_white.mmaterial.ron"],
+                            cast_shadows: false,
+                        ),
                         "AudioSource": (
                             clip: "audio/coin_toss.wav",
                             looping: true,
@@ -245,7 +276,11 @@
                     components: {
                         "Name": "Orbiter",
                         "Transform": (translation: (7.0, 0.0, 0.0)),
-                        "Model": (asset: "models/emitter_orbit.masset.ron", cast_shadows: false),
+                        "Model": (
+                            mesh: Sphere(radius: 0.4, segments: 32, rings: 16),
+                            materials: ["materials/emitter_orbit.mmaterial.ron"],
+                            cast_shadows: false,
+                        ),
                         "AudioSource": (
                             clip: "audio/whisper.wav",
                             looping: true,

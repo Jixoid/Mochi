@@ -33,7 +33,7 @@ Lower layers never depend on higher ones. Run `cargo tree -p <crate> -e normal` 
 1. **Engine crates use the abstractions, never a backend.** `mochi_rendering` talks to `mochi_rhi` traits, `mochi_physics` to
    `mochi_phi`, audio to `mochi_ahi`. Only `mochi_core` names concrete backends, each behind a feature
    (see [Building](building.md#backend-features)). Backend crates may use each other as dev-dependencies for tests.
-2. **`mochi_files` is the only place that defines file formats.** Readers and writers of `.mscene`, `.masset`, ... go
+2. **`mochi_files` is the only place that defines file formats.** Readers and writers of `.mscene`, `.mmesh`, ... go
    through it. Source-side (RON/glTF) code sits behind its `raw` feature, so the runtime does not ship it.
 3. **`mochi_math` has no external math library.** Vectors, matrices, quaternions and transforms are Mochi's own types.
 4. **Logging goes through `mochi_except`** (`mochi_log!`, `mochi_warn!`, `mochi_error!`, `mochi_panic!`, ...), not
@@ -113,7 +113,7 @@ them all. The registry reads, applies, inserts and removes components by name on
 types; this is what Studio's inspector and the scene format are built on. Backend handles and other runtime-only state
 are not components: keep them in plain structs the owning system inserts. When a component needs GPU resources or
 loaded files, it stores only what a user picks (a path, a flag) and the loader builds the runtime part next to it:
-`Model` (saved) becomes `MeshRenderer`s, `Animator` becomes `AnimatorState`s (see
+`Model` (a `mesh` file or shape plus per-slot `materials`) becomes `MeshRenderer`s, `Animator` becomes `AnimatorState`s (see
 [`AssetManager::resolve`](../../crates/mochi_asset/src/manager.rs)).
 
 **Scene and prefab files.** A scene (`.mscene.ron`) or prefab (`.mprefab.ron`) is a
@@ -156,7 +156,8 @@ references between entities in files.
 
 ```
  project/                         mochi compile               project/target/
-   *.masset.ron  + .glb/.png  ──►  cook (mochi_files, raw)  ──►  *.masset   (meshes, materials, BC7/ASTC textures)
+   .glb/.gltf, images, *.qw shaders  cook (mochi_files, raw) ──►  *.mmesh, *.mtexture (BC7/ASTC), *.mshader
+   *.mmaterial.ron, *.mshader.ron                           ──►  *.mmaterial, *.mshader
    *.mscene.ron                                             ──►  *.mscene   (+ *.mnav when the scene has navigation)
    *.mprefab.ron, *.manimgraph.ron                          ──►  *.mprefab, *.manimgraph
    *.qw (scripts)                 qw compiler               ──►  native shared library per script
@@ -169,11 +170,20 @@ references between entities in files.
 ```
 
 - `mochi compile` (in [`crates/mochi_cli/src/compile.rs`](../../crates/mochi_cli/src/compile.rs)) finds sources by
-  extension, skips files whose output is newer, and runs the jobs in parallel. The output path is the source path
-  without `.ron`.
-- `.qw` files under the project's top-level `shaders/` folder are shaders, not scripts. They (and `.mshader.ron` node
-  graphs) are compiled to SPIR-V and DXIL while cooking the `.masset` that uses them
-  ([`crates/mochi_files/src/masset_raw/mod.rs`](../../crates/mochi_files/src/masset_raw/mod.rs)).
+  extension, cooks the files that scenes and prefabs reference, skips outputs newer than their source (and sidecar),
+  and runs the jobs in parallel.
+- **Assets are the files themselves.** A component names a project file (`models/duck.glb`, `textures/smoke.png`,
+  `materials/gold.mmaterial.ron`); `cooked_path` in
+  [`crates/mochi_files/src/asset_path.rs`](../../crates/mochi_files/src/asset_path.rs) maps it to its output (`.ron`
+  dropped, otherwise `.mmesh`/`.mtexture`/`.mshader` appended). Import settings (scale, forward axis, mipmaps, ...)
+  live in an optional sidecar `<file>.meta.ron`
+  ([`ImportSettings`](../../crates/mochi_files/src/import/mod.rs)). A glTF file also produces sub-assets, addressed with
+  a label: `models/x.glb#material0` and `#image3` cook to `models/x.glb.material0.mmaterial` and so on.
+- Shader stages come from the file name (`<name>.frag.qw`, `.vert.qw`, `.comp.qw`); QW code and `.mshader.ron` node
+  graphs are compiled to SPIR-V and DXIL ([`crates/mochi_files/src/import/shader.rs`](../../crates/mochi_files/src/import/shader.rs)).
+  Other `.qw` files are scripts.
+- Textures are cooked without a colorspace; the loader picks an sRGB or linear view by use (base color and emissive
+  are sRGB, normal, ORM and HDRI are linear).
 - Assets are addressed through the VFS ([`crates/mochi_asset/src/vfs.rs`](../../crates/mochi_asset/src/vfs.rs)) with
   three mounts: `res://` (project), `engine://` (built-in assets) and `user://` (settings and caches).
 

@@ -51,7 +51,7 @@ fn run_cli(args: &[&str]) -> Output {
 }
 
 fn create_minimal_cookable_project(root: &Path) {
-	fs::create_dir_all(root.join("models")).unwrap();
+	fs::create_dir_all(root.join("materials")).unwrap();
 	fs::create_dir_all(root.join("scenes")).unwrap();
 
 	fs::write(
@@ -67,12 +67,8 @@ fn create_minimal_cookable_project(root: &Path) {
 	.unwrap();
 
 	fs::write(
-		root.join("models/box.masset.ron"),
-		r#"RawAsset(
-	name: "TestBox",
-	source: Primitive(Box(size: (1.0, 1.0, 1.0))),
-)
-"#,
+		root.join("materials/box.mmaterial.ron"),
+		"(base_color: (0.8, 0.4, 0.2, 1.0), roughness: 0.5)\n",
 	)
 	.unwrap();
 
@@ -80,7 +76,7 @@ fn create_minimal_cookable_project(root: &Path) {
 		root.join("scenes/main.mscene.ron"),
 		r#"(
 	entities: [
-		(id: Entity(1), components: {"Name": "Box", "Model": (asset: "models/box.masset.ron")}),
+		(id: Entity(1), components: {"Name": "Box", "Model": (mesh: Box(size: (1.0, 1.0, 1.0)), materials: ["materials/box.mmaterial.ron"])}),
 	],
 )
 "#,
@@ -131,7 +127,7 @@ fn cli_compile_incremental_skips_up_to_date_and_force_rebuilds() {
 		"first compile failed:\nstderr: {}",
 		String::from_utf8_lossy(&first.stderr)
 	);
-	assert!(tmp.path().join("target/models/box.masset").is_file());
+	assert!(tmp.path().join("target/materials/box.mmaterial").is_file());
 	assert!(tmp.path().join("target/scenes/main.mscene").is_file());
 	let stderr1 = String::from_utf8_lossy(&first.stderr);
 	assert!(stderr1.contains("1 asset(s), 1 scene(s)"), "unexpected compile summary: {stderr1}");
@@ -174,12 +170,12 @@ fn cli_pack_and_unpack_tree_read_overlay_and_extract() {
 	);
 	assert!(base_pak.is_file());
 
-	// unpack --tree lists mochi.ron, models/box.masset, scenes/main.mscene
+	// unpack --tree lists mochi.ron, materials/box.mmaterial, scenes/main.mscene
 	let tree_out = run_cli(&["unpack", &base_pak_str, "--tree"]);
 	assert!(tree_out.status.success());
 	let tree_stdout = String::from_utf8_lossy(&tree_out.stdout);
 	assert!(tree_stdout.contains("mochi.ron"), "missing mochi.ron in tree:\n{tree_stdout}");
-	assert!(tree_stdout.contains("box.masset"), "missing box.masset in tree:\n{tree_stdout}");
+	assert!(tree_stdout.contains("box.mmaterial"), "missing box.mmaterial in tree:\n{tree_stdout}");
 	assert!(tree_stdout.contains("main.mscene"), "missing main.mscene in tree:\n{tree_stdout}");
 
 	// unpack --read mochi.ron matches original file bytes
@@ -211,7 +207,7 @@ fn cli_pack_and_unpack_tree_read_overlay_and_extract() {
 	);
 	assert_eq!(fs::read(extract_dir.join("mochi.ron")).unwrap(), b"overridden-config");
 	assert_eq!(fs::read(extract_dir.join("extra/patch.txt")).unwrap(), b"hello-overlay");
-	assert!(extract_dir.join("models/box.masset").is_file());
+	assert!(extract_dir.join("materials/box.mmaterial").is_file());
 	assert!(extract_dir.join("scenes/main.mscene").is_file());
 }
 

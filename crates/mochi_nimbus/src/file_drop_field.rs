@@ -60,10 +60,12 @@ pub fn pick_file_for_kind(kind: AssetKind, start_dir: Option<&Path>) -> Option<P
 
 fn kind_filter(kind: AssetKind) -> (&'static str, &'static [&'static str]) {
 	match kind {
-		AssetKind::Scene => ("Mochi Scene", &["ron", "mscene"]),
-		AssetKind::Model => ("3D Model / Asset", &["ron", "glb", "gltf", "obj"]),
-		AssetKind::Material => ("Mochi Asset / Material", &["ron", "glb", "gltf"]),
-		AssetKind::Texture => ("Texture", &["png", "jpg", "jpeg", "webp", "ktx2"]),
+		AssetKind::Scene => ("Mochi Scene", &["ron"]),
+		AssetKind::Prefab => ("Mochi Prefab", &["ron"]),
+		AssetKind::Model => ("3D Model", &["glb", "gltf"]),
+		AssetKind::Material => ("Mochi Material", &["ron"]),
+		AssetKind::Texture => ("Image", &["png", "jpg", "jpeg", "tga", "bmp", "hdr"]),
+		AssetKind::Shader => ("Shader", &["ron", "qw"]),
 		AssetKind::Script => ("QW Script", &["qw"]),
 		AssetKind::Audio => ("Audio", &["wav", "ogg", "flac", "mp3"]),
 		AssetKind::Other => ("All Files", &[]),
@@ -119,8 +121,8 @@ mod tests {
 			"scripts/player.qw"
 		);
 		assert_eq!(
-			normalize_selected_file_path("res://assets/cube.masset.ron", None),
-			"assets/cube.masset.ron"
+			normalize_selected_file_path("res://materials/cube.mmaterial.ron", None),
+			"materials/cube.mmaterial.ron"
 		);
 		let root = Path::new("/tmp/my_project");
 		assert_eq!(
