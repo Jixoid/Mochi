@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+
+use std::time::Instant;
+
+use mochi_asset::AssetManager;
+use mochi_audio::AudioSystem;
+use mochi_ecs::{Scene, Schedule, Stage, environment_mut};
+use mochi_except::*;
+use mochi_input::Input;
+use mochi_physics::Physics;
+use mochi_rendering::{FogSettings, PostProcessSettings, RenderingSystem, SkySettings};
+use mochi_rhi as rhi;
+use mochi_script::api::{PostProcessRequest, SceneRequest};
+use mochi_script::{EngineCommand, ScriptSystem};
+
+use crate::audio::AudioSync;
+use crate::config::ProjectConfig;
+use crate::engine::{FrameBudget, StepOptions, StepOutcome};
+
+
+/// What a system works on: the engine's parts, borrowed for one frame.
+pub struct Frame<'a> {
+	pub scene: &'a mut Scene,
+	pub physics: &'a mut Physics,
+	pub script: &'a mut ScriptSystem,
+	pub assets: &'a mut AssetManager,
+	pub rendering: &'a mut RenderingSystem,
+	pub audio: Option<&'a mut AudioSystem>,
+	pub input: &'a Input,
+	pub config: &'a ProjectConfig,
+	pub device: &'a dyn rhi::Device,
+	pub alloc: &'a dyn rhi::Allocator,
+	pub uploader: &'a dyn rhi::Uploader,
+	/// Which kinds of systems run this frame; each system checks its own kind.
+	pub options: StepOptions,
+	/// Seconds since the engine started.
+	pub time: f32,
+	/// Real seconds since the last frame.
+	pub dt: f32,
+	/// Simulated seconds of this frame: `dt` times the time scale, zero during hit-stop.
+	pub sim_dt: f32,
+	/// Seconds of one fixed step, for `Stage::FixedUpdate` systems.
+	pub fixed_dt: f32,
+	/// What the host (window or editor) has to do after the frame.
+	pub outcome: StepOutcome,
+	pub(crate) audio_sync: &'a mut AudioSync,
+	pub(crate) budget: &'a mut FrameBudget,
+	pub(crate) hitstop_remaining: &'a mut f32,
+}
+
+/// A system of the engine's [`Schedule`].
+pub type System = dyn for<'a> FnMut(&mut Frame<'a>) + Send;
+
+
+/// The engine's systems, in the order they run.
+pub(crate) fn default_schedule() -> Schedule<System> {
+	let mut schedule: Schedule<System> = Schedule::new();
+	schedule
+		.add(Stage::FixedUpdate, "scripts.fixed_update", Box::new(scripts_fixed_update))
+		.add(Stage::FixedUpdate, "physics.step", Box::new(physics_step))
+		.add(Stage::FixedUpdate, "scripts.physics_events", Box::new(scripts_physics_events))
+		.add(Stage::Update, "physics.write_back", Box::new(physics_write_back))
+		.add(Stage::Update, "scripts.update", Box::new(scripts_update));
+	#[cfg(target_os = "android")]
+	schedule.add(Stage::Update, "input.touch_camera", Box::new(touch_camera));
+	schedule
+		.add(Stage::Update, "navigation", Box::new(navigation))
+		.add(Stage::Update, "tweens", Box::new(tweens))
+		.add(Stage::Update, "animation", Box::new(animation))
+		.add(Stage::Update, "particles", Box::new(particles))
+		.add(Stage::PostUpdate, "engine.commands", Box::new(apply_commands))
+		.add(Stage::PostUpdate, "audio", Box::new(audio));
+	schedule
+}
+
+
+fn read_asset(assets: &AssetManager) -> impl Fn(&str) -> Option<Vec<u8>> + '_ {
+	|rel| assets.read_bytes(rel).ok()
+}
+
+fn scripts_fixed_update(f: &mut Frame) {
+	if f.options.scripts {
+		let t = Instant::now();
+		f.script.fixed_update(f.scene, f.physics, f.input, f.fixed_dt, f.time, read_asset(f.assets));
+		f.budget.script_ns += t.elapsed().as_nanos() as u64;
+	}
+}
+
+fn physics_step(f: &mut Frame) {
+	if f.options.physics {
+		let t = Instant::now();
+		f.physics.sync(f.scene.world());
+		f.physics.step_direct(f.fixed_dt);
+		f.budget.phys_step_ns += t.elapsed().as_nanos() as u64;
+	}
+}
+
+fn scripts_physics_events(f: &mut Frame) {
+	if f.options.scripts && f.options.physics {
+		let t = Instant::now();
+		f.script.dispatch_physics_events(f.scene, f.physics, f.input, f.time);
+		f.budget.script_ns += t.elapsed().as_nanos() as u64;
+	}
+}
+
+fn physics_write_back(f: &mut Frame) {
+	if f.options.physics {
+		let t = Instant::now();
+		f.budget.phys_synced_bodies = f.physics.write_back(f.scene.world_mut()) as u32;
+		f.budget.phys_sync_ns += t.elapsed().as_nanos() as u64;
+	}
+}
+
+fn scripts_update(f: &mut Frame) {
+	if f.options.scripts {
+		let t = Instant::now();
+		f.script.update(f.scene, f.physics, f.input, f.dt, f.time, read_asset(f.assets));
+		f.budget.script_ns += t.elapsed().as_nanos() as u64;
+	}
+}
+
+/// Dual-zone touch camera when no script drives the camera: the left half moves, the right half looks.
+#[cfg(target_os = "android")]
+fn touch_camera(f: &mut Frame) {
+	use mochi_math::{Quat, Rad, Vec3};
+
+	if !f.options.scripts {
+		return;
+	}
+	let Some((cam_entity, _, _)) = mochi_rendering::active_camera(f.scene.world()) else {
+		return;
+	};
+	if f.script.has_active_loaded_script(f.scene, cam_entity) {
+		return;
+	}
+	let (move_right, move_forward) = f.input.touch_move_axis();
+	let (look_dx, look_dy) = f.input.touch_look_delta();
+	let looking = look_dx.abs() > 1e-4 || look_dy.abs() > 1e-4;
+	let moving = move_right.abs() > 1e-4 || move_forward.abs() > 1e-4;
+	if !(looking || moving) {
+		return;
+	}
+	let Ok(mut tf) = f.scene.world_mut().get::<&mut mochi_ecs::LocalTransform>(cam_entity) else {
+		return;
+	};
+	if looking {
+		let sensitivity = 0.0045_f32;
+		let yaw = Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), Rad::new(-look_dx * sensitivity));
+		let r1 = (yaw * tf.rotation).normalize();
+		let local_right = r1 * Vec3::new(1.0, 0.0, 0.0);
+		let pitch = Quat::from_axis_angle(local_right, Rad::new(-look_dy * sensitivity));
+		let candidate = (pitch * r1).normalize();
+		// Stops the view from flipping past straight up or down.
+		let cand_up = candidate * Vec3::new(0.0, 1.0, 0.0);
+		tf.rotation = if cand_up.y > 0.05 { candidate } else { r1 };
+	}
+	if moving {
+		let speed = 6.0_f32 * f.dt;
+		let forward = tf.rotation * Vec3::new(0.0, 0.0, -1.0);
+		let right = tf.rotation * Vec3::new(1.0, 0.0, 0.0);
+		tf.translation += forward * (move_forward * speed) + right * (move_right * speed);
+	}
+}
+
+fn navigation(f: &mut Frame) {
+	if f.options.physics {
+		mochi_nav::update_navigation(f.scene, f.sim_dt, Some(f.physics));
+	}
+}
+
+fn tweens(f: &mut Frame) {
+	if f.options.animations {
+		mochi_script::update_tweens(f.scene, f.sim_dt);
+	}
+}
+
+fn animation(f: &mut Frame) {
+	if f.options.animations {
+		mochi_animation::update_animations(f.scene.world_mut(), f.sim_dt);
+	}
+}
+
+fn particles(f: &mut Frame) {
+	if f.options.particles {
+		mochi_rendering::update_particles(f.scene.world_mut(), f.sim_dt);
+	}
+}
+
+fn audio(f: &mut Frame) {
+	if let Some(audio) = f.audio.as_deref_mut()
+		&& f.options.audio
+	{
+		let t = Instant::now();
+		f.audio_sync.update(audio, f.scene, f.assets, f.config, f.dt);
+		audio.update();
+		f.budget.audio_ns += t.elapsed().as_nanos() as u64;
+	}
+}
+
+
+/// Carries out what the scripts asked for this frame, in the order they asked.
+fn apply_commands(f: &mut Frame) {
+	let mut bus_requests = Vec::new();
+	for command in f.script.link_mut().take_commands() {
+		match command {
+			EngineCommand::PostProcess(request) => apply_post_process(f.scene, request),
+			EngineCommand::Scene(request) => apply_scene_request(f, request),
+			EngineCommand::PlaySound(request) => {
+				if let Some(audio) = f.audio.as_deref_mut().filter(|_| f.options.audio) {
+					f.audio_sync.play_requested_sounds(audio, f.assets, f.config, vec![request]);
+				}
+			}
+			EngineCommand::StopMusic => {
+				if let Some(audio) = f.audio.as_deref_mut().filter(|_| f.options.audio) {
+					f.audio_sync.stop_music(audio);
+				}
+			}
+			EngineCommand::AudioBus(request) => bus_requests.push(request),
+			EngineCommand::Hitstop(seconds) => *f.hitstop_remaining = f.hitstop_remaining.max(seconds),
+			EngineCommand::CaptureCursor(captured) => f.outcome.cursor_captured = Some(captured),
+			EngineCommand::AntiAliasing(mode) => f.outcome.aa_mode = Some(mode),
+			EngineCommand::Msaa(samples) => f.outcome.msaa = Some(samples),
+			EngineCommand::FrameGeneration(enabled) => f.outcome.frame_gen = Some(enabled),
+			EngineCommand::Exit => {
+				if !f.outcome.exit_requested {
+					mochi_log!("Exit requested by script, shutting down");
+				}
+				f.outcome.exit_requested = true;
+			}
+		}
+	}
+	if f.outcome.aa_mode.is_some() {
+		f.outcome.msaa = None;
+	}
+	if let Some(audio) = f.audio.as_deref_mut().filter(|_| f.options.audio)
+		&& let Some(volumes) = f.audio_sync.apply_bus_requests(audio, bus_requests)
+	{
+		f.script.link_mut().status.bus_volumes = volumes;
+	}
+}
+
+fn apply_post_process(scene: &mut Scene, request: PostProcessRequest) {
+	let world = scene.world_mut();
+	match request {
+		PostProcessRequest::Tonemapper(t) => environment_mut::<PostProcessSettings>(world).tonemapper = t,
+		PostProcessRequest::Exposure(e) => environment_mut::<PostProcessSettings>(world).exposure = e,
+		PostProcessRequest::Bloom { enabled, threshold, intensity } => {
+			let pp = environment_mut::<PostProcessSettings>(world);
+			(pp.bloom_enabled, pp.bloom_threshold, pp.bloom_intensity) = (enabled, threshold, intensity);
+		}
+		PostProcessRequest::ColorGrading { contrast, saturation, temperature, tint } => {
+			let pp = environment_mut::<PostProcessSettings>(world);
+			(pp.contrast, pp.saturation, pp.temperature, pp.tint) = (contrast, saturation, temperature, tint);
+		}
+		PostProcessRequest::Vignette { intensity, smoothness } => {
+			let pp = environment_mut::<PostProcessSettings>(world);
+			(pp.vignette_intensity, pp.vignette_smoothness) = (intensity, smoothness);
+		}
+		PostProcessRequest::SkyMode(mode) => environment_mut::<SkySettings>(world).mode = mode,
+		PostProcessRequest::IblIntensity(i) => environment_mut::<SkySettings>(world).ibl_intensity = i,
+		PostProcessRequest::SkyRotation(deg) => environment_mut::<SkySettings>(world).rotation_deg = deg,
+		PostProcessRequest::SunAngles { elevation_deg, azimuth_deg } => {
+			let sky = environment_mut::<SkySettings>(world);
+			sky.sync_with_directional_light = false;
+			(sky.sun_elevation_deg, sky.sun_azimuth_deg) = (elevation_deg, azimuth_deg);
+		}
+		PostProcessRequest::Ssao { enabled, radius, intensity } => {
+			let pp = environment_mut::<PostProcessSettings>(world);
+			(pp.ssao_enabled, pp.ssao_radius, pp.ssao_intensity) = (enabled, radius, intensity);
+		}
+		PostProcessRequest::Fog { enabled, density, height_falloff, base_height } => {
+			let fog = environment_mut::<FogSettings>(world);
+			(fog.enabled, fog.density, fog.height_falloff, fog.base_height) = (enabled, density, height_falloff, base_height);
+		}
+		PostProcessRequest::FogColor(color) => environment_mut::<FogSettings>(world).color = color,
+		PostProcessRequest::AutoExposure { enabled, min_ev, max_ev } => {
+			let pp = environment_mut::<PostProcessSettings>(world);
+			(pp.auto_exposure_enabled, pp.auto_exposure_min_ev, pp.auto_exposure_max_ev) = (enabled, min_ev, max_ev);
+		}
+	}
+}
+
+fn apply_scene_request(f: &mut Frame, request: SceneRequest) {
+	match request {
+		SceneRequest::SpawnPrefab { path, position, rotation } => {
+			let position = mochi_math::Vec3::new(position[0], position[1], position[2]);
+			let rotation = mochi_math::Quat::new(rotation[0], rotation[1], rotation[2], rotation[3]);
+			match f.assets.instantiate_prefab(&path, position, rotation, f.device, f.alloc, f.uploader, f.rendering, f.scene) {
+				Ok(_) => f.physics.sync(f.scene.world()),
+				Err(err) => mochi_error!("Could not spawn prefab '{path}': {err}"),
+			}
+		}
+		SceneRequest::LoadScene(path) => {
+			let scene_rel = path.strip_suffix(".ron").unwrap_or(&path).to_string();
+			f.device.wait_idle();
+			f.script.shutdown_scene(f.scene, f.physics, f.input, f.time);
+			f.physics.clear();
+			*f.scene = Scene::new();
+			match f.assets.load_scene(&scene_rel, f.device, f.alloc, f.uploader, f.rendering, f.scene) {
+				Ok(_) => {
+					mochi_log!("Loaded scene '{scene_rel}'");
+					crate::engine::apply_scene_physics(f.physics, f.scene);
+				}
+				Err(err) => mochi_error!("Could not load scene '{scene_rel}': {err}"),
+			}
+		}
+	}
+}

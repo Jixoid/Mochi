@@ -19,13 +19,14 @@ use mochi_phi::{PhysicsConfig, PhysicsWorld};
 use mochi_physics::Physics;
 use mochi_rendering::RenderingSystem;
 use mochi_rhi::{self as rhi, Allocator, CommandManager, Device, DeviceOptions, PipelineManager, Uploader};
-use mochi_ecs::Scene;
+use mochi_ecs::{Scene, Schedule, Stage};
 use mochi_script::ScriptSystem;
 
 use crate::backends;
 use crate::config::ProjectConfig;
 use crate::audio::AudioSync;
 use crate::runner;
+use crate::systems::{Frame, System};
 
 
 #[derive(Default)]
@@ -167,6 +168,7 @@ pub struct Engine {
 	audio_sync: AudioSync,
 	pub script: ScriptSystem,
 	pub physics: Physics,
+	schedule: Schedule<System>,
 	pub input: Input,
 	pub config: ProjectConfig,
 
@@ -305,6 +307,7 @@ impl Engine {
 			audio_sync: AudioSync::default(),
 			script,
 			physics,
+			schedule: crate::systems::default_schedule(),
 			input,
 			config,
 			uploader,
@@ -337,9 +340,7 @@ impl Engine {
 
 	/// Takes the scene's gravity and creates its physics bodies.
 	pub fn apply_scene_physics(&mut self) {
-		let settings = mochi_ecs::environment::<mochi_physics::PhysicsSettings>(self.scene.world());
-		self.physics.set_gravity(settings.gravity);
-		self.physics.sync(self.scene.world());
+		apply_scene_physics(&mut self.physics, &self.scene);
 	}
 
 	pub fn load_start_scene(&mut self) {
@@ -397,6 +398,8 @@ impl Engine {
 		mochi_log!("Cleanup completed cleanly");
 	}
 
+	/// Runs one frame of the [`Schedule`]: `First`, `FixedUpdate` once per elapsed fixed step, `Update`, `PostUpdate`
+	/// and `Last`.
 	pub fn step_simulation(&mut self, dt: f32, opts: StepOptions) -> StepOutcome {
 		let time = self.elapsed_time();
 
@@ -404,307 +407,72 @@ impl Engine {
 			cb(dt);
 		}
 
-		let req_hitstop = mochi_script::api::take_requested_hitstop();
-		if req_hitstop > 0.0 {
-			self.hitstop_remaining = self.hitstop_remaining.max(req_hitstop);
-		}
-		let hitstop_active = if self.hitstop_remaining > 0.0 {
+		let hitstop_active = self.hitstop_remaining > 0.0;
+		if hitstop_active {
 			self.hitstop_remaining = (self.hitstop_remaining - dt).max(0.0);
-			true
-		} else {
-			false
+		}
+		let status = &mut self.script.link_mut().status;
+		status.hitstop_active = hitstop_active;
+		let sim_dt = if hitstop_active { 0.0 } else { dt.min(0.1) * status.time_scale };
+		let fixed_dt = self.physics.config().fixed_timestep;
+		let max_substeps = self.physics.config().max_substeps;
+
+		let mut frame = Frame {
+			scene: &mut self.scene,
+			physics: &mut self.physics,
+			script: &mut self.script,
+			assets: &mut self.assets,
+			rendering: &mut self.rendering,
+			audio: self.audio.as_mut(),
+			input: &self.input,
+			config: &self.config,
+			device: self.device.as_ref(),
+			alloc: self.alloca.as_ref(),
+			uploader: self.uploader.as_ref(),
+			options: opts,
+			time,
+			dt,
+			sim_dt,
+			fixed_dt,
+			outcome: StepOutcome::default(),
+			audio_sync: &mut self.audio_sync,
+			budget: &mut self.budget,
+			hitstop_remaining: &mut self.hitstop_remaining,
 		};
-		mochi_script::api::set_hitstop_active(hitstop_active);
+		let schedule = &mut self.schedule;
+		let mut run = |stage: Stage, frame: &mut Frame| schedule.run(stage, |_, system| system(frame));
 
-		let time_scale = mochi_script::api::current_time_scale();
-		let sim_dt = if hitstop_active { 0.0 } else { dt.min(0.1) * time_scale };
-
-		if opts.physics || opts.scripts {
-			let fixed_dt = self.physics.config().fixed_timestep;
-			let max_substeps = self.physics.config().max_substeps;
-			if sim_dt > 0.0 && fixed_dt > 0.0 {
-				self.fixed_accumulator += sim_dt;
-				let mut steps = 0u32;
-				while self.fixed_accumulator >= fixed_dt && steps < max_substeps {
-					if opts.scripts {
-						let t_script = Instant::now();
-						let assets = &self.assets;
-						self
-							.script
-							.fixed_update(&mut self.scene, &mut self.physics, &self.input, fixed_dt, time, |rel| {
-								assets.read_bytes(rel).ok()
-							});
-						self.budget.script_ns += t_script.elapsed().as_nanos() as u64;
-					}
-
-					if opts.physics {
-						let t_phys = Instant::now();
-						self.physics.sync(self.scene.world());
-						self.physics.step_direct(fixed_dt);
-						self.budget.phys_step_ns += t_phys.elapsed().as_nanos() as u64;
-					}
-
-					if opts.scripts && opts.physics {
-						let t_ev = Instant::now();
-						self
-							.script
-							.dispatch_physics_events(&mut self.scene, &mut self.physics, &self.input, time);
-						self.budget.script_ns += t_ev.elapsed().as_nanos() as u64;
-					}
-
-					self.fixed_accumulator -= fixed_dt;
-					steps += 1;
-				}
-				if steps >= max_substeps {
-					self.fixed_accumulator = 0.0;
-				}
+		run(Stage::First, &mut frame);
+		if sim_dt > 0.0 && fixed_dt > 0.0 {
+			self.fixed_accumulator += sim_dt;
+			let mut steps = 0u32;
+			while self.fixed_accumulator >= fixed_dt && steps < max_substeps {
+				run(Stage::FixedUpdate, &mut frame);
+				self.fixed_accumulator -= fixed_dt;
+				steps += 1;
+			}
+			if steps >= max_substeps {
+				self.fixed_accumulator = 0.0;
 			}
 		}
+		run(Stage::Update, &mut frame);
+		run(Stage::PostUpdate, &mut frame);
+		run(Stage::Last, &mut frame);
+		frame.outcome
+	}
 
-		if opts.physics {
-			let t_sync = Instant::now();
-			let synced_bodies = self.physics.write_back(self.scene.world_mut()) as u32;
-			self.budget.phys_sync_ns += t_sync.elapsed().as_nanos() as u64;
-			self.budget.phys_synced_bodies = synced_bodies;
-		}
+	/// The systems [`Engine::step_simulation`] runs. Add game or editor systems here, before or after the engine's
+	/// (named `physics.step`, `scripts.update`, `animation`, `engine.commands`, ...).
+	pub fn schedule_mut(&mut self) -> &mut Schedule<System> {
+		&mut self.schedule
+	}
 
-		if opts.scripts {
-			let t_script = Instant::now();
-			let assets = &self.assets;
-			self
-				.script
-				.update(&mut self.scene, &mut self.physics, &self.input, dt, time, |rel| {
-					assets.read_bytes(rel).ok()
-				});
-			self.budget.script_ns += t_script.elapsed().as_nanos() as u64;
-
-			// Built-in Android dual-zone touch camera controls when no camera script is driving it:
-			// Left half = move (forward/backward/strafe), Right half = look (yaw/pitch)
-			#[cfg(target_os = "android")]
-			if let Some((cam_entity, _, _)) = mochi_rendering::active_camera(self.scene.world())
-				&& !self.script.has_active_loaded_script(&self.scene, cam_entity)
-			{
-				let (move_right, move_forward) = self.input.touch_move_axis();
-				let (look_dx, look_dy) = self.input.touch_look_delta();
-				if (move_right.abs() > 1e-4 || move_forward.abs() > 1e-4 || look_dx.abs() > 1e-4 || look_dy.abs() > 1e-4)
-					&& let Ok(mut tf) = self.scene.world_mut().get::<&mut mochi_ecs::LocalTransform>(cam_entity)
-				{
-					if look_dx.abs() > 1e-4 || look_dy.abs() > 1e-4 {
-						let sensitivity = 0.0045_f32;
-						let yaw =
-							mochi_math::Quat::from_axis_angle(mochi_math::Vec3::new(0.0, 1.0, 0.0), mochi_math::Rad::new(-look_dx * sensitivity));
-						let r1 = (yaw * tf.rotation).normalize();
-						let local_right = r1 * mochi_math::Vec3::new(1.0, 0.0, 0.0);
-						let pitch = mochi_math::Quat::from_axis_angle(local_right, mochi_math::Rad::new(-look_dy * sensitivity));
-						let candidate = (pitch * r1).normalize();
-						// Clamp vertical look to avoid flipping past straight up/down
-						let cand_up = candidate * mochi_math::Vec3::new(0.0, 1.0, 0.0);
-						tf.rotation = if cand_up.y > 0.05 { candidate } else { r1 };
-					}
-					if move_right.abs() > 1e-4 || move_forward.abs() > 1e-4 {
-						let speed = 6.0_f32 * dt;
-						let forward = tf.rotation * mochi_math::Vec3::new(0.0, 0.0, -1.0);
-						let right = tf.rotation * mochi_math::Vec3::new(1.0, 0.0, 0.0);
-						tf.translation += forward * (move_forward * speed) + right * (move_right * speed);
-					}
-				}
-			}
-		}
-
-		if opts.physics {
-			mochi_nav::update_navigation(&mut self.scene, sim_dt, Some(&mut self.physics));
-		}
-		if opts.animations {
-			mochi_script::update_tweens(&mut self.scene, sim_dt);
-			mochi_animation::update_animations(self.scene.world_mut(), sim_dt);
-		}
-		if opts.particles {
-			mochi_rendering::update_particles(self.scene.world_mut(), sim_dt);
-		}
-
-		if opts.audio
-			&& let Some(audio) = &mut self.audio
-		{
-			if mochi_script::api::take_requested_music_stop() {
-				self.audio_sync.stop_music(audio);
-			}
-			let requests = mochi_script::api::take_requested_sounds();
-			self.audio_sync
-				.play_requested_sounds(audio, &self.assets, &self.config, requests);
-		}
-
-		let cursor_captured = mochi_script::api::take_requested_cursor_capture();
-		let exit_requested = mochi_script::api::take_requested_exit();
-		if exit_requested {
-			mochi_log!("Exit requested by script, shutting down");
-			return StepOutcome {
-				exit_requested: true,
-				cursor_captured,
-				..Default::default()
-			};
-		}
-
-		let aa_mode = mochi_script::api::take_requested_aa_mode();
-		let msaa = if aa_mode.is_none() {
-			mochi_script::api::take_requested_msaa()
-		} else {
-			None
-		};
-		let frame_gen = mochi_script::api::take_requested_frame_gen();
-
-		for req_pp in mochi_script::api::take_requested_post_process() {
-			match req_pp {
-				mochi_script::api::PostProcessRequest::Tonemapper(t) => mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut()).tonemapper = t,
-				mochi_script::api::PostProcessRequest::Exposure(e) => mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut()).exposure = e,
-				mochi_script::api::PostProcessRequest::Bloom {
-					enabled,
-					threshold,
-					intensity,
-				} => {
-					let pp = mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
-					pp.bloom_enabled = enabled;
-					pp.bloom_threshold = threshold;
-					pp.bloom_intensity = intensity;
-				}
-				mochi_script::api::PostProcessRequest::ColorGrading {
-					contrast,
-					saturation,
-					temperature,
-					tint,
-				} => {
-					let pp = mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
-					pp.contrast = contrast;
-					pp.saturation = saturation;
-					pp.temperature = temperature;
-					pp.tint = tint;
-				}
-				mochi_script::api::PostProcessRequest::Vignette { intensity, smoothness } => {
-					let pp = mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
-					pp.vignette_intensity = intensity;
-					pp.vignette_smoothness = smoothness;
-				}
-				mochi_script::api::PostProcessRequest::SkyMode(mode) => mochi_ecs::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut()).mode = mode,
-				mochi_script::api::PostProcessRequest::IblIntensity(i) => mochi_ecs::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut()).ibl_intensity = i,
-				mochi_script::api::PostProcessRequest::SkyRotation(deg) => mochi_ecs::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut()).rotation_deg = deg,
-				mochi_script::api::PostProcessRequest::SunAngles {
-					elevation_deg,
-					azimuth_deg,
-				} => {
-					let sky = mochi_ecs::environment_mut::<mochi_rendering::SkySettings>(self.scene.world_mut());
-					sky.sync_with_directional_light = false;
-					sky.sun_elevation_deg = elevation_deg;
-					sky.sun_azimuth_deg = azimuth_deg;
-				}
-				mochi_script::api::PostProcessRequest::Ssao {
-					enabled,
-					radius,
-					intensity,
-				} => {
-					let pp = mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
-					pp.ssao_enabled = enabled;
-					pp.ssao_radius = radius;
-					pp.ssao_intensity = intensity;
-				}
-				mochi_script::api::PostProcessRequest::Fog {
-					enabled,
-					density,
-					height_falloff,
-					base_height,
-				} => {
-					let fog = mochi_ecs::environment_mut::<mochi_rendering::FogSettings>(self.scene.world_mut());
-					fog.enabled = enabled;
-					fog.density = density;
-					fog.height_falloff = height_falloff;
-					fog.base_height = base_height;
-				}
-				mochi_script::api::PostProcessRequest::FogColor(color) => {
-					mochi_ecs::environment_mut::<mochi_rendering::FogSettings>(self.scene.world_mut()).color = color;
-				}
-				mochi_script::api::PostProcessRequest::AutoExposure { enabled, min_ev, max_ev } => {
-					let pp = mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(self.scene.world_mut());
-					pp.auto_exposure_enabled = enabled;
-					pp.auto_exposure_min_ev = min_ev;
-					pp.auto_exposure_max_ev = max_ev;
-				}
-			}
-		}
-
-		for scene_op in mochi_script::api::take_requested_scene_ops() {
-			match scene_op {
-				mochi_script::api::SceneRequest::SpawnPrefab {
-					path,
-					position,
-					rotation,
-				} => {
-					let pos = mochi_math::Vec3::new(position[0], position[1], position[2]);
-					let rot = mochi_math::Quat::new(rotation[0], rotation[1], rotation[2], rotation[3]);
-					match self.assets.instantiate_prefab(
-						&path,
-						pos,
-						rot,
-						self.device.as_ref(),
-						self.alloca.as_ref(),
-						self.uploader.as_ref(),
-						&mut self.rendering,
-						&mut self.scene,
-					) {
-						Ok((_root, _spawned)) => {
-							self.physics.sync(self.scene.world());
-						}
-						Err(err) => {
-							mochi_error!("Could not spawn prefab '{path}': {err}");
-						}
-					}
-				}
-				mochi_script::api::SceneRequest::LoadScene(path) => {
-					let scene_rel = path.strip_suffix(".ron").unwrap_or(&path).to_string();
-					self.device.wait_idle();
-					self.script.shutdown_scene(&mut self.scene, &mut self.physics, &self.input, time);
-					self.physics.clear();
-					self.scene = Scene::new();
-					match self.assets.load_scene(
-						&scene_rel,
-						self.device.as_ref(),
-						self.alloca.as_ref(),
-						self.uploader.as_ref(),
-						&mut self.rendering,
-						&mut self.scene,
-					) {
-						Ok(_) => {
-							mochi_log!("Loaded scene '{scene_rel}'");
-							self.apply_scene_physics();
-						}
-						Err(err) => {
-							mochi_error!("Could not load scene '{scene_rel}': {err}");
-						}
-					}
-				}
-			}
-		}
-
-		if opts.audio
-			&& let Some(audio) = &mut self.audio
-		{
-			let t_audio = Instant::now();
-			self.audio_sync
-				.apply_bus_requests(audio, mochi_script::api::take_requested_bus_changes());
-			self.audio_sync
-				.update(audio, &mut self.scene, &self.assets, &self.config, dt);
-			audio.update();
-			self.budget.audio_ns += t_audio.elapsed().as_nanos() as u64;
-		}
-
-		StepOutcome {
-			exit_requested: false,
-			cursor_captured,
-			aa_mode,
-			msaa,
-			frame_gen,
-		}
+	pub fn schedule(&self) -> &Schedule<System> {
+		&self.schedule
 	}
 
 	pub fn render_to_display(&mut self, display: &mut Display, time: f32, dt: f32, is_fg_present: bool) {
-		let pending_hud = mochi_script::api::take_pending_hud();
+		let pending_hud = self.script.link_mut().take_hud();
 		if !pending_hud.is_empty() {
 			self.rendering.hud_draw_mut().quads.extend(pending_hud.quads);
 		}
@@ -732,7 +500,7 @@ impl Engine {
 		time: f32,
 		dt: f32,
 	) -> bool {
-		let pending_hud = mochi_script::api::take_pending_hud();
+		let pending_hud = self.script.link_mut().take_hud();
 		if !pending_hud.is_empty() {
 			self.rendering.hud_draw_mut().quads.extend(pending_hud.quads);
 		}
@@ -764,4 +532,10 @@ impl Engine {
 	pub fn run_android(self, android_app: winit::platform::android::activity::AndroidApp) -> Result<(), Box<dyn std::error::Error>> {
 		runner::run_android(self, android_app)
 	}
+}
+
+pub(crate) fn apply_scene_physics(physics: &mut Physics, scene: &Scene) {
+	let settings = mochi_ecs::environment::<mochi_physics::PhysicsSettings>(scene.world());
+	physics.set_gravity(settings.gravity);
+	physics.sync(scene.world());
 }

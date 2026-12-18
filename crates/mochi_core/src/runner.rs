@@ -99,7 +99,7 @@ impl ApplicationHandler for WindowedRunner {
 					let win_size = display.window().inner_size();
 					self.engine.input.set_viewport_size(win_size.width as f32, win_size.height as f32);
 					self.engine.input.set_cursor_captured(false);
-					mochi_script::api::set_current_cursor_captured(false);
+					self.engine.script.link_mut().status.cursor_captured = false;
 					self.display = Some(display);
 					mochi_log!("Display and Swapchain attached successfully");
 				}
@@ -123,7 +123,7 @@ impl ApplicationHandler for WindowedRunner {
 				if !focused && let Some(display) = &self.display {
 					display.set_cursor_captured(false);
 					self.engine.input.set_cursor_captured(false);
-					mochi_script::api::set_current_cursor_captured(false);
+					self.engine.script.link_mut().status.cursor_captured = false;
 				}
 			}
 			WindowEvent::CloseRequested => {
@@ -149,7 +149,7 @@ impl ApplicationHandler for WindowedRunner {
 				if !is_fg_present {
 					if let Some(display) = &self.display {
 						let sz = display.window().inner_size();
-						mochi_script::api::set_hud_screen_size(sz.width as f32, sz.height as f32);
+						self.engine.script.link_mut().status.screen_size = ((sz.width as f32).max(1.0), (sz.height as f32).max(1.0));
 					}
 
 					let outcome = self.engine.step_simulation(dt, StepOptions::all());
@@ -159,7 +159,7 @@ impl ApplicationHandler for WindowedRunner {
 					{
 						display.set_cursor_captured(req_captured);
 						self.engine.input.set_cursor_captured(req_captured);
-						mochi_script::api::set_current_cursor_captured(req_captured);
+						self.engine.script.link_mut().status.cursor_captured = req_captured;
 					}
 
 					if outcome.exit_requested {
@@ -170,15 +170,15 @@ impl ApplicationHandler for WindowedRunner {
 					if let Some(req_aa) = outcome.aa_mode {
 						if let Some(display) = &mut self.display {
 							self.engine.rendering.set_aa_mode(display, req_aa);
-							mochi_script::api::set_current_aa_mode(req_aa);
-							mochi_script::api::set_current_msaa(req_aa.msaa_samples());
+							let status = &mut self.engine.script.link_mut().status;
+							(status.aa_mode, status.msaa) = (req_aa, req_aa.msaa_samples());
 							title_dirty = true;
 						}
 					} else if let Some(req_msaa) = outcome.msaa
 						&& let Some(display) = &mut self.display
 					{
 						self.engine.rendering.set_msaa(display, req_msaa);
-						mochi_script::api::set_current_msaa(req_msaa);
+						self.engine.script.link_mut().status.msaa = req_msaa;
 						title_dirty = true;
 					}
 
@@ -186,7 +186,7 @@ impl ApplicationHandler for WindowedRunner {
 						&& let Some(display) = &mut self.display
 					{
 						self.engine.rendering.set_frame_generation(display, req_fg);
-						mochi_script::api::set_current_frame_gen(req_fg);
+						self.engine.script.link_mut().status.frame_generation = req_fg;
 						title_dirty = true;
 					}
 				}

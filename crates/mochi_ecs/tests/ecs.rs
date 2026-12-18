@@ -9,8 +9,8 @@
 
 use mochi_ecs::reflect::Value;
 use mochi_ecs::{
-	Component, ComponentError, ComponentRegistry, EntityId, Environment, LocalTransform, Name, Parent, World, WorldTransform,
-	despawn_recursive, environment, environment_mut, propagate_transforms, set_parent,
+	Component, ComponentError, ComponentRegistry, EntityId, Environment, LocalTransform, Name, Order, Parent, Schedule, Stage, World,
+	WorldTransform, despawn_recursive, environment, environment_mut, propagate_transforms, set_parent,
 };
 use mochi_math::{Quat, Rad, Transform, Vec3};
 
@@ -126,4 +126,28 @@ fn scene_settings_are_read_only_from_the_environment_entity() {
 	environment_mut::<Gravity>(&mut world).0 = 1.6;
 	assert_eq!(world.query::<&Environment>().iter().count(), 1);
 	assert_eq!(environment::<Gravity>(&world), Gravity(1.6));
+}
+
+#[test]
+fn schedule_runs_enabled_systems_by_stage_in_order() {
+	type Sys = dyn FnMut(&mut Vec<&'static str>);
+	let mut schedule: Schedule<Sys> = Schedule::new();
+	schedule
+		.add(Stage::Update, "b", Box::new(|log| log.push("b")))
+		.add(Stage::First, "first", Box::new(|log| log.push("first")))
+		.add(Stage::Update, "d", Box::new(|log| log.push("d")));
+	schedule.insert(Stage::Update, Order::Before("b"), "a", Box::new(|log| log.push("a")));
+	schedule.insert(Stage::Update, Order::After("b"), "c", Box::new(|log| log.push("c")));
+	assert_eq!(schedule.names(Stage::Update).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
+
+	let mut log = Vec::new();
+	assert!(schedule.set_enabled("c", false));
+	assert!(!schedule.set_enabled("missing", false));
+	for stage in Stage::ALL {
+		schedule.run(stage, |_, system| system(&mut log));
+	}
+	assert_eq!(log, ["first", "a", "b", "d"]);
+
+	assert!(schedule.remove("a").is_some());
+	assert_eq!(schedule.names(Stage::Update).collect::<Vec<_>>(), ["b", "c", "d"]);
 }

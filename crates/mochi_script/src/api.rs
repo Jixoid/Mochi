@@ -12,7 +12,6 @@
 use std::cell::RefCell;
 use std::ffi::CStr;
 use std::ptr::NonNull;
-use std::sync::Mutex;
 use mochi_except::mochi_warn;
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, Ray};
@@ -29,6 +28,7 @@ use crate::ScriptVars;
 use mochi_rhi::MsaaSamples;
 use mochi_rendering::AntiAliasingMode;
 use crate::ScriptComponent;
+use crate::link::{EngineCommand, EngineLink};
 
 
 #[repr(C)]
@@ -57,6 +57,8 @@ pub struct ScriptContext {
 	pub physics: NonNull<Physics>,
 	pub input: NonNull<Input>,
 	pub time: f32,
+	/// Where engine requests go and engine status comes from; `None` makes requests no-ops.
+	pub link: Option<NonNull<EngineLink>>,
 }
 
 thread_local! {
@@ -75,6 +77,7 @@ impl ContextGuard {
 				physics: NonNull::from(physics),
 				input: NonNull::from(input),
 				time,
+				link: None,
 			});
 		});
 		Self
@@ -94,10 +97,34 @@ impl ContextGuard {
 				physics: NonNull::from(physics),
 				input: NonNull::from(input),
 				time,
+				link: None,
 			});
 		});
 		Self
 	}
+}
+
+impl ContextGuard {
+	/// Sends the scripts' engine requests to `link` and reads engine status from it.
+	pub fn with_link(self, link: &mut EngineLink) -> Self {
+		CURRENT_CONTEXT.with(|ctx| {
+			if let Some(ctx) = ctx.borrow_mut().as_mut() {
+				ctx.link = Some(NonNull::from(link));
+			}
+		});
+		self
+	}
+}
+
+fn with_link<R>(default: R, f: impl FnOnce(&mut EngineLink) -> R) -> R {
+	CURRENT_CONTEXT.with(|ctx| match ctx.borrow().as_ref().and_then(|c| c.link) {
+		Some(mut link) => f(unsafe { link.as_mut() }),
+		None => default,
+	})
+}
+
+fn push_command(command: EngineCommand) {
+	with_link((), |link| link.commands.push(command));
 }
 
 impl Drop for ContextGuard {
@@ -311,52 +338,23 @@ pub extern "C" fn mochi_get_time() -> f32 {
 	CURRENT_CONTEXT.with(|ctx| ctx.borrow().as_ref().map(|c| c.time).unwrap_or(0.0))
 }
 
-static TIME_SCALE_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1.0f32.to_bits());
-static REQUESTED_HITSTOP_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0.0f32.to_bits());
-static HITSTOP_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn current_time_scale() -> f32 {
-	f32::from_bits(TIME_SCALE_BITS.load(std::sync::atomic::Ordering::Relaxed))
-}
-
-pub fn take_requested_hitstop() -> f32 {
-	f32::from_bits(REQUESTED_HITSTOP_BITS.swap(0.0f32.to_bits(), std::sync::atomic::Ordering::AcqRel))
-}
-
-pub fn set_hitstop_active(active: bool) {
-	HITSTOP_ACTIVE.store(active, std::sync::atomic::Ordering::Relaxed);
-}
-
 pub extern "C" fn mochi_set_time_scale(scale: f32) {
 	let clamped = if scale.is_finite() { scale.clamp(0.0, 4.0) } else { 1.0 };
-	TIME_SCALE_BITS.store(clamped.to_bits(), std::sync::atomic::Ordering::Relaxed);
+	with_link((), |link| link.status.time_scale = clamped);
 }
 
 pub extern "C" fn mochi_get_time_scale() -> f32 {
-	current_time_scale()
+	with_link(1.0, |link| link.status.time_scale)
 }
 
 pub extern "C" fn mochi_trigger_hitstop(seconds: f32) {
-	if !seconds.is_finite() || seconds <= 0.0 {
-		return;
-	}
-	let clamped = seconds.clamp(0.0, 2.0);
-	let mut prev = f32::from_bits(REQUESTED_HITSTOP_BITS.load(std::sync::atomic::Ordering::Relaxed));
-	while clamped > prev {
-		match REQUESTED_HITSTOP_BITS.compare_exchange_weak(
-			prev.to_bits(),
-			clamped.to_bits(),
-			std::sync::atomic::Ordering::AcqRel,
-			std::sync::atomic::Ordering::Relaxed,
-		) {
-			Ok(_) => break,
-			Err(actual) => prev = f32::from_bits(actual),
-		}
+	if seconds.is_finite() && seconds > 0.0 {
+		push_command(EngineCommand::Hitstop(seconds.min(2.0)));
 	}
 }
 
 pub extern "C" fn mochi_is_hitstop_active() -> bool {
-	HITSTOP_ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
+	with_link(false, |link| link.status.hitstop_active)
 }
 
 pub extern "C" fn mochi_get_forward(entity_id: u64, out_dir: *mut CVec3) {
@@ -427,64 +425,30 @@ pub extern "C" fn mochi_set_camera_fov(entity_id: u64, fov_deg: f32) {
 	});
 }
 
-static REQUESTED_MSAA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-static CURRENT_MSAA: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
-
-pub fn take_requested_msaa() -> Option<MsaaSamples> {
-	let val = REQUESTED_MSAA.swap(0, std::sync::atomic::Ordering::Relaxed);
-	if val == 0 { None } else { Some(MsaaSamples::from_u32(val)) }
-}
-
-pub fn set_current_msaa(samples: MsaaSamples) {
-	CURRENT_MSAA.store(samples.count(), std::sync::atomic::Ordering::Relaxed);
-}
-
 pub extern "C" fn mochi_set_msaa(samples: i32) {
-	REQUESTED_MSAA.store((samples.max(1)) as u32, std::sync::atomic::Ordering::Relaxed);
+	push_command(EngineCommand::Msaa(MsaaSamples::from_u32(samples.max(1) as u32)));
 }
 
 pub extern "C" fn mochi_get_msaa() -> i32 {
-	CURRENT_MSAA.load(std::sync::atomic::Ordering::Relaxed) as i32
-}
-
-static REQUESTED_AA_MODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
-static CURRENT_AA_MODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
-
-pub fn take_requested_aa_mode() -> Option<AntiAliasingMode> {
-	let val = REQUESTED_AA_MODE.swap(-1, std::sync::atomic::Ordering::Relaxed);
-	if val < 0 { None } else { Some(AntiAliasingMode::from_i32(val)) }
-}
-
-pub fn set_current_aa_mode(mode: AntiAliasingMode) {
-	CURRENT_AA_MODE.store(mode.to_i32(), std::sync::atomic::Ordering::Relaxed);
+	with_link(1, |link| link.status.msaa.count() as i32)
 }
 
 pub extern "C" fn mochi_set_aa_mode(mode: i32) {
-	REQUESTED_AA_MODE.store(mode, std::sync::atomic::Ordering::Relaxed);
+	if mode >= 0 {
+		push_command(EngineCommand::AntiAliasing(AntiAliasingMode::from_i32(mode)));
+	}
 }
 
 pub extern "C" fn mochi_get_aa_mode() -> i32 {
-	CURRENT_AA_MODE.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-static REQUESTED_FRAME_GEN: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
-static CURRENT_FRAME_GEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn take_requested_frame_gen() -> Option<bool> {
-	let val = REQUESTED_FRAME_GEN.swap(-1, std::sync::atomic::Ordering::Relaxed);
-	if val < 0 { None } else { Some(val != 0) }
-}
-
-pub fn set_current_frame_gen(enabled: bool) {
-	CURRENT_FRAME_GEN.store(enabled, std::sync::atomic::Ordering::Relaxed);
+	with_link(0, |link| link.status.aa_mode.to_i32())
 }
 
 pub extern "C" fn mochi_set_frame_generation(enabled: bool) {
-	REQUESTED_FRAME_GEN.store(if enabled { 1 } else { 0 }, std::sync::atomic::Ordering::Relaxed);
+	push_command(EngineCommand::FrameGeneration(enabled));
 }
 
 pub extern "C" fn mochi_is_frame_generation_enabled() -> bool {
-	CURRENT_FRAME_GEN.load(std::sync::atomic::Ordering::Relaxed)
+	with_link(false, |link| link.status.frame_generation)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -532,29 +496,20 @@ pub enum PostProcessRequest {
 	},
 }
 
-static REQUESTED_POST_PROCESS: std::sync::Mutex<Vec<PostProcessRequest>> = std::sync::Mutex::new(Vec::new());
-
-pub fn take_requested_post_process() -> Vec<PostProcessRequest> {
-	let mut guard = REQUESTED_POST_PROCESS.lock().unwrap();
-	std::mem::take(&mut *guard)
+fn push_post_process(request: PostProcessRequest) {
+	push_command(EngineCommand::PostProcess(request));
 }
 
 pub extern "C" fn mochi_set_tonemapper(mode: i32) {
-	REQUESTED_POST_PROCESS
-		.lock()
-		.unwrap()
-		.push(PostProcessRequest::Tonemapper(mochi_rendering::Tonemapper::from_i32(mode)));
+	push_post_process(PostProcessRequest::Tonemapper(mochi_rendering::Tonemapper::from_i32(mode)));
 }
 
 pub extern "C" fn mochi_set_exposure(exposure: f32) {
-	REQUESTED_POST_PROCESS
-		.lock()
-		.unwrap()
-		.push(PostProcessRequest::Exposure(exposure.max(0.0)));
+	push_post_process(PostProcessRequest::Exposure(exposure.max(0.0)));
 }
 
 pub extern "C" fn mochi_set_bloom(enabled: bool, threshold: f32, intensity: f32) {
-	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::Bloom {
+	push_post_process(PostProcessRequest::Bloom {
 		enabled,
 		threshold: threshold.max(0.0),
 		intensity: intensity.max(0.0),
@@ -562,7 +517,7 @@ pub extern "C" fn mochi_set_bloom(enabled: bool, threshold: f32, intensity: f32)
 }
 
 pub extern "C" fn mochi_set_color_grading(contrast: f32, saturation: f32, temperature: f32, tint: f32) {
-	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::ColorGrading {
+	push_post_process(PostProcessRequest::ColorGrading {
 		contrast: contrast.max(0.0),
 		saturation: saturation.max(0.0),
 		temperature,
@@ -571,39 +526,33 @@ pub extern "C" fn mochi_set_color_grading(contrast: f32, saturation: f32, temper
 }
 
 pub extern "C" fn mochi_set_vignette(intensity: f32, smoothness: f32) {
-	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::Vignette {
+	push_post_process(PostProcessRequest::Vignette {
 		intensity: intensity.clamp(0.0, 1.0),
 		smoothness: smoothness.clamp(0.01, 1.0),
 	});
 }
 
 pub extern "C" fn mochi_set_sky_mode(mode: i32) {
-	REQUESTED_POST_PROCESS
-		.lock()
-		.unwrap()
-		.push(PostProcessRequest::SkyMode(mochi_rendering::SkyMode::from_i32(mode)));
+	push_post_process(PostProcessRequest::SkyMode(mochi_rendering::SkyMode::from_i32(mode)));
 }
 
 pub extern "C" fn mochi_set_ibl_intensity(intensity: f32) {
-	REQUESTED_POST_PROCESS
-		.lock()
-		.unwrap()
-		.push(PostProcessRequest::IblIntensity(intensity.max(0.0)));
+	push_post_process(PostProcessRequest::IblIntensity(intensity.max(0.0)));
 }
 
 pub extern "C" fn mochi_set_sky_rotation(deg: f32) {
-	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::SkyRotation(deg));
+	push_post_process(PostProcessRequest::SkyRotation(deg));
 }
 
 pub extern "C" fn mochi_set_sun_angles(elevation_deg: f32, azimuth_deg: f32) {
-	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::SunAngles {
+	push_post_process(PostProcessRequest::SunAngles {
 		elevation_deg,
 		azimuth_deg,
 	});
 }
 
 pub extern "C" fn mochi_set_ssao(enabled: bool, radius: f32, intensity: f32) {
-	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::Ssao {
+	push_post_process(PostProcessRequest::Ssao {
 		enabled,
 		radius: radius.max(0.01),
 		intensity: intensity.max(0.0),
@@ -611,7 +560,7 @@ pub extern "C" fn mochi_set_ssao(enabled: bool, radius: f32, intensity: f32) {
 }
 
 pub extern "C" fn mochi_set_fog(enabled: bool, density: f32, height_falloff: f32, base_height: f32) {
-	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::Fog {
+	push_post_process(PostProcessRequest::Fog {
 		enabled,
 		density: density.max(0.0),
 		height_falloff: height_falloff.max(0.0),
@@ -620,14 +569,11 @@ pub extern "C" fn mochi_set_fog(enabled: bool, density: f32, height_falloff: f32
 }
 
 pub extern "C" fn mochi_set_fog_color(r: f32, g: f32, b: f32) {
-	REQUESTED_POST_PROCESS
-		.lock()
-		.unwrap()
-		.push(PostProcessRequest::FogColor([r.max(0.0), g.max(0.0), b.max(0.0)]));
+	push_post_process(PostProcessRequest::FogColor([r.max(0.0), g.max(0.0), b.max(0.0)]));
 }
 
 pub extern "C" fn mochi_set_auto_exposure(enabled: bool, min_ev: f32, max_ev: f32) {
-	REQUESTED_POST_PROCESS.lock().unwrap().push(PostProcessRequest::AutoExposure {
+	push_post_process(PostProcessRequest::AutoExposure {
 		enabled,
 		min_ev,
 		max_ev: max_ev.max(min_ev),
@@ -644,13 +590,6 @@ pub enum SceneRequest {
 	LoadScene(String),
 }
 
-static REQUESTED_SCENE_OPS: Mutex<Vec<SceneRequest>> = Mutex::new(Vec::new());
-
-pub fn take_requested_scene_ops() -> Vec<SceneRequest> {
-	let mut guard = REQUESTED_SCENE_OPS.lock().unwrap();
-	std::mem::take(&mut *guard)
-}
-
 pub extern "C" fn mochi_spawn_prefab(
 	path_ptr: *const u8,
 	path_len: usize,
@@ -663,53 +602,34 @@ pub extern "C" fn mochi_spawn_prefab(
 	rw: f32,
 ) {
 	if let Some(path) = decode_c_str(path_ptr, path_len) {
-		REQUESTED_SCENE_OPS.lock().unwrap().push(SceneRequest::SpawnPrefab {
+		push_command(EngineCommand::Scene(SceneRequest::SpawnPrefab {
 			path,
 			position: [px, py, pz],
 			rotation: [rx, ry, rz, rw],
-		});
+		}));
 	}
 }
 
 pub extern "C" fn mochi_load_scene(path_ptr: *const u8, path_len: usize) {
 	if let Some(path) = decode_c_str(path_ptr, path_len) {
-		REQUESTED_SCENE_OPS.lock().unwrap().push(SceneRequest::LoadScene(path));
+		push_command(EngineCommand::Scene(SceneRequest::LoadScene(path)));
 	}
 }
 
-static REQUESTED_CURSOR_CAPTURE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
-static CURRENT_CURSOR_CAPTURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn take_requested_cursor_capture() -> Option<bool> {
-	let val = REQUESTED_CURSOR_CAPTURE.swap(-1, std::sync::atomic::Ordering::Relaxed);
-	if val < 0 { None } else { Some(val != 0) }
-}
-
-pub fn set_current_cursor_captured(captured: bool) {
-	CURRENT_CURSOR_CAPTURE.store(captured, std::sync::atomic::Ordering::Relaxed);
-}
-
 pub extern "C" fn mochi_set_cursor_captured(captured: bool) {
-	REQUESTED_CURSOR_CAPTURE.store(if captured { 1 } else { 0 }, std::sync::atomic::Ordering::Relaxed);
+	push_command(EngineCommand::CaptureCursor(captured));
 }
 
 pub extern "C" fn mochi_is_cursor_captured() -> bool {
-	CURRENT_CURSOR_CAPTURE.load(std::sync::atomic::Ordering::Relaxed)
+	with_link(false, |link| link.status.cursor_captured)
 }
 
 pub extern "C" fn mochi_toggle_cursor_capture() {
-	let current = CURRENT_CURSOR_CAPTURE.load(std::sync::atomic::Ordering::Relaxed);
-	REQUESTED_CURSOR_CAPTURE.store(if !current { 1 } else { 0 }, std::sync::atomic::Ordering::Relaxed);
-}
-
-static REQUESTED_EXIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn take_requested_exit() -> bool {
-	REQUESTED_EXIT.swap(false, std::sync::atomic::Ordering::Relaxed)
+	with_link((), |link| link.commands.push(EngineCommand::CaptureCursor(!link.status.cursor_captured)));
 }
 
 pub extern "C" fn mochi_quit() {
-	REQUESTED_EXIT.store(true, std::sync::atomic::Ordering::Relaxed);
+	push_command(EngineCommand::Exit);
 }
 
 // Spot Light Component API
@@ -1344,15 +1264,6 @@ pub struct SoundPlayRequest {
 	/// Decode incrementally (music); stoppable with `mochi_stop_music`.
 	pub stream: bool,
 	pub looping: bool,
-}
-
-static REQUESTED_SOUNDS: Mutex<Vec<SoundPlayRequest>> = Mutex::new(Vec::new());
-
-pub fn take_requested_sounds() -> Vec<SoundPlayRequest> {
-	match REQUESTED_SOUNDS.lock() {
-		Ok(mut queue) => std::mem::take(&mut *queue),
-		Err(_) => Vec::new(),
-	}
 }
 
 fn decode_c_str(ptr: *const u8, len: usize) -> Option<String> {
@@ -2105,16 +2016,14 @@ pub extern "C" fn mochi_play_sound(path_ptr: *const u8, path_len: usize, volume:
 	if path.is_empty() {
 		return;
 	}
-	if let Ok(mut queue) = REQUESTED_SOUNDS.lock() {
-		queue.push(SoundPlayRequest {
-			path,
-			volume: volume.clamp(0.0, 4.0),
-			position: None,
-			bus: None,
-			stream: false,
-			looping: false,
-		});
-	}
+	push_command(EngineCommand::PlaySound(SoundPlayRequest {
+		path,
+		volume: volume.clamp(0.0, 4.0),
+		position: None,
+		bus: None,
+		stream: false,
+		looping: false,
+	}));
 }
 
 pub extern "C" fn mochi_play_sound_3d(path_ptr: *const u8, path_len: usize, pos: *const CVec3, volume: f32) {
@@ -2125,16 +2034,14 @@ pub extern "C" fn mochi_play_sound_3d(path_ptr: *const u8, path_len: usize, pos:
 		return;
 	}
 	let p = unsafe { *pos };
-	if let Ok(mut queue) = REQUESTED_SOUNDS.lock() {
-		queue.push(SoundPlayRequest {
-			path,
-			volume: volume.clamp(0.0, 4.0),
-			position: Some(mochi_math::Vec3::new(p.x, p.y, p.z)),
-			bus: None,
-			stream: false,
-			looping: false,
-		});
-	}
+	push_command(EngineCommand::PlaySound(SoundPlayRequest {
+		path,
+		volume: volume.clamp(0.0, 4.0),
+		position: Some(mochi_math::Vec3::new(p.x, p.y, p.z)),
+		bus: None,
+		stream: false,
+		looping: false,
+	}));
 }
 
 
@@ -2145,24 +2052,16 @@ pub extern "C" fn mochi_play_sound_bus(path_ptr: *const u8, path_len: usize, bus
 	if path.is_empty() {
 		return;
 	}
-	if let Ok(mut queue) = REQUESTED_SOUNDS.lock() {
-		queue.push(SoundPlayRequest {
-			path,
-			volume: volume.clamp(0.0, 4.0),
-			position: None,
-			bus: Some(bus),
-			stream: false,
-			looping: false,
-		});
-	}
+	push_command(EngineCommand::PlaySound(SoundPlayRequest {
+		path,
+		volume: volume.clamp(0.0, 4.0),
+		position: None,
+		bus: Some(bus),
+		stream: false,
+		looping: false,
+	}));
 }
 
-
-static REQUESTED_MUSIC_STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn take_requested_music_stop() -> bool {
-	REQUESTED_MUSIC_STOP.swap(false, std::sync::atomic::Ordering::AcqRel)
-}
 
 /// Streams a (typically long) file on `bus`. An empty bus name means `Music`.
 pub extern "C" fn mochi_play_music(path_ptr: *const u8, path_len: usize, bus_ptr: *const u8, bus_len: usize, volume: f32, looping: bool) {
@@ -2173,21 +2072,19 @@ pub extern "C" fn mochi_play_music(path_ptr: *const u8, path_len: usize, bus_ptr
 		return;
 	}
 	let bus = decode_c_str(bus_ptr, bus_len).filter(|b| !b.is_empty()).unwrap_or_else(|| "Music".into());
-	if let Ok(mut queue) = REQUESTED_SOUNDS.lock() {
-		queue.push(SoundPlayRequest {
-			path,
-			volume: volume.clamp(0.0, 4.0),
-			position: None,
-			bus: Some(bus),
-			stream: true,
-			looping,
-		});
-	}
+	push_command(EngineCommand::PlaySound(SoundPlayRequest {
+		path,
+		volume: volume.clamp(0.0, 4.0),
+		position: None,
+		bus: Some(bus),
+		stream: true,
+		looping,
+	}));
 }
 
 /// Stops everything started with `mochi_play_music`.
 pub extern "C" fn mochi_stop_music() {
-	REQUESTED_MUSIC_STOP.store(true, std::sync::atomic::Ordering::Release);
+	push_command(EngineCommand::StopMusic);
 }
 
 
@@ -2266,33 +2163,17 @@ pub enum AudioBusRequest {
 	SetEffectEnabled { bus: String, index: usize, enabled: bool },
 }
 
-static REQUESTED_BUS_CHANGES: Mutex<Vec<AudioBusRequest>> = Mutex::new(Vec::new());
-static BUS_VOLUMES: Mutex<Vec<(String, f32)>> = Mutex::new(Vec::new());
-
-pub fn take_requested_bus_changes() -> Vec<AudioBusRequest> {
-	REQUESTED_BUS_CHANGES.lock().map(|mut q| std::mem::take(&mut *q)).unwrap_or_default()
-}
-
-/// Bus volumes as seen by scripts; the engine publishes them after applying changes.
-pub fn publish_bus_volumes(volumes: Vec<(String, f32)>) {
-	if let Ok(mut v) = BUS_VOLUMES.lock() {
-		*v = volumes;
-	}
-}
-
 fn push_bus_request(req: AudioBusRequest) {
-	if let Ok(mut q) = REQUESTED_BUS_CHANGES.lock() {
-		q.push(req);
-	}
+	push_command(EngineCommand::AudioBus(req));
 }
 
 pub extern "C" fn mochi_bus_set_volume_db(bus_ptr: *const u8, bus_len: usize, volume_db: f32) {
 	if let Some(bus) = decode_c_str(bus_ptr, bus_len) {
-		if let Ok(mut v) = BUS_VOLUMES.lock()
-			&& let Some(entry) = v.iter_mut().find(|(n, _)| *n == bus)
-		{
-			entry.1 = volume_db.clamp(-80.0, 24.0);
-		}
+		with_link((), |link| {
+			if let Some(entry) = link.status.bus_volumes.iter_mut().find(|(n, _)| *n == bus) {
+				entry.1 = volume_db.clamp(-80.0, 24.0);
+			}
+		});
 		push_bus_request(AudioBusRequest::SetVolumeDb(bus, volume_db));
 	}
 }
@@ -2302,11 +2183,7 @@ pub extern "C" fn mochi_bus_get_volume_db(bus_ptr: *const u8, bus_len: usize, fa
 	let Some(bus) = decode_c_str(bus_ptr, bus_len) else {
 		return fallback;
 	};
-	BUS_VOLUMES
-		.lock()
-		.ok()
-		.and_then(|v| v.iter().find(|(n, _)| *n == bus).map(|(_, db)| *db))
-		.unwrap_or(fallback)
+	with_link(fallback, |link| link.status.bus_volumes.iter().find(|(n, _)| *n == bus).map_or(fallback, |(_, db)| *db))
 }
 
 pub extern "C" fn mochi_bus_set_mute(bus_ptr: *const u8, bus_len: usize, mute: bool) {
@@ -2628,66 +2505,39 @@ pub extern "C" fn mochi_nav_agent_set_speed(entity_id: u64, max_speed: f32) {
 
 // 2D HUD Overlay API
 
-static HUD_SCREEN_SIZE: Mutex<(f32, f32)> = Mutex::new((1280.0, 720.0));
-static PENDING_HUD: Mutex<mochi_rendering::HudDraw> = Mutex::new(mochi_rendering::HudDraw { quads: Vec::new() });
-
-pub fn set_hud_screen_size(width: f32, height: f32) {
-	if let Ok(mut sz) = HUD_SCREEN_SIZE.lock() {
-		*sz = (width.max(1.0), height.max(1.0));
-	}
-}
-
-pub fn take_pending_hud() -> mochi_rendering::HudDraw {
-	if let Ok(mut hud) = PENDING_HUD.lock() {
-		std::mem::take(&mut *hud)
-	} else {
-		mochi_rendering::HudDraw::new()
-	}
-}
-
 pub extern "C" fn mochi_hud_screen_width() -> f32 {
-	HUD_SCREEN_SIZE.lock().map(|s| s.0).unwrap_or(1280.0)
+	with_link(1280.0, |link| link.status.screen_size.0)
 }
 
 pub extern "C" fn mochi_hud_screen_height() -> f32 {
-	HUD_SCREEN_SIZE.lock().map(|s| s.1).unwrap_or(720.0)
+	with_link(720.0, |link| link.status.screen_size.1)
 }
 
 pub extern "C" fn mochi_hud_rect(x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32) {
-	if let Ok(mut hud) = PENDING_HUD.lock() {
-		hud.rect(x, y, w, h, [r, g, b, a]);
-	}
+	with_link((), |link| link.hud.rect(x, y, w, h, [r, g, b, a]));
 }
 
 pub extern "C" fn mochi_hud_rect_outline(x: f32, y: f32, w: f32, h: f32, thickness: f32, r: f32, g: f32, b: f32, a: f32) {
-	if let Ok(mut hud) = PENDING_HUD.lock() {
-		hud.rect_outline(x, y, w, h, thickness, [r, g, b, a]);
-	}
+	with_link((), |link| link.hud.rect_outline(x, y, w, h, thickness, [r, g, b, a]));
 }
 
 pub extern "C" fn mochi_hud_text(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text_ptr: *const u8, text_len: usize) {
 	let Some(text) = decode_c_str(text_ptr, text_len) else {
 		return;
 	};
-	if let Ok(mut hud) = PENDING_HUD.lock() {
-		hud.text(x, y, scale, [r, g, b, a], &text);
-	}
+	with_link((), |link| link.hud.text(x, y, scale, [r, g, b, a], &text));
 }
 
 pub extern "C" fn mochi_hud_text_shadow(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text_ptr: *const u8, text_len: usize) {
 	let Some(text) = decode_c_str(text_ptr, text_len) else {
 		return;
 	};
-	if let Ok(mut hud) = PENDING_HUD.lock() {
-		hud.text_shadow(x, y, scale, [r, g, b, a], &text);
-	}
+	with_link((), |link| link.hud.text_shadow(x, y, scale, [r, g, b, a], &text));
 }
 
 pub extern "C" fn mochi_hud_int(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, val: i32) {
 	let s = val.to_string();
-	if let Ok(mut hud) = PENDING_HUD.lock() {
-		hud.text_shadow(x, y, scale, [r, g, b, a], &s);
-	}
+	with_link((), |link| link.hud.text_shadow(x, y, scale, [r, g, b, a], &s));
 }
 
 pub extern "C" fn mochi_hud_label_int(
@@ -2704,7 +2554,5 @@ pub extern "C" fn mochi_hud_label_int(
 ) {
 	let label = decode_c_str(label_ptr, label_len).unwrap_or_default();
 	let s = format!("{label}{val}");
-	if let Ok(mut hud) = PENDING_HUD.lock() {
-		hud.text_shadow(x, y, scale, [r, g, b, a], &s);
-	}
+	with_link((), |link| link.hud.text_shadow(x, y, scale, [r, g, b, a], &s));
 }

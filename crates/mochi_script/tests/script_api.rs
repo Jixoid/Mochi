@@ -16,43 +16,54 @@ use mochi_phi_baryon::BaryonBackend;
 use mochi_rendering::{Camera, ParticleEmitter, ParticleEmitterSettings};
 use mochi_physics::{BodyKind, BoxCollider, CapsuleCollider, CharacterController, Physics, RigidBody};
 use mochi_ecs::{Scene, LocalTransform};
-use mochi_script::ScriptSystem;
+use mochi_script::{EngineCommand, EngineLink, ScriptSystem};
 use mochi_script::api::{
-	CRaycastHit, CVec3, ContextGuard, current_time_scale, mochi_clone_entity, mochi_despawn_entity, mochi_find_entity_by_name,
+	CRaycastHit, CVec3, ContextGuard, SoundPlayRequest, mochi_clone_entity, mochi_despawn_entity, mochi_find_entity_by_name,
 	mochi_get_camera_fov, mochi_get_f32, mochi_get_forward, mochi_get_position, mochi_get_time_scale, mochi_has_f32, mochi_has_tag,
 	mochi_overlap_sphere, mochi_play_sound, mochi_play_sound_3d, mochi_raycast_ignore, mochi_set_camera_fov, mochi_set_f32,
 	mochi_has_particle_emitter, mochi_particle_burst, mochi_particle_count, mochi_particle_is_playing, mochi_particle_play,
 	mochi_particle_restart, mochi_particle_set_intensity, mochi_particle_set_rate, mochi_particle_set_start_color, mochi_particle_stop,
 	mochi_set_point_light_color, mochi_set_tag, mochi_set_time_scale, mochi_set_visible, mochi_sweep_capsule, mochi_trigger_hitstop,
-	take_requested_hitstop, take_requested_sounds,
 };
 use mochi_script::api::{mochi_cc_get_ground_normal, mochi_cc_is_grounded, mochi_cc_move, mochi_has_character_controller, mochi_set_position};
-use mochi_script::api::{PostProcessRequest, mochi_set_auto_exposure, mochi_set_fog, mochi_set_fog_color, take_requested_post_process};
+use mochi_script::api::{PostProcessRequest, mochi_set_auto_exposure, mochi_set_fog, mochi_set_fog_color};
 
 
 static GLOBAL_STATE_LOCK: Mutex<()> = Mutex::new(());
 
+/// Runs `f` in a script context that sends engine requests to `link`.
+fn with_link(link: &mut EngineLink, f: impl FnOnce()) {
+	let mut scene = Scene::new();
+	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
+	let input = Input::new();
+	let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 0.0).with_link(link);
+	f();
+}
+
+fn sounds(link: &mut EngineLink) -> Vec<SoundPlayRequest> {
+	link.take_commands().into_iter().filter_map(|c| if let EngineCommand::PlaySound(s) = c { Some(s) } else { None }).collect()
+}
+
 #[test]
 fn script_play_sound_queues_and_clamps_volume() {
-	let _lock = GLOBAL_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-
-	// Drain any prior requests
-	let _ = take_requested_sounds();
-
+	let mut link = EngineLink::default();
 	let path = "audio/step.wav";
-	mochi_play_sound(path.as_ptr(), path.len(), 6.0);
-	mochi_play_sound(path.as_ptr(), path.len(), -0.5);
-	// Null / empty paths must be safely ignored
-	mochi_play_sound(std::ptr::null(), 0, 1.0);
+	with_link(&mut link, || {
+		mochi_play_sound(path.as_ptr(), path.len(), 6.0);
+		mochi_play_sound(path.as_ptr(), path.len(), -0.5);
+		// Null / empty paths must be safely ignored
+		mochi_play_sound(std::ptr::null(), 0, 1.0);
+	});
 
-	let requests = take_requested_sounds();
+	let requests = sounds(&mut link);
 	assert_eq!(requests.len(), 2);
 	assert_eq!(requests[0].path, "audio/step.wav");
 	assert!((requests[0].volume - 4.0).abs() < 1e-6);
 	assert!((requests[1].volume - 0.0).abs() < 1e-6);
+	assert!(link.commands.is_empty());
 
-	// Subsequent drain must be empty
-	assert!(take_requested_sounds().is_empty());
+	mochi_play_sound(path.as_ptr(), path.len(), 1.0);
+	assert!(link.commands.is_empty(), "without a context requests go nowhere");
 }
 
 #[test]
@@ -67,30 +78,29 @@ fn script_scene_abi_is_safe_without_active_scene_context() {
 
 #[test]
 fn script_play_sound_3d_and_time_hitstop() {
-	let _lock = GLOBAL_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-
-	let _ = take_requested_sounds();
-	let _ = take_requested_hitstop();
-
+	let mut link = EngineLink::default();
 	let path = "audio/parry.wav";
 	let pos = CVec3 { x: 1.0, y: 2.0, z: 3.0 };
-	mochi_play_sound_3d(path.as_ptr(), path.len(), &pos, 1.5);
-	let requests = take_requested_sounds();
+	with_link(&mut link, || mochi_play_sound_3d(path.as_ptr(), path.len(), &pos, 1.5));
+	let requests = sounds(&mut link);
 	assert_eq!(requests.len(), 1);
 	assert_eq!(requests[0].path, "audio/parry.wav");
 	assert_eq!(requests[0].position, Some(Vec3::new(1.0, 2.0, 3.0)));
 
-	mochi_set_time_scale(0.5);
-	assert!((mochi_get_time_scale() - 0.5).abs() < 1e-6);
-	assert!((current_time_scale() - 0.5).abs() < 1e-6);
-	mochi_set_time_scale(1.0);
+	with_link(&mut link, || {
+		mochi_set_time_scale(0.5);
+		assert!((mochi_get_time_scale() - 0.5).abs() < 1e-6);
+		mochi_set_time_scale(9.0);
+	});
+	assert_eq!(link.status.time_scale, 4.0, "time scale is clamped");
 
-	mochi_trigger_hitstop(0.05);
-	mochi_trigger_hitstop(0.08);
-	mochi_trigger_hitstop(0.02);
-	let hs = take_requested_hitstop();
-	assert!((hs - 0.08).abs() < 1e-6);
-	assert!((take_requested_hitstop() - 0.0).abs() < 1e-6);
+	with_link(&mut link, || {
+		mochi_trigger_hitstop(0.05);
+		mochi_trigger_hitstop(5.0);
+		mochi_trigger_hitstop(-1.0);
+	});
+	let hitstops: Vec<f32> = link.take_commands().into_iter().filter_map(|c| if let EngineCommand::Hitstop(s) = c { Some(s) } else { None }).collect();
+	assert_eq!(hitstops, vec![0.05, 2.0]);
 }
 
 #[test]
@@ -256,14 +266,15 @@ fn script_particle_emitter_controls() {
 
 #[test]
 fn script_fog_and_auto_exposure_requests_are_queued_and_sanitized() {
-	let _lock = GLOBAL_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-	let _ = take_requested_post_process();
+	let mut link = EngineLink::default();
+	with_link(&mut link, || {
+		mochi_set_fog(true, -1.0, 0.3, 2.0);
+		mochi_set_fog_color(0.5, -2.0, 1.5);
+		mochi_set_auto_exposure(true, 2.0, -3.0);
+	});
 
-	mochi_set_fog(true, -1.0, 0.3, 2.0);
-	mochi_set_fog_color(0.5, -2.0, 1.5);
-	mochi_set_auto_exposure(true, 2.0, -3.0);
-
-	let requests = take_requested_post_process();
+	let requests: Vec<PostProcessRequest> =
+		link.take_commands().into_iter().filter_map(|c| if let EngineCommand::PostProcess(r) = c { Some(r) } else { None }).collect();
 	assert_eq!(requests.len(), 3);
 	match &requests[0] {
 		PostProcessRequest::Fog {
@@ -292,7 +303,7 @@ fn script_fog_and_auto_exposure_requests_are_queued_and_sanitized() {
 		}
 		other => panic!("unexpected request {other:?}"),
 	}
-	assert!(take_requested_post_process().is_empty());
+	assert!(link.commands.is_empty());
 }
 
 
@@ -404,10 +415,8 @@ fn script_audio_source_controls_and_bus_requests() {
 	use mochi_script::api::{
 		AudioBusRequest, mochi_audio_is_playing, mochi_audio_pause, mochi_audio_play, mochi_audio_set_clip, mochi_audio_set_pitch,
 		mochi_audio_set_volume, mochi_audio_stop, mochi_bus_get_volume_db, mochi_bus_set_effect_param, mochi_bus_set_mute,
-		mochi_bus_set_volume_db, mochi_has_audio_source, mochi_play_sound_bus, publish_bus_volumes, take_requested_bus_changes,
+		mochi_bus_set_volume_db, mochi_has_audio_source, mochi_play_sound_bus,
 	};
-	let _lock = GLOBAL_STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-
 	let mut scene = Scene::new();
 	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
 	let input = Input::new();
@@ -462,17 +471,21 @@ fn script_audio_source_controls_and_bus_requests() {
 		assert!(!mochi_audio_is_playing(clone_id));
 	}
 
-	let _ = take_requested_bus_changes();
-	publish_bus_volumes(vec![("Music".into(), -6.0)]);
+	let mut link = EngineLink::default();
+	link.status.bus_volumes = vec![("Music".into(), -6.0)];
 	let (music, sfx, mix) = ("Music", "SFX", "mix");
-	assert_eq!(mochi_bus_get_volume_db(music.as_ptr(), music.len(), 0.0), -6.0);
-	assert_eq!(mochi_bus_get_volume_db(sfx.as_ptr(), sfx.len(), 1.5), 1.5);
-	mochi_bus_set_volume_db(music.as_ptr(), music.len(), -12.0);
-	assert_eq!(mochi_bus_get_volume_db(music.as_ptr(), music.len(), 0.0), -12.0, "setter updates the script-side mirror");
-	mochi_bus_set_mute(sfx.as_ptr(), sfx.len(), true);
-	mochi_bus_set_effect_param(sfx.as_ptr(), sfx.len(), 1, mix.as_ptr(), mix.len(), 0.25);
+	with_link(&mut link, || {
+		assert_eq!(mochi_bus_get_volume_db(music.as_ptr(), music.len(), 0.0), -6.0);
+		assert_eq!(mochi_bus_get_volume_db(sfx.as_ptr(), sfx.len(), 1.5), 1.5);
+		mochi_bus_set_volume_db(music.as_ptr(), music.len(), -12.0);
+		assert_eq!(mochi_bus_get_volume_db(music.as_ptr(), music.len(), 0.0), -12.0, "setter updates the script-side mirror");
+		mochi_bus_set_mute(sfx.as_ptr(), sfx.len(), true);
+		mochi_bus_set_effect_param(sfx.as_ptr(), sfx.len(), 1, mix.as_ptr(), mix.len(), 0.25);
+	});
+	let buses: Vec<AudioBusRequest> =
+		link.take_commands().into_iter().filter_map(|c| if let EngineCommand::AudioBus(r) = c { Some(r) } else { None }).collect();
 	assert_eq!(
-		take_requested_bus_changes(),
+		buses,
 		vec![
 			AudioBusRequest::SetVolumeDb("Music".into(), -12.0),
 			AudioBusRequest::SetMute("SFX".into(), true),
@@ -485,20 +498,17 @@ fn script_audio_source_controls_and_bus_requests() {
 		]
 	);
 
-	let _ = take_requested_sounds();
 	let theme = "music/theme.ogg";
-	mochi_script::api::mochi_play_music(theme.as_ptr(), theme.len(), std::ptr::null(), 0, 0.7, true);
-	let music = take_requested_sounds();
+	with_link(&mut link, || mochi_script::api::mochi_play_music(theme.as_ptr(), theme.len(), std::ptr::null(), 0, 0.7, true));
+	let music = sounds(&mut link);
 	assert!(music[0].stream && music[0].looping);
 	assert_eq!(music[0].bus.as_deref(), Some("Music"));
-	assert!(!mochi_script::api::take_requested_music_stop());
-	mochi_script::api::mochi_stop_music();
-	assert!(mochi_script::api::take_requested_music_stop());
-	assert!(!mochi_script::api::take_requested_music_stop());
+	with_link(&mut link, mochi_script::api::mochi_stop_music);
+	assert!(matches!(link.take_commands().as_slice(), [EngineCommand::StopMusic]));
 
 	let path = "audio/ui.wav";
-	mochi_play_sound_bus(path.as_ptr(), path.len(), "UI".as_ptr(), 2, 1.0);
-	let sounds = take_requested_sounds();
+	with_link(&mut link, || mochi_play_sound_bus(path.as_ptr(), path.len(), "UI".as_ptr(), 2, 1.0));
+	let sounds = sounds(&mut link);
 	assert_eq!(sounds.len(), 1);
 	assert_eq!(sounds[0].bus.as_deref(), Some("UI"));
 }

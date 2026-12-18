@@ -285,7 +285,8 @@ impl AudioSync {
 		self.scene_voices = live;
 	}
 
-	pub(crate) fn apply_bus_requests(&mut self, audio: &mut AudioSystem, requests: Vec<AudioBusRequest>) {
+	/// Applies script bus changes. Returns every bus volume when scripts have not seen the current ones yet.
+	pub(crate) fn apply_bus_requests(&mut self, audio: &mut AudioSystem, requests: Vec<AudioBusRequest>) -> Option<Vec<(String, f32)>> {
 		let changed = !requests.is_empty();
 		for req in requests {
 			let ok = match &req {
@@ -299,14 +300,11 @@ impl AudioSync {
 				mochi_warn!("Audio bus request had no effect (unknown bus, effect or parameter): {req:?}");
 			}
 		}
-		if changed || !self.buses_published {
-			self.buses_published = true;
-			let volumes = audio
-				.bus_names()
-				.map(|n| (n.to_string(), audio.bus_volume_db(n).unwrap_or(0.0)))
-				.collect();
-			mochi_script::api::publish_bus_volumes(volumes);
+		if !changed && self.buses_published {
+			return None;
 		}
+		self.buses_published = true;
+		Some(audio.bus_names().map(|n| (n.to_string(), audio.bus_volume_db(n).unwrap_or(0.0))).collect())
 	}
 
 	/// Script one-shots: clips by default, streams for music.

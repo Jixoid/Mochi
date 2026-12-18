@@ -207,21 +207,24 @@ forwards to a function in [`api.rs`](../../crates/mochi_script/src/api.rs). The 
 symbols from the host, which a Windows DLL could not do, and the same library works under the CLI, Studio, tests and
 exported games. The method order of the iface is the ABI: it must match `engine_vmt!`, which a unit test checks. While a hook runs, the scene, physics and input are reachable through a
 thread-local script context. Calls that affect engine systems outside the scene (post-processing, scene loading,
-prefab spawning, audio, AA mode, ...) are queued as requests; the frame loop drains the queues after the scripts run.
+prefab spawning, audio, AA mode, ...) become `EngineCommand`s in the script system's
+[`EngineLink`](../../crates/mochi_script/src/link.rs), and values scripts read back (time scale, cursor capture, AA mode,
+bus volumes, screen size) come from its `EngineStatus`. Each engine has its own link, so a game and the Studio viewport
+in one process never see each other's requests.
 
 ## The frame
 
-`Engine::step_simulation` in [`crates/mochi_core/src/engine.rs`](../../crates/mochi_core/src/engine.rs) runs one frame.
-In order:
+`Engine::step_simulation` in [`crates/mochi_core/src/engine.rs`](../../crates/mochi_core/src/engine.rs) applies hit-stop
+and the script time scale, then runs the engine's [`Schedule`](../../crates/mochi_ecs/src/schedule.rs): named systems
+in the stages `First`, `FixedUpdate` (once per elapsed fixed timestep), `Update`, `PostUpdate` and `Last`. A system is a
+function of a [`Frame`](../../crates/mochi_core/src/systems.rs), which borrows the scene, physics, scripts, assets,
+rendering and audio for the frame. The default systems, in order:
 
-1. **Time:** apply hit-stop and the script time scale.
-2. **Fixed steps:** while the accumulator holds a whole fixed timestep: scripts' `on_fixed_update`, one physics step,
-   then collision and trigger events to scripts.
-3. **Scripts:** `on_update`.
-4. **Scene systems:** navigation (agents, obstacles), tweens, animation, particles.
-5. **Script requests:** sounds and music, cursor capture, exit, AA and frame generation, post-processing changes, scene
-   operations (spawn prefab, load scene), audio bus changes.
+1. **FixedUpdate:** `scripts.fixed_update`, `physics.step`, `scripts.physics_events` (collision and trigger hooks).
+2. **Update:** `physics.write_back`, `scripts.update`, `navigation`, `tweens`, `animation`, `particles`.
+3. **PostUpdate:** `engine.commands` (the scripts' `EngineCommand`s, in the order they were made), `audio`.
 
+`Engine::schedule_mut` adds, reorders (`Order::Before`/`After` a named system), disables or removes systems.
 Rendering happens after this, in `render_to_display` (game window) or `render_to_target` (Studio viewport).
 
 The same `Engine` type runs the game (`mochi debug`, `mochi run`), exported builds (`mochi_runtime`) and the Studio

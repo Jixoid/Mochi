@@ -10,6 +10,7 @@
 pub mod api;
 mod engine_vmt;
 mod instance;
+mod link;
 pub mod qw;
 mod tween;
 mod vars;
@@ -29,6 +30,7 @@ use qw::{ContactKind, ScriptModule};
 use instance::ScriptInstance;
 use api::ContextGuard;
 
+pub use link::{EngineCommand, EngineLink, EngineStatus};
 pub use tween::*;
 pub use vars::ScriptVars;
 
@@ -93,6 +95,7 @@ pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
 pub struct ScriptSystem {
 	modules: HashMap<String, ModuleEntry>,
 	instances: HashMap<Entity, Vec<Option<ScriptInstance>>>,
+	link: EngineLink,
 }
 
 impl ScriptSystem {
@@ -100,7 +103,17 @@ impl ScriptSystem {
 		Self {
 			modules: HashMap::new(),
 			instances: HashMap::new(),
+			link: EngineLink::default(),
 		}
+	}
+
+	/// The requests the scripts made and the engine status they read.
+	pub fn link(&self) -> &EngineLink {
+		&self.link
+	}
+
+	pub fn link_mut(&mut self) -> &mut EngineLink {
+		&mut self.link
 	}
 
 	fn load_module(path_str: &str, read_asset: &impl Fn(&str) -> Option<Vec<u8>>) -> ModuleEntry {
@@ -270,7 +283,7 @@ impl ScriptSystem {
 		);
 
 		if !entities.is_empty() || !self.instances.is_empty() {
-			let _guard = ContextGuard::with_scene(scene, physics, input, time);
+			let _guard = ContextGuard::with_scene(scene, physics, input, time).with_link(&mut self.link);
 			self.sync_instances(&entities);
 			for (entity, slots) in &entities {
 				for inst in Self::active_instances(&mut self.instances, *entity, slots) {
@@ -291,7 +304,7 @@ impl ScriptSystem {
 		let slots_of: HashMap<Entity, Vec<ScriptSlot>> = Self::collect_script_entities(scene).into_iter().collect();
 
 		{
-			let _guard = ContextGuard::with_scene(scene, physics, input, time);
+			let _guard = ContextGuard::with_scene(scene, physics, input, time).with_link(&mut self.link);
 
 			for ev in events {
 				let (kind, body_a, body_b) = match ev {
@@ -333,7 +346,7 @@ impl ScriptSystem {
 			doomed.dedup();
 
 			{
-				let _guard = ContextGuard::with_scene(scene, physics, input, time);
+				let _guard = ContextGuard::with_scene(scene, physics, input, time).with_link(&mut self.link);
 				for entity in &doomed {
 					if let Some(mut list) = self.instances.remove(entity) {
 						for inst in list.iter_mut().flatten() {
@@ -360,7 +373,7 @@ impl ScriptSystem {
 		if self.instances.is_empty() {
 			return;
 		}
-		let _guard = ContextGuard::with_scene(scene, physics, input, time);
+		let _guard = ContextGuard::with_scene(scene, physics, input, time).with_link(&mut self.link);
 		for list in self.instances.values_mut() {
 			for inst in list.iter_mut().flatten() {
 				inst.destroy();

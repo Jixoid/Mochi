@@ -20,6 +20,7 @@ mod hierarchy;
 mod id;
 mod meta;
 mod scene;
+mod schedule;
 mod transform;
 
 
@@ -33,6 +34,7 @@ pub use hierarchy::{Children, Parent, despawn_recursive, propagate_transforms, r
 pub use id::EntityId;
 pub use meta::{Name, Tag};
 pub use scene::{Resources, Scene};
+pub use schedule::{Order, Schedule, Stage};
 pub use transform::{LocalTransform, WorldTransform};
 
 
