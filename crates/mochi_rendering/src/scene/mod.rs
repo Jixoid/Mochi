@@ -33,6 +33,8 @@ pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
 	registry.register::<SpotLight>();
 	registry.register::<ParticleEmitter>();
 	registry.register::<PostProcessSettings>();
+	registry.register::<ExposureSettings>();
+	registry.register::<AmbientOcclusionSettings>();
 	registry.register::<SkySettings>();
 	registry.register::<FogSettings>();
 	registry.register::<AmbientLight>();

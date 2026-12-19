@@ -1766,6 +1766,7 @@ dependencies = [
  "mochi_rendering",
  "mochi_rhi",
  "mochi_script",
+ "ron 0.8.1",
 ]
 
 [[package]]

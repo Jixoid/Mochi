@@ -1,0 +1,12 @@
+// Blurs along each pixel's screen-space motion (camera and objects), at most `max_radius` of the screen.
+(
+	stage: Hdr,
+	params: [
+		(name: "intensity", value: Float(0.5), range: Some((0.0, 2.0))),
+		(name: "samples", value: Int(8), range: Some((2.0, 32.0))),
+		(name: "max_radius", value: Float(0.03), range: Some((0.0, 0.2))),
+	],
+	passes: [
+		(shader: "engine://shaders/motion_blur.frag.qw", inputs: ["color", "velocity", "depth"]),
+	],
+)

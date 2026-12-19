@@ -77,11 +77,9 @@ engine_vmt! {
 	get_aa_mode => mochi_get_aa_mode() -> i32;
 	set_frame_generation => mochi_set_frame_generation(enabled: bool);
 	is_frame_generation_enabled => mochi_is_frame_generation_enabled() -> bool;
-	set_tonemapper => mochi_set_tonemapper(mode: i32);
+	set_effect_enabled => mochi_set_effect_enabled(effect_ptr: *const u8, effect_len: usize, enabled: bool);
+	set_effect_param => mochi_set_effect_param(effect_ptr: *const u8, effect_len: usize, name_ptr: *const u8, name_len: usize, x: f32, y: f32, z: f32, w: f32);
 	set_exposure => mochi_set_exposure(exposure: f32);
-	set_bloom => mochi_set_bloom(enabled: bool, threshold: f32, intensity: f32);
-	set_color_grading => mochi_set_color_grading(contrast: f32, saturation: f32, temperature: f32, tint: f32);
-	set_vignette => mochi_set_vignette(intensity: f32, smoothness: f32);
 	set_sky_mode => mochi_set_sky_mode(mode: i32);
 	set_ibl_intensity => mochi_set_ibl_intensity(intensity: f32);
 	set_sky_rotation => mochi_set_sky_rotation(deg: f32);

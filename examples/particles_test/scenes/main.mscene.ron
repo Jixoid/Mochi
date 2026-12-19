@@ -8,11 +8,12 @@
                 "Physics": (),
                 "AmbientLight": (0.02, 0.02, 0.03, 1.0),
                 "PostProcess": (
-                    bloom_intensity: 0.08,
-                    auto_exposure_enabled: true,
-                    auto_exposure_min_ev: -6.0,
-                    auto_exposure_max_ev: 4.0,
+                    effects: [
+                        (effect: "engine://post/bloom.mpost.ron", params: [(name: "intensity", value: (0.08, 0.0, 0.0, 0.0))]),
+                        (effect: "engine://post/tonemap.mpost.ron"),
+                    ],
                 ),
+                "Exposure": (auto: true, min_ev: -6.0, max_ev: 4.0),
                 "Sky": (sun_elevation_deg: 6.0, sun_intensity: 6.0),
                 "Fog": (
                     enabled: true,

@@ -8,11 +8,11 @@
                 "Physics": (),
                 "AmbientLight": (0.04, 0.04, 0.05, 1.0),
                 "PostProcess": (
-                    bloom_intensity: 0.05,
-                    dof_enabled: true,
-                    dof_focus_distance: 10.2,
-                    dof_aperture: 0.35,
-                    dof_max_blur: 12.0,
+                    effects: [
+                        (effect: "engine://post/depth_of_field.mpost.ron", params: [(name: "focus_distance", value: (10.2, 0.0, 0.0, 0.0)), (name: "aperture", value: (0.35, 0.0, 0.0, 0.0)), (name: "max_blur", value: (12.0, 0.0, 0.0, 0.0))]),
+                        (effect: "engine://post/bloom.mpost.ron", params: [(name: "intensity", value: (0.05, 0.0, 0.0, 0.0))]),
+                        (effect: "engine://post/tonemap.mpost.ron"),
+                    ],
                 ),
                 "Sky": (sun_azimuth_deg: 160.0),
                 "Fog": (),

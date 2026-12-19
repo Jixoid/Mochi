@@ -12,7 +12,7 @@ use super::effects::{EffectInputs, PreparedEffect, add_effects};
 use super::nodes::{FrameInfo, NodeFrame, NodeGraph, NodeStage, RenderNode};
 use mochi_files::mpost::{INPUT_VELOCITY, PostStage};
 use crate::graph::{GraphTexture, Handle, PassContext, RenderGraph, TextureDesc};
-use crate::{PostProcessSettings, SkySettings, SsaoTextures};
+use crate::{AmbientOcclusionSettings, ExposureSettings, PostProcessSettings, SkySettings, SsaoTextures};
 
 
 /// The camera a frame is rendered from.
@@ -44,7 +44,8 @@ pub(crate) struct PassState<'a> {
 
 impl PassState<'_> {
 	pub(super) fn info(&self) -> FrameInfo {
-		FrameInfo { scene_addr: self.scene_addr, slot: self.slot }
+		let exposure_addr = self.r.post_process.as_ref().and_then(PostProcessManager::exposure_state_address).unwrap_or(0);
+		FrameInfo { scene_addr: self.scene_addr, slot: self.slot, exposure_addr }
 	}
 }
 
@@ -61,7 +62,8 @@ struct FrameGenInputs {
 /// Everything [`build_frame_graph`] decides the frame's passes from.
 struct FrameGraphInputs<'g> {
 	scene: &'g Scene,
-	pp: &'g PostProcessSettings,
+	exposure: ExposureSettings,
+	ao: AmbientOcclusionSettings,
 	sky: &'g SkySettings,
 	targets: &'g FrameTargets<'g>,
 	effects: &'g [PreparedEffect],
@@ -164,6 +166,8 @@ impl RenderingSystem {
 		let mip_bias = if self.aa_mode.is_fsr() && render_w < width { (render_w as f32 / width as f32).log2() } else { 0.0 };
 
 		let pp = mochi_ecs::environment::<PostProcessSettings>(scene.world());
+		let exposure = mochi_ecs::environment::<ExposureSettings>(scene.world());
+		let ao = mochi_ecs::environment::<AmbientOcclusionSettings>(scene.world());
 		let sky = mochi_ecs::environment::<SkySettings>(scene.world());
 		let (ibl_ids, ibl_params) = self.renderers.environment.as_ref().map_or(([0; 4], [0.0; 4]), |env| env.ibl_gpu_data(&sky));
 
@@ -175,7 +179,9 @@ impl RenderingSystem {
 		if let Some(post) = &mut r.post_process {
 			post.update_output_format(pipemng, output_format);
 		}
-		let effects = r.effects.as_mut().map_or_else(Vec::new, |e| e.prepare(pipemng, alloc, uploader, frame, &pp, output_format));
+		let effects = r.effects.as_mut().map_or_else(Vec::new, |e| {
+			e.prepare(pipemng, alloc, uploader, frame, &pp, self.default_tonemap.as_ref(), output_format)
+		});
 		if let Some(env) = &mut r.environment {
 			env.ensure_skybox_pipeline(pipemng, targets.depth_format, samples);
 		}
@@ -218,7 +224,8 @@ impl RenderingSystem {
 		let clear = camera.clear_color;
 		let inputs = FrameGraphInputs {
 			scene,
-			pp: &pp,
+			exposure,
+			ao,
 			sky: &sky,
 			targets,
 			effects: &effects,
@@ -236,9 +243,8 @@ impl RenderingSystem {
 			time,
 			delta_time,
 			clear_color: srgb_to_linear_rgba([clear.x, clear.y, clear.z, clear.w]),
-			ssao: SsaoManager::active(&pp) && r.ssao.is_some(),
-			velocity: self.aa_mode.needs_velocity() || frame_gen.is_some() || pp.motion_blur_enabled
-				|| pp.active_effects().any(|(_, c)| c.effect.reads(INPUT_VELOCITY)),
+			ssao: SsaoManager::active(&ao) && r.ssao.is_some(),
+			velocity: self.aa_mode.needs_velocity() || frame_gen.is_some() || effects.iter().any(|e| e.reads(INPUT_VELOCITY)),
 			debug,
 			hud: !r.hud_draw.is_empty(),
 			frame_gen,
@@ -518,7 +524,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 	let mut g = FrameGraph::new();
 	let (w, h) = (i.targets.width, i.targets.height);
 	let (rw, rh) = (i.render_w, i.render_h);
-	let (pp, sky, scene) = (i.pp, i.sky, i.scene);
+	let (ao_settings, sky, scene) = (i.ao, i.sky, i.scene);
 
 	let output = g.import_target("output", i.targets.color);
 	let shadow_maps = g.marker("shadow maps");
@@ -581,7 +587,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		}, move |ctx, s| {
 			if let Some(m) = &s.r.ssao {
 				let textures = SsaoTextures { depth: ctx.res.texture(ssao_depth), raw: ctx.res.texture(raw), blur_h: ctx.res.texture(blur_h), ao: ctx.res.texture(ao) };
-				m.record(ctx.cmd, ctx.res.device(), textures, ctx.res.texture(depth).descriptor_id(), s.scene_addr, pp);
+				m.record(ctx.cmd, ctx.res.device(), textures, ctx.res.texture(depth).descriptor_id(), s.scene_addr, &ao_settings);
 			}
 		});
 	}
@@ -647,18 +653,22 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		}
 	};
 
-	let effect_inputs = |color, width, height| EffectInputs {
+	let mut exports = std::collections::HashMap::new();
+	let effect_inputs = |color, width, height, target| EffectInputs {
 		color,
 		width,
 		height,
 		depth,
 		velocity,
+		exposure_marker: exposure,
+		exposure: i.exposure.exposure.max(0.0),
+		target,
 		ldr_format: i.output_format,
 		time: i.time,
 		delta_time: i.delta_time,
 		frame: i.frame_index as u32,
 	};
-	let color = add_effects(&mut g, i.effects, PostStage::Scene, &effect_inputs(color, rw, rh));
+	let color = add_effects(&mut g, i.effects, PostStage::Scene, &effect_inputs(color, rw, rh, None), &mut exports);
 	let color = add_nodes(&mut g, i, NodeStage::Scene, color, (rw, rh, HDR_COLOR_FORMAT), depth, velocity);
 
 	// Temporal AA and upscaling run in linear HDR.
@@ -713,104 +723,45 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		(hdr, hdr_w, hdr_h) = (current, w, h);
 	}
 
-	if PostProcessManager::motion_blur_active(pp)
-		&& let Some(velocity) = velocity
-	{
-		let (src, out) = (hdr, g.texture("motion blur", TextureDesc::new(hdr_w, hdr_h, HDR_COLOR_FORMAT)));
-		g.add_pass("motion blur", |p| {
-			p.read(src).read(velocity).read(depth).write(out);
-		}, move |ctx, s| {
-			if let Some(post) = &s.r.post_process {
-				let ids = (ctx.res.texture(src).descriptor_id(), ctx.res.texture(velocity).descriptor_id(), ctx.res.texture(depth).descriptor_id());
-				post.record_motion_blur(ctx.cmd, ctx.res.device(), ctx.res.texture(out), ids.0, ids.1, ids.2, pp);
-			}
-		});
-		hdr = out;
-	}
-
-	if PostProcessManager::dof_active(pp) {
-		let (src, out) = (hdr, g.texture("depth of field", TextureDesc::new(hdr_w, hdr_h, HDR_COLOR_FORMAT)));
-		g.add_pass("depth of field", |p| {
-			p.read(src).read(depth).write(out);
-		}, move |ctx, s| {
-			if let Some(post) = &s.r.post_process {
-				let ids = (ctx.res.texture(src).descriptor_id(), ctx.res.texture(depth).descriptor_id());
-				post.record_dof(ctx.cmd, ctx.res.device(), ctx.res.texture(out), ids.0, ids.1, s.scene_addr, pp);
-			}
-		});
-		hdr = out;
-	}
-
-	hdr = add_effects(&mut g, i.effects, PostStage::Hdr, &effect_inputs(hdr, hdr_w, hdr_h));
+	hdr = add_effects(&mut g, i.effects, PostStage::Hdr, &effect_inputs(hdr, hdr_w, hdr_h, None), &mut exports);
 	let hdr = add_nodes(&mut g, i, NodeStage::Hdr, hdr, (hdr_w, hdr_h, HDR_COLOR_FORMAT), depth, velocity);
 
-	let (src, delta_time) = (hdr, i.delta_time);
+	let (src, delta_time, exposure_settings) = (hdr, i.delta_time, i.exposure);
 	g.add_pass("auto exposure", |p| {
 		p.read(src).write(exposure);
 	}, move |ctx, s| {
 		if let Some(post) = &mut s.r.post_process {
-			post.record_auto_exposure(ctx.cmd, ctx.res.texture(src).descriptor_id(), hdr_w, hdr_h, delta_time, pp);
+			post.record_auto_exposure(ctx.cmd, ctx.res.texture(src).descriptor_id(), hdr_w, hdr_h, delta_time, &exposure_settings);
 		}
 	});
 
-	let bloom = if PostProcessManager::bloom_active(pp, hdr_w, hdr_h) {
-		let mips: Vec<Handle> = PostProcessManager::bloom_mip_extents(hdr_w, hdr_h)
-			.into_iter()
-			.enumerate()
-			.map(|(index, (mw, mh))| g.texture(format!("bloom {index}"), TextureDesc::new(mw, mh, HDR_COLOR_FORMAT)))
-			.collect();
-		let (first, writes) = (mips[0], mips.clone());
-		g.add_pass("bloom", |p| {
-			p.read(hdr);
-			for mip in writes {
-				p.write(mip);
-			}
-		}, move |ctx, s| {
-			if let Some(post) = &s.r.post_process {
-				let textures: Vec<&GraphTexture> = mips.iter().map(|&m| ctx.res.texture(m)).collect();
-				post.record_bloom(ctx.cmd, ctx.res.device(), ctx.res.texture(hdr).descriptor_id(), hdr_w, hdr_h, &textures, pp);
-			}
-		});
-		Some(first)
-	} else {
-		None
-	};
-
-	let tonemap_reads = |p: &mut crate::graph::PassBuilder| {
-		p.read(hdr).read(exposure);
-		if let Some(bloom) = bloom {
-			p.read(bloom);
-		}
-	};
 	let aa = i.aa_mode;
 	let has_nodes = |stage| i.nodes.iter().any(|(s, _)| *s == stage);
 	let needs_ldr =
 		aa.is_fxaa() || aa.is_smaa() || aa.is_taa() || aa.is_fsr() || i.debug || has_nodes(NodeStage::Ldr)
 		|| i.effects.iter().any(|e| e.stage() == PostStage::Ldr);
-	if !needs_ldr {
-		g.add_pass("tonemap", |p| {
-			tonemap_reads(p);
-			p.write(output);
+	let target = (!needs_ldr).then_some(output);
+	let tonemapped = add_effects(&mut g, i.effects, PostStage::Tonemap, &effect_inputs(hdr, w, h, target), &mut exports);
+	// Without a tonemapping effect (or one that ends elsewhere) the image is copied as it is.
+	let ldr = if tonemapped == hdr || (target.is_some() && tonemapped != output) {
+		let dst = target.unwrap_or_else(|| g.texture("ldr", TextureDesc::new(w, h, i.output_format)));
+		g.add_pass("copy to ldr", |p| {
+			p.read(tonemapped).write(dst);
 		}, move |ctx, s| {
 			if let Some(post) = &s.r.post_process {
-				let bloom_id = bloom.map(|b| ctx.res.texture(b).descriptor_id());
-				post.record_tonemap(ctx.cmd, ctx.res.target(output), w, h, ctx.res.texture(hdr).descriptor_id(), bloom_id, pp);
+				let id = ctx.res.texture(tonemapped).descriptor_id();
+				match target {
+					Some(t) => post.record_blit(ctx.cmd, ctx.res.target(t), w, h, id),
+					None => post.record_blit(ctx.cmd, ctx.res.texture(dst).render_target(ctx.res.device(), None).as_ref(), w, h, id),
+				}
 			}
 		});
+		dst
 	} else {
-		let ldr_desc = TextureDesc::new(w, h, i.output_format);
-		let ldr = g.texture("ldr", ldr_desc);
-		g.add_pass("tonemap", |p| {
-			tonemap_reads(p);
-			p.write(ldr);
-		}, move |ctx, s| {
-			if let Some(post) = &s.r.post_process {
-				let rt = ctx.res.texture(ldr).render_target(ctx.res.device(), Some(BLACK));
-				let bloom_id = bloom.map(|b| ctx.res.texture(b).descriptor_id());
-				post.record_tonemap(ctx.cmd, rt.as_ref(), w, h, ctx.res.texture(hdr).descriptor_id(), bloom_id, pp);
-			}
-		});
-		let ldr = add_effects(&mut g, i.effects, PostStage::Ldr, &effect_inputs(ldr, w, h));
+		tonemapped
+	};
+	if needs_ldr {
+		let ldr = add_effects(&mut g, i.effects, PostStage::Ldr, &effect_inputs(ldr, w, h, None), &mut exports);
 		let ldr = add_nodes(&mut g, i, NodeStage::Ldr, ldr, (w, h, i.output_format), depth, velocity);
 
 		// Grid, gizmos and billboards go on the LDR image so they are not bloomed or tonemapped.

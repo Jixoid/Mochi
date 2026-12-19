@@ -16,7 +16,7 @@ use mochi_ecs::{Scene, Schedule, Stage, environment_mut};
 use mochi_except::*;
 use mochi_input::Input;
 use mochi_physics::Physics;
-use mochi_rendering::{FogSettings, PostProcessSettings, RenderingSystem, SkySettings};
+use mochi_rendering::{AmbientOcclusionSettings, ExposureSettings, FogSettings, PostParamValue, PostProcessSettings, RenderingSystem, SkySettings};
 use mochi_rhi as rhi;
 use mochi_script::api::{PostProcessRequest, SceneRequest};
 use mochi_script::{EngineCommand, ScriptSystem};
@@ -250,20 +250,19 @@ fn apply_commands(f: &mut Frame) {
 fn apply_post_process(scene: &mut Scene, request: PostProcessRequest) {
 	let world = scene.world_mut();
 	match request {
-		PostProcessRequest::Tonemapper(t) => environment_mut::<PostProcessSettings>(world).tonemapper = t,
-		PostProcessRequest::Exposure(e) => environment_mut::<PostProcessSettings>(world).exposure = e,
-		PostProcessRequest::Bloom { enabled, threshold, intensity } => {
-			let pp = environment_mut::<PostProcessSettings>(world);
-			(pp.bloom_enabled, pp.bloom_threshold, pp.bloom_intensity) = (enabled, threshold, intensity);
-		}
-		PostProcessRequest::ColorGrading { contrast, saturation, temperature, tint } => {
-			let pp = environment_mut::<PostProcessSettings>(world);
-			(pp.contrast, pp.saturation, pp.temperature, pp.tint) = (contrast, saturation, temperature, tint);
-		}
-		PostProcessRequest::Vignette { intensity, smoothness } => {
-			let pp = environment_mut::<PostProcessSettings>(world);
-			(pp.vignette_intensity, pp.vignette_smoothness) = (intensity, smoothness);
-		}
+		PostProcessRequest::EffectEnabled { effect, enabled } => match environment_mut::<PostProcessSettings>(world).effect_mut(&effect) {
+			Some(slot) => slot.enabled = enabled,
+			None => mochi_warn!("The scene has no post effect '{effect}'"),
+		},
+		PostProcessRequest::EffectParam { effect, name, value } => match environment_mut::<PostProcessSettings>(world).effect_mut(&effect) {
+			Some(slot) if slot.param(&name).is_some() || slot.loaded.is_none() => match slot.params.iter_mut().find(|p| p.name == name) {
+				Some(p) => p.value = value,
+				None => slot.params.push(PostParamValue { name, value }),
+			},
+			Some(_) => mochi_warn!("Post effect '{effect}' has no parameter '{name}'"),
+			None => mochi_warn!("The scene has no post effect '{effect}'"),
+		},
+		PostProcessRequest::Exposure(e) => environment_mut::<ExposureSettings>(world).exposure = e,
 		PostProcessRequest::SkyMode(mode) => environment_mut::<SkySettings>(world).mode = mode,
 		PostProcessRequest::IblIntensity(i) => environment_mut::<SkySettings>(world).ibl_intensity = i,
 		PostProcessRequest::SkyRotation(deg) => environment_mut::<SkySettings>(world).rotation_deg = deg,
@@ -273,8 +272,8 @@ fn apply_post_process(scene: &mut Scene, request: PostProcessRequest) {
 			(sky.sun_elevation_deg, sky.sun_azimuth_deg) = (elevation_deg, azimuth_deg);
 		}
 		PostProcessRequest::Ssao { enabled, radius, intensity } => {
-			let pp = environment_mut::<PostProcessSettings>(world);
-			(pp.ssao_enabled, pp.ssao_radius, pp.ssao_intensity) = (enabled, radius, intensity);
+			let ao = environment_mut::<AmbientOcclusionSettings>(world);
+			(ao.enabled, ao.radius, ao.intensity) = (enabled, radius, intensity);
 		}
 		PostProcessRequest::Fog { enabled, density, height_falloff, base_height } => {
 			let fog = environment_mut::<FogSettings>(world);
@@ -282,8 +281,8 @@ fn apply_post_process(scene: &mut Scene, request: PostProcessRequest) {
 		}
 		PostProcessRequest::FogColor(color) => environment_mut::<FogSettings>(world).color = color,
 		PostProcessRequest::AutoExposure { enabled, min_ev, max_ev } => {
-			let pp = environment_mut::<PostProcessSettings>(world);
-			(pp.auto_exposure_enabled, pp.auto_exposure_min_ev, pp.auto_exposure_max_ev) = (enabled, min_ev, max_ev);
+			let exposure = environment_mut::<ExposureSettings>(world);
+			(exposure.auto, exposure.min_ev, exposure.max_ev) = (enabled, min_ev, max_ev);
 		}
 	}
 }

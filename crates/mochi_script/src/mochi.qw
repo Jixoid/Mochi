@@ -113,11 +113,9 @@ iface MochiEngine {
 	fun get_aa_mode(&self) -> i32;
 	fun set_frame_generation(&self, enabled: bool);
 	fun is_frame_generation_enabled(&self) -> bool;
-	fun set_tonemapper(&self, mode: i32);
+	fun set_effect_enabled(&self, effect: &u8, effect_len: u64, enabled: bool);
+	fun set_effect_param(&self, effect: &u8, effect_len: u64, name: &u8, name_len: u64, x: f32, y: f32, z: f32, w: f32);
 	fun set_exposure(&self, exposure: f32);
-	fun set_bloom(&self, enabled: bool, threshold: f32, intensity: f32);
-	fun set_color_grading(&self, contrast: f32, saturation: f32, temperature: f32, tint: f32);
-	fun set_vignette(&self, intensity: f32, smoothness: f32);
 	fun set_sky_mode(&self, mode: i32);
 	fun set_ibl_intensity(&self, intensity: f32);
 	fun set_sky_rotation(&self, deg: f32);
@@ -354,24 +352,28 @@ pub fun mochi_is_frame_generation_enabled() -> bool {
 	ret engine().is_frame_generation_enabled();
 }
 
-pub fun mochi_set_tonemapper(mode: i32) {
-	engine().set_tonemapper(mode);
+/// Switches a post effect of the scene on or off; `effect` is its path or file name (`"bloom"`).
+pub fun mochi_set_effect_enabled(effect: &str, enabled: bool) {
+	let e = unsafe { effect.ptr().^.& };
+	engine().set_effect_enabled(e, 0_u64, enabled);
+}
+
+/// Sets a post effect parameter (see the effect's `.mpost.ron`); ints and bools take the value as a number.
+pub fun mochi_set_effect_param(effect: &str, name: &str, value: f32) {
+	let e = unsafe { effect.ptr().^.& };
+	let n = unsafe { name.ptr().^.& };
+	engine().set_effect_param(e, 0_u64, n, 0_u64, value, 0.0, 0.0, 0.0);
+}
+
+/// Sets a vector or color post effect parameter.
+pub fun mochi_set_effect_param4(effect: &str, name: &str, x: f32, y: f32, z: f32, w: f32) {
+	let e = unsafe { effect.ptr().^.& };
+	let n = unsafe { name.ptr().^.& };
+	engine().set_effect_param(e, 0_u64, n, 0_u64, x, y, z, w);
 }
 
 pub fun mochi_set_exposure(exposure: f32) {
 	engine().set_exposure(exposure);
-}
-
-pub fun mochi_set_bloom(enabled: bool, threshold: f32, intensity: f32) {
-	engine().set_bloom(enabled, threshold, intensity);
-}
-
-pub fun mochi_set_color_grading(contrast: f32, saturation: f32, temperature: f32, tint: f32) {
-	engine().set_color_grading(contrast, saturation, temperature, tint);
-}
-
-pub fun mochi_set_vignette(intensity: f32, smoothness: f32) {
-	engine().set_vignette(intensity, smoothness);
 }
 
 pub fun mochi_set_sky_mode(mode: i32) {

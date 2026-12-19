@@ -107,7 +107,7 @@ fn check_components(
 			let wanted = AssetKind::from_name(kind);
 			if !kind.is_empty() && wanted.is_none() {
 				problems.push(format!("{who}: component '{name}': unknown asset kind '{kind}'"));
-			} else if !exists(split_label(&path).0) {
+			} else if !is_engine_file(&path) && !exists(split_label(&path).0) {
 				problems.push(format!("{who}: component '{name}': file '{path}' not found"));
 			} else if wanted.is_some_and(|w| AssetKind::of(&path) != Some(w)) {
 				problems.push(format!("{who}: component '{name}': '{path}' is not a {kind} file"));
@@ -129,6 +129,11 @@ pub fn check_instances(doc: &Document, prefab: impl Fn(&str) -> Option<Document>
 		}
 	}
 	problems
+}
+
+/// Whether `path` is an engine file that exists (`engine://post/...`, `engine://shaders/...`), built into the engine.
+fn is_engine_file(path: &str) -> bool {
+	mochi_rendering::shaders::engine_effect(path).is_some() || mochi_rendering::shaders::engine_shader_name(path).is_some()
 }
 
 /// The non-empty strings of `value` that its type marks as asset paths, with the asset kind they must be (or "").
@@ -198,7 +203,7 @@ pub fn write_component<T: Component>(entity: &mut EntityDocument, c: &T) {
 /// (a prefab's files, a mesh's materials, a material's textures and shader, a post effect's shaders). `read` returns a cooked file's bytes.
 /// Scripts are listed by their source path.
 pub fn cooked_files(registry: &ComponentRegistry, doc: &Document, read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<String> {
-	let refs = |doc: &Document| document_files(registry, doc).into_iter().map(|(p, _)| cooked_path(&p));
+	let refs = |doc: &Document| document_files(registry, doc).into_iter().map(|(p, _)| cooked_path(&p)).filter(|p| !p.starts_with("engine://"));
 	let mut pending: Vec<String> = refs(doc).collect();
 	let mut out = std::collections::BTreeSet::new();
 	while let Some(path) = pending.pop() {
@@ -215,7 +220,7 @@ pub fn cooked_files(registry: &ComponentRegistry, doc: &Document, read: impl Fn(
 			"mpost" => pending.extend(PostEffect::from_bytes(&bytes).iter().flat_map(|e| e.files().into_iter().map(str::to_string))),
 			_ => pending.extend(Material::from_bytes(&bytes).iter().flat_map(|m| m.files().into_iter().map(str::to_string))),
 		}
-		pending.retain(|p| !p.is_empty());
+		pending.retain(|p| !p.is_empty() && !p.starts_with("engine://"));
 	}
 	out.into_iter().collect()
 }

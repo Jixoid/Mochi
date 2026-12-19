@@ -97,6 +97,34 @@ fn library() -> Option<&'static ShaderLibrary> {
 	LIBRARY.get()
 }
 
+/// The code of engine shader `name` for `format`, when installed.
+pub fn code(name: &str, format: ShaderFormat) -> Option<&'static [u8]> {
+	library()?.get(name, format)
+}
+
+/// Prefix of the engine's post effects and shaders in asset paths.
+pub const ENGINE_POST: &str = "engine://post/";
+pub const ENGINE_SHADERS: &str = "engine://shaders/";
+
+/// The source of an engine post effect: `engine://post/bloom.mpost.ron` (or its cooked path, without `.ron`).
+pub fn engine_effect(path: &str) -> Option<&'static str> {
+	let file = path.strip_prefix(ENGINE_POST)?;
+	let file = file.strip_suffix(".ron").unwrap_or(file);
+	POST_EFFECTS.iter().find(|(name, _)| name.strip_suffix(".ron") == Some(file)).map(|(_, text)| *text)
+}
+
+/// Every engine post effect as `(file name, source)`.
+pub fn engine_effects() -> &'static [(&'static str, &'static str)] {
+	POST_EFFECTS
+}
+
+/// The engine shader an `engine://shaders/` path names: `engine://shaders/tonemap.frag.qw` -> `tonemap.frag`.
+pub fn engine_shader_name(path: &str) -> Option<&str> {
+	let file = path.strip_prefix(ENGINE_SHADERS)?;
+	let name = file.strip_suffix(".qw").or_else(|| file.strip_suffix(".qw.mshader")).unwrap_or(file);
+	PROGRAMS.contains(&name).then_some(name)
+}
+
 /// The names of the engine shaders (`pbr.frag`, `tonemap.frag`, ...).
 pub fn programs() -> &'static [&'static str] {
 	PROGRAMS
@@ -161,11 +189,6 @@ pub const PBR_FRAG: BuiltinShader = builtin_shader!("pbr.frag");
 
 pub const SSAO_FRAG: BuiltinShader = builtin_shader!("ssao.frag");
 pub const SSAO_BLUR_FRAG: BuiltinShader = builtin_shader!("ssao_blur.frag");
-pub const BLOOM_DOWNSAMPLE_FRAG: BuiltinShader = builtin_shader!("bloom_downsample.frag");
-pub const BLOOM_UPSAMPLE_FRAG: BuiltinShader = builtin_shader!("bloom_upsample.frag");
-pub const DOF_FRAG: BuiltinShader = builtin_shader!("dof.frag");
-pub const MOTION_BLUR_FRAG: BuiltinShader = builtin_shader!("motion_blur.frag");
-pub const TONEMAP_FRAG: BuiltinShader = builtin_shader!("tonemap.frag");
 
 pub const FXAA_FRAG: BuiltinShader = builtin_shader!("fxaa.frag");
 pub const TAA_FRAG: BuiltinShader = builtin_shader!("taa.frag");

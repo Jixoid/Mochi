@@ -15,8 +15,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 
-/// Embeds the `.qw` sources of `res/shaders` (compiled at startup into the user's shader cache). With the
-/// `embed_shaders` feature, also compiles them now and embeds the bytecode, for platforms that cannot run QW (Android).
+/// Embeds the `.qw` sources of `res/shaders` (compiled at startup into the user's shader cache) and the effect files
+/// of `res/post`. With the `embed_shaders` feature, also compiles the shaders now and embeds the bytecode, for
+/// platforms that cannot run QW (Android).
 fn main() {
 	let manifest_dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("set by cargo"));
 	let shader_dir = manifest_dir.join("../../res/shaders").canonicalize().expect("res/shaders exists");
@@ -38,6 +39,22 @@ fn main() {
 	out.push_str("];\n\n/// The engine shaders, by name (`pbr.frag` is `pbr.frag.qw`).\npub(crate) const PROGRAMS: &[&str] = &[\n");
 	for name in &programs {
 		writeln!(out, "\t{name:?},").unwrap();
+	}
+	out.push_str("];\n\n");
+
+	let post_dir = manifest_dir.join("../../res/post").canonicalize().expect("res/post exists");
+	println!("cargo:rerun-if-changed={}", post_dir.display());
+	let mut effects: Vec<(String, PathBuf)> = fs::read_dir(&post_dir)
+		.unwrap()
+		.flatten()
+		.map(|e| e.path())
+		.filter(|p| p.to_string_lossy().ends_with(".mpost.ron"))
+		.map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), p))
+		.collect();
+	effects.sort();
+	out.push_str("/// The engine's post effects (`res/post`), by file name.\npub(crate) const POST_EFFECTS: &[(&str, &str)] = &[\n");
+	for (name, abs) in &effects {
+		writeln!(out, "\t({name:?}, include_str!({:?})),", abs.display().to_string()).unwrap();
 	}
 	out.push_str("];\n\n");
 

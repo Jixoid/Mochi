@@ -1,0 +1,12 @@
+// Blurs what is away from `focus_distance` (meters), more with a larger `aperture`, up to `max_blur` pixels.
+(
+	stage: Hdr,
+	params: [
+		(name: "focus_distance", value: Float(10.0), range: Some((0.1, 100.0))),
+		(name: "aperture", value: Float(0.15), range: Some((0.0, 1.0))),
+		(name: "max_blur", value: Float(8.0), range: Some((0.0, 32.0))),
+	],
+	passes: [
+		(shader: "engine://shaders/dof.frag.qw", inputs: ["color", "depth"]),
+	],
+)

@@ -1,0 +1,19 @@
+// HDR to the display image: adds `bloom` (when the bloom effect ran), applies the scene's exposure, white balance,
+// contrast and saturation, maps with `tonemapper` (0 ACES, 1 AgX, 2 Reinhard, 3 Neutral, 4 none), then vignette and
+// dithered sRGB encoding.
+(
+	stage: Tonemap,
+	params: [
+		(name: "tonemapper", value: Int(0), range: Some((0.0, 4.0))),
+		(name: "contrast", value: Float(1.0), range: Some((0.0, 2.0))),
+		(name: "saturation", value: Float(1.0), range: Some((0.0, 2.0))),
+		(name: "temperature", value: Float(0.0), range: Some((-1.0, 1.0))),
+		(name: "tint", value: Float(0.0), range: Some((-1.0, 1.0))),
+		(name: "vignette_intensity", value: Float(0.0), range: Some((0.0, 1.0))),
+		(name: "vignette_smoothness", value: Float(0.5), range: Some((0.01, 1.0))),
+	],
+	imports: ["bloom"],
+	passes: [
+		(shader: "engine://shaders/tonemap.frag.qw", inputs: ["color", "bloom"]),
+	],
+)

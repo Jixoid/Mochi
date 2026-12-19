@@ -115,6 +115,7 @@ pub struct RenderingSystem {
 	aa_mode: AntiAliasingMode,
 	renderers: Renderers,
 	graph_pool: TexturePool,
+	default_tonemap: Option<crate::LoadedPostEffect>,
 	nodes: Vec<(NodeStage, Box<dyn RenderNode>)>,
 	frame_gen_enabled: bool,
 	frame_gen_phase: FrameGenPhase,
@@ -190,6 +191,7 @@ impl RenderingSystem {
 				hud_renderer: None,
 			},
 			graph_pool: TexturePool::new(),
+			default_tonemap: None,
 			nodes: Vec::new(),
 			frame_gen_enabled: false,
 			frame_gen_phase: FrameGenPhase::Generate,
@@ -353,6 +355,15 @@ impl RenderingSystem {
 		self.transparent_template = Some(transparent_template);
 		self.default_material = Some(default_mat);
 		self.transparent_material = Some(transparent_mat);
+	}
+
+	/// The tonemapping effect used when a scene's effect list has none (the asset manager sets the engine's).
+	pub fn set_default_tonemap(&mut self, effect: Option<crate::LoadedPostEffect>) {
+		self.default_tonemap = effect;
+	}
+
+	pub fn has_default_tonemap(&self) -> bool {
+		self.default_tonemap.is_some()
 	}
 
 	/// Adds `node`'s passes to every frame at `stage`, after the nodes already there. Replaces a node of the same name.

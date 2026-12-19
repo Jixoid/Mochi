@@ -36,6 +36,9 @@ pub struct FrameInfo {
 	pub scene_addr: u64,
 	/// Frame-in-flight index, for per-frame buffers the node owns.
 	pub slot: usize,
+	/// GPU address of the auto exposure state (`res/shaders/lib/auto_exposure.qw`) once it ran this frame; 0 without
+	/// auto exposure.
+	pub exposure_addr: u64,
 }
 
 /// What a node sees while the frame is built.

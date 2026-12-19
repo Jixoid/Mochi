@@ -558,13 +558,20 @@ impl ShaderGraph {
 					struct Push {\n\
 					\tpub scene_addr: u64;\n\
 					\tpub params: BufPtr<Params>;\n\
+					\tpub exposure_addr: u64;\n\
 					\tpub inputs: [u32; 8];\n\
 					\tpub width: u32;\n\
 					\tpub height: u32;\n\
+					\tpub src_width: u32;\n\
+					\tpub src_height: u32;\n\
 					\tpub time: f32;\n\
 					\tpub delta_time: f32;\n\
 					\tpub frame: u32;\n\
-					\tpub history_valid: u32;\n\
+					\tpub valid: u32;\n\
+					\tpub mip: u32;\n\
+					\tpub exposure: f32;\n\
+					\tpub auto_exposure: u32;\n\
+					\tpub _pad: u32;\n\
 					}\n\n\
 					![fragment]\n\
 					pub fun main(\n\

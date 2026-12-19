@@ -7,7 +7,12 @@
                 "Environment": (),
                 "Physics": (),
                 "AmbientLight": (0.004, 0.004, 0.006, 1.0),
-                "PostProcess": (bloom_intensity: 0.06),
+                "PostProcess": (
+                    effects: [
+                        (effect: "engine://post/bloom.mpost.ron", params: [(name: "intensity", value: (0.06, 0.0, 0.0, 0.0))]),
+                        (effect: "engine://post/tonemap.mpost.ron"),
+                    ],
+                ),
                 "Sky": (
                     ibl_intensity: 0.02,
                     sky_intensity: 0.05,

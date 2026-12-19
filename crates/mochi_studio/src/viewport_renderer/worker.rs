@@ -555,7 +555,7 @@ pub(super) fn mochi_render_thread_main(
 			.query::<&ParticleEmitter>()
 			.iter()
 			.any(|(_, e)| e.is_alive());
-		exposure_settle_until = if !mochi::ecs::environment::<mochi::rendering::PostProcessSettings>(ctx.engine.scene.world()).auto_exposure_enabled {
+		exposure_settle_until = if !mochi::ecs::environment::<mochi::rendering::ExposureSettings>(ctx.engine.scene.world()).auto {
 			None
 		} else if had_commands {
 			Some(now + EXPOSURE_SETTLE_TIME)

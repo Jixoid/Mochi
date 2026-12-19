@@ -12,7 +12,7 @@ use mochi_rhi::{
 	self as rhi, AccessFlags, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, MemoryBarrier, PipelineCompute,
 	PipelineComputeBuilder, PipelineLayout, PipelineLayoutBuilder, PipelineStage, PushConstantSlot, ShaderBuilder, ShaderStage, VT,
 };
-use crate::PostProcessSettings;
+use crate::ExposureSettings;
 
 
 use crate::shaders::{LUMINANCE_AVG_COMP, LUMINANCE_HISTOGRAM_COMP};
@@ -119,9 +119,9 @@ impl AutoExposure {
 		width: u32,
 		height: u32,
 		delta_time: f32,
-		settings: &PostProcessSettings,
+		settings: &ExposureSettings,
 	) -> Option<u64> {
-		if !settings.auto_exposure_enabled || width == 0 || height == 0 {
+		if !settings.auto || width == 0 || height == 0 {
 			self.active = false;
 			return None;
 		}
@@ -139,15 +139,15 @@ impl AutoExposure {
 		let state_address = self.state_address();
 		let sample_w = width.div_ceil(HISTOGRAM_DOWNSCALE).max(1);
 		let sample_h = height.div_ceil(HISTOGRAM_DOWNSCALE).max(1);
-		let min_ev = settings.auto_exposure_min_ev;
+		let min_ev = settings.min_ev;
 		let avg_pc = |mode: u32| AveragePushConstants {
 			state_address,
 			mode,
 			pixel_count: sample_w * sample_h,
 			min_log_lum: min_ev,
-			max_log_lum: settings.auto_exposure_max_ev.max(min_ev),
-			speed_up: settings.auto_exposure_speed_up.max(0.0),
-			speed_down: settings.auto_exposure_speed_down.max(0.0),
+			max_log_lum: settings.max_ev.max(min_ev),
+			speed_up: settings.speed_up.max(0.0),
+			speed_down: settings.speed_down.max(0.0),
 			delta_time: delta_time.max(0.0),
 			_pad: [0.0; 3],
 		};

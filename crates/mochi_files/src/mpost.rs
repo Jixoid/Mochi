@@ -15,7 +15,7 @@ use crate::asset_path::{AssetKind, cooked_path, source_path};
 use crate::container::{AssetFileError, Blob, Loaded};
 
 
-const FORMAT_VERSION: u16 = 1;
+const FORMAT_VERSION: u16 = 2;
 
 /// Most textures one pass reads.
 pub const MAX_PASS_INPUTS: usize = 8;
@@ -32,8 +32,17 @@ pub enum PostStage {
 	Scene,
 	/// HDR color at display resolution, before tonemapping.
 	Hdr,
+	/// HDR color to the display image: the first enabled effect here tonemaps; without one the image is only copied.
+	Tonemap,
 	/// The tonemapped image, before anti-aliasing.
 	Ldr,
+}
+
+impl PostStage {
+	/// Whether the stage's image is HDR.
+	pub fn is_hdr(self) -> bool {
+		matches!(self, Self::Scene | Self::Hdr)
+	}
 }
 
 /// A parameter's type and default value.
@@ -114,7 +123,8 @@ pub struct PostParam {
 /// Format of an effect texture.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TextureFormat {
-	/// The stage's color format: 16-bit float RGBA at `Scene`/`Hdr`, the output format at `Ldr`.
+	/// The format of the image the stage writes: 16-bit float RGBA at `Scene`/`Hdr`, the output format at
+	/// `Tonemap`/`Ldr`.
 	#[default]
 	Stage,
 	Rgba16F,
@@ -134,12 +144,33 @@ pub struct PostTexture {
 	pub format: TextureFormat,
 	/// Kept across frames: a pass that reads it before any pass of this frame wrote it gets last frame's.
 	pub history: bool,
+	/// More than 1 makes a chain of up to this many levels, each half the size of the one before (the chain stops at
+	/// 2x2). The name means level 0, except in passes that loop over the chain ([`PostPass::mips`]).
+	pub mips: u32,
 }
 
 impl Default for PostTexture {
 	fn default() -> Self {
-		Self { name: String::new(), scale: 1.0, format: TextureFormat::Stage, history: false }
+		Self { name: String::new(), scale: 1.0, format: TextureFormat::Stage, history: false, mips: 1 }
 	}
+}
+
+/// How a pass combines its result with what the output holds.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum Blend {
+	#[default]
+	Replace,
+	/// Adds to the output, which an earlier pass must have written.
+	Add,
+}
+
+/// A pass that runs once per level of its output chain. Inputs naming that chain read the neighbouring level.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MipLoop {
+	/// Levels 1, 2, ... in order, each reading the level above it (larger).
+	Down,
+	/// Levels n-2, ..., 0 in order, each reading the level below it (smaller).
+	Up,
 }
 
 /// A fullscreen fragment pass.
@@ -154,6 +185,10 @@ pub struct PostPass {
 	/// The texture it writes; writing `color` makes the result the image later effects see.
 	#[serde(default = "default_output")]
 	pub output: String,
+	#[serde(default)]
+	pub blend: Blend,
+	#[serde(default)]
+	pub mips: Option<MipLoop>,
 }
 
 fn default_output() -> String {
@@ -170,7 +205,13 @@ pub struct PostEffect {
 	pub params: Vec<PostParam>,
 	#[serde(default)]
 	pub textures: Vec<PostTexture>,
+	/// Textures from earlier effects this one can read, by their exported name; absent ones read as invalid inputs.
+	#[serde(default)]
+	pub imports: Vec<String>,
 	pub passes: Vec<PostPass>,
+	/// Textures later effects of the frame can import (their last-written image; level 0 of a chain).
+	#[serde(default)]
+	pub exports: Vec<String>,
 }
 
 impl PostEffect {
@@ -207,6 +248,14 @@ impl PostEffect {
 			if !(t.scale > 0.0 && t.scale <= 4.0) {
 				return Err(format!("texture '{}': scale must be in (0, 4]", t.name));
 			}
+			if !(1..=16).contains(&t.mips) || (t.mips > 1 && t.history) {
+				return Err(format!("texture '{}': mips must be 1 to 16, and a chain cannot keep history", t.name));
+			}
+		}
+		for (i, name) in self.imports.iter().enumerate() {
+			if builtin.contains(&name.as_str()) || self.texture(name).is_some() || self.imports[..i].contains(name) {
+				return Err(format!("import '{name}' collides with a texture or another import"));
+			}
 		}
 		if self.passes.is_empty() {
 			return Err("an effect needs at least one pass".to_string());
@@ -221,31 +270,47 @@ impl PostEffect {
 			if pass.inputs.len() > MAX_PASS_INPUTS {
 				return Err(format!("{who}: reads more than {MAX_PASS_INPUTS} textures"));
 			}
+			let output = self.texture(&pass.output);
+			let looping = pass.mips.is_some();
 			for input in &pass.inputs {
 				let texture = self.texture(input);
-				let known = builtin.contains(&input.as_str()) || texture.is_some();
-				if !known {
+				if !builtin.contains(&input.as_str()) && texture.is_none() && !self.imports.contains(input) {
 					return Err(format!("{who}: reads unknown texture '{input}'"));
 				}
 				if texture.is_some_and(|t| !t.history) && !written.contains(&input.as_str()) {
 					return Err(format!("{who}: reads '{input}' before a pass writes it"));
 				}
-				if *input == pass.output && texture.is_some_and(|t| !t.history) {
+				if *input == pass.output && output.is_some_and(|t| !t.history) && !looping {
 					return Err(format!("{who}: reads and writes '{input}'"));
 				}
 			}
-			match self.texture(&pass.output) {
-				_ if pass.output == INPUT_COLOR => {}
-				None => return Err(format!("{who}: writes unknown texture '{}'", pass.output)),
-				Some(t) if t.history && written.contains(&t.name.as_str()) => {
+			if pass.output == INPUT_COLOR {
+				if pass.blend == Blend::Add || looping {
+					return Err(format!("{who}: cannot add to or loop over 'color'"));
+				}
+			} else {
+				let Some(t) = output else {
+					return Err(format!("{who}: writes unknown texture '{}'", pass.output));
+				};
+				if t.history && written.contains(&t.name.as_str()) {
 					return Err(format!("{who}: history texture '{}' is written twice", t.name));
 				}
-				Some(_) => {}
+				if (pass.blend == Blend::Add || looping) && !written.contains(&t.name.as_str()) {
+					return Err(format!("{who}: adds to or loops over '{}' before a pass writes it", t.name));
+				}
+				if looping && t.mips < 2 {
+					return Err(format!("{who}: loops over '{}', which is not a chain", t.name));
+				}
 			}
 			written.push(&pass.output);
 		}
-		if !written.contains(&INPUT_COLOR) {
-			return Err("no pass writes 'color'".to_string());
+		if !written.contains(&INPUT_COLOR) && self.exports.is_empty() {
+			return Err("no pass writes 'color' and nothing is exported".to_string());
+		}
+		for name in &self.exports {
+			if !written.contains(&name.as_str()) || self.texture(name).is_none() {
+				return Err(format!("export '{name}' is not a texture a pass writes"));
+			}
 		}
 		Ok(())
 	}
@@ -283,11 +348,17 @@ mod tests {
 	use super::*;
 
 	fn pass(shader: &str, inputs: &[&str], output: &str) -> PostPass {
-		PostPass { shader: shader.to_string(), inputs: inputs.iter().map(|s| s.to_string()).collect(), output: output.to_string() }
+		PostPass {
+			shader: shader.to_string(),
+			inputs: inputs.iter().map(|s| s.to_string()).collect(),
+			output: output.to_string(),
+			blend: Blend::Replace,
+			mips: None,
+		}
 	}
 
 	fn effect(textures: Vec<PostTexture>, passes: Vec<PostPass>) -> PostEffect {
-		PostEffect { stage: PostStage::Hdr, params: Vec::new(), textures, passes }
+		PostEffect { stage: PostStage::Hdr, params: Vec::new(), textures, imports: Vec::new(), passes, exports: Vec::new() }
 	}
 
 	#[test]
@@ -320,6 +391,36 @@ mod tests {
 		for e in bad {
 			assert!(e.validate().is_err(), "{e:?}");
 		}
+	}
+
+	#[test]
+	fn chains_and_exports() {
+		let chain = PostTexture { name: "chain".to_string(), scale: 0.5, mips: 6, ..Default::default() };
+		let looped = |mips, blend| PostPass { mips: Some(mips), blend, ..pass("b.frag.qw", &["chain"], "chain") };
+		let mut bloom = effect(
+			vec![chain.clone()],
+			vec![
+				pass("a.frag.qw", &["color"], "chain"),
+				looped(MipLoop::Down, Blend::Replace),
+				looped(MipLoop::Up, Blend::Add),
+				pass("c.frag.qw", &["color", "chain"], "color"),
+			],
+		);
+		bloom.exports = vec!["chain".to_string()];
+		assert_eq!(bloom.validate(), Ok(()));
+
+		let mut tonemap = effect(vec![], vec![pass("t.frag.qw", &["color", "bloom"], "color")]);
+		assert!(tonemap.validate().is_err());
+		tonemap.imports = vec!["bloom".to_string()];
+		assert_eq!(tonemap.validate(), Ok(()));
+
+		let early_loop = effect(vec![chain.clone()], vec![looped(MipLoop::Down, Blend::Replace), pass("c.frag.qw", &[], "color")]);
+		assert!(early_loop.validate().is_err());
+		let add_color = effect(vec![], vec![PostPass { blend: Blend::Add, ..pass("c.frag.qw", &[], "color") }]);
+		assert!(add_color.validate().is_err());
+		let mut bad_export = effect(vec![], vec![pass("c.frag.qw", &[], "color")]);
+		bad_export.exports = vec!["nope".to_string()];
+		assert!(bad_export.validate().is_err());
 	}
 
 	#[test]

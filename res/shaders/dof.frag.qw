@@ -13,16 +13,32 @@ use core::gpu::*;
 use lib::math::{clamp_f32, rm_mul_vec4};
 use lib::scene_frame::SceneFrameData;
 
+/// Parameters of `res/post/depth_of_field.mpost.ron`.
 ![layout: scalar]
-pub struct DofPushConstants {
-	pub scene_address: BufPtr<SceneFrameData>;
-	pub color_tex_id: u32;
-	pub depth_tex_id: u32;
-	pub texel_size: vec2;
+pub struct DofParams {
 	pub focus_distance: f32;
 	pub aperture: f32;
 	pub max_blur: f32;
-	pub _pad0: u32;
+}
+
+![layout: scalar]
+pub struct DofPush {
+	pub scene_addr: BufPtr<SceneFrameData>;
+	pub params: BufPtr<DofParams>;
+	pub exposure_addr: u64;
+	pub inputs: [u32; 8];
+	pub width: u32;
+	pub height: u32;
+	pub src_width: u32;
+	pub src_height: u32;
+	pub time: f32;
+	pub delta_time: f32;
+	pub frame: u32;
+	pub valid: u32;
+	pub mip: u32;
+	pub exposure: f32;
+	pub auto_exposure: u32;
+	pub _pad: u32;
 }
 
 fun depth_to_distance(scene_ptr: BufPtr<SceneFrameData>, uv: vec2, depth: f32) -> f32 {
@@ -45,24 +61,26 @@ fun compute_coc(dist: f32, focus_distance: f32, aperture: f32) -> f32 {
 ![fragment]
 pub fun main(
 	![loc = 0] uv: vec2,
-	![push_constant] pc: DofPushConstants,
+	![push_constant] pc: DofPush,
 	![group = 0, binding = 0] u_textures: &[Texture2D],
 	![group = 0, binding = 2] u_samplers: &[Sampler],
 ) -> ![loc = 0] vec4 {
-	let color_tex = u_textures[pc.color_tex_id.nonuniform() as usize];
-	let depth_tex = u_textures[pc.depth_tex_id.nonuniform() as usize];
+	let params = pc.params;
+	let prm = params.^;
+	let color_tex = u_textures[pc.inputs[0].nonuniform() as usize];
+	let depth_tex = u_textures[pc.inputs[1].nonuniform() as usize];
 	let smp_lin = u_samplers[0];
 	let smp_pt = u_samplers[1];
 
 	let center = color_tex.sample(smp_lin, uv);
-	if pc.max_blur <= 0.01 || pc.aperture <= 0.0001 {
+	if prm.max_blur <= 0.01 || prm.aperture <= 0.0001 {
 		ret center;
 	}
 
-	let scene_ptr = pc.scene_address;
+	let scene_ptr = pc.scene_addr;
 	let center_depth = depth_tex.sample(smp_pt, uv).x;
 	let center_dist = depth_to_distance(scene_ptr, uv, center_depth);
-	let center_coc = compute_coc(center_dist, pc.focus_distance, pc.aperture);
+	let center_coc = compute_coc(center_dist, prm.focus_distance, prm.aperture);
 
 	if center_coc <= 0.005 {
 		ret center;
@@ -73,7 +91,8 @@ pub fun main(
 
 	var accum = vec3::new(center.x, center.y, center.z);
 	var w_sum: f32 = 1.0;
-	let radius = pc.texel_size * (center_coc * pc.max_blur);
+	let texel_size = vec2::new(1.0 / (pc.width as f32), 1.0 / (pc.height as f32));
+	let radius = texel_size * (center_coc * prm.max_blur);
 
 	var i: u32 = 0;
 	while i < tap_count {
@@ -84,7 +103,7 @@ pub fun main(
 
 		let sample_depth = depth_tex.sample(smp_pt, sample_uv).x;
 		let sample_dist = depth_to_distance(scene_ptr, sample_uv, sample_depth);
-		let sample_coc = compute_coc(sample_dist, pc.focus_distance, pc.aperture);
+		let sample_coc = compute_coc(sample_dist, prm.focus_distance, prm.aperture);
 
 		let w = if sample_coc >= center_coc { 1.0 } else { sample_coc };
 		let s = color_tex.sample(smp_lin, sample_uv);

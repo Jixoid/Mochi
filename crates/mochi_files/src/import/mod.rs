@@ -214,7 +214,7 @@ pub fn dependencies(project_dir: &Path, source: &str) -> Vec<String> {
 		_ => return Vec::new(),
 	}
 	.unwrap_or_default();
-	files.iter().map(|f| split_label(f).0.to_string()).collect()
+	files.iter().filter(|f| !f.starts_with("engine://")).map(|f| split_label(f).0.to_string()).collect()
 }
 
 /// Whether the cooked files of `source` exist and are newer than it and its sidecar.
@@ -255,7 +255,8 @@ pub fn read_post_effect(project_dir: &Path, source: &str) -> Result<PostEffect, 
 	let text = fs::read_to_string(root.join(source)).map_err(|_| ImportError::NotFound(source.to_string()))?;
 	let effect: PostEffect = ron::from_str(&text).map_err(|e| ImportError::Ron(source.to_string(), e))?;
 	effect.validate().map_err(|e| ImportError::PostEffect(format!("{source}: {e}")))?;
-	for shader in effect.files() {
+	// Engine shaders are built into the engine.
+	for shader in effect.files().into_iter().filter(|s| !s.starts_with("engine://")) {
 		resolve_in_project(&root, &root, shader)?;
 	}
 	Ok(effect)

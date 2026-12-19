@@ -23,7 +23,7 @@ use mochi_files::prefab::{MAX_PREFAB_DEPTH, expand_instance, unknown_targets};
 use mochi_files::primitive::{MeshSource, decode_oct_snorm16};
 use mochi_material::{MaterialInstance, PbrProperties};
 use mochi_math::{Quat, Vec3, Vec4};
-use mochi_rendering::RenderingSystem;
+use mochi_rendering::{RenderingSystem, shaders};
 use mochi_rhi as rhi;
 use mochi_animation::{
 	AnimChannelPath, AnimGraph, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayer, Animator, AnimatorState, RigNode, RigSkin,
@@ -185,16 +185,29 @@ impl AssetManager {
 		if let Some(e) = self.post_effects.get(&path) {
 			return Ok(e.clone());
 		}
-		let effect = PostEffect::from_bytes(&self.source.read(&path)?)?;
+		let effect = match shaders::engine_effect(&path) {
+			Some(text) => ron::from_str(text).map_err(|e| AssetError::Runtime(format!("post effect '{path}': {e}")))?,
+			None => PostEffect::from_bytes(&self.source.read(&path)?)?,
+		};
 		effect.validate().map_err(|e| AssetError::Runtime(format!("post effect '{path}': {e}")))?;
-		let passes = effect
-			.passes
-			.iter()
-			.map(|p| self.load_shader_code(&p.shader).map(|c| mochi_rendering::PassCode { spirv: c.spirv, dxil: c.dxil }))
-			.collect::<Result<Vec<_>, _>>()?;
+		let passes = effect.passes.iter().map(|p| self.load_pass_code(&p.shader)).collect::<Result<Vec<_>, _>>()?;
 		let loaded = mochi_rendering::LoadedPostEffect(Arc::new(mochi_rendering::PostEffectCode { effect, passes }));
 		self.post_effects.insert(path, loaded.clone());
 		Ok(loaded)
+	}
+
+	/// A pass shader: an engine shader (`engine://shaders/...`) or a cooked project shader.
+	fn load_pass_code(&self, path: &str) -> Result<mochi_rendering::PassCode, AssetError> {
+		if let Some(name) = shaders::engine_shader_name(path) {
+			let code = |format| Arc::new(shaders::code(name, format).map(<[u8]>::to_vec).unwrap_or_default());
+			let (spirv, dxil) = (code(rhi::ShaderFormat::Spirv), code(rhi::ShaderFormat::Dxil));
+			if spirv.is_empty() && dxil.is_empty() {
+				return Err(AssetError::Runtime(format!("engine shader '{path}' is not installed")));
+			}
+			return Ok(mochi_rendering::PassCode { spirv, dxil });
+		}
+		let code = self.load_shader_code(path)?;
+		Ok(mochi_rendering::PassCode { spirv: code.spirv, dxil: code.dxil })
 	}
 
 	/// Points the effect slots at their loaded code (after a reload: the new code).
@@ -645,12 +658,14 @@ impl AssetManager {
 			}
 		}
 
-		let pp_entities: Vec<Entity> = scene.world().query::<&mochi_rendering::PostProcessSettings>().iter().map(|(e, _)| e).collect();
-		for entity in pp_entities {
-			if let Ok(mut pp) = scene.world_mut().get::<&mut mochi_rendering::PostProcessSettings>(entity) {
-				self.resolve_post_effects(&mut pp);
-			}
+		if !rendering.has_default_tonemap() {
+			let tonemap = self.load_post_effect(mochi_rendering::ENGINE_TONEMAP);
+			rendering.set_default_tonemap(tonemap.inspect_err(|e| mochi_error!("Engine tonemap effect: {e}")).ok());
 		}
+		// A scene without the setting gets its default effects (bloom and tonemapping) loaded.
+		let mut pp = std::mem::take(mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(scene.world_mut()));
+		self.resolve_post_effects(&mut pp);
+		*mochi_ecs::environment_mut::<mochi_rendering::PostProcessSettings>(scene.world_mut()) = pp;
 
 		let sky = mochi_ecs::environment::<mochi_rendering::SkySettings>(scene.world());
 		let hdri = (sky.mode == mochi_rendering::SkyMode::Hdri && !sky.hdri_path.is_empty()).then_some(sky.hdri_path);

@@ -1,0 +1,20 @@
+// Bright parts of the image bleed into their surroundings. Builds a blurred mip chain of what is above `threshold`
+// (13-tap downsample, 9-tap tent upsample) and exports it as `bloom`; the tonemap effect adds it to the image.
+(
+	stage: Hdr,
+	params: [
+		(name: "threshold", value: Float(1.0), range: Some((0.0, 10.0))),
+		(name: "soft_knee", value: Float(0.5), range: Some((0.0, 1.0))),
+		(name: "intensity", value: Float(0.04), range: Some((0.0, 1.0))),
+		(name: "radius", value: Float(1.0), range: Some((0.25, 4.0))),
+	],
+	textures: [
+		(name: "bloom", scale: 0.5, mips: 6),
+	],
+	passes: [
+		(shader: "engine://shaders/bloom_downsample.frag.qw", inputs: ["color"], output: "bloom"),
+		(shader: "engine://shaders/bloom_downsample.frag.qw", inputs: ["bloom"], output: "bloom", mips: Some(Down)),
+		(shader: "engine://shaders/bloom_upsample.frag.qw", inputs: ["bloom"], output: "bloom", blend: Add, mips: Some(Up)),
+	],
+	exports: ["bloom"],
+)

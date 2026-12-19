@@ -260,12 +260,16 @@ the scene, depth and velocity:
 | Stage | Image | Position in the frame |
 |---|---|---|
 | `Scene` | HDR scene color, render resolution | after the forward pass, particles and the scene's `Scene` effects, before TAA/FSR |
-| `Hdr` | HDR color, display resolution | after TAA/FSR, motion blur, depth of field and the scene's `Hdr` effects; before auto exposure and bloom |
+| `Hdr` | HDR color, display resolution | after TAA/FSR and the scene's `Hdr` effects (bloom, depth of field, motion blur); before auto exposure and tonemapping |
 | `Ldr` | tonemapped image | after the scene's `Ldr` effects, before the debug overlay and anti-aliasing |
 | `Output` | the final image, drawn in place | after anti-aliasing, before frame generation and the HUD |
 
-Scene post effects ([`.mpost.ron`](../game/post-effects.md)) are data, not nodes:
-[`effects.rs`](../../crates/mochi_rendering/src/system/effects.rs) builds their pipelines once per shader and output
-format, packs every enabled effect's parameters into one buffer per frame in flight, and adds their passes at the
-matching stage, ahead of the nodes there. The asset manager loads an effect with the code of its pass shaders into
+Scene post effects ([`.mpost.ron`](../game/post-effects.md)) are data, not nodes. Bloom, depth of field, motion blur
+and tonemapping are effects too: their files in [`res/post`](../../res/post) are embedded at build time and named
+`engine://post/...`. [`effects.rs`](../../crates/mochi_rendering/src/system/effects.rs) builds their pipelines once
+per shader, output format and blend mode, packs every enabled effect's parameters into one buffer per frame in flight,
+and adds their passes at the matching stage, ahead of the nodes there. A mip loop records all its levels in one graph
+pass. Exported textures go to later effects by name. The `Tonemap` stage runs one effect (the scene's first, or the
+engine's), writing straight to the output when nothing follows it. Auto exposure stays a fixed pass between the `Hdr`
+and `Tonemap` stages. The asset manager loads an effect with the code of its pass shaders into
 `PostEffectSlot::loaded`.

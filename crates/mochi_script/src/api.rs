@@ -451,25 +451,19 @@ pub extern "C" fn mochi_is_frame_generation_enabled() -> bool {
 	with_link(false, |link| link.status.frame_generation)
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum PostProcessRequest {
-	Tonemapper(mochi_rendering::Tonemapper),
-	Exposure(f32),
-	Bloom {
+	/// `effect` is a path or a file name (`bloom`).
+	EffectEnabled {
+		effect: String,
 		enabled: bool,
-		threshold: f32,
-		intensity: f32,
 	},
-	ColorGrading {
-		contrast: f32,
-		saturation: f32,
-		temperature: f32,
-		tint: f32,
+	EffectParam {
+		effect: String,
+		name: String,
+		value: [f32; 4],
 	},
-	Vignette {
-		intensity: f32,
-		smoothness: f32,
-	},
+	Exposure(f32),
 	SkyMode(mochi_rendering::SkyMode),
 	IblIntensity(f32),
 	SkyRotation(f32),
@@ -500,36 +494,30 @@ fn push_post_process(request: PostProcessRequest) {
 	push_command(EngineCommand::PostProcess(request));
 }
 
-pub extern "C" fn mochi_set_tonemapper(mode: i32) {
-	push_post_process(PostProcessRequest::Tonemapper(mochi_rendering::Tonemapper::from_i32(mode)));
+pub extern "C" fn mochi_set_effect_enabled(effect_ptr: *const u8, effect_len: usize, enabled: bool) {
+	if let Some(effect) = decode_c_str(effect_ptr, effect_len) {
+		push_post_process(PostProcessRequest::EffectEnabled { effect, enabled });
+	}
+}
+
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn mochi_set_effect_param(
+	effect_ptr: *const u8,
+	effect_len: usize,
+	name_ptr: *const u8,
+	name_len: usize,
+	x: f32,
+	y: f32,
+	z: f32,
+	w: f32,
+) {
+	if let (Some(effect), Some(name)) = (decode_c_str(effect_ptr, effect_len), decode_c_str(name_ptr, name_len)) {
+		push_post_process(PostProcessRequest::EffectParam { effect, name, value: [x, y, z, w] });
+	}
 }
 
 pub extern "C" fn mochi_set_exposure(exposure: f32) {
 	push_post_process(PostProcessRequest::Exposure(exposure.max(0.0)));
-}
-
-pub extern "C" fn mochi_set_bloom(enabled: bool, threshold: f32, intensity: f32) {
-	push_post_process(PostProcessRequest::Bloom {
-		enabled,
-		threshold: threshold.max(0.0),
-		intensity: intensity.max(0.0),
-	});
-}
-
-pub extern "C" fn mochi_set_color_grading(contrast: f32, saturation: f32, temperature: f32, tint: f32) {
-	push_post_process(PostProcessRequest::ColorGrading {
-		contrast: contrast.max(0.0),
-		saturation: saturation.max(0.0),
-		temperature,
-		tint,
-	});
-}
-
-pub extern "C" fn mochi_set_vignette(intensity: f32, smoothness: f32) {
-	push_post_process(PostProcessRequest::Vignette {
-		intensity: intensity.clamp(0.0, 1.0),
-		smoothness: smoothness.clamp(0.01, 1.0),
-	});
 }
 
 pub extern "C" fn mochi_set_sky_mode(mode: i32) {

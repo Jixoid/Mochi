@@ -11,37 +11,6 @@ use mochi_ecs::Component;
 use mochi_reflect::Reflect;
 
 
-#[derive(Reflect, Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(i32)]
-pub enum Tonemapper {
-	#[default]
-	Aces = 0,
-	Agx = 1,
-	Reinhard = 2,
-	Neutral = 3,
-	None = 4,
-}
-
-impl Tonemapper {
-	pub fn from_i32(val: i32) -> Self {
-		match val {
-			1 => Self::Agx,
-			2 => Self::Reinhard,
-			3 => Self::Neutral,
-			4 => Self::None,
-			_ => Self::Aces,
-		}
-	}
-
-	pub fn to_i32(self) -> i32 {
-		self as i32
-	}
-
-	pub fn to_u32(self) -> u32 {
-		self as u32
-	}
-}
-
 /// A post effect's code, loaded by the asset manager from [`PostEffectSlot::effect`].
 #[derive(Debug)]
 pub struct PostEffectCode {
@@ -109,38 +78,15 @@ impl PostEffectSlot {
 	}
 }
 
-/// Scene-wide post-processing, on the `Environment` entity.
+/// The engine's bloom effect.
+pub const ENGINE_BLOOM: &str = "engine://post/bloom.mpost.ron";
+/// The engine's tonemapping effect (also used when a scene's list has none).
+pub const ENGINE_TONEMAP: &str = "engine://post/tonemap.mpost.ron";
+
+/// Scene-wide post-processing, on the `Environment` entity: the effects that run on the rendered image.
 #[derive(Component, Debug, Clone, PartialEq)]
 #[component(name = "PostProcess", scene_setting)]
 pub struct PostProcessSettings {
-	pub tonemapper: Tonemapper,
-	pub exposure: f32,
-	pub bloom_enabled: bool,
-	pub bloom_threshold: f32,
-	pub bloom_soft_knee: f32,
-	pub bloom_intensity: f32,
-	pub bloom_radius: f32,
-	pub contrast: f32,
-	pub saturation: f32,
-	pub temperature: f32,
-	pub tint: f32,
-	pub vignette_intensity: f32,
-	pub vignette_smoothness: f32,
-	pub ssao_enabled: bool,
-	pub ssao_radius: f32,
-	pub ssao_bias: f32,
-	pub ssao_intensity: f32,
-	pub auto_exposure_enabled: bool,
-	pub auto_exposure_min_ev: f32,
-	pub auto_exposure_max_ev: f32,
-	pub auto_exposure_speed_up: f32,
-	pub auto_exposure_speed_down: f32,
-	pub motion_blur_enabled: bool,
-	pub motion_blur_intensity: f32,
-	pub dof_enabled: bool,
-	pub dof_focus_distance: f32,
-	pub dof_aperture: f32,
-	pub dof_max_blur: f32,
 	/// Effects in the order they run at each stage.
 	pub effects: Vec<PostEffectSlot>,
 }
@@ -150,44 +96,64 @@ impl PostProcessSettings {
 	pub fn active_effects(&self) -> impl Iterator<Item = (&PostEffectSlot, &PostEffectCode)> {
 		self.effects.iter().filter(|s| s.enabled).filter_map(|s| s.loaded.as_ref().map(|l| (s, l.0.as_ref())))
 	}
+
+	/// The slot of `effect`, named by its path or its file name without extensions (`bloom`).
+	pub fn effect_mut(&mut self, effect: &str) -> Option<&mut PostEffectSlot> {
+		self.effects.iter_mut().find(|s| s.effect == effect || effect_name(&s.effect) == effect)
+	}
 }
 
 impl Default for PostProcessSettings {
 	fn default() -> Self {
-		Self {
-			tonemapper: Tonemapper::Aces,
-			exposure: 1.0,
-			bloom_enabled: true,
-			bloom_threshold: 1.0,
-			bloom_soft_knee: 0.5,
-			bloom_intensity: 0.04,
-			bloom_radius: 1.0,
-			contrast: 1.0,
-			saturation: 1.0,
-			temperature: 0.0,
-			tint: 0.0,
-			vignette_intensity: 0.0,
-			vignette_smoothness: 0.5,
-			ssao_enabled: true,
-			ssao_radius: 0.5,
-			ssao_bias: 0.025,
-			ssao_intensity: 1.2,
-			auto_exposure_enabled: false,
-			auto_exposure_min_ev: -4.0,
-			auto_exposure_max_ev: 8.0,
-			auto_exposure_speed_up: 3.0,
-			auto_exposure_speed_down: 1.0,
-			motion_blur_enabled: false,
-			motion_blur_intensity: 0.5,
-			dof_enabled: false,
-			dof_focus_distance: 10.0,
-			dof_aperture: 0.15,
-			dof_max_blur: 8.0,
-			effects: Vec::new(),
-		}
+		let slot = |effect: &str| PostEffectSlot { effect: effect.to_string(), ..Default::default() };
+		Self { effects: vec![slot(ENGINE_BLOOM), slot(ENGINE_TONEMAP)] }
 	}
 }
 
+/// The file name of an effect path without folders and extensions: `post/glow.mpost.ron` -> `glow`.
+pub fn effect_name(path: &str) -> &str {
+	let file = path.rsplit('/').next().unwrap_or(path);
+	file.split('.').next().unwrap_or(file)
+}
+
+
+/// Scene-wide exposure, on the `Environment` entity. Post effects get it with their push constants.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[component(name = "Exposure", scene_setting)]
+pub struct ExposureSettings {
+	/// Multiplier on the scene's light (with auto exposure: on top of the adapted value).
+	pub exposure: f32,
+	/// Adapts exposure to the image's average brightness.
+	pub auto: bool,
+	pub min_ev: f32,
+	pub max_ev: f32,
+	/// Adaptation speed toward brighter and darker targets.
+	pub speed_up: f32,
+	pub speed_down: f32,
+}
+
+impl Default for ExposureSettings {
+	fn default() -> Self {
+		Self { exposure: 1.0, auto: false, min_ev: -4.0, max_ev: 8.0, speed_up: 3.0, speed_down: 1.0 }
+	}
+}
+
+
+/// Screen-space ambient occlusion, on the `Environment` entity.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[component(name = "AmbientOcclusion", scene_setting)]
+pub struct AmbientOcclusionSettings {
+	pub enabled: bool,
+	pub radius: f32,
+	pub bias: f32,
+	pub intensity: f32,
+}
+
+impl Default for AmbientOcclusionSettings {
+	fn default() -> Self {
+		Self { enabled: true, radius: 0.5, bias: 0.025, intensity: 1.2 }
+	}
+}
 
 #[derive(Reflect, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(i32)]

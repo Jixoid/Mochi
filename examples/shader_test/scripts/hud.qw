@@ -86,11 +86,11 @@ pub fun on_update(this: &mut ShaderHud, entity: u64, dt: f32) {
 	if mochi_is_key_down(40) { this.^.exposure = (this.^.exposure - 0.8 * dt).max(0.1); mochi_set_exposure(this.^.exposure); }
 	if mochi_is_key_just_pressed(66) { // B
 		this.^.bloom = !this.^.bloom;
-		mochi_set_bloom(this.^.bloom, 1.0, 0.04);
+		mochi_set_effect_enabled("bloom", this.^.bloom);
 	}
 	if mochi_is_key_just_pressed(86) { // V
 		this.^.vignette = !this.^.vignette;
-		mochi_set_vignette(if this.^.vignette { 0.45 } else { 0.0 }, 0.5);
+		mochi_set_effect_param("tonemap", "vignette_intensity", if this.^.vignette { 0.45 } else { 0.0 });
 	}
 
 	hud_rect(12.0, 12.0, 900.0, 230.0, 0.0, 0.0, 0.0, 0.55);

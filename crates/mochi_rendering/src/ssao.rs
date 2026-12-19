@@ -12,7 +12,7 @@ use mochi_rhi::{
 	self as rhi, BlendState, CompareOp, DepthStateBuilder, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout,
 	PipelineLayoutBuilder, PushConstantSlot, ShaderBuilder, ShaderStage, VT,
 };
-use crate::PostProcessSettings;
+use crate::AmbientOcclusionSettings;
 use crate::graph::GraphTexture;
 
 
@@ -144,8 +144,8 @@ impl SsaoManager {
 		}
 	}
 
-	pub fn active(settings: &PostProcessSettings) -> bool {
-		settings.ssao_enabled && settings.ssao_intensity > 0.0
+	pub fn active(settings: &AmbientOcclusionSettings) -> bool {
+		settings.enabled && settings.intensity > 0.0
 	}
 
 	/// SSAO runs at half resolution.
@@ -161,7 +161,7 @@ impl SsaoManager {
 		t: SsaoTextures<'_>,
 		full_depth_tex_id: u32,
 		scene_addr: u64,
-		settings: &PostProcessSettings,
+		settings: &AmbientOcclusionSettings,
 	) {
 		let (width, height) = (t.ao.desc.width, t.ao.desc.height);
 		let depth_rt = t.depth.render_target(device, Some([1.0; 4]));
@@ -190,9 +190,9 @@ impl SsaoManager {
 				depth_tex_id: t.depth.descriptor_id(),
 				_pad: 0,
 				texel_size: [texel_w, texel_h],
-				radius: settings.ssao_radius.max(0.01),
-				bias: settings.ssao_bias.max(0.001),
-				intensity: settings.ssao_intensity.max(0.01),
+				radius: settings.radius.max(0.01),
+				bias: settings.bias.max(0.001),
+				intensity: settings.intensity.max(0.01),
 				_pad1: 0.0,
 			};
 			pass.push_constant(ShaderStage::Pixel, 0, &pc);
