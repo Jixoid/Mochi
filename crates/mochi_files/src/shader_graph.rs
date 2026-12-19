@@ -586,59 +586,9 @@ impl ShaderGraph {
 			ShaderKind::ObjectSurface => {
 				out.push_str(
 					"// Auto-generated Object Surface shader by Mochi Shader Builder (PurplePrint)\n\
-					use core::gpu::*;\n\n\
-					![layout: scalar]\n\
-					struct DirectionalLight {\n\
-					\tpub direction: vec4;\n\
-					\tpub color: vec4;\n\
-					}\n\n\
-					![layout: scalar, matrix: row_major]\n\
-					struct SceneFrameData {\n\
-					\tpub view: mat4;\n\
-					\tpub proj: mat4;\n\
-					\tpub view_proj: mat4;\n\
-					\tpub inv_view_proj: mat4;\n\
-					\tpub camera_position: vec4;\n\
-					\tpub ambient_color: vec4;\n\
-					\tpub _addrs: [u64; 5];\n\
-					\tpub cluster_screen_size: vec2;\n\
-					\tpub z_near: f32;\n\
-					\tpub z_far: f32;\n\
-					\tpub cluster_dims: uvec4;\n\
-					\tpub dir_light_count: u32;\n\
-					\tpub point_light_count: u32;\n\
-					\tpub spot_light_count: u32;\n\
-					\tpub mip_bias: f32;\n\
-					\tpub _pad1_0: u32;\n\
-					\tpub _pad1_1: u32;\n\
-					\tpub dir_lights: [DirectionalLight; 4];\n\
-					}\n\n\
-					![layout: scalar]\n\
-					struct PbrMaterialData {\n\
-					\tpub base_color: vec4;\n\
-					\tpub emissive: vec4;\n\
-					\tpub roughness: f32;\n\
-					\tpub metallic: f32;\n\
-					\tpub normal_scale: f32;\n\
-					\tpub occlusion: f32;\n\
-					\tpub alpha_cutoff: f32;\n\
-					\tpub albedo_texture_id: u32;\n\
-					\tpub normal_texture_id: u32;\n\
-					\tpub orm_texture_id: u32;\n\
-					\tpub emissive_texture_id: u32;\n\
-					\tpub _pad0: u32;\n\
-					\tpub _pad1: u32;\n\
-					\tpub _pad2: u32;\n\
-					}\n\n\
-					![layout: scalar]\n\
-					struct PushConstants {\n\
-					\tpub scene_address: BufPtr<SceneFrameData>;\n\
-					\tpub vertex_address: u64;\n\
-					\tpub material_address: BufPtr<[PbrMaterialData]>;\n\
-					\tpub instance_address: u64;\n\
-					\tpub material_id: u32;\n\
-					\tpub _flags: u32;\n\
-					}\n\n\
+					mod mochi;\n\n\
+					use core::gpu::*;\n\
+					use mochi::mesh::ObjectPushConstants;\n\n\
 					![fragment]\n\
 					pub fun main(\n\
 					\t![loc = 0] in_world_pos: vec3,\n\
@@ -646,7 +596,7 @@ impl ShaderGraph {
 					\t![loc = 2] in_color: vec4,\n\
 					\t![loc = 3] in_uv: vec2,\n\
 					\t![loc = 4] in_tangent: vec4,\n\
-					\t![push_constant] pc: PushConstants,\n\
+					\t![push_constant] pc: ObjectPushConstants,\n\
 					\t![group = 0, binding = 0] u_textures: &[Texture2D],\n\
 					\t![group = 0, binding = 2] u_samplers: &[Sampler],\n\
 					) -> ![loc = 0] vec4 {\n\

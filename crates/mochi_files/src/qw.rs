@@ -111,6 +111,11 @@ fn output_text(out: &Output) -> String {
 	}
 }
 
+include!(concat!(env!("OUT_DIR"), "/engine_library.rs"));
+
+/// The module name under which project shaders import the engine library (`mod mochi; use mochi::math::...`).
+pub const ENGINE_MODULE: &str = "mochi";
+
 /// A temporary directory removed on drop.
 pub struct WorkDir(pub PathBuf);
 

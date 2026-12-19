@@ -108,11 +108,11 @@ impl Ui<'_> {
 				.font_size(11.0)
 				.variant(ButtonVariant::Outlined)
 				.on_click(move || {
-					let msg = match mochi::asset::eject_effect(&project_dir, &effect) {
+					let msg = match mochi::asset::eject(&project_dir, &effect) {
 						Ok(report) => {
 							let path = vec![Seg::Field("effects".into()), Seg::Index(index), Seg::Field("effect".into())];
-							target.set(path, "Effect", Refresh::Inspector, Value::String(report.effect.clone()));
-							format!("Copied '{effect}' to '{}' ({} files)", report.effect, report.written.len())
+							target.set(path, "Effect", Refresh::Inspector, Value::String(report.path.clone()));
+							format!("Copied '{effect}' to '{}' ({} files)", report.path, report.written.len())
 						}
 						Err(e) => format!("Could not copy '{effect}': {e}"),
 					};

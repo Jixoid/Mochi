@@ -230,7 +230,8 @@ impl Engine {
 	}
 
 	/// `user_app` names the per-user folders of this run: the Mochi tools share one, a packed game uses its own.
-	fn try_from_config_with_assets(config: ProjectConfig, assets: AssetManager, opts: EngineOptions, user_app: &str) -> Result<Self, String> {
+	fn try_from_config_with_assets(config: ProjectConfig, mut assets: AssetManager, opts: EngineOptions, user_app: &str) -> Result<Self, String> {
+		assets.set_default_surface_shader(config.rendering.default_surface_shader.clone());
 		let rhi = backends::select_rhi_builder(config.rhi.as_deref());
 		mochi_log!("RHI backend selected: {}", rhi.id);
 

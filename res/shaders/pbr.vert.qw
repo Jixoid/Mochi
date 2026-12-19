@@ -10,44 +10,9 @@
 mod lib;
 
 use core::gpu::*;
+use lib::mesh::{Instance, JointTransform, ObjectPushConstants, Vertex};
 use lib::math::{rm_mul_mat3_vec3, rm_mul_vec4};
 use lib::scene_frame::SceneFrameData;
-
-![layout: scalar]
-pub struct Vertex {
-	pub position: vec4;
-	pub normal: vec4;
-	pub tangent: vec4;
-	pub color: vec4;
-	pub uv0: vec2;
-	pub uv1: vec2;
-	pub joints: uvec4;
-	pub weights: vec4;
-}
-
-![layout: scalar]
-pub struct JointTransform {
-	pub row0: vec4;
-	pub row1: vec4;
-	pub row2: vec4;
-}
-
-![layout: scalar]
-pub struct Instance {
-	pub model: mat4;
-	pub joint_address: BufPtr<[JointTransform]>;
-	pub _pad: u64;
-}
-
-![layout: scalar]
-pub struct PushConstants {
-	pub scene_address: BufPtr<SceneFrameData>;
-	pub vertex_address: BufPtr<[Vertex]>;
-	pub material_address: u64;
-	pub instance_address: BufPtr<[Instance]>;
-	pub material_id: u32;
-	pub p_flags: u32;
-}
 
 pub struct VsOut {
 	![builtin: position, invariant] pub pos: vec4;
@@ -62,7 +27,7 @@ pub struct VsOut {
 pub fun main(
 	![builtin: vertex_index] vid: u32,
 	![builtin: instance_index] iid: u32,
-	![push_constant] pc: PushConstants,
+	![push_constant] pc: ObjectPushConstants,
 ) -> VsOut {
 	let vbuf = pc.vertex_address;
 	let scene_ptr = pc.scene_address;

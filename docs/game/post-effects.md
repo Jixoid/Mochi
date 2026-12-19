@@ -43,11 +43,11 @@ occlusion feeds lighting.
 ### Changing a built-in effect
 
 `mochi eject bloom` (or **Copy to project** on the effect in Studio's inspector) copies the effect into the project:
-`post/bloom.mpost.ron`, its pass shaders next to it, and the engine's shader modules they import in `post/lib/`.
-The copy points at the copied shaders; Studio also points the scene's entry at the copy, from the CLI you change the
-path yourself. Shader modules already in `post/lib/` are kept. A `lib` folder next to shader files holds modules, so it
-is not compiled as scripts. A cooked shader is rebuilt when its own file changes, not when a module it imports does:
-touch the shader, or run `mochi compile --force`.
+`post/bloom.mpost.ron` and its pass shaders next to it. The copy points at the copied shaders, which import the engine
+shader library as `mochi` ([Surface shaders](surface-shaders.md#the-engine-shader-library)). Studio also points the
+scene's entry at the copy; from the CLI, change the path yourself. A cooked shader is rebuilt when its own file changes,
+not when a module it imports does: after an engine update, run `mochi compile --force`. A `lib` folder next to shader
+files holds your own shader modules, so it is not compiled as scripts.
 
 Scripts switch effects and set parameters by path or file name
 ([`mochi.qw`](../../crates/mochi_script/src/mochi.qw)):

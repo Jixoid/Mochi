@@ -39,6 +39,9 @@ impl Default for WindowConfig {
 #[serde(default)]
 pub struct RenderingConfig {
 	pub validation: bool,
+	/// A project shader (`shaders/my_pbr.frag.qw`) that replaces the engine's PBR shader for every material without
+	/// its own `shader`.
+	pub default_surface_shader: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

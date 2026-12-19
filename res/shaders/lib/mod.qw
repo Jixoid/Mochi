@@ -12,3 +12,5 @@ pub mod scene_frame;
 pub mod fog;
 pub mod auto_exposure;
 pub mod smaa;
+pub mod mesh;
+pub mod lights;

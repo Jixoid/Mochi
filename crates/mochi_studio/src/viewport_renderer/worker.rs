@@ -20,6 +20,7 @@ struct ProjectAssets {
 	root: PathBuf,
 	manager: AssetManager,
 	cooked_at: HashMap<String, SystemTime>,
+	surface_shader: Option<String>,
 }
 
 impl ProjectAssets {
@@ -28,6 +29,19 @@ impl ProjectAssets {
 			root: root.to_path_buf(),
 			manager: AssetManager::from_dir(root.join("target")),
 			cooked_at: HashMap::new(),
+			surface_shader: None,
+		}
+	}
+
+	/// Follows `rendering.default_surface_shader` of the project's `mochi.ron`, cooking it when stale.
+	fn sync_surface_shader(&mut self) {
+		let shader = mochi::project::ProjectConfig::load(&self.root).ok().and_then(|c| c.rendering.default_surface_shader);
+		if let Some(shader) = &shader {
+			self.cook_source(shader);
+		}
+		if shader != self.surface_shader {
+			self.manager.set_default_surface_shader(shader.clone());
+			self.surface_shader = shader;
 		}
 	}
 
@@ -325,6 +339,7 @@ pub(super) fn mochi_render_thread_main(
 				old.manager.release_all(ctx.engine.device.as_ref(), &mut ctx.engine.rendering);
 			}
 			let pa = project_assets.get_or_insert_with(|| ProjectAssets::new(&root));
+			pa.sync_surface_shader();
 			pa.cook_document_files(&doc);
 			pa.release_changed(ctx.engine.device.as_ref(), &mut ctx.engine.rendering);
 

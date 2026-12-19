@@ -21,7 +21,7 @@ use mochi_files::mshader::ShaderFile;
 use mochi_files::mtexture::{TextureFile, TextureFormat};
 use mochi_files::prefab::{MAX_PREFAB_DEPTH, expand_instance, unknown_targets};
 use mochi_files::primitive::{MeshSource, decode_oct_snorm16};
-use mochi_material::{MaterialInstance, PbrProperties};
+use mochi_material::{MaterialInstance, MaterialTemplate, PbrProperties};
 use mochi_math::{Quat, Vec3, Vec4};
 use mochi_rendering::{RenderingSystem, shaders};
 use mochi_rhi as rhi;
@@ -73,6 +73,7 @@ pub struct AssetManager {
 	meshes: HashMap<String, Arc<LoadedMesh>>,
 	materials: HashMap<String, Arc<MaterialInstance>>,
 	default_material: Option<Arc<MaterialInstance>>,
+	default_surface_shader: Option<String>,
 	/// GPU texture per (cooked path, sRGB view).
 	textures: HashMap<(String, bool), u32>,
 	shaders: std::sync::RwLock<HashMap<String, LoadedShaderCode>>,
@@ -108,6 +109,7 @@ impl AssetManager {
 			meshes: HashMap::new(),
 			materials: HashMap::new(),
 			default_material: None,
+			default_surface_shader: None,
 			textures: HashMap::new(),
 			shaders: std::sync::RwLock::new(HashMap::new()),
 			post_effects: HashMap::new(),
@@ -234,8 +236,10 @@ impl AssetManager {
 		self.materials.remove(path);
 		self.post_effects.retain(|p, e| p != path && !e.0.effect.passes.iter().any(|pass| pass.shader == path));
 		self.prefabs.remove(path);
-		if let Ok(mut cache) = self.shaders.write() {
-			cache.remove(path);
+		// Materials hold the pipelines of their shaders.
+		if self.shaders.write().is_ok_and(|mut cache| cache.remove(path).is_some()) {
+			self.materials.clear();
+			self.default_material = None;
 		}
 		let released: Vec<(String, bool)> = self.textures.keys().filter(|(p, _)| p == path).cloned().collect();
 		if released.is_empty() {
@@ -326,14 +330,25 @@ impl AssetManager {
 		Ok(instance)
 	}
 
+	/// The shader of materials without their own (`RenderingConfig::default_surface_shader`); `None` is the engine's PBR.
+	pub fn set_default_surface_shader(&mut self, shader: Option<String>) {
+		self.default_surface_shader = shader.filter(|s| !s.is_empty());
+		self.default_material = None;
+		self.materials.clear();
+	}
+
 	/// The engine's default material, for slots without one.
-	pub fn default_material(&mut self, rendering: &RenderingSystem) -> Result<Arc<MaterialInstance>, AssetError> {
+	pub fn default_material(&mut self, rendering: &mut RenderingSystem) -> Result<Arc<MaterialInstance>, AssetError> {
 		if let Some(m) = &self.default_material {
 			return Ok(Arc::clone(m));
 		}
 		let template = rendering
 			.default_template()
 			.ok_or_else(|| AssetError::Runtime("default material template not available".into()))?;
+		let template = match self.default_surface_shader.clone() {
+			Some(shader) => self.surface_template(&shader, false, rendering).unwrap_or(template),
+			None => template,
+		};
 		let m = MaterialInstance::new_default(template);
 		self.default_material = Some(Arc::clone(&m));
 		Ok(m)
@@ -371,18 +386,27 @@ impl AssetManager {
 		let template = if is_transparent { rendering.transparent_template() } else { rendering.default_template() };
 		let mut template = template.ok_or_else(|| AssetError::Runtime("material templates not available".into()))?;
 
-		if let Some(shader) = mat.shader.as_deref().filter(|s| !s.is_empty()) {
-			let format = rendering.gpu().device.shader_format();
-			match self.load_shader_code(shader) {
-				Ok(code) if code.for_format(format).is_empty() => mochi_warn!("Shader '{shader}' has no bytecode for {format:?}"),
-				Ok(code) => match rendering.get_or_create_custom_material_template(code.for_format(format), is_transparent) {
-					Ok(custom) => template = custom,
-					Err(err) => mochi_warn!("Failed to build shader '{shader}': {err}"),
-				},
-				Err(err) => mochi_warn!("Failed to load shader '{shader}': {err}"),
-			}
+		let shader = mat.shader.clone().filter(|s| !s.is_empty()).or_else(|| self.default_surface_shader.clone());
+		if let Some(shader) = shader
+			&& let Some(custom) = self.surface_template(&shader, is_transparent, rendering)
+		{
+			template = custom;
 		}
 		Ok(MaterialInstance::new(template, props))
+	}
+
+	/// The template of a surface shader; `None` (with a warning) when it cannot be used.
+	fn surface_template(&self, shader: &str, transparent: bool, rendering: &mut RenderingSystem) -> Option<Arc<MaterialTemplate>> {
+		let format = rendering.gpu().device.shader_format();
+		match self.load_shader_code(shader) {
+			Ok(code) if code.for_format(format).is_empty() => mochi_warn!("Shader '{shader}' has no bytecode for {format:?}"),
+			Ok(code) => match rendering.get_or_create_custom_material_template(code.for_format(format), transparent) {
+				Ok(custom) => return Some(custom),
+				Err(err) => mochi_warn!("Failed to build shader '{shader}': {err}"),
+			},
+			Err(err) => mochi_warn!("Failed to load shader '{shader}': {err}"),
+		}
+		None
 	}
 
 	/// Loads a `.mmesh` (a project path or its cooked path) onto the GPU.

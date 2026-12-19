@@ -135,7 +135,8 @@ pub enum MainCommands {
 		project: PathBuf,
 	},
 
-	/// Copy an engine post effect (e.g. `engine://post/bloom.mpost.ron`) with its shaders into the project's `post/` folder
+	/// Copy an engine post effect (`bloom`, `engine://post/bloom.mpost.ron`) into `post/`, or an engine shader
+	/// (`pbr.frag`, `engine://shaders/pbr.frag.qw`) into `shaders/`, to change it
 	Eject(EjectArgs),
 
 	/// Unpack or inspect a `.mpak` archive
@@ -260,7 +261,7 @@ pub enum MainCommands {
 
 #[derive(clap::Args, Debug)]
 pub struct EjectArgs {
-	/// Engine effect path or name (`bloom`)
+	/// Engine path, effect name (`bloom`) or shader name (`pbr.frag`)
 	effect: String,
 
 	/// Project directory
@@ -339,17 +340,24 @@ fn main_cmd(cmd: MainCommands) {
 		},
 
 		MainCommands::Eject(EjectArgs { effect, project }) => {
-			let effect = if effect.contains("://") { effect } else { format!("engine://post/{effect}.mpost.ron") };
-			match mochi::asset::eject_effect(&project, &effect) {
+			let effect = match effect {
+				e if e.contains("://") => e,
+				e if mochi::rendering::shaders::engine_effect(&format!("engine://post/{e}.mpost.ron")).is_some() => {
+					format!("engine://post/{e}.mpost.ron")
+				}
+				e => format!("engine://shaders/{e}.qw"),
+			};
+			match mochi::asset::eject(&project, &effect) {
 				Ok(report) => {
-					println!("{} '{effect}' -> '{}'", "Copied".green().bold(), report.effect);
+					println!("{} '{effect}' -> '{}'", "Copied".green().bold(), report.path);
 					for file in &report.written {
 						println!("  wrote {file}");
 					}
-					for file in &report.kept {
-						println!("  kept  {file} (already in the project)");
+					if report.path.ends_with(".mpost.ron") {
+						println!("Point the scene's PostProcess entry at '{}' to use the copy.", report.path);
+					} else {
+						println!("Name it in a material's `shader`, or in mochi.ron `rendering: (default_surface_shader: Some(\"{}\"))`.", report.path);
 					}
-					println!("Point the scene's PostProcess entry at '{}' to use the copy.", report.effect);
 				}
 				Err(e) => {
 					eprintln!("{} {e}", "error:".red().bold());

@@ -14,7 +14,7 @@ Playable demos: [MochiDemos](https://github.com/Jixoid/MochiDemos)
 ## What's Inside
 
 - **3D Rendering & Animation:**
-  - **PBR & Lighting:** Linear HDR Vulkan PBR, automatic GPU instancing, shared depth prepass, directional/point/spot lights, cascaded & cached spot shadows, Procedural/HDRI Skybox, and Split-Sum IBL.
+  - **PBR & Lighting:** Linear HDR Vulkan PBR, automatic GPU instancing, shared depth prepass, directional/point/spot lights, cascaded & cached spot shadows, Procedural/HDRI Skybox, and Split-Sum IBL. Per-material QW surface shaders importing the engine shader library, and a project-wide replacement for the PBR shader (`mochi eject pbr.frag`).
   - **Post-Processing:** Forward+ SSAO, exponential height fog, histogram auto-exposure, and replaceable effect files for Bloom, Depth of Field, velocity-based Motion Blur and ACES/AgX/Reinhard/Neutral tonemapping with color grading, plus configurable anti-aliasing (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen).
   - **Custom Shaders:** Post effects described by `.mpost.ron` files (multi-pass chains with intermediate and history textures and typed parameters, at the scene, HDR or tonemapped stage) and custom object surface shaders compiled from **[QW](https://github.com/Jixoid/QW)** to Vulkan SPIR-V.
   - **Effects & Animation:** HDR soft/additive/alpha-blended particles, skeletal animation with cross-fade blending and timeline events, animation state machines (`.manimgraph.ron`: parameters, transitions with conditions/exit time, 1D/2D blend spaces, masked override and additive layers, clip events; driven from QW), property tweens (transform, light, camera, material, script variables; 31 easing curves, delays, loops, ping-pong, chaining), and a 2D HUD overlay pass.

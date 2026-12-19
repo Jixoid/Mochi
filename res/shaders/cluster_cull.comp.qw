@@ -10,6 +10,7 @@
 mod lib;
 
 use core::gpu::*;
+use lib::lights::{ClusterRecord, PointLight, SpotLight};
 use lib::math::{rm_mul_mat3_vec3, rm_mul_vec4};
 use lib::scene_frame::SceneFrameData;
 
@@ -17,29 +18,6 @@ use lib::scene_frame::SceneFrameData;
 pub struct ClusterAABB {
 	pub min_point: vec4;
 	pub max_point: vec4;
-}
-
-![layout: scalar]
-pub struct ClusterRecord {
-	pub point_offset: u32;
-	pub point_count: u32;
-	pub spot_offset: u32;
-	pub spot_count: u32;
-}
-
-![layout: scalar]
-pub struct PointLight {
-	pub position: vec4;
-	pub color: vec4;
-}
-
-![layout: scalar]
-pub struct SpotLight {
-	pub position_radius: vec4;
-	pub color_intensity: vec4;
-	pub direction_cos_inner: vec4;
-	pub params: vec4;
-	pub shadow_view_proj: mat4;
 }
 
 ![layout: scalar]

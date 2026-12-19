@@ -16,6 +16,7 @@ instead of copying it.
 | [Getting started](game/getting-started.md) | Install the tools, create a project, run it |
 | [Examples](game/examples.md) | The sample projects in `examples/` and what each one demonstrates |
 | [Post effects](game/post-effects.md) | The post-process effect list, `.mpost.ron` files and pass shaders |
+| [Surface shaders](game/surface-shaders.md) | Material shaders, the engine shader library, replacing the PBR shader |
 
 ## Working on the engine
 

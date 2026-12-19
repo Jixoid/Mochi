@@ -10,60 +10,11 @@
 mod lib;
 
 use core::gpu::*;
+use lib::lights::{ClusterRecord, PointLight, SpotLight};
+use lib::mesh::{ObjectPushConstants, PbrMaterialData};
 use lib::fog::{fog_enabled, fog_inscatter_with_sky, fog_sky_dir, fog_transmittance};
 use lib::math::{clamp_f32, clamp_ivec2, mix_f32, mix_vec3, pi, pow_f32, rm_mul_vec4, step_f32};
 use lib::scene_frame::SceneFrameData;
-
-![layout: scalar]
-pub struct PointLight {
-	pub position: vec4;
-	pub color: vec4;
-}
-
-![layout: scalar]
-pub struct SpotLight {
-	pub position_radius: vec4;
-	pub color_intensity: vec4;
-	pub direction_cos_inner: vec4;
-	pub params: vec4;
-	pub shadow_view_proj: mat4;
-}
-
-![layout: scalar]
-pub struct ClusterRecord {
-	pub point_offset: u32;
-	pub point_count: u32;
-	pub spot_offset: u32;
-	pub spot_count: u32;
-}
-
-![layout: scalar]
-pub struct PbrMaterialData {
-	pub base_color: vec4;
-	pub emissive: vec4;
-	pub roughness: f32;
-	pub metallic: f32;
-	pub normal_scale: f32;
-	pub occlusion: f32;
-	pub alpha_cutoff: f32;
-	pub albedo_texture_id: u32;
-	pub normal_texture_id: u32;
-	pub orm_texture_id: u32;
-	pub emissive_texture_id: u32;
-	pub _pad0: u32;
-	pub _pad1: u32;
-	pub _pad2: u32;
-}
-
-![layout: scalar]
-pub struct PushConstants {
-	pub scene_address: BufPtr<SceneFrameData>;
-	pub vertex_address: u64;
-	pub material_address: BufPtr<[PbrMaterialData]>;
-	pub instance_address: u64;
-	pub material_id: u32;
-	pub p_flags: u32;
-}
 
 fun distribution_ggx(n: vec3, h: vec3, roughness: f32) -> f32 {
 	let a = roughness * roughness;
@@ -342,7 +293,7 @@ pub fun main(
 	![loc = 2] in_color: vec4,
 	![loc = 3] uv: vec2,
 	![loc = 4] in_tangent: vec4,
-	![push_constant] pc: PushConstants,
+	![push_constant] pc: ObjectPushConstants,
 	![group = 0, binding = 0] u_textures: &[Texture2D],
 	![group = 0, binding = 1] u_cubemaps: &[TextureCube],
 	![group = 0, binding = 2] u_samplers: &[Sampler],
