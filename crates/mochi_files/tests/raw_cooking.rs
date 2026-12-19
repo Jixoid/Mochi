@@ -298,7 +298,7 @@ fn shader_graph_generates_valid_qw_and_cooks_to_spirv() {
 
 	let qw_src = graph.generate_qw().unwrap();
 	assert!(qw_src.contains("![fragment]"));
-	assert!(qw_src.contains("pc.params[0]"));
+	assert!(qw_src.contains("params.^.v[0]"));
 
 	if !qw_available() {
 		return;

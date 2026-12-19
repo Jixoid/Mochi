@@ -16,7 +16,7 @@ Playable demos: [MochiDemos](https://github.com/Jixoid/MochiDemos)
 - **3D Rendering & Animation:**
   - **PBR & Lighting:** Linear HDR Vulkan PBR, automatic GPU instancing, shared depth prepass, directional/point/spot lights, cascaded & cached spot shadows, Procedural/HDRI Skybox, and Split-Sum IBL.
   - **Post-Processing:** Forward+ SSAO, exponential height fog, Bloom, histogram auto-exposure, ACES/AgX/Reinhard/Neutral tonemapping, color grading, velocity-based Motion Blur, and configurable anti-aliasing (MSAA / FXAA / SMAA / TAA / FSR3 + Frame Gen).
-  - **Custom Shaders:** Custom post-process stages (`BeforeTonemap` HDR & `AfterTonemap` LDR with per-stage parameters) and custom object surface shaders compiled from **[QW](https://github.com/Jixoid/QW)** to Vulkan SPIR-V.
+  - **Custom Shaders:** Post effects described by `.mpost.ron` files (multi-pass chains with intermediate and history textures and typed parameters, at the scene, HDR or tonemapped stage) and custom object surface shaders compiled from **[QW](https://github.com/Jixoid/QW)** to Vulkan SPIR-V.
   - **Effects & Animation:** HDR soft/additive/alpha-blended particles, skeletal animation with cross-fade blending and timeline events, animation state machines (`.manimgraph.ron`: parameters, transitions with conditions/exit time, 1D/2D blend spaces, masked override and additive layers, clip events; driven from QW), property tweens (transform, light, camera, material, script variables; 31 easing curves, delays, loops, ping-pong, chaining), and a 2D HUD overlay pass.
 - **Scenes & Assets:**
   - Entity-component (ECS) scenes and glTF/GLB model importing (models are turned to the engine's -Z forward at cook time; `forward: NegZ` keeps a model as authored).

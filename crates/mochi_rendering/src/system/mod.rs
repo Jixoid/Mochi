@@ -31,6 +31,7 @@ use mochi_rhi::{
 };
 use crate::{Camera, DirectionalLight, PointLight, SpotLight};
 use mochi_ecs::{WorldTransform, Scene, LocalTransform};
+mod effects;
 mod frame_graph;
 mod nodes;
 mod render;
@@ -83,6 +84,7 @@ struct Renderers {
 	fsr_manager: Option<FsrManager>,
 	frame_gen_manager: Option<FsrFrameGenManager>,
 	post_process: Option<PostProcessManager>,
+	effects: Option<effects::PostEffectRenderer>,
 	environment: Option<EnvironmentManager>,
 	ssao: Option<SsaoManager>,
 	depth_prepass: Option<DepthPrepass>,
@@ -175,6 +177,7 @@ impl RenderingSystem {
 				fsr_manager: None,
 				frame_gen_manager: None,
 				post_process: None,
+				effects: None,
 				environment: None,
 				ssao: None,
 				depth_prepass: None,
@@ -306,6 +309,7 @@ impl RenderingSystem {
 
 		let post_process = PostProcessManager::new(pipemng, alloc, color_format);
 		self.renderers.post_process = Some(post_process);
+		self.renderers.effects = Some(effects::PostEffectRenderer::new(pipemng));
 
 		let environment = EnvironmentManager::new(device, alloc, pipemng, depth_format, samples);
 		self.renderers.environment = Some(environment);

@@ -7,15 +7,13 @@
 // Copyright Kadir Aydın
 
 
-use std::collections::HashMap;
-use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendFactor, BlendOp, BlendState, ColorWriteMask, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout,
 	PipelineLayoutBuilder, PushConstantSlot, ShaderBuilder, ShaderStage, VT,
 };
 use mochi_except::mochi_warn;
-use crate::{PostProcessInjection, PostProcessSettings};
+use crate::PostProcessSettings;
 use crate::auto_exposure::AutoExposure;
 use crate::graph::GraphTexture;
 
@@ -98,42 +96,12 @@ pub struct DofPushConstants {
 	pub _pad0: u32,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CustomPostProcessPushConstants {
-	pub scene_addr: u64,
-	pub color_tex_id: u32,
-	pub depth_tex_id: u32,
-	pub velocity_tex_id: u32,
-	pub width: u32,
-	pub height: u32,
-	pub time: f32,
-	pub params: [f32; 8],
-}
-
-unsafe impl rhi::NoUninit for CustomPostProcessPushConstants {}
 unsafe impl rhi::NoUninit for MotionBlurPushConstants {}
 unsafe impl rhi::NoUninit for DofPushConstants {}
 unsafe impl rhi::NoUninit for BloomDownsamplePushConstants {}
 unsafe impl rhi::NoUninit for BloomUpsamplePushConstants {}
 unsafe impl rhi::NoUninit for TonemapPushConstants {}
 
-
-/// An enabled custom post-process stage, ready to record.
-pub struct CustomStage {
-	pipeline: Arc<dyn PipelineGraphics>,
-	params: [f32; 8],
-}
-
-/// What a custom stage samples.
-#[derive(Copy, Clone, Debug)]
-pub struct CustomStageInputs {
-	pub scene_addr: u64,
-	pub color_tex_id: u32,
-	pub depth_tex_id: u32,
-	pub velocity_tex_id: u32,
-	pub time: f32,
-}
 
 pub struct PostProcessManager {
 	pub motion_blur_layout: Arc<dyn PipelineLayout>,
@@ -156,8 +124,6 @@ pub struct PostProcessManager {
 
 	pub output_color_format: Format,
 
-	pub custom_layout: Arc<dyn PipelineLayout>,
-	pub custom_pipelines: HashMap<(u64, Format), Arc<dyn PipelineGraphics>>,
 
 	pub auto_exposure: Option<AutoExposure>,
 	exposure_state_address: Option<u64>,
@@ -274,13 +240,6 @@ impl PostProcessManager {
 		.expect("Failed to create post-process dof layout");
 		let dof_pipeline = Self::build_dof_pipeline(pipemng, dof_layout.as_ref());
 
-		let custom_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
-			stage: ShaderStage::Pixel,
-			types: vec![VT::new(std::mem::size_of::<CustomPostProcessPushConstants>() as u64, 4, Format::Undefined, 1)],
-		}])
-		.build(pipemng)
-		.expect("Failed to create custom post-process layout");
-
 		let auto_exposure = match AutoExposure::new(pipemng, alloc) {
 			Ok(ae) => Some(ae),
 			Err(err) => {
@@ -303,8 +262,6 @@ impl PostProcessManager {
 			blit_layout,
 			blit_pipeline,
 			output_color_format,
-			custom_layout,
-			custom_pipelines: HashMap::new(),
 			auto_exposure,
 			exposure_state_address: None,
 		}
@@ -468,105 +425,6 @@ impl PostProcessManager {
 				aperture: settings.dof_aperture,
 				max_blur: settings.dof_max_blur,
 				_pad0: 0,
-			};
-			pass.push_constant(ShaderStage::Pixel, 0, &pc);
-			pass.draw(3, 1, 0, 0);
-		});
-	}
-
-	fn get_or_build_custom_pipeline(
-		&mut self,
-		pipemng: &dyn rhi::PipelineManager,
-		spirv: &[u8],
-		format: Format,
-	) -> Option<Arc<dyn PipelineGraphics>> {
-		let mut h = std::hash::DefaultHasher::new();
-		spirv.hash(&mut h);
-		let key = (h.finish(), format);
-		if let Some(p) = self.custom_pipelines.get(&key) {
-			return Some(Arc::clone(p));
-		}
-
-		let vert = match ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main").build(pipemng) {
-			Ok(v) => v,
-			Err(e) => {
-				mochi_warn!("Custom post-process vertex shader build failed: {e}");
-				return None;
-			}
-		};
-		let frag = match ShaderBuilder::new(ShaderStage::Pixel, spirv, "main").build(pipemng) {
-			Ok(f) => f,
-			Err(e) => {
-				mochi_warn!("Custom post-process fragment shader build failed: {e}");
-				return None;
-			}
-		};
-		let pipeline = match PipelineGraphicsBuilder::new(self.custom_layout.as_ref(), vec![vert.as_ref(), frag.as_ref()])
-			.color_targets(&[rhi::ColorTargetState::new(format, BlendState::DISABLED)])
-			.build(pipemng)
-		{
-			Ok(p) => p,
-			Err(e) => {
-				mochi_warn!("Custom post-process pipeline build failed: {e}");
-				return None;
-			}
-		};
-
-		self.custom_pipelines.insert(key, Arc::clone(&pipeline));
-		Some(pipeline)
-	}
-
-	/// Pipelines of the enabled custom stages at `injection`, in order; stages without bytecode for this backend or
-	/// whose pipeline fails to build are left out.
-	pub fn custom_stages(
-		&mut self,
-		pipemng: &dyn rhi::PipelineManager,
-		settings: &PostProcessSettings,
-		injection: PostProcessInjection,
-		format: Format,
-	) -> Vec<CustomStage> {
-		let mut stages = Vec::new();
-		for stage in &settings.custom_stages {
-			if !stage.enabled || stage.injection != injection {
-				continue;
-			}
-			let bytecode = match pipemng.shader_format() {
-				rhi::ShaderFormat::Spirv => stage.spirv.as_deref(),
-				rhi::ShaderFormat::Dxil => stage.dxil.as_deref(),
-			};
-			let Some(code) = bytecode.filter(|c| !c.is_empty()) else {
-				continue;
-			};
-			if let Some(pipeline) = self.get_or_build_custom_pipeline(pipemng, code, format) {
-				stages.push(CustomStage { pipeline, params: stage.params });
-			}
-		}
-		stages
-	}
-
-	/// Runs one custom stage reading `inputs.color_tex_id` into `output`.
-	pub fn record_custom_stage(
-		cmd: &mut dyn rhi::Command,
-		device: &dyn rhi::Device,
-		stage: &CustomStage,
-		output: &GraphTexture,
-		inputs: CustomStageInputs,
-	) {
-		let (width, height) = (output.desc.width, output.desc.height);
-		let rt = output.render_target(device, Some([0.0; 4]));
-		cmd.record_graphics(rt.as_ref(), |pass| {
-			pass.set_viewport_and_scissor(width, height);
-			pass.bind_pipeline(stage.pipeline.as_ref());
-
-			let pc = CustomPostProcessPushConstants {
-				scene_addr: inputs.scene_addr,
-				color_tex_id: inputs.color_tex_id,
-				depth_tex_id: inputs.depth_tex_id,
-				velocity_tex_id: inputs.velocity_tex_id,
-				width,
-				height,
-				time: inputs.time,
-				params: stage.params,
 			};
 			pass.push_constant(ShaderStage::Pixel, 0, &pc);
 			pass.draw(3, 1, 0, 0);

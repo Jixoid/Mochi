@@ -65,7 +65,7 @@ impl HotReloadWatcher {
 		if name.ends_with(".mprefab.ron") {
 			return Some(HotReloadKind::Prefab);
 		}
-		let cooked_source = [".mmaterial.ron", ".mmesh.ron", ".mtexture.ron", ".mshader.ron", ".meta.ron"];
+		let cooked_source = [".mmaterial.ron", ".mmesh.ron", ".mtexture.ron", ".mshader.ron", ".mpost.ron", ".meta.ron"];
 		let asset_ext = ["png", "jpg", "jpeg", "webp", "ktx2", "hdr", "exr", "glb", "gltf", "bin"];
 		let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase());
 		(cooked_source.iter().any(|s| name.ends_with(s)) || ext.is_some_and(|e| asset_ext.contains(&e.as_str()))).then_some(HotReloadKind::Asset)

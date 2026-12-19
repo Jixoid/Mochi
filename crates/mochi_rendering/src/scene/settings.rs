@@ -42,39 +42,70 @@ impl Tonemapper {
 	}
 }
 
-#[derive(Reflect, Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub enum PostProcessInjection {
-	#[default]
-	BeforeTonemap,
-	AfterTonemap,
+/// A post effect's code, loaded by the asset manager from [`PostEffectSlot::effect`].
+#[derive(Debug)]
+pub struct PostEffectCode {
+	pub effect: mochi_files::mpost::PostEffect,
+	pub passes: Vec<PassCode>,
 }
 
-#[derive(Reflect, Clone, Debug, PartialEq)]
-pub struct CustomPostProcessStage {
+/// A pass's compiled shader; either may be empty.
+#[derive(Debug)]
+pub struct PassCode {
+	pub spirv: std::sync::Arc<Vec<u8>>,
+	pub dxil: std::sync::Arc<Vec<u8>>,
+}
+
+/// Shared [`PostEffectCode`]; compares by identity.
+#[derive(Clone, Debug)]
+pub struct LoadedPostEffect(pub std::sync::Arc<PostEffectCode>);
+
+impl PartialEq for LoadedPostEffect {
+	fn eq(&self, other: &Self) -> bool {
+		std::sync::Arc::ptr_eq(&self.0, &other.0)
+	}
+}
+
+/// A parameter value that differs from the effect's default. Up to four numbers, as the parameter's type uses them.
+#[derive(Reflect, Clone, Debug, PartialEq, Default)]
+pub struct PostParamValue {
 	pub name: String,
-	#[reflect(asset = "shader")]
-	pub shader_asset: String,
-	pub injection: PostProcessInjection,
-	pub enabled: bool,
-	pub params: [f32; 8],
-	/// Compiled shader, loaded from `shader_asset` by the asset manager.
-	#[reflect(skip)]
-	pub spirv: Option<std::sync::Arc<Vec<u8>>>,
-	#[reflect(skip)]
-	pub dxil: Option<std::sync::Arc<Vec<u8>>>,
+	pub value: [f32; 4],
 }
 
-impl Default for CustomPostProcessStage {
+/// One effect in the post-process chain.
+#[derive(Reflect, Clone, Debug, PartialEq)]
+pub struct PostEffectSlot {
+	#[reflect(asset = "post")]
+	pub effect: String,
+	pub enabled: bool,
+	pub params: Vec<PostParamValue>,
+	#[reflect(skip)]
+	pub loaded: Option<LoadedPostEffect>,
+}
+
+impl Default for PostEffectSlot {
 	fn default() -> Self {
-		Self {
-			name: "Custom Stage".to_string(),
-			shader_asset: String::new(),
-			injection: PostProcessInjection::BeforeTonemap,
-			enabled: true,
-			params: [0.0; 8],
-			spirv: None,
-			dxil: None,
+		Self { effect: String::new(), enabled: true, params: Vec::new(), loaded: None }
+	}
+}
+
+impl PostEffectSlot {
+	/// The value of parameter `name`: the slot's override or the effect's default.
+	pub fn param(&self, name: &str) -> Option<mochi_files::mpost::ParamValue> {
+		let default = self.loaded.as_ref()?.0.effect.param(name)?.value;
+		Some(self.params.iter().find(|p| p.name == name).map_or(default, |p| default.with_array(p.value)))
+	}
+
+	/// The parameter buffer contents: every parameter, in declaration order, tightly packed.
+	pub fn param_bytes(&self) -> Vec<u8> {
+		let mut out = Vec::new();
+		if let Some(loaded) = &self.loaded {
+			for p in &loaded.0.effect.params {
+				self.param(&p.name).unwrap_or(p.value).write(&mut out);
+			}
 		}
+		out
 	}
 }
 
@@ -110,28 +141,14 @@ pub struct PostProcessSettings {
 	pub dof_focus_distance: f32,
 	pub dof_aperture: f32,
 	pub dof_max_blur: f32,
-	pub custom_stages: Vec<CustomPostProcessStage>,
+	/// Effects in the order they run at each stage.
+	pub effects: Vec<PostEffectSlot>,
 }
 
 impl PostProcessSettings {
-	pub fn add_custom_stage(&mut self, stage: CustomPostProcessStage) {
-		self.custom_stages.push(stage);
-	}
-
-	pub fn remove_custom_stage(&mut self, index: usize) -> Option<CustomPostProcessStage> {
-		if index < self.custom_stages.len() {
-			Some(self.custom_stages.remove(index))
-		} else {
-			None
-		}
-	}
-
-	pub fn has_active_custom_stages(&self, injection: PostProcessInjection) -> bool {
-		self.custom_stages.iter().any(|s| {
-			s.enabled
-				&& s.injection == injection
-				&& (s.spirv.as_ref().is_some_and(|b| !b.is_empty()) || s.dxil.as_ref().is_some_and(|b| !b.is_empty()))
-		})
+	/// The enabled effects whose code is loaded.
+	pub fn active_effects(&self) -> impl Iterator<Item = (&PostEffectSlot, &PostEffectCode)> {
+		self.effects.iter().filter(|s| s.enabled).filter_map(|s| s.loaded.as_ref().map(|l| (s, l.0.as_ref())))
 	}
 }
 
@@ -166,7 +183,7 @@ impl Default for PostProcessSettings {
 			dof_focus_distance: 10.0,
 			dof_aperture: 0.15,
 			dof_max_blur: 8.0,
-			custom_stages: Vec::new(),
+			effects: Vec::new(),
 		}
 	}
 }

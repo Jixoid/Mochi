@@ -108,6 +108,7 @@ fn asset_kind_color(kind: AssetKind) -> DColor {
 		AssetKind::Material => DColor::from(Color::rgb(0.92, 0.65, 0.35)),
 		AssetKind::Texture => DColor::from(Color::rgb(0.45, 0.85, 0.55)),
 		AssetKind::Shader => DColor::from(Color::rgb(0.98, 0.82, 0.38)),
+		AssetKind::PostEffect => DColor::from(Color::rgb(0.98, 0.62, 0.30)),
 		AssetKind::Script => DColor::from(Color::rgb(0.76, 0.58, 0.96)),
 		AssetKind::Audio => DColor::from(Color::rgb(0.95, 0.52, 0.62)),
 		AssetKind::Other => DColor::from(MonetRole::OnSurfaceVariant),

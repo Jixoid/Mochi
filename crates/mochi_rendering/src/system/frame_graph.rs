@@ -8,9 +8,11 @@
 
 
 use super::*;
+use super::effects::{EffectInputs, PreparedEffect, add_effects};
 use super::nodes::{FrameInfo, NodeFrame, NodeGraph, NodeStage, RenderNode};
+use mochi_files::mpost::{INPUT_VELOCITY, PostStage};
 use crate::graph::{GraphTexture, Handle, PassContext, RenderGraph, TextureDesc};
-use crate::{CustomStage, CustomStageInputs, PostProcessInjection, PostProcessSettings, SkySettings, SsaoTextures};
+use crate::{PostProcessSettings, SkySettings, SsaoTextures};
 
 
 /// The camera a frame is rendered from.
@@ -62,8 +64,7 @@ struct FrameGraphInputs<'g> {
 	pp: &'g PostProcessSettings,
 	sky: &'g SkySettings,
 	targets: &'g FrameTargets<'g>,
-	hdr_stages: &'g [CustomStage],
-	ldr_stages: &'g [CustomStage],
+	effects: &'g [PreparedEffect],
 	nodes: &'g [(NodeStage, Box<dyn RenderNode>)],
 	render_w: u32,
 	render_h: u32,
@@ -171,16 +172,10 @@ impl RenderingSystem {
 		let debug = self.renderers.debug_draw.draw_grid || !self.renderers.debug_draw.is_empty();
 		let debug_depth_fmt = if (render_w, render_h) == (width, height) { targets.depth_format } else { Format::Undefined };
 		let r = &mut self.renderers;
-		let (hdr_stages, ldr_stages) = match &mut r.post_process {
-			Some(post) => {
-				post.update_output_format(pipemng, output_format);
-				(
-					post.custom_stages(pipemng, &pp, PostProcessInjection::BeforeTonemap, HDR_COLOR_FORMAT),
-					post.custom_stages(pipemng, &pp, PostProcessInjection::AfterTonemap, output_format),
-				)
-			}
-			None => (Vec::new(), Vec::new()),
-		};
+		if let Some(post) = &mut r.post_process {
+			post.update_output_format(pipemng, output_format);
+		}
+		let effects = r.effects.as_mut().map_or_else(Vec::new, |e| e.prepare(pipemng, alloc, uploader, frame, &pp, output_format));
 		if let Some(env) = &mut r.environment {
 			env.ensure_skybox_pipeline(pipemng, targets.depth_format, samples);
 		}
@@ -226,8 +221,7 @@ impl RenderingSystem {
 			pp: &pp,
 			sky: &sky,
 			targets,
-			hdr_stages: &hdr_stages,
-			ldr_stages: &ldr_stages,
+			effects: &effects,
 			nodes: &self.nodes,
 			render_w,
 			render_h,
@@ -243,7 +237,8 @@ impl RenderingSystem {
 			delta_time,
 			clear_color: srgb_to_linear_rgba([clear.x, clear.y, clear.z, clear.w]),
 			ssao: SsaoManager::active(&pp) && r.ssao.is_some(),
-			velocity: self.aa_mode.needs_velocity() || frame_gen.is_some() || pp.motion_blur_enabled || !pp.custom_stages.is_empty(),
+			velocity: self.aa_mode.needs_velocity() || frame_gen.is_some() || pp.motion_blur_enabled
+				|| pp.active_effects().any(|(_, c)| c.effect.reads(INPUT_VELOCITY)),
 			debug,
 			hud: !r.hud_draw.is_empty(),
 			frame_gen,
@@ -652,6 +647,18 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		}
 	};
 
+	let effect_inputs = |color, width, height| EffectInputs {
+		color,
+		width,
+		height,
+		depth,
+		velocity,
+		ldr_format: i.output_format,
+		time: i.time,
+		delta_time: i.delta_time,
+		frame: i.frame_index as u32,
+	};
+	let color = add_effects(&mut g, i.effects, PostStage::Scene, &effect_inputs(color, rw, rh));
 	let color = add_nodes(&mut g, i, NodeStage::Scene, color, (rw, rh, HDR_COLOR_FORMAT), depth, velocity);
 
 	// Temporal AA and upscaling run in linear HDR.
@@ -734,28 +741,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		hdr = out;
 	}
 
-	let time = i.time;
-	let add_custom_stages = |g: &mut FrameGraph<'g, 's>, stages: &'g [CustomStage], prefix: &str, mut src: Handle, desc: TextureDesc| {
-		for (index, stage) in stages.iter().enumerate() {
-			let out = g.texture(format!("{prefix} {index}"), desc);
-			g.add_pass(format!("{prefix} {index}"), |p| {
-				p.read(src).read(depth).write(out);
-				read_velocity(p);
-			}, move |ctx, s| {
-				let inputs = CustomStageInputs {
-					scene_addr: s.scene_addr,
-					color_tex_id: ctx.res.texture(src).descriptor_id(),
-					depth_tex_id: ctx.res.texture(depth).descriptor_id(),
-					velocity_tex_id: ctx.res.descriptor_id(velocity),
-					time,
-				};
-				PostProcessManager::record_custom_stage(ctx.cmd, ctx.res.device(), stage, ctx.res.texture(out), inputs);
-			});
-			src = out;
-		}
-		src
-	};
-	hdr = add_custom_stages(&mut g, i.hdr_stages, "custom hdr", hdr, TextureDesc::new(hdr_w, hdr_h, HDR_COLOR_FORMAT));
+	hdr = add_effects(&mut g, i.effects, PostStage::Hdr, &effect_inputs(hdr, hdr_w, hdr_h));
 	let hdr = add_nodes(&mut g, i, NodeStage::Hdr, hdr, (hdr_w, hdr_h, HDR_COLOR_FORMAT), depth, velocity);
 
 	let (src, delta_time) = (hdr, i.delta_time);
@@ -799,7 +785,8 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 	let aa = i.aa_mode;
 	let has_nodes = |stage| i.nodes.iter().any(|(s, _)| *s == stage);
 	let needs_ldr =
-		aa.is_fxaa() || aa.is_smaa() || aa.is_taa() || aa.is_fsr() || i.debug || !i.ldr_stages.is_empty() || has_nodes(NodeStage::Ldr);
+		aa.is_fxaa() || aa.is_smaa() || aa.is_taa() || aa.is_fsr() || i.debug || has_nodes(NodeStage::Ldr)
+		|| i.effects.iter().any(|e| e.stage() == PostStage::Ldr);
 	if !needs_ldr {
 		g.add_pass("tonemap", |p| {
 			tonemap_reads(p);
@@ -823,7 +810,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 				post.record_tonemap(ctx.cmd, rt.as_ref(), w, h, ctx.res.texture(hdr).descriptor_id(), bloom_id, pp);
 			}
 		});
-		let ldr = add_custom_stages(&mut g, i.ldr_stages, "custom ldr", ldr, ldr_desc);
+		let ldr = add_effects(&mut g, i.effects, PostStage::Ldr, &effect_inputs(ldr, w, h));
 		let ldr = add_nodes(&mut g, i, NodeStage::Ldr, ldr, (w, h, i.output_format), depth, velocity);
 
 		// Grid, gizmos and billboards go on the LDR image so they are not bloomed or tonemapped.

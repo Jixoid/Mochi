@@ -43,6 +43,7 @@ Copied field lists and signatures go stale without anyone noticing. Link to the 
 | `mochi.ron` | [`crates/mochi_project/src/config.rs`](../../crates/mochi_project/src/config.rs) |
 | Scene and prefab files | [`crates/mochi_files/src/document.rs`](../../crates/mochi_files/src/document.rs), instances: [`crates/mochi_files/src/prefab.rs`](../../crates/mochi_files/src/prefab.rs); components: the `#[derive(Component)]` types each crate registers ([`crates/mochi_asset/src/components.rs`](../../crates/mochi_asset/src/components.rs)) |
 | Asset files and import settings | [`crates/mochi_files/src/asset_path.rs`](../../crates/mochi_files/src/asset_path.rs), [`crates/mochi_files/src/import/mod.rs`](../../crates/mochi_files/src/import/mod.rs), [`crates/mochi_files/src/mmaterial.rs`](../../crates/mochi_files/src/mmaterial.rs) |
+| Post effects | [`crates/mochi_files/src/mpost.rs`](../../crates/mochi_files/src/mpost.rs) |
 | Animation graphs | [`crates/mochi_files/src/manimgraph.rs`](../../crates/mochi_files/src/manimgraph.rs) |
 | CLI flags | [`crates/mochi_cli/src/main.rs`](../../crates/mochi_cli/src/main.rs) or `mochi <command> --help` |
 | Working samples | [`examples/`](../../examples) |

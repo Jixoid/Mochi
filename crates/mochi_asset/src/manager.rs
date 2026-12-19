@@ -15,6 +15,7 @@ use mochi_except::*;
 use mochi_files::asset_path::{cooked_path, navmesh_path_for_scene};
 use mochi_files::document::{Document, DocumentKind, EntityDocument};
 use mochi_files::mmaterial::{AlphaMode, Material};
+use mochi_files::mpost::PostEffect;
 use mochi_files::mmesh::{AnimationInterpolation, AnimationPath, IndexFormat, MeshFile, Position, SubmeshDesc, VertexAttr, VertexSkin, VertexUv1};
 use mochi_files::mshader::ShaderFile;
 use mochi_files::mtexture::{TextureFile, TextureFormat};
@@ -75,6 +76,8 @@ pub struct AssetManager {
 	/// GPU texture per (cooked path, sRGB view).
 	textures: HashMap<(String, bool), u32>,
 	shaders: std::sync::RwLock<HashMap<String, LoadedShaderCode>>,
+	/// By cooked path.
+	post_effects: HashMap<String, mochi_rendering::LoadedPostEffect>,
 	anim_graphs: HashMap<String, Arc<AnimGraph>>,
 	prefabs: HashMap<String, Arc<Document>>,
 	registry: ComponentRegistry,
@@ -107,6 +110,7 @@ impl AssetManager {
 			default_material: None,
 			textures: HashMap::new(),
 			shaders: std::sync::RwLock::new(HashMap::new()),
+			post_effects: HashMap::new(),
 			anim_graphs: HashMap::new(),
 			prefabs: HashMap::new(),
 			registry: crate::engine_components(),
@@ -135,6 +139,7 @@ impl AssetManager {
 		self.anim_graphs.clear();
 		self.prefabs.clear();
 		self.hdri = None;
+		self.post_effects.clear();
 		if let Ok(mut s) = self.shaders.write() {
 			s.clear();
 		}
@@ -174,19 +179,34 @@ impl AssetManager {
 		Ok(code)
 	}
 
-	pub fn resolve_post_process_shaders(&self, pp: &mut mochi_rendering::PostProcessSettings) {
-		for stage in &mut pp.custom_stages {
-			stage.spirv = None;
-			stage.dxil = None;
-			if stage.shader_asset.is_empty() {
+	/// Loads (and caches) a `.mpost` (a project path or its cooked path) with its shaders.
+	pub fn load_post_effect(&mut self, path: &str) -> Result<mochi_rendering::LoadedPostEffect, AssetError> {
+		let path = cooked_path(path);
+		if let Some(e) = self.post_effects.get(&path) {
+			return Ok(e.clone());
+		}
+		let effect = PostEffect::from_bytes(&self.source.read(&path)?)?;
+		effect.validate().map_err(|e| AssetError::Runtime(format!("post effect '{path}': {e}")))?;
+		let passes = effect
+			.passes
+			.iter()
+			.map(|p| self.load_shader_code(&p.shader).map(|c| mochi_rendering::PassCode { spirv: c.spirv, dxil: c.dxil }))
+			.collect::<Result<Vec<_>, _>>()?;
+		let loaded = mochi_rendering::LoadedPostEffect(Arc::new(mochi_rendering::PostEffectCode { effect, passes }));
+		self.post_effects.insert(path, loaded.clone());
+		Ok(loaded)
+	}
+
+	/// Points the effect slots at their loaded code (after a reload: the new code).
+	pub fn resolve_post_effects(&mut self, pp: &mut mochi_rendering::PostProcessSettings) {
+		for slot in &mut pp.effects {
+			if slot.effect.is_empty() {
+				slot.loaded = None;
 				continue;
 			}
-			match self.load_shader_code(&stage.shader_asset) {
-				Ok(code) => {
-					stage.spirv = (!code.spirv.is_empty()).then_some(code.spirv);
-					stage.dxil = (!code.dxil.is_empty()).then_some(code.dxil);
-				}
-				Err(err) => mochi_warn!("Failed to load custom post-process shader '{}': {err}", stage.shader_asset),
+			let loaded = self.load_post_effect(&slot.effect).inspect_err(|err| mochi_warn!("Failed to load post effect '{}': {err}", slot.effect)).ok();
+			if slot.loaded != loaded {
+				slot.loaded = loaded;
 			}
 		}
 	}
@@ -199,6 +219,7 @@ impl AssetManager {
 		}
 		self.meshes.remove(path);
 		self.materials.remove(path);
+		self.post_effects.retain(|p, e| p != path && !e.0.effect.passes.iter().any(|pass| pass.shader == path));
 		self.prefabs.remove(path);
 		if let Ok(mut cache) = self.shaders.write() {
 			cache.remove(path);
@@ -234,6 +255,7 @@ impl AssetManager {
 			.keys()
 			.chain(self.materials.keys())
 			.chain(self.prefabs.keys())
+			.chain(self.post_effects.keys())
 			.chain(self.textures.keys().map(|(p, _)| p))
 			.filter(|p| !p.starts_with(SHAPE_KEY))
 			.cloned()
@@ -592,7 +614,7 @@ impl AssetManager {
 	}
 
 	/// Builds what components need at runtime and do not save: mesh renderers (and skeletons) for `Model`s, animator
-	/// states for `Animator`s, particle textures, post-process shaders and the sky's HDRI. Only does work for what is
+	/// states for `Animator`s, particle textures, post effects and the sky's HDRI. Only does work for what is
 	/// new or changed, so it can run after every load or edit.
 	pub fn resolve(
 		&mut self,
@@ -625,10 +647,8 @@ impl AssetManager {
 
 		let pp_entities: Vec<Entity> = scene.world().query::<&mochi_rendering::PostProcessSettings>().iter().map(|(e, _)| e).collect();
 		for entity in pp_entities {
-			if let Ok(mut pp) = scene.world_mut().get::<&mut mochi_rendering::PostProcessSettings>(entity)
-				&& pp.custom_stages.iter().any(|s| s.spirv.is_none() && s.dxil.is_none() && !s.shader_asset.is_empty())
-			{
-				self.resolve_post_process_shaders(&mut pp);
+			if let Ok(mut pp) = scene.world_mut().get::<&mut mochi_rendering::PostProcessSettings>(entity) {
+				self.resolve_post_effects(&mut pp);
 			}
 		}
 

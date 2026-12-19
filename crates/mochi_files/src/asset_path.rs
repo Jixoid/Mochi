@@ -19,6 +19,7 @@ pub enum AssetKind {
 	Material,
 	Texture,
 	Shader,
+	PostEffect,
 	AnimGraph,
 	Script,
 	Audio,
@@ -31,13 +32,14 @@ pub const MODEL_EXTENSIONS: [&str; 2] = ["glb", "gltf"];
 pub const AUDIO_EXTENSIONS: [&str; 4] = ["wav", "ogg", "mp3", "flac"];
 
 impl AssetKind {
-	const NAMES: [(Self, &'static str); 9] = [
+	const NAMES: [(Self, &'static str); 10] = [
 		(Self::Scene, "scene"),
 		(Self::Prefab, "prefab"),
 		(Self::Mesh, "mesh"),
 		(Self::Material, "material"),
 		(Self::Texture, "texture"),
 		(Self::Shader, "shader"),
+		(Self::PostEffect, "post"),
 		(Self::AnimGraph, "animgraph"),
 		(Self::Script, "script"),
 		(Self::Audio, "audio"),
@@ -66,6 +68,8 @@ impl AssetKind {
 			Self::Material
 		} else if lower.ends_with(".mshader.ron") || ShaderStage::of_path(&lower).is_some() {
 			Self::Shader
+		} else if lower.ends_with(".mpost.ron") {
+			Self::PostEffect
 		} else if lower.ends_with(".manimgraph.ron") {
 			Self::AnimGraph
 		} else if lower.ends_with(".qw") {
@@ -89,6 +93,7 @@ impl AssetKind {
 			Self::Material => Some("mmaterial"),
 			Self::Texture => Some("mtexture"),
 			Self::Shader => Some("mshader"),
+			Self::PostEffect => Some("mpost"),
 			_ => None,
 		}
 	}
@@ -129,7 +134,7 @@ pub fn cooked_path(path: &str) -> String {
 }
 
 /// The project path a cooked file comes from, the inverse of [`cooked_path`] for scenes, prefabs, materials, meshes,
-/// textures, shaders and animation graphs (`models/car.glb.image0.mtexture` -> `models/car.glb#image0`).
+/// textures, shaders, post effects and animation graphs (`models/car.glb.image0.mtexture` -> `models/car.glb#image0`).
 pub fn source_path(cooked: &str) -> String {
 	for model in MODEL_EXTENSIONS {
 		let marker = format!(".{model}.");
@@ -179,6 +184,7 @@ mod tests {
 			("models/car.glb#image0", Some(AssetKind::Texture), "models/car.glb.image0.mtexture"),
 			("shaders/rim.mshader.ron", Some(AssetKind::Shader), "shaders/rim.mshader"),
 			("shaders/holo.frag.qw", Some(AssetKind::Shader), "shaders/holo.frag.qw.mshader"),
+			("post/glow.mpost.ron", Some(AssetKind::PostEffect), "post/glow.mpost"),
 			("scripts/main.qw", Some(AssetKind::Script), "scripts/main.qw"),
 			("audio/hit.ogg", Some(AssetKind::Audio), "audio/hit.ogg"),
 			("models/car.glb#wheel", None, "models/car.glb#wheel"),

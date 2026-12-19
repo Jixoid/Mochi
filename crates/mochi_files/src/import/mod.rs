@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::asset_path::{AssetKind, cooked_path, sidecar_path, split_label};
 use crate::mmaterial::{AlphaMode, Material};
+use crate::mpost::PostEffect;
 use crate::mmesh::{
 	AnimationChannelInput, AnimationInterpolation, AnimationPath, MeshWriter, NodeDesc, Position, SubmeshInput, VertexAttr, VertexSkin,
 	VertexUv1,
@@ -146,6 +147,7 @@ pub enum ImportError {
 	Image(String),
 	Shader(String),
 	Material(String),
+	PostEffect(String),
 }
 
 impl std::fmt::Display for ImportError {
@@ -160,6 +162,7 @@ impl std::fmt::Display for ImportError {
 			Self::Image(e) => write!(f, "image decode error: {e}"),
 			Self::Shader(e) => write!(f, "shader compile error: {e}"),
 			Self::Material(e) => write!(f, "material error: {e}"),
+			Self::PostEffect(e) => write!(f, "post effect error: {e}"),
 		}
 	}
 }
@@ -182,7 +185,7 @@ pub struct CookedFile {
 /// Whether `source` (a project-relative path) is cooked by [`cook`].
 pub fn is_cookable(source: &str) -> bool {
 	split_label(source).1.is_none()
-		&& matches!(AssetKind::of(source), Some(AssetKind::Mesh | AssetKind::Material | AssetKind::Texture | AssetKind::Shader))
+		&& matches!(AssetKind::of(source), Some(AssetKind::Mesh | AssetKind::Material | AssetKind::Texture | AssetKind::Shader | AssetKind::PostEffect))
 }
 
 /// Cooks a project file. Models also produce their materials and textures (`car.glb#material0`).
@@ -198,16 +201,20 @@ pub fn cook(project_dir: &Path, source: &str, compression: TextureCompression) -
 		Some(AssetKind::Texture) => single(texture::cook_image(&path, settings.generate_mipmaps, compression)?),
 		Some(AssetKind::Shader) => single(shader::cook_shader(&path, source, &settings)?),
 		Some(AssetKind::Material) => single(read_material(&root, source)?.cooked().to_bytes()),
+		Some(AssetKind::PostEffect) => single(read_post_effect(&root, source)?.cooked().to_bytes()),
 		_ => gltf::cook_gltf(&root, &path, source, &settings, compression),
 	}
 }
 
-/// Project files `source` needs cooked along with it (a material's textures and shader).
+/// Project files `source` needs cooked along with it (a material's textures and shader, a post effect's shaders).
 pub fn dependencies(project_dir: &Path, source: &str) -> Vec<String> {
-	if AssetKind::of(source) != Some(AssetKind::Material) {
-		return Vec::new();
+	let files: Vec<String> = match AssetKind::of(source) {
+		Some(AssetKind::Material) => read_material(project_dir, source).map(|m| m.files().into_iter().map(str::to_string).collect()),
+		Some(AssetKind::PostEffect) => read_post_effect(project_dir, source).map(|e| e.files().into_iter().map(str::to_string).collect()),
+		_ => return Vec::new(),
 	}
-	read_material(project_dir, source).map_or_else(|_| Vec::new(), |m| m.files().into_iter().map(|f| split_label(f).0.to_string()).collect())
+	.unwrap_or_default();
+	files.iter().map(|f| split_label(f).0.to_string()).collect()
 }
 
 /// Whether the cooked files of `source` exist and are newer than it and its sidecar.
@@ -240,6 +247,18 @@ pub fn read_material(project_dir: &Path, source: &str) -> Result<Material, Impor
 	}
 	check(&material.shader, AssetKind::Shader)?;
 	Ok(material)
+}
+
+/// Reads a `.mpost.ron`, validates it and checks its shaders exist.
+pub fn read_post_effect(project_dir: &Path, source: &str) -> Result<PostEffect, ImportError> {
+	let root = fs::canonicalize(project_dir).map_err(|_| ImportError::NotFound(project_dir.display().to_string()))?;
+	let text = fs::read_to_string(root.join(source)).map_err(|_| ImportError::NotFound(source.to_string()))?;
+	let effect: PostEffect = ron::from_str(&text).map_err(|e| ImportError::Ron(source.to_string(), e))?;
+	effect.validate().map_err(|e| ImportError::PostEffect(format!("{source}: {e}")))?;
+	for shader in effect.files() {
+		resolve_in_project(&root, &root, shader)?;
+	}
+	Ok(effect)
 }
 
 

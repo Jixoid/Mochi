@@ -1,15 +1,21 @@
 use core::gpu::*;
 
 ![layout: scalar]
+struct Params {
+	pub intensity: f32;
+}
+
+![layout: scalar]
 struct Push {
 	pub scene_addr: u64;
-	pub color_tex_id: u32;
-	pub depth_tex_id: u32;
-	pub velocity_tex_id: u32;
+	pub params: BufPtr<Params>;
+	pub inputs: [u32; 8];
 	pub width: u32;
 	pub height: u32;
 	pub time: f32;
-	pub params: [f32; 8];
+	pub delta_time: f32;
+	pub frame: u32;
+	pub history_valid: u32;
 }
 
 ![fragment]
@@ -21,11 +27,12 @@ pub fun main(
 ) -> ![loc = 0] vec4 {
 	let centered = uv - vec2::splat(0.5);
 	let dist = centered.dot(centered);
-	let intensity = if pc.params[0] > 0.0001 { pc.params[0] } else { 0.008 };
+	let params = pc.params;
+	let intensity = params.^.intensity;
 	let pulse = 1.0 + 0.25 * (pc.time * 2.0).sin();
 	let shift = dist * intensity * pulse;
 
-	let tex_id = pc.color_tex_id as usize;
+	let tex_id = pc.inputs[0] as usize;
 	let r = u_textures[tex_id].sample(u_samplers[0], uv + vec2::new(shift, 0.0)).x;
 	let g = u_textures[tex_id].sample(u_samplers[0], uv).y;
 	let b = u_textures[tex_id].sample(u_samplers[0], uv - vec2::new(shift, 0.0)).z;

@@ -66,6 +66,7 @@ fn kind_filter(kind: AssetKind) -> (&'static str, &'static [&'static str]) {
 		AssetKind::Material => ("Mochi Material", &["ron"]),
 		AssetKind::Texture => ("Image", &["png", "jpg", "jpeg", "tga", "bmp", "hdr"]),
 		AssetKind::Shader => ("Shader", &["ron", "qw"]),
+		AssetKind::PostEffect => ("Post Effect", &["ron"]),
 		AssetKind::Script => ("QW Script", &["qw"]),
 		AssetKind::Audio => ("Audio", &["wav", "ogg", "flac", "mp3"]),
 		AssetKind::Other => ("All Files", &[]),

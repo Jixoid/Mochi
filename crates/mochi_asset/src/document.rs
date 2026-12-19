@@ -11,6 +11,7 @@ use mochi_ecs::{Component, ComponentRegistry, Environment, World};
 use mochi_files::asset_path::{AssetKind, cooked_path, split_label};
 use mochi_files::document::{Document, DocumentKind, EntityDocument};
 use mochi_files::mmaterial::Material;
+use mochi_files::mpost::PostEffect;
 use mochi_files::mmesh::MeshFile;
 use mochi_files::prefab::unknown_targets;
 use mochi_reflect::{FieldInfo, TypeInfo, Value};
@@ -194,7 +195,7 @@ pub fn write_component<T: Component>(entity: &mut EntityDocument, c: &T) {
 }
 
 /// Every cooked file a cooked document needs at runtime: the files it refers to, and what those refer to in turn
-/// (a prefab's files, a mesh's materials, a material's textures and shader). `read` returns a cooked file's bytes.
+/// (a prefab's files, a mesh's materials, a material's textures and shader, a post effect's shaders). `read` returns a cooked file's bytes.
 /// Scripts are listed by their source path.
 pub fn cooked_files(registry: &ComponentRegistry, doc: &Document, read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<String> {
 	let refs = |doc: &Document| document_files(registry, doc).into_iter().map(|(p, _)| cooked_path(&p));
@@ -205,12 +206,13 @@ pub fn cooked_files(registry: &ComponentRegistry, doc: &Document, read: impl Fn(
 			continue;
 		}
 		let extension = path.rsplit_once('.').map_or("", |(_, e)| e);
-		let Some(bytes) = matches!(extension, "mprefab" | "mmesh" | "mmaterial").then(|| read(&path)).flatten() else {
+		let Some(bytes) = matches!(extension, "mprefab" | "mmesh" | "mmaterial" | "mpost").then(|| read(&path)).flatten() else {
 			continue;
 		};
 		match extension {
 			"mprefab" => pending.extend(Document::from_bytes(DocumentKind::Prefab, &bytes).iter().flat_map(refs)),
 			"mmesh" => pending.extend(MeshFile::load(&bytes).iter().flat_map(|m| m.meta().slots.iter().map(|s| s.material.clone()))),
+			"mpost" => pending.extend(PostEffect::from_bytes(&bytes).iter().flat_map(|e| e.files().into_iter().map(str::to_string))),
 			_ => pending.extend(Material::from_bytes(&bytes).iter().flat_map(|m| m.files().into_iter().map(str::to_string))),
 		}
 		pending.retain(|p| !p.is_empty());

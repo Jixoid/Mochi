@@ -439,7 +439,7 @@ fn collect_sources(project_dir: &Path, dir: &Path, out: &mut Sources) {
 			collect_sources(project_dir, &path, out);
 		} else {
 			match AssetKind::of(&name) {
-				Some(AssetKind::Material | AssetKind::Shader) => out.assets.push(path),
+				Some(AssetKind::Material | AssetKind::Shader | AssetKind::PostEffect) => out.assets.push(path),
 				Some(AssetKind::Scene) => out.mscenes.push(path),
 				Some(AssetKind::Prefab) => out.mprefabs.push(path),
 				Some(AssetKind::AnimGraph) => out.manimgraphs.push(path),

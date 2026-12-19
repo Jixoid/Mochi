@@ -1,0 +1,10 @@
+// Fades the tonemapped image toward grayscale (a shader graph pass).
+(
+	stage: Ldr,
+	params: [
+		(name: "amount", value: Float(0.5), range: Some((0.0, 1.0))),
+	],
+	passes: [
+		(shader: "shaders/noir_mix.mshader.ron", inputs: ["color"]),
+	],
+)

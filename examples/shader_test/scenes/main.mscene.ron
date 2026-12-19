@@ -10,21 +10,9 @@
                 "PostProcess": (
                     bloom_intensity: 0.35,
                     motion_blur_intensity: 0.6,
-                    custom_stages: [
-                        (
-                            name: "Chromatic HDR",
-                            shader_asset: "shaders/chromatic_hdr.frag.qw",
-                            injection: BeforeTonemap,
-                            enabled: true,
-                            params: [0.012, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-                        ),
-                        (
-                            name: "Noir Mix",
-                            shader_asset: "shaders/noir_mix.mshader.ron",
-                            injection: AfterTonemap,
-                            enabled: true,
-                            params: [0.35, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-                        ),
+                    effects: [
+                        (effect: "post/chromatic_hdr.mpost.ron"),
+                        (effect: "post/noir_mix.mpost.ron", params: [(name: "amount", value: (0.35, 0.0, 0.0, 0.0))]),
                     ],
                 ),
                 "Sky": (sun_elevation_deg: 38.0),

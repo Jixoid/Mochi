@@ -532,6 +532,7 @@ fn asset_kind(kind: &str) -> mochi_nimbus::AssetKind {
 		"material" => AssetKind::Material,
 		"texture" => AssetKind::Texture,
 		"shader" => AssetKind::Shader,
+		"post" => AssetKind::PostEffect,
 		"script" => AssetKind::Script,
 		"audio" => AssetKind::Audio,
 		_ => AssetKind::Other,
