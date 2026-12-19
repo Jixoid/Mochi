@@ -8,6 +8,7 @@
 
 
 mod audio;
+#[cfg(feature = "dev_hooks")]
 mod capture;
 pub mod backends;
 mod engine;

@@ -32,7 +32,9 @@ use mochi_rhi::{
 use crate::{Camera, DirectionalLight, PointLight, SpotLight};
 use mochi_ecs::{WorldTransform, Scene, LocalTransform};
 mod frame_graph;
+mod nodes;
 mod render;
+pub use nodes::{FrameInfo, NodeFrame, NodeGraph, NodeStage, RenderNode};
 use mochi_except::*;
 
 
@@ -111,6 +113,7 @@ pub struct RenderingSystem {
 	aa_mode: AntiAliasingMode,
 	renderers: Renderers,
 	graph_pool: TexturePool,
+	nodes: Vec<(NodeStage, Box<dyn RenderNode>)>,
 	frame_gen_enabled: bool,
 	frame_gen_phase: FrameGenPhase,
 	fg_curr_idx: usize,
@@ -184,6 +187,7 @@ impl RenderingSystem {
 				hud_renderer: None,
 			},
 			graph_pool: TexturePool::new(),
+			nodes: Vec::new(),
 			frame_gen_enabled: false,
 			frame_gen_phase: FrameGenPhase::Generate,
 			fg_curr_idx: 0,
@@ -345,6 +349,19 @@ impl RenderingSystem {
 		self.transparent_template = Some(transparent_template);
 		self.default_material = Some(default_mat);
 		self.transparent_material = Some(transparent_mat);
+	}
+
+	/// Adds `node`'s passes to every frame at `stage`, after the nodes already there. Replaces a node of the same name.
+	pub fn add_node(&mut self, stage: NodeStage, node: Box<dyn RenderNode>) {
+		self.remove_node(node.name());
+		self.nodes.push((stage, node));
+	}
+
+	/// Removes the node named `name`; returns whether there was one.
+	pub fn remove_node(&mut self, name: &str) -> bool {
+		let before = self.nodes.len();
+		self.nodes.retain(|(_, n)| n.name() != name);
+		self.nodes.len() != before
 	}
 
 	pub fn aa_mode(&self) -> AntiAliasingMode {

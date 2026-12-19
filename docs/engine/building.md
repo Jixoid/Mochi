@@ -65,8 +65,12 @@ in, in the order of the table above. The code is in
 | `mochi_files` | `raw` | The source-side formats (RON, glTF, images) used to cook assets |
 | `mochi_files` | `compress` | BC7/ASTC texture compression (implies `raw`) |
 | `mochi_cli`, `mochi_studio` | `compress` (default) | Pass-through to `mochi_files/compress` |
+| `mochi_core` | `dev_hooks` | Development overrides read from the environment: the `MOCHI_TEST_*` switches and frame capture ([self-test page](self-test-and-ci.md#automated-runs-and-frame-captures)), `MOCHI_PROFILE=1` (per-second frame budget and per-pass GPU times in the log) and `MOCHI_FORCE_VK11_FALLBACK=1` (Vulkan 1.1 code paths) |
+| `mochi` (root) | `dev_hooks` (default) | Pass-through to `mochi_core/dev_hooks` |
 
-The engine at runtime only needs the cooked binary formats, so `mochi_runtime` builds without `raw`.
+The engine at runtime only needs the cooked binary formats, so `mochi_runtime` builds without `raw`. Without
+`dev_hooks` a game ignores the override variables, so players cannot switch them on; exported games are meant to be
+built with `--no-default-features`.
 
 ## Engine shaders
 

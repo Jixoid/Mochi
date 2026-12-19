@@ -14,5 +14,9 @@ ash = "0.38"
 ash-window = "0.13"
 gpu-allocator = { version = "0.28", default-features = false, features = ["vulkan", "std"] }
 
+[features]
+# Honors `MOCHI_FORCE_VK11_FALLBACK=1` (see mochi_core's `dev_hooks`).
+dev_hooks = []
+
 [lints]
 workspace = true

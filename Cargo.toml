@@ -18,6 +18,9 @@ members = [
 unreachable_pub = "warn"
 
 [features]
+default = ["dev_hooks"]
+# See mochi_core's `dev_hooks`; exported games are built without it.
+dev_hooks = ["mochi_core/dev_hooks"]
 embed_shaders = ["mochi_core/embed_shaders"]
 
 [dependencies]

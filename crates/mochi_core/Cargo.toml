@@ -12,11 +12,14 @@ phi_baryon  = ["dep:mochi_phi_baryon"]
 phi_jolt    = ["dep:mochi_phi_jolt"]
 phi_physx   = ["dep:mochi_phi_physx"]
 ahi_cpal    = ["dep:mochi_ahi_cpal"]
+# Environment overrides for development and tests (`MOCHI_TEST_*`, `MOCHI_PROFILE`, backend workarounds) and frame
+# capture. Off in shipped games.
+dev_hooks = ["dep:image", "mochi_rhi_vulkan?/dev_hooks"]
 # Compiles the engine shaders into the binary (needs QW at build time), for Studio on Android.
 embed_shaders = ["mochi_rendering/embed_shaders"]
 
 [dependencies]
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 winit = "0.30"
 mochi_input = { path = "../mochi_input" }
 mochi_math = { path = "../mochi_math" }

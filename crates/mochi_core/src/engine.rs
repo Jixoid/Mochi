@@ -304,9 +304,8 @@ impl Engine {
 		let rendering = RenderingSystem::new(gpu)?;
 		let script = ScriptSystem::new();
 		let input = Input::new();
-		let profile_enabled = std::env::var("MOCHI_PROFILE")
-			.map(|v| matches!(v.as_str(), "1" | "true" | "TRUE" | "yes" | "on"))
-			.unwrap_or(false);
+		let profile_enabled = cfg!(feature = "dev_hooks")
+			&& std::env::var("MOCHI_PROFILE").is_ok_and(|v| matches!(v.as_str(), "1" | "true" | "TRUE" | "yes" | "on"));
 
 		Ok(Self {
 			scene: Scene::new(),

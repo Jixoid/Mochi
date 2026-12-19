@@ -27,7 +27,8 @@ for the stages that matter on each platform.
 
 ## Automated runs and frame captures
 
-`mochi debug` and `mochi run` read these environment variables ([`runner.rs`](../../crates/mochi_core/src/runner.rs)):
+`mochi debug` and `mochi run` read these environment variables ([`runner.rs`](../../crates/mochi_core/src/runner.rs)) when
+built with the `dev_hooks` feature, which the root crate turns on by default ([features](building.md#other-features)):
 
 | Variable | Effect |
 |---|---|

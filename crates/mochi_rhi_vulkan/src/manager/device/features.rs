@@ -93,7 +93,7 @@ pub(crate) fn create_logical_device(
 ) -> RhiResult<(ash::Device, vk::Queue, Arc<DeviceCompat>)> {
 	let physical_device = sel.physical_device;
 	let device_api_version = sel.properties.api_version.min(instance_api_version);
-	let force_legacy = std::env::var("MOCHI_FORCE_VK11_FALLBACK").ok().as_deref() == Some("1");
+	let force_legacy = cfg!(feature = "dev_hooks") && std::env::var("MOCHI_FORCE_VK11_FALLBACK").ok().as_deref() == Some("1");
 
 	let supported_dev_exts = unsafe { instance.enumerate_device_extension_properties(physical_device).unwrap_or_default() };
 	let has_ext = |target: &CStr| {

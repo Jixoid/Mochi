@@ -8,6 +8,7 @@
 
 
 use super::*;
+use super::nodes::{FrameInfo, NodeFrame, NodeGraph, NodeStage, RenderNode};
 use crate::graph::{GraphTexture, Handle, PassContext, RenderGraph, TextureDesc};
 use crate::{CustomStage, CustomStageInputs, PostProcessInjection, PostProcessSettings, SkySettings, SsaoTextures};
 
@@ -31,7 +32,7 @@ pub(super) struct FrameTargets<'a> {
 }
 
 /// What a running pass gets besides its context.
-pub(super) struct PassState<'a> {
+pub(crate) struct PassState<'a> {
 	r: &'a mut Renderers,
 	scene_addr: u64,
 	material_addr: u64,
@@ -39,7 +40,13 @@ pub(super) struct PassState<'a> {
 	slot: usize,
 }
 
-type FrameGraph<'g, 's> = RenderGraph<'g, PassState<'s>>;
+impl PassState<'_> {
+	pub(super) fn info(&self) -> FrameInfo {
+		FrameInfo { scene_addr: self.scene_addr, slot: self.slot }
+	}
+}
+
+pub(crate) type FrameGraph<'g, 's> = RenderGraph<'g, PassState<'s>>;
 
 #[derive(Copy, Clone)]
 struct FrameGenInputs {
@@ -57,6 +64,7 @@ struct FrameGraphInputs<'g> {
 	targets: &'g FrameTargets<'g>,
 	hdr_stages: &'g [CustomStage],
 	ldr_stages: &'g [CustomStage],
+	nodes: &'g [(NodeStage, Box<dyn RenderNode>)],
 	render_w: u32,
 	render_h: u32,
 	output_format: Format,
@@ -220,6 +228,7 @@ impl RenderingSystem {
 			targets,
 			hdr_stages: &hdr_stages,
 			ldr_stages: &ldr_stages,
+			nodes: &self.nodes,
 			render_w,
 			render_h,
 			output_format,
@@ -478,6 +487,37 @@ fn record_shadow_maps(cmd: &mut dyn rhi::Command, r: &Renderers) {
 	}
 }
 
+/// Adds the passes of the nodes at `stage`; returns the image after them.
+#[allow(clippy::too_many_arguments)]
+fn add_nodes<'g, 's>(
+	g: &mut FrameGraph<'g, 's>,
+	i: &FrameGraphInputs<'g>,
+	stage: NodeStage,
+	mut color: Handle,
+	(width, height, format): (u32, u32, Format),
+	depth: Handle,
+	velocity: Option<Handle>,
+) -> Handle {
+	for (_, node) in i.nodes.iter().filter(|(s, _)| *s == stage) {
+		let frame = NodeFrame {
+			scene: i.scene,
+			color,
+			width,
+			height,
+			format,
+			depth,
+			velocity,
+			time: i.time,
+			delta_time: i.delta_time,
+		};
+		let out = node.add_passes(&mut NodeGraph::new(g), &frame);
+		if stage != NodeStage::Output {
+			color = out;
+		}
+	}
+	color
+}
+
 /// The frame as render graph passes, in order. Passes whose output nothing uses are skipped by the graph.
 fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, FrameHandles) {
 	let mut g = FrameGraph::new();
@@ -612,6 +652,8 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		}
 	};
 
+	let color = add_nodes(&mut g, i, NodeStage::Scene, color, (rw, rh, HDR_COLOR_FORMAT), depth, velocity);
+
 	// Temporal AA and upscaling run in linear HDR.
 	let (mut hdr, mut hdr_w, mut hdr_h) = (color, rw, rh);
 	if i.aa_mode.is_taa() {
@@ -714,6 +756,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		src
 	};
 	hdr = add_custom_stages(&mut g, i.hdr_stages, "custom hdr", hdr, TextureDesc::new(hdr_w, hdr_h, HDR_COLOR_FORMAT));
+	let hdr = add_nodes(&mut g, i, NodeStage::Hdr, hdr, (hdr_w, hdr_h, HDR_COLOR_FORMAT), depth, velocity);
 
 	let (src, delta_time) = (hdr, i.delta_time);
 	g.add_pass("auto exposure", |p| {
@@ -754,7 +797,9 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		}
 	};
 	let aa = i.aa_mode;
-	let needs_ldr = aa.is_fxaa() || aa.is_smaa() || aa.is_taa() || aa.is_fsr() || i.debug || !i.ldr_stages.is_empty();
+	let has_nodes = |stage| i.nodes.iter().any(|(s, _)| *s == stage);
+	let needs_ldr =
+		aa.is_fxaa() || aa.is_smaa() || aa.is_taa() || aa.is_fsr() || i.debug || !i.ldr_stages.is_empty() || has_nodes(NodeStage::Ldr);
 	if !needs_ldr {
 		g.add_pass("tonemap", |p| {
 			tonemap_reads(p);
@@ -779,6 +824,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 			}
 		});
 		let ldr = add_custom_stages(&mut g, i.ldr_stages, "custom ldr", ldr, ldr_desc);
+		let ldr = add_nodes(&mut g, i, NodeStage::Ldr, ldr, (w, h, i.output_format), depth, velocity);
 
 		// Grid, gizmos and billboards go on the LDR image so they are not bloomed or tonemapped.
 		if i.debug {
@@ -803,6 +849,8 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 
 		add_output_aa(&mut g, i, ldr, velocity, output);
 	}
+
+	add_nodes(&mut g, i, NodeStage::Output, output, (w, h, i.output_format), depth, velocity);
 
 	let present = match i.targets.present {
 		Some(target) => g.import_target("swapchain", target),

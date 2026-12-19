@@ -251,3 +251,15 @@ Subsystems (shadows, post-processing, anti-aliasing and the others) keep their p
 they draw into belong to the graph. Shadow maps and baked environment maps stay with their subsystems, because they
 are reused across frames. The GPU profiler times every pass that ran, by name. Frame generation's second present, which
 shows the real frame after the generated one, runs outside the graph.
+
+Engine code and plugins add passes with `RenderingSystem::add_node(stage, node)`. A
+[`RenderNode`](../../crates/mochi_rendering/src/system/nodes.rs) is called every frame with the image at its
+`NodeStage` and returns the image later passes use. It can create textures and history textures, add passes, and read
+the scene, depth and velocity:
+
+| Stage | Image | Position in the frame |
+|---|---|---|
+| `Scene` | HDR scene color, render resolution | after the forward pass and particles, before TAA/FSR |
+| `Hdr` | HDR color, display resolution | after TAA/FSR, motion blur, depth of field and the custom HDR stages; before auto exposure and bloom |
+| `Ldr` | tonemapped image | after the custom LDR stages, before the debug overlay and anti-aliasing |
+| `Output` | the final image, drawn in place | after anti-aliasing, before frame generation and the HUD |

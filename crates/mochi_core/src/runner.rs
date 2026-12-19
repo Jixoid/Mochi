@@ -34,7 +34,7 @@ struct WindowedRunner {
 	test: TestHooks,
 }
 
-/// Environment switches for automated runs: `MOCHI_TEST_EXIT_FRAMES=<n>` exits after n frames;
+/// Environment switches for automated runs, read only with the `dev_hooks` feature: `MOCHI_TEST_EXIT_FRAMES=<n>` exits after n frames;
 /// `MOCHI_TEST_CAPTURE=<file.png>` steps the game with a fixed 1/60 s and saves frame n (default 60) instead of
 /// presenting it; `MOCHI_TEST_AA=<mode>` forces that anti-aliasing mode (the `AntiAliasingMode` number) and ignores
 /// the scripts' AA requests, so captures of one mode compare across runs; `MOCHI_TEST_FRAME_GEN=1` turns frame
@@ -50,6 +50,12 @@ struct TestHooks {
 impl TestHooks {
 	const FIXED_DT: f32 = 1.0 / 60.0;
 
+	#[cfg(not(feature = "dev_hooks"))]
+	fn from_env() -> Self {
+		Self::default()
+	}
+
+	#[cfg(feature = "dev_hooks")]
 	fn from_env() -> Self {
 		let number = |key: &str| std::env::var(key).ok().and_then(|v| v.trim().parse::<i64>().ok());
 		let capture = std::env::var_os("MOCHI_TEST_CAPTURE").map(std::path::PathBuf::from);
@@ -244,6 +250,7 @@ impl ApplicationHandler for WindowedRunner {
 				}
 
 				if let Some(display) = &mut self.display {
+					#[cfg(feature = "dev_hooks")]
 					if let (Some(path), Some(limit)) = (&self.test.capture, self.test.exit_frames)
 						&& self.engine.frame_count() + 1 >= limit
 						&& !is_fg_present
