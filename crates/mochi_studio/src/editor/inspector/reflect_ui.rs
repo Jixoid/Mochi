@@ -7,9 +7,9 @@
 // Copyright Kadir Aydın
 
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
-use mochi::ecs::{Component, ComponentInfo, ComponentRegistry, Name};
+use mochi::ecs::{Component, ComponentInfo, Name};
 use mochi::reflect::{FieldAttrs, FieldInfo, TypeInfo, Value};
 use mochi_nimbus::ColorValue;
 use nimbus::core::{Anchor, ObjectID, PropertyValue, TaskQueue, UiTree};
@@ -17,7 +17,7 @@ use nimbus::ext::inspector::{Vec2Edit, Vec3Edit, Vec4Edit};
 use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, FloatSpinBox, HBox, Switch};
 
 use super::super::hierarchy::rebuild_hierarchy;
-use super::super::prefabs::{Node, NodeSource};
+use super::super::scene::{Node, NodeSource};
 use super::super::state::{EditorState, entity_display_name};
 use super::super::viewport::{sync_gizmo_from_selection, update_header_and_status};
 use super::fields::{euler_deg_to_quat, insert_label, insert_section, quat_to_euler_deg};
@@ -27,21 +27,7 @@ use super::rebuild_inspector;
 mod post_effects;
 
 
-/// The components scenes can hold.
-pub fn registry() -> &'static ComponentRegistry {
-	static REGISTRY: OnceLock<ComponentRegistry> = OnceLock::new();
-	REGISTRY.get_or_init(mochi::asset::engine_components)
-}
-
-/// Whether `name` may only be on a scene's Environment entity: the marker itself or a scene setting.
-pub(crate) fn is_scene_setting(name: &str) -> bool {
-	name == mochi::ecs::Environment::NAME || registry().get(name).is_some_and(|i| i.is_scene_setting())
-}
-
-/// Whether `entity` or one of its children holds scene settings: such a subtree is never copied or saved as a prefab.
-pub(crate) fn holds_scene_settings(entity: &mochi_files::document::EntityDocument) -> bool {
-	entity.components.iter().any(|(name, _)| is_scene_setting(name)) || entity.children.iter().any(holds_scene_settings)
-}
+pub use mochi_editor::{holds_scene_settings, is_scene_setting, registry};
 
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,12 +99,16 @@ impl Target {
 			let Ok(full) = info.complete(&full) else {
 				return;
 			};
-			if refresh == Refresh::Value {
-				guard.record_undo_merged(format!("{:?}:{}:{key}", self.source, self.component), format!("Edit {label}"));
-			} else {
-				guard.record_undo(format!("Edit {label}"));
+			let merge = (refresh == Refresh::Value).then(|| format!("{:?}:{}:{key}", self.source, self.component));
+			if let Err(e) = guard.set_node_component(&format!("Edit {label}"), merge, &self.source, self.component, full) {
+				drop(guard);
+				let (state, tasks) = (Arc::clone(&self.state), self.tasks.clone());
+				self.tasks.push_tree(move |tree| {
+					update_header_and_status(tree, &state, Some(e));
+					rebuild_inspector(tree, &state, &tasks);
+				});
+				return;
 			}
-			guard.set_node_component(&self.source, self.component, full);
 		}
 		let state = Arc::clone(&self.state);
 		let tasks = self.tasks.clone();

@@ -1,0 +1,18 @@
+[package]
+name = "mochi_editor"
+edition = "2024"
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+mochi_asset = { path = "../mochi_asset" }
+mochi_ecs = { path = "../mochi_ecs" }
+mochi_files = { path = "../mochi_files", features = ["raw"] }
+mochi_math = { path = "../mochi_math" }
+mochi_reflect = { path = "../mochi_reflect" }
+mochi_rendering = { path = "../mochi_rendering" }
+ron = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+
+[lints]
+workspace = true

@@ -360,7 +360,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 [[package]]
 name = "baryon"
 version = "0.1.0"
-source = "git+https://github.com/kerim-aslan/Baryon.git?rev=62b30cf9ff7abf723440dacce9646ff9ef12be59#62b30cf9ff7abf723440dacce9646ff9ef12be59"
+source = "git+https://github.com/kerim-aslan/Baryon.git?rev=d5a94a056273f5f349644e0238016949bd72c48d#d5a94a056273f5f349644e0238016949bd72c48d"
 dependencies = [
  "baryon_collision",
  "baryon_core",
@@ -371,7 +371,7 @@ dependencies = [
 [[package]]
 name = "baryon_collision"
 version = "0.1.0"
-source = "git+https://github.com/kerim-aslan/Baryon.git?rev=62b30cf9ff7abf723440dacce9646ff9ef12be59#62b30cf9ff7abf723440dacce9646ff9ef12be59"
+source = "git+https://github.com/kerim-aslan/Baryon.git?rev=d5a94a056273f5f349644e0238016949bd72c48d#d5a94a056273f5f349644e0238016949bd72c48d"
 dependencies = [
  "baryon_core",
  "baryon_math",
@@ -380,7 +380,7 @@ dependencies = [
 [[package]]
 name = "baryon_core"
 version = "0.1.0"
-source = "git+https://github.com/kerim-aslan/Baryon.git?rev=62b30cf9ff7abf723440dacce9646ff9ef12be59#62b30cf9ff7abf723440dacce9646ff9ef12be59"
+source = "git+https://github.com/kerim-aslan/Baryon.git?rev=d5a94a056273f5f349644e0238016949bd72c48d#d5a94a056273f5f349644e0238016949bd72c48d"
 dependencies = [
  "baryon_math",
  "bitflags 2.13.2",
@@ -390,7 +390,7 @@ dependencies = [
 [[package]]
 name = "baryon_dynamics"
 version = "0.1.0"
-source = "git+https://github.com/kerim-aslan/Baryon.git?rev=62b30cf9ff7abf723440dacce9646ff9ef12be59#62b30cf9ff7abf723440dacce9646ff9ef12be59"
+source = "git+https://github.com/kerim-aslan/Baryon.git?rev=d5a94a056273f5f349644e0238016949bd72c48d#d5a94a056273f5f349644e0238016949bd72c48d"
 dependencies = [
  "baryon_collision",
  "baryon_core",
@@ -402,7 +402,7 @@ dependencies = [
 [[package]]
 name = "baryon_math"
 version = "0.1.0"
-source = "git+https://github.com/kerim-aslan/Baryon.git?rev=62b30cf9ff7abf723440dacce9646ff9ef12be59#62b30cf9ff7abf723440dacce9646ff9ef12be59"
+source = "git+https://github.com/kerim-aslan/Baryon.git?rev=d5a94a056273f5f349644e0238016949bd72c48d#d5a94a056273f5f349644e0238016949bd72c48d"
 
 [[package]]
 name = "base64"
@@ -1791,7 +1791,9 @@ dependencies = [
  "clap",
  "mochi",
  "mochi_files",
+ "mochi_mcp",
  "mochi_nav",
+ "mochi_server",
  "owo-colors",
  "ron 0.12.3",
 ]
@@ -1848,6 +1850,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "mochi_editor"
+version = "0.7.0"
+dependencies = [
+ "mochi_asset",
+ "mochi_ecs",
+ "mochi_files",
+ "mochi_math",
+ "mochi_reflect",
+ "mochi_rendering",
+ "ron 0.8.1",
+ "serde",
+]
+
+[[package]]
 name = "mochi_except"
 version = "0.7.0"
 dependencies = [
@@ -1888,6 +1904,15 @@ dependencies = [
 [[package]]
 name = "mochi_math"
 version = "0.7.0"
+
+[[package]]
+name = "mochi_mcp"
+version = "0.7.0"
+dependencies = [
+ "mochi_project",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "mochi_nav"
@@ -2086,6 +2111,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mochi_server"
+version = "0.7.0"
+dependencies = [
+ "clap",
+ "mochi_ecs",
+ "mochi_editor",
+ "mochi_except",
+ "mochi_files",
+ "mochi_math",
+ "mochi_mcp",
+ "mochi_project",
+ "mochi_reflect",
+ "ron 0.8.1",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mochi_studio"
 version = "0.7.0"
 dependencies = [
@@ -2093,12 +2136,16 @@ dependencies = [
  "image",
  "mochi",
  "mochi_cli",
+ "mochi_editor",
  "mochi_files",
+ "mochi_mcp",
  "mochi_nimbus",
  "mochi_plugin",
+ "mochi_server",
  "nimbus",
  "ron 0.8.1",
  "serde",
+ "serde_json",
  "winit",
 ]
 

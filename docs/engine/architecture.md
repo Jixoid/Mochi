@@ -9,6 +9,7 @@ Mochi is a Cargo workspace. Every crate lives in [`crates/`](../../crates); the 
 
 ```
  App        mochi_cli   mochi_studio   mochi_runtime         mochi_nimbus   mochi_plugin
+            mochi_server  mochi_editor  mochi_mcp
                \            |             /
  Core                   mochi_core  ── picks concrete backends behind features
                             |
@@ -77,6 +78,9 @@ Lower layers never depend on higher ones; `cargo self-test` checks this ([stage 
 | `mochi_cli` | The `mochi` binary |
 | `mochi_runtime` | `cdylib` that runs exported games (Android) |
 | `mochi_studio` | The editor (`mochi-studio`); UI layouts in `design/*.qdl` |
+| `mochi_editor` | Editing scenes without a UI: scene documents with prefab views, ops and transactions, per-user history, component locks, actors |
+| `mochi_server` | The session host (projects, open scenes, sessions, broadcast), its wire protocol and TCP listener, Studio's link and scene copy, the MCP tools, and the `mochi-server` binary |
+| `mochi_mcp` | Model Context Protocol (JSON-RPC lines) for any backend, connection files of local Studios, and the stdio bridge behind `mochi mcp` |
 | `mochi_nimbus` | Editor widgets on top of the Nimbus UI library |
 | `mochi_plugin` | Loading native plugins |
 | `mochi_self_test` | The `cargo self-test` gate |
@@ -131,7 +135,7 @@ the instance's components, `overrides` (changes to prefab entities by their id i
 applied, and the instance's children appended. Prefab entities get ids derived from the instance's id, so they are the
 same on every load and references inside the prefab follow them. The loader spawns that tree and Studio shows and edits
 it, so both read instances the same way; Studio writes an edit of a prefab entity as an override holding only the fields
-that differ from the prefab ([`crates/mochi_studio/src/editor/prefabs.rs`](../../crates/mochi_studio/src/editor/prefabs.rs)).
+that differ from the prefab ([`crates/mochi_editor/src/tx.rs`](../../crates/mochi_editor/src/tx.rs)).
 
 **Transforms.** An entity has two transforms:
 
@@ -273,3 +277,31 @@ pass. Exported textures go to later effects by name. The `Tonemap` stage runs on
 engine's), writing straight to the output when nothing follows it. Auto exposure stays a fixed pass between the `Hdr`
 and `Tonemap` stages. The asset manager loads an effect with the code of its pass shaders into
 `PostEffectSlot::loaded`.
+
+## Scene sessions and the host
+
+Scenes are edited on a host ([`mochi_server`](../../crates/mochi_server/src/host.rs)), and Studio is always its client:
+in local mode the host runs in Studio's process, and with `--server` it is a `mochi-server` on the other end of a TCP
+connection. Both speak the same messages ([`wire.rs`](../../crates/mochi_server/src/wire.rs)), so local and remote
+mode share one code path. MCP clients are sessions of the same host, so tools behave the same in both.
+
+Every change is a list of ops ([`mochi_editor/src/ops.rs`](../../crates/mochi_editor/src/ops.rs)) addressed by entity
+id: insert, remove, replace an entity, or set one component entry of an entity or of a prefab instance's override.
+Applying an op returns its inverse. UI commands and MCP tools build ops through `Tx`
+([`tx.rs`](../../crates/mochi_editor/src/tx.rs)), which applies them to a `SceneDoc` as it goes, so later steps of the
+same edit see earlier ones.
+
+- **Host side.** `SceneSession` ([`session.rs`](../../crates/mochi_editor/src/session.rs)) checks the locks an edit
+  needs, applies it, numbers it with the scene's version and records it in the author's own undo history, then the
+  host sends it to every session that has the scene open. Locks ([`locks.rs`](../../crates/mochi_editor/src/locks.rs))
+  are per entity and component, held for a few seconds after the last edit. Undo replays a step's inverse, refused
+  when another session has changed the same thing since.
+- **Studio side.** `ClientScene` ([`client.rs`](../../crates/mochi_server/src/client.rs)) applies Studio's own edits at
+  once and keeps them until the host confirms them. An edit from someone else is applied under the ones still on
+  their way: those are taken back, the other edit applied, then they are applied again. A gap in versions or a
+  refused edit reloads the scene from the host.
+
+Studio turns the `DocChange`s that applying ops reports into viewport updates
+([`editor/scene.rs`](../../crates/mochi_studio/src/editor/scene.rs)). Host messages wait in an inbox until the UI thread
+drains it. In remote mode, Studio mirrors the project's files into the user cache folder and refetches the files
+the server reports as changed.

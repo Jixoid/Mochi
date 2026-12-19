@@ -7,7 +7,7 @@ license.workspace = true
 [dependencies]
 mochi_math = { path = "../mochi_math" }
 mochi_phi = { path = "../mochi_phi" }
-baryon = { git = "https://github.com/kerim-aslan/Baryon.git", rev = "62b30cf9ff7abf723440dacce9646ff9ef12be59" }
+baryon = { git = "https://github.com/kerim-aslan/Baryon.git", rev = "d5a94a056273f5f349644e0238016949bd72c48d" }
 
 [lints]
 workspace = true

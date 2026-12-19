@@ -49,5 +49,5 @@ release before running it.
 ## Releases
 
 [`.github/workflows/release.yml`](../../.github/workflows/release.yml) runs on `v*` tags or manual `workflow_dispatch`.
-It builds `mochi` and `mochi-studio` on Linux (`.tar.gz` with `.desktop` entry and icon) and Windows (portable `.zip`
+It builds `mochi`, `mochi-studio` and `mochi-server` on Linux (`.tar.gz` with `.desktop` entry, icon and the `mochi-server.service` systemd unit) and Windows (portable `.zip`
 and Inno Setup `.exe` installer), generates `SHA256SUMS.txt` and publishes a GitHub Release.

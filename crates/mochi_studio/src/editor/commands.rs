@@ -9,31 +9,20 @@
 
 use std::sync::{Arc, Mutex};
 
-use nimbus::core::TaskQueue;
+use mochi_editor::holds_scene_settings;
+use mochi_editor::scene_doc::{reassign_ids, set_name, set_transform, transform};
+use nimbus::core::{TaskQueue, UiTree};
 use nimbus::ui::{Toast, ToastKind};
 
 use super::console::push_console_log;
 use super::hierarchy::rebuild_hierarchy;
 use super::inspector::rebuild_inspector;
-use super::inspector::reflect_ui::holds_scene_settings;
-use super::scene_doc::{reassign_ids, set_name, set_transform, transform};
-use super::state::{EditorState, EntityPreset, HistorySnapshot, entity_display_name};
+use super::state::{EditorState, EntityPreset, entity_display_name};
 use super::viewport::{sync_gizmo_from_selection, update_header_and_status, update_viewport_hud};
 
 
 pub fn save_scene(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let res = {
-		let mut guard = state.lock().unwrap();
-		let path = guard.entry.scene_path.clone();
-		let res_write = std::fs::write(&path, guard.scene.to_text()).map_err(|e| format!("{e}"));
-		match res_write {
-			Ok(()) => {
-				guard.dirty = false;
-				Ok(format!("Saved: {}", guard.entry.display_path))
-			}
-			Err(e) => Err(format!("Save error: {e}")),
-		}
-	};
+	let res = state.lock().unwrap().save_scene_file();
 	let state = Arc::clone(state);
 	tasks.push_tree(move |tree| {
 		let (title, msg, kind, level) = match res {
@@ -47,32 +36,43 @@ pub fn save_scene(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 }
 
 
+/// Rebuilds the panels that show the scene, after an edit; logs `msg` under `level` when given.
+pub fn refresh_scene_ui(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, log: Option<(&str, String)>) {
+	let status = log.map(|(level, msg)| {
+		push_console_log(tree, state, level, &msg);
+		msg
+	});
+	update_header_and_status(tree, state, status);
+	rebuild_hierarchy(tree, state);
+	rebuild_inspector(tree, state, tasks);
+	sync_gizmo_from_selection(tree, state);
+	update_viewport_hud(tree, state);
+}
+
+fn push_refresh(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, level: &'static str, msg: String) {
+	let state = Arc::clone(state);
+	let tasks_inner = tasks.clone();
+	tasks.push_tree(move |tree| refresh_scene_ui(tree, &state, &tasks_inner, Some((level, msg))));
+}
+
+
 pub fn add_entity_preset(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, preset: EntityPreset) {
-	let new_name = {
+	let added = {
 		let mut guard = state.lock().unwrap();
-		guard.record_undo("Add Entity");
 		let idx = guard.scene.entities.len() + 1;
 		let entity = preset.build_entity(idx);
 		let name = entity_display_name(&entity, idx - 1);
-		guard.scene.entities.push(entity.clone());
-		guard.selected_index = Some(guard.scene.entities.len() - 1);
-		guard.dirty = true;
-		guard.vp_ctrl.add_entity(entity);
-		guard.vp_ctrl.set_selection(guard.selected_index);
-		name
+		guard.add_entity(None, entity).map(|path| {
+			guard.selected_index = path.first().copied();
+			guard.selected_child = None;
+			guard.vp_ctrl.set_selection(guard.selected_index);
+			name
+		})
 	};
-
-	let state = Arc::clone(state);
-	let tasks_inner = tasks.clone();
-	tasks.push_tree(move |tree| {
-		let msg = format!("Added new entity: {new_name}");
-		push_console_log(tree, &state, "ECS", &msg);
-		update_header_and_status(tree, &state, Some(msg));
-		rebuild_hierarchy(tree, &state);
-		rebuild_inspector(tree, &state, &tasks_inner);
-		sync_gizmo_from_selection(tree, &state);
-		update_viewport_hud(tree, &state);
-	});
+	match added {
+		Ok(name) => push_refresh(state, tasks, "ECS", format!("Added new entity: {name}")),
+		Err(e) => refuse(state, tasks, e),
+	}
 }
 
 
@@ -90,7 +90,6 @@ pub fn duplicate_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQu
 			refuse(state, tasks, "The Environment entity holds the scene settings; a scene has only one");
 			return;
 		}
-		guard.record_undo("Duplicate Entity");
 		let base = entity_display_name(&cloned, idx);
 		let new_name = format!("{base}_Copy");
 		set_name(&mut cloned, &new_name);
@@ -98,151 +97,59 @@ pub fn duplicate_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQu
 		tf.translation.x += 1.0;
 		set_transform(&mut cloned, &tf);
 		reassign_ids(&mut cloned);
-		guard.scene.entities.push(cloned.clone());
-		guard.selected_index = Some(guard.scene.entities.len() - 1);
-		guard.dirty = true;
-		guard.vp_ctrl.add_entity(cloned);
-		guard.vp_ctrl.set_selection(guard.selected_index);
-		new_name
+		match guard.add_entity(None, cloned) {
+			Ok(path) => {
+				guard.selected_index = path.first().copied();
+				guard.selected_child = None;
+				guard.vp_ctrl.set_selection(guard.selected_index);
+				new_name
+			}
+			Err(e) => {
+				drop(guard);
+				refuse(state, tasks, e);
+				return;
+			}
+		}
 	};
 
-	let state = Arc::clone(state);
-	let tasks_inner = tasks.clone();
-	tasks.push_tree(move |tree| {
-		let msg = format!("Duplicated entity: {dup_name}");
-		push_console_log(tree, &state, "ECS", &msg);
-		update_header_and_status(tree, &state, Some(msg));
-		rebuild_hierarchy(tree, &state);
-		rebuild_inspector(tree, &state, &tasks_inner);
-		sync_gizmo_from_selection(tree, &state);
-		update_viewport_hud(tree, &state);
-	});
+	push_refresh(state, tasks, "ECS", format!("Duplicated entity: {dup_name}"));
 }
 
 
 /// Tells the user why an action on the selection did nothing.
-fn refuse(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, reason: &'static str) {
+fn refuse(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, reason: impl Into<String>) {
 	let state = Arc::clone(state);
+	let reason = reason.into();
 	tasks.push_tree(move |tree| {
-		push_console_log(tree, &state, "WARN", reason);
-		update_header_and_status(tree, &state, Some(reason.to_string()));
+		push_console_log(tree, &state, "WARN", &reason);
+		update_header_and_status(tree, &state, Some(reason));
 	});
 }
 
 pub fn delete_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let removed_name = {
+	let removed = {
 		let mut guard = state.lock().unwrap();
-		if guard.selected_node().is_some_and(|n| holds_scene_settings(&n.entity)) {
-			drop(guard);
-			refuse(state, tasks, "The Environment entity holds the scene settings and cannot be deleted");
-			return;
-		}
-		if !guard.selected_positions().is_empty() {
-			let removable = guard.selected_node().filter(|n| n.source != super::prefabs::NodeSource::ReadOnly);
-			removable.and_then(|child| {
-				guard.record_undo("Delete Entity");
-				guard.remove_selected_child().then(|| entity_display_name(&child.entity, 0))
-			})
-		} else if let Some(idx) = guard.selected_index
-			&& idx < guard.scene.entities.len()
-		{
-			guard.record_undo("Delete Entity");
-			let removed = guard.scene.entities.remove(idx);
-			guard.dirty = true;
-			guard.vp_ctrl.remove_entity(idx);
-			guard.selected_index = if guard.scene.entities.is_empty() {
-				None
-			} else {
-				Some(idx.min(guard.scene.entities.len() - 1))
-			};
-			guard.vp_ctrl.set_selection(guard.selected_index);
-			Some(entity_display_name(&removed, idx))
-		} else {
-			None
+		match guard.selected_node() {
+			Some(node) => Some(guard.remove_entity(&node.source)),
+			None => None,
 		}
 	};
-
-	if let Some(name) = removed_name {
-		let state = Arc::clone(state);
-		let tasks_inner = tasks.clone();
-		tasks.push_tree(move |tree| {
-			let msg = format!("Deleted entity: {name}");
-			push_console_log(tree, &state, "ECS", &msg);
-			update_header_and_status(tree, &state, Some(msg));
-			rebuild_hierarchy(tree, &state);
-			rebuild_inspector(tree, &state, &tasks_inner);
-			sync_gizmo_from_selection(tree, &state);
-			update_viewport_hud(tree, &state);
-		});
+	match removed {
+		Some(Ok(name)) => push_refresh(state, tasks, "ECS", format!("Deleted entity: {name}")),
+		Some(Err(e)) => refuse(state, tasks, e),
+		None => {}
 	}
 }
 
 
-pub fn undo(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let label = {
-		let mut guard = state.lock().unwrap();
-		let Some(prev) = guard.history.undo.pop() else {
-			return;
-		};
-		let current = HistorySnapshot {
-			scene: guard.scene.clone(),
-			selected_index: guard.selected_index,
-			label: prev.label.clone(),
-		};
-		guard.history.redo.push(current);
-		guard.scene = prev.scene;
-		guard.selected_index = prev.selected_index;
-		guard.dirty = true;
-		guard.vp_ctrl.set_selection(guard.selected_index);
-		guard.reload_viewport_scene();
-		prev.label
-	};
-
-	let state = Arc::clone(state);
-	let tasks_inner = tasks.clone();
-	tasks.push_tree(move |tree| {
-		let msg = format!("Undid: {label}");
-		push_console_log(tree, &state, "UNDO", &msg);
-		update_header_and_status(tree, &state, Some(msg));
-		rebuild_hierarchy(tree, &state);
-		rebuild_inspector(tree, &state, &tasks_inner);
-		sync_gizmo_from_selection(tree, &state);
-		update_viewport_hud(tree, &state);
-	});
+/// Undoes this user's last edit; the host answers with the change (or why not), see `drain_host_events`.
+pub fn undo(state: &Arc<Mutex<EditorState>>, _tasks: &TaskQueue) {
+	state.lock().unwrap().step_history(false);
 }
 
 
-pub fn redo(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let label = {
-		let mut guard = state.lock().unwrap();
-		let Some(next) = guard.history.redo.pop() else {
-			return;
-		};
-		let current = HistorySnapshot {
-			scene: guard.scene.clone(),
-			selected_index: guard.selected_index,
-			label: next.label.clone(),
-		};
-		guard.history.undo.push(current);
-		guard.scene = next.scene;
-		guard.selected_index = next.selected_index;
-		guard.dirty = true;
-		guard.vp_ctrl.set_selection(guard.selected_index);
-		guard.reload_viewport_scene();
-		next.label
-	};
-
-	let state = Arc::clone(state);
-	let tasks_inner = tasks.clone();
-	tasks.push_tree(move |tree| {
-		let msg = format!("Redid: {label}");
-		push_console_log(tree, &state, "UNDO", &msg);
-		update_header_and_status(tree, &state, Some(msg));
-		rebuild_hierarchy(tree, &state);
-		rebuild_inspector(tree, &state, &tasks_inner);
-		sync_gizmo_from_selection(tree, &state);
-		update_viewport_hud(tree, &state);
-	});
+pub fn redo(state: &Arc<Mutex<EditorState>>, _tasks: &TaskQueue) {
+	state.lock().unwrap().step_history(true);
 }
 
 

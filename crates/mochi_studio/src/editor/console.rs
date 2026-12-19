@@ -90,7 +90,7 @@ pub fn push_console_log(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, leve
 	let color = match level {
 		"OK" => DColor::from(Color::new(0.32, 0.78, 0.48, 1.0)),
 		"ERR" => DColor::from(MonetRole::Error),
-		"ECS" | "UI" | "UNDO" | "VFS" | "EXPORT" => DColor::from(MonetRole::Primary),
+		"ECS" | "UI" | "UNDO" | "VFS" | "EXPORT" | "MCP" | "EDIT" => DColor::from(MonetRole::Primary),
 		_ => DColor::from(MonetRole::OnSurfaceVariant),
 	};
 	let txt_id = tree.insert_child(

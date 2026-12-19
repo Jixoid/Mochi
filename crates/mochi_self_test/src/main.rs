@@ -86,7 +86,13 @@ const LAYERS: &[(&str, &[&str])] = &[
 		],
 	),
 	("Core", &["mochi_core", "mochi"]),
-	("App", &["mochi_cli", "mochi_runtime", "mochi_studio", "mochi_nimbus", "mochi_plugin", "mochi_self_test"]),
+	(
+		"App",
+		&[
+			"mochi_cli", "mochi_runtime", "mochi_studio", "mochi_editor", "mochi_server", "mochi_mcp", "mochi_nimbus", "mochi_plugin",
+			"mochi_self_test",
+		],
+	),
 ];
 
 fn check_layers() -> Result<(), ()> {

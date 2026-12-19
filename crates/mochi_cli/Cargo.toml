@@ -16,6 +16,8 @@ compress = ["mochi_files/compress"]
 clap = { version = "4.6.10", features = ["derive"] }
 mochi = { path = "../.." }
 mochi_files = { path = "../mochi_files", features = ["raw"] }
+mochi_mcp = { path = "../mochi_mcp" }
+mochi_server = { path = "../mochi_server" }
 mochi_nav = { path = "../mochi_nav" }
 owo-colors = "4.4.2"
 ron = "0.12.3"

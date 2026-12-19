@@ -27,9 +27,8 @@ fn apply_hdri(state: &Arc<Mutex<EditorState>>, hdr_rel: &str) -> Result<String, 
 	if guard.editing_prefab() {
 		return Err("Open a scene to apply an HDRI sky: prefabs have no scene settings".into());
 	}
-	guard.record_undo(format!("Apply HDRI: {hdr_rel}"));
 	let path = hdr_rel.clone();
-	guard.edit_environment(|sky: &mut SkySettings| {
+	guard.edit_environment(&format!("Apply HDRI: {hdr_rel}"), |sky: &mut SkySettings| {
 		sky.mode = SkyMode::Hdri;
 		sky.hdri_path = path;
 	})?;

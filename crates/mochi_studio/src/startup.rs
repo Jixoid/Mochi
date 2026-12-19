@@ -25,6 +25,8 @@ use crate::projects::ENGINE_VERSION;
 
 /// What the splash is doing, shown as its status line and progress bar.
 pub(crate) enum Step {
+	/// Connecting to a server and copying its project.
+	Remote(String),
 	Plugins,
 	Shaders { done: usize, total: usize, current: String },
 	Done,
@@ -125,6 +127,7 @@ pub(crate) fn mount_splash(tree: &mut UiTree, theme: &Theme, tasks: &TaskQueue) 
 
 pub(crate) fn show_step(tree: &mut UiTree, ids: SplashIds, theme: &Theme, step: &Step) {
 	let (status, ratio) = match step {
+		Step::Remote(text) => (format!("{text}..."), 0.0),
 		Step::Plugins => ("Loading plugins...".to_string(), 0.0),
 		Step::Shaders { done, total, current } if current.is_empty() => {
 			(format!("Checking engine shaders ({done}/{total})..."), *done as f32 / (*total).max(1) as f32)

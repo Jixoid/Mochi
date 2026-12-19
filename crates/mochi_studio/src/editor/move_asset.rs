@@ -16,7 +16,7 @@ use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::ui::{Button, ButtonVariant, Dialog, Edit, HBox, Spacer, VBox};
 
-use super::state::{EditorState, scene_title};
+use super::state::EditorState;
 
 
 /// Asks for a new path for the project file or folder `rel` and moves it (see [`EditorState::move_project_file`]).
@@ -109,24 +109,28 @@ impl EditorState {
 	/// Moves a project file or folder, rewrites references to it in the project and in the scenes open in the editor,
 	/// and follows open scenes that moved.
 	pub fn move_project_file(&mut self, from: &str, to: &str) -> Result<String, String> {
+		self.session.local_files()?;
 		let project_dir = self.entry.project_dir.clone();
-		let report = move_asset(&project_dir, from, to)?;
 		self.sync_active_tab_from_live();
-		for tab in &mut self.open_scenes {
-			if let Some(doc) = rename_references(&tab.scene.to_text(), from, to).and_then(|t| Document::from_text(&t).ok()) {
-				tab.scene = doc;
-			}
-			if let Some(moved) = moved_path(&project_dir, &tab.entry.scene_path, from, to) {
-				tab.entry.title = scene_title(&moved);
-				tab.entry.display_path = moved.strip_prefix(&project_dir).unwrap_or(&moved).to_string_lossy().replace('\\', "/");
-				tab.entry.scene_path = moved;
-			}
+		if let Some(tab) = self.open_scenes.iter().find(|t| moved_path(&project_dir, &t.entry.scene_path, from, to).is_some()) {
+			return Err(format!("{} is open; close it before moving it", tab.entry.display_path));
 		}
-		if let Some(tab) = self.open_scenes.get(self.active_scene_tab) {
-			self.scene = tab.scene.clone();
-			self.entry = tab.entry.clone();
+		let report = move_asset(&project_dir, from, to)?;
+		let rewrite = |tx: &mut mochi_editor::Tx| -> Result<(), String> {
+			let Some(text) = rename_references(&tx.doc().to_text(), from, to) else { return Ok(()) };
+			let moved = Document::from_text(&text).map_err(|e| e.to_string())?;
+			for (before, after) in tx.doc().entities.clone().iter().zip(moved.entities) {
+				if *before != after {
+					tx.replace_entity(after)?;
+				}
+			}
+			Ok(())
+		};
+		self.edit(&format!("Move {from}"), None, rewrite)?;
+		let link = self.session.link();
+		for scene in self.open_scenes.iter_mut().filter_map(|t| t.scene.as_mut()) {
+			scene.edit(link, &format!("Move {from}"), None, rewrite)?;
 		}
-		self.prefabs = Default::default();
 		self.reload_viewport_scene();
 		Ok(format!("Moved {from} to {to}; updated {} file(s)", report.updated.len()))
 	}

@@ -7,10 +7,10 @@
 // Copyright Kadir Aydın
 
 
-use mochi::asset::{read_component, write_component};
-use mochi::ecs::{Component, EntityId, LocalTransform, Name};
-use mochi::math::Vec3;
-use mochi::reflect::Value;
+use mochi_asset::{read_component, write_component};
+use mochi_ecs::{Component, EntityId, LocalTransform, Name};
+use mochi_math::Vec3;
+use mochi_reflect::Value;
 use mochi_files::document::EntityDocument;
 
 

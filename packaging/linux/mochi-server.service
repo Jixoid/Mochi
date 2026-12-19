@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: MPL-2.0
+#
+# Runs mochi-server as a system service. Its configuration and the projects it hosts live in
+# /var/lib/mochi-server; create the configuration once with:
+#   sudo mochi-server --init -c /var/lib/mochi-server/server.ron
+# then list the projects (folders below /var/lib/mochi-server) and users in it.
+
+[Unit]
+Description=Mochi project server for Studio and MCP clients
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/mochi-server/server.ron
+
+[Service]
+ExecStart=/usr/bin/mochi-server -c /var/lib/mochi-server/server.ron
+DynamicUser=yes
+StateDirectory=mochi-server
+WorkingDirectory=/var/lib/mochi-server
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

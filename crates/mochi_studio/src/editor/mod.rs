@@ -18,18 +18,17 @@ pub mod hot_reload;
 pub mod inspector;
 pub mod material_editor;
 pub mod move_asset;
-pub mod prefabs;
 pub mod profiler;
 pub mod project_settings;
 pub mod shader_builder;
-pub mod scene_doc;
+pub mod scene;
+pub mod session;
 pub mod state;
 pub mod viewport;
 pub mod viewport_modes;
 
 use std::sync::{Arc, Mutex};
 
-use mochi_files::document::Document;
 use nimbus::core::{MethodTable, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{Monet, RadiusTokens, Theme};
@@ -52,7 +51,7 @@ use project_settings::open_project_settings_dialog;
 #[cfg(not(target_os = "android"))]
 use project_settings::open_project_settings_window;
 use project_settings::{load_project_config, open_about_dialog};
-use state::{CameraDragMode, EditorIds, EditorState, EntityPreset, HistoryStack, OrbitCameraState, entity_display_name, pick_entity_from_scene};
+use state::{CameraDragMode, EditorIds, EditorState, EntityPreset, OrbitCameraState, entity_display_name, pick_entity_from_scene};
 use viewport::{focus_selected_entity, sync_gizmo_camera, sync_gizmo_from_selection, update_header_and_status, update_viewport_hud};
 
 
@@ -70,29 +69,34 @@ pub fn open_editor(
 	app_tasks: TaskQueue,
 	on_back: Arc<dyn Fn() + Send + Sync>,
 ) {
-	let (scene, initial_status) = match std::fs::read_to_string(&entry.scene_path)
-		.map_err(|e| format!("{e}"))
-		.and_then(|s| Document::from_text(&s).map_err(|e| format!("{e}")))
-	{
-		Ok(asset) => {
-			let msg = format!("Loaded: {} ({} entities)", entry.display_path, asset.entities.len());
-			(asset, msg)
-		}
-		Err(err) => {
-			let fallback = Document::default();
-			(fallback, format!("Scene load error: {err}"))
+	let opened = session::take_remote()
+		.map_or_else(|| session::HostSession::local(&entry.project_dir), Ok)
+		.and_then(|session| {
+			let rel = entry
+				.scene_path
+				.strip_prefix(&entry.project_dir)
+				.map_err(|_| format!("{} is not inside the project", entry.scene_path.display()))?
+				.to_string_lossy()
+				.replace('\\', "/");
+			let scene = session.open_scene(&rel)?;
+			Ok((session, scene))
+		});
+	let (session, scene) = match opened {
+		Ok(opened) => opened,
+		Err(e) => {
+			mochi::except::mochi_error!("Cannot open {}: {e}", entry.display_path);
+			Toast::builder().title("Cannot Open the Scene").message(e).kind(ToastKind::Error).show(tree);
+			return;
 		}
 	};
-
+	let initial_status = format!("Loaded: {} ({} entities)", entry.display_path, scene.entities.len());
 	let initial_selection = if scene.entities.is_empty() { None } else { Some(0) };
 	let project_config = load_project_config(&entry.project_dir);
 
 	let initial_tab = state::OpenSceneTab {
 		entry: entry.clone(),
-		scene: scene.clone(),
+		scene: None,
 		selected_index: initial_selection,
-		dirty: false,
-		history: HistoryStack::default(),
 		camera: OrbitCameraState::default(),
 		dock_pane_id: None,
 	};
@@ -101,18 +105,16 @@ pub fn open_editor(
 		ids: None,
 		entry,
 		project_config,
+		session,
 		scene,
 		selected_index: initial_selection,
 		selected_child: None,
-		prefabs: Default::default(),
-		dirty: false,
 		is_playing: false,
 		viewport_size: (0, 0),
 		camera: OrbitCameraState::default(),
 		theme,
 		launch_options,
 		vp_ctrl: vp_ctrl.clone(),
-		history: HistoryStack::default(),
 		add_component_choice: 0,
 		overlays: ViewportOverlayOptions::default(),
 		settings_window: None,
@@ -265,6 +267,29 @@ pub fn open_editor(
 	sync_gizmo_camera(tree, &state, false);
 	sync_gizmo_from_selection(tree, &state);
 	update_viewport_hud(tree, &state);
+
+	{
+		let (weak, tasks_drain) = (Arc::downgrade(&state), tasks.clone());
+		let inbox = Arc::clone(state.lock().unwrap().session.inbox());
+		inbox.set_wake(Box::new(move || {
+			let (weak, tasks_inner) = (weak.clone(), tasks_drain.clone());
+			tasks_drain.push_tree(move |tree| {
+				if let Some(state) = weak.upgrade() {
+					scene::drain_host_events(tree, &state, &tasks_inner);
+				}
+			});
+		}));
+	}
+
+	let remote = state.lock().unwrap().session.is_remote();
+	if crate::studio_options().mcp && !remote {
+		let served = state.lock().unwrap().session.serve_mcp();
+		let (level, msg) = match served {
+			Ok(port) => ("MCP", format!("MCP server ready on 127.0.0.1:{port}; connect clients with `mochi mcp`")),
+			Err(e) => ("ERR", e),
+		};
+		push_console_log(tree, &state, level, &msg);
+	}
 }
 
 
@@ -389,10 +414,18 @@ fn extract_editor_ids(scene: &nimbus::qdl::QdlScene) -> Result<EditorIds, String
 }
 
 
-/// An editor state without a window or viewport, for tests.
+/// An editor state without a window or viewport, for tests: `scene` is written to `test.mscene.ron` in a fresh
+/// folder below `project_dir` and opened on a local host.
 #[cfg(test)]
-pub(crate) fn test_state(project_dir: std::path::PathBuf, scene: Document) -> EditorState {
+pub(crate) fn test_state(project_dir: std::path::PathBuf, scene: mochi_files::document::Document) -> EditorState {
+	use std::sync::atomic::{AtomicUsize, Ordering};
 	use nimbus::theme::{ElevationTokens, StrokeTokens};
+	static NEXT: AtomicUsize = AtomicUsize::new(0);
+	let project_dir = project_dir.join(format!("mochi_studio_test_{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+	std::fs::create_dir_all(&project_dir).unwrap();
+	std::fs::write(project_dir.join("test.mscene.ron"), scene.to_text()).unwrap();
+	let session = session::HostSession::local(&project_dir).unwrap();
+	let scene = session.open_scene("test.mscene.ron").unwrap();
 	let monet = Monet::new(
 		Color::from_oklch(0.675, 0.138, 65.0),
 		Color::from_oklch(0.563, 0.038, 65.0),
@@ -409,23 +442,21 @@ pub(crate) fn test_state(project_dir: std::path::PathBuf, scene: Document) -> Ed
 		ids: None,
 		entry: SceneEntry {
 			title: "Test".to_string(),
+			scene_path: project_dir.join("test.mscene.ron"),
 			project_dir,
-			scene_path: std::path::PathBuf::from("test.mscene.ron"),
 			display_path: "test.mscene.ron".to_string(),
 		},
 		project_config: mochi::project::ProjectConfig::default(),
+		session,
 		scene,
 		selected_index: None,
 		selected_child: None,
-		prefabs: Default::default(),
-		dirty: false,
 		is_playing: false,
 		viewport_size: (800, 600),
 		camera: OrbitCameraState::default(),
 		theme,
 		launch_options: Arc::new(Mutex::new(LaunchOptions::default())),
 		vp_ctrl: ViewportController::dummy(),
-		history: HistoryStack::default(),
 		add_component_choice: 0,
 		overlays: ViewportOverlayOptions::default(),
 		settings_window: None,
@@ -457,7 +488,7 @@ mod tests {
 		let mut tree = UiTree::new();
 		let tasks = tree.task_queue();
 		let app_tasks = TaskQueue::new();
-		let state = Arc::new(Mutex::new(test_state(std::path::PathBuf::from("."), Document::default())));
+		let state = Arc::new(Mutex::new(test_state(std::env::temp_dir(), mochi_files::document::Document::default())));
 		let theme = state.lock().unwrap().theme;
 		let methods = build_editor_methods(state, tasks, app_tasks, Arc::new(|| {}));
 		let scene = nimbus::qdl::load_into_tree_with_registry(include_str!("../../design/editor.qdl"), &mut tree, &theme, &methods, &registry)

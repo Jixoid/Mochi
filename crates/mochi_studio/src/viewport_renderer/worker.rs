@@ -630,7 +630,12 @@ pub(super) fn mochi_render_thread_main(
 		});
 	}
 
-	// Explicitly drop MochiGpuContext on the worker thread before exiting
+	// Project assets own GPU meshes and textures: free them while the device is still alive.
+	if let (Some(ctx), Some(mut pa)) = (mochi.as_mut(), project_assets.take()) {
+		ctx.engine.device.wait_idle();
+		pa.manager.release_all(ctx.engine.device.as_ref(), &mut ctx.engine.rendering);
+	}
+	drop(project_assets);
 	drop(mochi);
 }
 

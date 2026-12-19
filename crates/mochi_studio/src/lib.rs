@@ -96,6 +96,12 @@ pub struct StudioOptions {
 	pub backend_rhi: Option<String>,
 	pub backend_phi: Option<String>,
 	pub backend_ahi: Option<String>,
+	/// Accept MCP clients (through `mochi mcp`) on a localhost port.
+	pub mcp: bool,
+	/// Edit a project on a `mochi-server` at `host:port` instead of a local one.
+	pub server: Option<String>,
+	/// The server's project to open, when it has several.
+	pub project: Option<String>,
 }
 
 impl StudioOptions {
@@ -111,6 +117,9 @@ impl StudioOptions {
 		}
 		if let Some(ahi) = &self.backend_ahi {
 			cmd.arg("--backend-ahi").arg(ahi);
+		}
+		if self.mcp {
+			cmd.arg("--mcp");
 		}
 	}
 }
@@ -149,10 +158,21 @@ pub fn run(options: StudioOptions) -> Result<(), Box<dyn std::error::Error>> {
 	}
 
 	let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-	let entry = options.initial_scene.map(|scene| scene_entry_from_path(scene, &cwd));
+	let local_entry = options.initial_scene.map(|scene| scene_entry_from_path(scene, &cwd));
+	let remote = options.server.clone().map(|addr| (addr, options.project.clone()));
 	std::thread::Builder::new().name("mochi-studio-startup".to_string()).spawn(move || {
 		let progress_tasks = splash_tasks.clone();
 		let report = move |step: startup::Step| progress_tasks.push_tree(move |tree| startup::show_step(tree, ids, &theme, &step));
+		let entry = match remote {
+			Some((addr, project)) => match connect_remote(&addr, project.as_deref(), &splash_tasks, ids, theme) {
+				Ok(entry) => Some(entry),
+				Err(e) => {
+					splash_tasks.push_tree(move |tree| startup::show_error(tree, ids, &e));
+					return;
+				}
+			},
+			None => local_entry,
+		};
 		if let Err(e) = startup::run(entry.as_ref().map(|e| e.project_dir.as_path()), &report) {
 			splash_tasks.push_tree(move |tree| startup::show_error(tree, ids, &e));
 			return;
@@ -174,6 +194,24 @@ pub fn run(options: StudioOptions) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 type ViewportSlot = Arc<Mutex<Option<(WindowHandle, StudioViewportBridge)>>>;
+
+
+/// Logs in to a server and copies its project; the editor then opens the project's start scene.
+fn connect_remote(addr: &str, project: Option<&str>, splash: &nimbus::core::TaskQueue, ids: startup::SplashIds, theme: Theme) -> Result<SceneEntry, String> {
+	let progress = |text: &str| {
+		let step = startup::Step::Remote(text.to_string());
+		splash.push_tree(move |tree| startup::show_step(tree, ids, &theme, &step));
+	};
+	let session = editor::session::HostSession::remote(addr, project, &progress)?;
+	let project_dir = session.project_dir().to_path_buf();
+	let config = mochi::project::ProjectConfig::load(project_dir.join("mochi.ron"))?;
+	let scene_path = project_dir.join(config.scene.start_scene.trim_start_matches("./"));
+	editor::session::set_remote(session);
+	let mut entry = scene_entry_from_path(scene_path, &project_dir);
+	entry.project_dir = project_dir;
+	entry.title = format!("{} @ {addr}", entry.title);
+	Ok(entry)
+}
 
 
 fn scene_entry_from_path(scene_path: PathBuf, fallback_root: &std::path::Path) -> SceneEntry {

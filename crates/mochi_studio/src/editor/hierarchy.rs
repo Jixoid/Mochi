@@ -14,7 +14,7 @@ use nimbus::core::UiTree;
 use nimbus::theme::{DColor, MonetRole};
 use nimbus::ui::{TreeItem, TreeView};
 
-use super::prefabs::{Node, NodeSource};
+use super::scene::{Node, NodeSource};
 use super::state::{EditorState, entity_badge_and_color, entity_display_name};
 
 

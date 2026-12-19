@@ -15,9 +15,11 @@ use mochi::asset::read_component;
 use mochi::ecs::Component;
 use mochi::physics::{BodyKind, BoxCollider, CapsuleCollider, CylinderCollider, RigidBody, SphereCollider};
 use mochi::rendering::{Camera, DirectionalLight, MeshSource, Model, ParticleEmitter, PointLight, SpotLight};
+use mochi_editor::scene_doc::{component, new_entity, transform};
 use mochi_files::document::{Document, EntityDocument};
+use mochi_server::ClientScene;
 
-use super::scene_doc::{component, new_entity, transform};
+use super::session::HostSession;
 use nimbus::core::{ObjectID, UiTree, WindowHandle};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole, Theme};
@@ -25,9 +27,6 @@ use nimbus::theme::{DColor, MonetRole, Theme};
 use crate::projects::{LaunchOptions, SceneEntry};
 use crate::scene_overlays::ViewportOverlayOptions;
 use crate::viewport_renderer::ViewportController;
-
-
-const MAX_HISTORY_LEN: usize = 64;
 
 
 #[derive(Clone, Debug)]
@@ -319,103 +318,6 @@ fn ray_aabb_intersect(origin: [f32; 3], dir: [f32; 3], min: [f32; 3], max: [f32;
 }
 
 
-const MERGE_WINDOW_MS: u64 = 600;
-
-#[derive(Clone)]
-pub struct HistorySnapshot {
-	pub scene: Document,
-	pub selected_index: Option<usize>,
-	pub label: String,
-}
-
-#[derive(Default)]
-pub struct HistoryStack {
-	pub undo: Vec<HistorySnapshot>,
-	pub redo: Vec<HistorySnapshot>,
-	active_transaction: Option<HistorySnapshot>,
-	last_merge: Option<(String, std::time::Instant)>,
-}
-
-impl HistoryStack {
-	pub fn push_snapshot(&mut self, scene: &Document, selected_index: Option<usize>, label: impl Into<String>) {
-		self.last_merge = None;
-		if self.active_transaction.is_some() {
-			return;
-		}
-		if self.undo.len() >= MAX_HISTORY_LEN {
-			self.undo.remove(0);
-		}
-		self.undo.push(HistorySnapshot {
-			scene: scene.clone(),
-			selected_index,
-			label: label.into(),
-		});
-		self.redo.clear();
-	}
-
-	pub fn push_merged_snapshot(
-		&mut self,
-		scene: &Document,
-		selected_index: Option<usize>,
-		merge_key: impl Into<String>,
-		label: impl Into<String>,
-	) {
-		if self.active_transaction.is_some() {
-			return;
-		}
-		let key = merge_key.into();
-		let now = std::time::Instant::now();
-		if let Some((last_key, last_time)) = &mut self.last_merge
-			&& *last_key == key
-			&& now.duration_since(*last_time) <= std::time::Duration::from_millis(MERGE_WINDOW_MS)
-		{
-			*last_time = now;
-			return;
-		}
-		if self.undo.len() >= MAX_HISTORY_LEN {
-			self.undo.remove(0);
-		}
-		self.undo.push(HistorySnapshot {
-			scene: scene.clone(),
-			selected_index,
-			label: label.into(),
-		});
-		self.redo.clear();
-		self.last_merge = Some((key, now));
-	}
-
-	pub fn begin_transaction(&mut self, scene: &Document, selected_index: Option<usize>, label: impl Into<String>) {
-		if self.active_transaction.is_none() {
-			self.active_transaction = Some(HistorySnapshot {
-				scene: scene.clone(),
-				selected_index,
-				label: label.into(),
-			});
-		}
-	}
-
-	pub fn commit_transaction(&mut self) {
-		if let Some(snap) = self.active_transaction.take() {
-			if self.undo.len() >= MAX_HISTORY_LEN {
-				self.undo.remove(0);
-			}
-			self.undo.push(snap);
-			self.redo.clear();
-			self.last_merge = None;
-		}
-	}
-
-	pub fn cancel_transaction(&mut self) -> Option<HistorySnapshot> {
-		self.last_merge = None;
-		self.active_transaction.take()
-	}
-
-	pub fn reset_merge_window(&mut self) {
-		self.last_merge = None;
-	}
-}
-
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntityPreset {
 	Empty,
@@ -492,10 +394,9 @@ impl EntityPreset {
 
 pub struct OpenSceneTab {
 	pub entry: SceneEntry,
-	pub scene: Document,
+	/// `None` for the active tab, whose scene is [`EditorState::scene`].
+	pub scene: Option<ClientScene>,
 	pub selected_index: Option<usize>,
-	pub dirty: bool,
-	pub history: HistoryStack,
 	pub camera: OrbitCameraState,
 	pub dock_pane_id: Option<ObjectID>,
 }
@@ -504,19 +405,18 @@ pub struct EditorState {
 	pub ids: Option<EditorIds>,
 	pub entry: SceneEntry,
 	pub project_config: ProjectConfig,
-	pub scene: Document,
+	/// The host the scenes live on.
+	pub session: HostSession,
+	pub scene: ClientScene,
 	pub selected_index: Option<usize>,
 	/// Hierarchy positions of a selected entity below the scene entity `.0`; ignored once `selected_index` moves on.
 	pub selected_child: Option<(usize, Vec<usize>)>,
-	pub prefabs: super::prefabs::PrefabCache,
-	pub dirty: bool,
 	pub is_playing: bool,
 	pub viewport_size: (u32, u32),
 	pub camera: OrbitCameraState,
 	pub theme: Theme,
 	pub launch_options: Arc<Mutex<LaunchOptions>>,
 	pub vp_ctrl: ViewportController,
-	pub history: HistoryStack,
 	pub add_component_choice: usize,
 	pub overlays: ViewportOverlayOptions,
 	pub settings_window: Option<WindowHandle>,
@@ -539,38 +439,10 @@ impl EditorState {
 		format!("RHI: {}, PHI: {}, AHI: {}", rhi.id, phi.id, ahi.id)
 	}
 
-	pub fn record_undo(&mut self, label: impl Into<String>) {
-		self.history.push_snapshot(&self.scene, self.selected_index, label);
-	}
-
-	pub fn record_undo_merged(&mut self, merge_key: impl Into<String>, label: impl Into<String>) {
-		self
-			.history
-			.push_merged_snapshot(&self.scene, self.selected_index, merge_key, label);
-	}
-
-	pub fn begin_transaction(&mut self, label: impl Into<String>) {
-		self.history.begin_transaction(&self.scene, self.selected_index, label);
-	}
-
-	pub fn commit_transaction(&mut self) {
-		self.history.commit_transaction();
-	}
-
-	pub fn cancel_transaction(&mut self) -> bool {
-		if let Some(snap) = self.history.cancel_transaction() {
-			self.scene = snap.scene;
-			self.selected_index = snap.selected_index;
-			true
-		} else {
-			false
-		}
-	}
-
 	pub fn reload_viewport_scene(&self) {
 		self
 			.vp_ctrl
-			.load_scene(self.scene.clone(), self.entry.project_dir.clone(), Some(self.navmesh_path()));
+			.load_scene(self.scene.document().clone(), self.entry.project_dir.clone(), Some(self.navmesh_path()));
 	}
 
 	/// Whether the open tab is a prefab, which may not hold an Environment entity or scene settings.
@@ -578,30 +450,12 @@ impl EditorState {
 		self.entry.scene_path.to_string_lossy().ends_with(".mprefab.ron")
 	}
 
-	/// Index of the scene's Environment entity; one is added when the scene has none.
-	pub fn environment_index(&mut self) -> Result<usize, String> {
+	/// Changes the scene setting `T` (a component of the Environment entity, added when the scene has none).
+	pub fn edit_environment<T: Component>(&mut self, label: &str, edit: impl FnOnce(&mut T)) -> Result<(), String> {
 		if self.editing_prefab() {
 			return Err("Prefabs have no scene settings; open a scene to change them".into());
 		}
-		if let Some(i) = self.scene.entities.iter().position(|e| e.has(mochi::ecs::Environment::NAME)) {
-			return Ok(i);
-		}
-		let entity = new_entity("Environment", Vec3::ZERO, vec![component(mochi::ecs::Environment)]);
-		self.scene.entities.push(entity.clone());
-		self.vp_ctrl.add_entity(entity);
-		Ok(self.scene.entities.len() - 1)
-	}
-
-	/// Changes the scene setting `T` (a component of the Environment entity) and shows it in the viewport.
-	pub fn edit_environment<T: Component>(&mut self, edit: impl FnOnce(&mut T)) -> Result<(), String> {
-		let index = self.environment_index()?;
-		let entity = &mut self.scene.entities[index];
-		let mut settings: T = read_component(entity).unwrap_or_default();
-		edit(&mut settings);
-		mochi::asset::write_component(entity, &settings);
-		self.dirty = true;
-		self.vp_ctrl.set_component(index, T::NAME, settings.to_value());
-		Ok(())
+		self.edit(label, None, |tx| tx.edit_environment(edit))
 	}
 
 	/// Whether the top-level entity at `index` is the scene's Environment, which is never deleted, duplicated or
@@ -625,9 +479,7 @@ impl EditorState {
 	pub fn sync_active_tab_from_live(&mut self) {
 		if let Some(tab) = self.open_scenes.get_mut(self.active_scene_tab) {
 			tab.entry = self.entry.clone();
-			tab.scene = self.scene.clone();
 			tab.selected_index = self.selected_index;
-			tab.dirty = self.dirty;
 			tab.camera = self.camera.clone();
 		}
 	}
@@ -636,23 +488,21 @@ impl EditorState {
 		if target_idx >= self.open_scenes.len() || target_idx == self.active_scene_tab {
 			return false;
 		}
+		let Some(next_scene) = self.open_scenes[target_idx].scene.take() else {
+			return false;
+		};
+		self.sync_active_tab_from_live();
+		let previous = std::mem::replace(&mut self.scene, next_scene);
 		if let Some(cur) = self.open_scenes.get_mut(self.active_scene_tab) {
-			cur.entry = self.entry.clone();
-			cur.scene = self.scene.clone();
-			cur.selected_index = self.selected_index;
-			cur.dirty = self.dirty;
-			cur.camera = self.camera.clone();
-			std::mem::swap(&mut cur.history, &mut self.history);
+			cur.scene = Some(previous);
 		}
 		self.active_scene_tab = target_idx;
-		if let Some(next) = self.open_scenes.get_mut(target_idx) {
-			self.entry = next.entry.clone();
-			self.scene = next.scene.clone();
-			self.selected_index = next.selected_index;
-			self.dirty = next.dirty;
-			self.camera = next.camera.clone();
-			std::mem::swap(&mut next.history, &mut self.history);
-		}
+		let next = &self.open_scenes[target_idx];
+		self.entry = next.entry.clone();
+		self.selected_index = next.selected_index;
+		self.selected_child = None;
+		self.camera = next.camera.clone();
+		self.session.focus(self.scene.key());
 		self.vp_ctrl.set_selection(self.selected_index);
 		self
 			.vp_ctrl
@@ -673,27 +523,24 @@ impl EditorState {
 			return Ok(format!("Switched to scene tab: {title}"));
 		}
 
-		let raw_txt = std::fs::read_to_string(&scene_path).map_err(|e| format!("Failed to read scene: {e}"))?;
-		let parsed = Document::from_text(&raw_txt).map_err(|e| format!("Invalid .mscene.ron: {e}"))?;
-		let title = scene_title(&scene_path);
 		let display_path = scene_path
 			.strip_prefix(&self.entry.project_dir)
-			.unwrap_or(&scene_path)
+			.map_err(|_| "Only scenes of this project can be opened".to_string())?
 			.to_string_lossy()
 			.replace('\\', "/");
+		let scene = self.session.open_scene(&display_path)?;
+		let title = scene_title(&scene_path);
 		let new_entry = SceneEntry {
 			title: title.clone(),
 			project_dir: self.entry.project_dir.clone(),
 			scene_path,
 			display_path,
 		};
-		let sel = (!parsed.entities.is_empty()).then_some(0);
+		let sel = (!scene.entities.is_empty()).then_some(0);
 		self.open_scenes.push(OpenSceneTab {
 			entry: new_entry,
-			scene: parsed,
+			scene: Some(scene),
 			selected_index: sel,
-			dirty: false,
-			history: HistoryStack::default(),
 			camera: OrbitCameraState::default(),
 			dock_pane_id: None,
 		});
@@ -710,7 +557,10 @@ impl EditorState {
 			let fallback = if idx > 0 { idx - 1 } else { 1 };
 			self.switch_to_scene_tab(fallback);
 		}
-		self.open_scenes.remove(idx);
+		let closed = self.open_scenes.remove(idx);
+		if let Some(scene) = &closed.scene {
+			self.session.close_scene(scene.key());
+		}
 		if self.active_scene_tab > idx {
 			self.active_scene_tab -= 1;
 		}
@@ -845,38 +695,5 @@ mod tests {
 		// Clicking far corner misses all entities
 		let (origin_miss, dir_miss) = cam.screen_ray(5.0, 5.0, 800.0, 600.0).unwrap();
 		assert_eq!(pick_entity_from_scene(&scene, origin_miss, dir_miss), None);
-	}
-
-	#[test]
-	fn history_stack_merges_continuous_edits_and_supports_transactions() {
-		let mut stack = HistoryStack::default();
-		let named = |name: &str| Document {
-			entities: vec![new_entity(name, Vec3::ZERO, Vec::new())],
-		};
-		let mut scene = named("Initial");
-
-		// Three rapid slider updates with the same key must coalesce into a single undo entry
-		stack.push_merged_snapshot(&scene, Some(0), "vec3:0:Pos", "Pos");
-		scene = named("Drag1");
-		stack.push_merged_snapshot(&scene, Some(0), "vec3:0:Pos", "Pos");
-		scene = named("Drag2");
-		stack.push_merged_snapshot(&scene, Some(0), "vec3:0:Pos", "Pos");
-		assert_eq!(stack.undo.len(), 1);
-		assert_eq!(stack.undo[0].scene.entities[0].name(), Some("Initial"));
-
-		// A different key starts a new undo entry
-		stack.push_merged_snapshot(&scene, Some(0), "vec3:0:Rot", "Rot");
-		assert_eq!(stack.undo.len(), 2);
-
-		// Explicit transaction absorbs nested pushes until commit
-		scene = named("BeforeTx");
-		stack.begin_transaction(&scene, Some(0), "Gizmo Drag");
-		scene = named("MidTx");
-		stack.push_snapshot(&scene, Some(0), "Nested");
-		stack.push_merged_snapshot(&scene, Some(0), "k", "NestedMerged");
-		assert_eq!(stack.undo.len(), 2);
-		stack.commit_transaction();
-		assert_eq!(stack.undo.len(), 3);
-		assert_eq!(stack.undo[2].scene.entities[0].name(), Some("BeforeTx"));
 	}
 }

@@ -25,19 +25,47 @@ use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, Text};
 use super::commands::duplicate_selected_entity;
 use super::console::push_console_log;
 use super::hierarchy::rebuild_hierarchy;
-use super::prefabs::NodeSource;
+use super::scene::NodeSource;
 use super::state::{EditorState, clear_children, entity_display_name};
 use super::viewport::{sync_gizmo_from_selection, update_header_and_status};
 use fields::{insert_label, insert_section};
 use reflect_ui::{build_component_section, registry, title_case};
 
 
+/// Who else is on this entity: editing which components, or just looking at it.
+fn others_on(state: &EditorState, node: &super::scene::Node, reference: Option<&str>) -> String {
+	let me = state.session.link().actor().session;
+	let mut editing: Vec<String> = Vec::new();
+	if let (NodeSource::Own(_), Some(id)) = (&node.source, node.entity.id) {
+		for lock in state.scene.locks().iter().filter(|l| l.holder.session != me && l.key.entity == id) {
+			let what = lock.key.component.clone().map_or_else(|| "the whole entity".to_string(), |c| title_case(&c));
+			editing.push(format!("{} is editing {what}", lock.holder.label()));
+		}
+	}
+	let watching: Vec<String> = state
+		.scene
+		.presence()
+		.iter()
+		.filter(|p| p.actor.session != me && p.entity.as_deref() == reference && reference.is_some())
+		.map(|p| p.actor.label())
+		.collect();
+	if !watching.is_empty() {
+		editing.push(format!("Also selected by {}", watching.join(", ")));
+	}
+	editing.join(". ")
+}
+
+
 pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let (ids, selected) = {
+	let (ids, selected, others) = {
 		let mut guard = state.lock().unwrap();
 		let Some(ids) = guard.ids else { return };
 		let selected = guard.selected_index.zip(guard.selected_node());
-		(ids, selected)
+		let reference = guard.selected_ref();
+		let key = guard.scene.key().clone();
+		guard.session.show_selection(&key, reference.clone());
+		let others = selected.as_ref().map(|(_, node)| others_on(&guard, node, reference.as_deref())).unwrap_or_default();
+		(ids, selected, others)
 	};
 
 	clear_children(tree, ids.inspector_content);
@@ -61,6 +89,9 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	let environment = top_level && node.entity.prefab.is_none() && node.entity.has(Environment::NAME);
 	let settings_allowed = environment && !state.lock().unwrap().editing_prefab();
 
+	if !others.is_empty() {
+		insert_label(tree, ids.inspector_content, &others);
+	}
 	let gen_sec = insert_section(tree, ids.inspector_content, "General", true);
 	if source != NodeSource::ReadOnly {
 		let state_clone = Arc::clone(state);
@@ -72,13 +103,14 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 				.title("Name")
 				.text(entity_display_name(&node.entity, idx))
 				.on_changed(move |new_name: String| {
-					{
+					let refused = {
 						let mut guard = state_clone.lock().unwrap();
-						guard.set_node_component(&source_name, Name::NAME, Name::new(new_name).to_value());
-					}
+						let merge = Some(format!("name:{source_name:?}"));
+						guard.set_node_component("Rename Entity", merge, &source_name, Name::NAME, Name::new(new_name).to_value()).err()
+					};
 					let state_inner = Arc::clone(&state_clone);
 					tasks_clone.push_tree(move |tree| {
-						update_header_and_status(tree, &state_inner, None);
+						update_header_and_status(tree, &state_inner, refused);
 						rebuild_hierarchy(tree, &state_inner);
 					});
 				})
@@ -102,7 +134,10 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		(NodeSource::Own(path), None) => {
 			let (state, tasks, path) = (Arc::clone(state), tasks.clone(), path.clone());
 			insert_button(tree, gen_sec, "Save as Prefab", move || {
-				let res = state.lock().unwrap().save_as_prefab(&path);
+				let res = {
+					let mut guard = state.lock().unwrap();
+					guard.session.local_files().and_then(|()| guard.edit("Save as Prefab", None, |tx| tx.save_as_prefab(&path)))
+				};
 				let msg = res.map(|rel| format!("Saved prefab {rel}; the entity is now an instance of it"));
 				super::asset_browser::refresh_after(&state, &tasks, msg);
 			});
@@ -135,8 +170,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 			insert_button(tree, section, "Extract Materials", move || {
 				let res = {
 					let mut guard = st.lock().unwrap();
-					guard.record_undo("Extract Materials");
-					guard.extract_materials(&src)
+					guard.session.local_files().and_then(|()| guard.edit("Extract Materials", None, |tx| tx.extract_materials(&src)))
 				};
 				super::asset_browser::refresh_after(&st, &tk, res);
 			});
@@ -144,12 +178,8 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		if overridden {
 			let (st, tk, src, name) = (Arc::clone(state), tasks.clone(), source.clone(), info.name());
 			insert_button(tree, section, "Revert to Prefab", move || {
-				{
-					let mut guard = st.lock().unwrap();
-					guard.record_undo(format!("Revert {name}"));
-					guard.revert_node_component(&src, name);
-				}
-				refresh_after_structure_change(&st, &tk, format!("Reverted {}", title_case(name)));
+				let res = st.lock().unwrap().edit(&format!("Revert {name}"), None, |tx| tx.revert_node_component(&src, name));
+				refresh_after_structure_change(&st, &tk, res.map(|()| format!("Reverted {}", title_case(name))));
 			});
 		}
 		insert_remove_button(tree, section, &source, info.name(), state, tasks);
@@ -159,12 +189,8 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 		let (st, tk, src) = (Arc::clone(state), tasks.clone(), source.clone());
 		let Some(name) = registry().get(name).map(|i| i.name()) else { continue };
 		insert_button(tree, ids.inspector_content, &format!("Restore removed {}", title_case(name)), move || {
-			{
-				let mut guard = st.lock().unwrap();
-				guard.record_undo(format!("Restore {name}"));
-				guard.revert_node_component(&src, name);
-			}
-			refresh_after_structure_change(&st, &tk, format!("Restored {}", title_case(name)));
+			let res = st.lock().unwrap().edit(&format!("Restore {name}"), None, |tx| tx.revert_node_component(&src, name));
+			refresh_after_structure_change(&st, &tk, res.map(|()| format!("Restored {}", title_case(name))));
 		});
 	}
 
@@ -187,22 +213,26 @@ fn build_instance_section(tree: &mut UiTree, parent: ObjectID, path: &[usize], p
 		insert_button(tree, sec, "Open Prefab", move || super::commands::open_scene_in_viewport_tab(&st, &tk, file.clone()));
 	}
 	type Action = fn(&mut EditorState, &[usize]) -> Result<String, String>;
-	let actions: [(&str, &str, Action); 3] = [
-		("Apply Overrides to Prefab", "Apply to prefab", |s, p| s.apply_instance_to_prefab(p).map(|rel| format!("Applied overrides to {rel}"))),
-		("Revert All Overrides", "Revert overrides", |s, p| {
-			s.revert_instance(p);
+	let actions: [(&str, Action); 3] = [
+		("Apply Overrides to Prefab", |s, p| {
+			s.session.local_files()?;
+			let rel = s.edit("Apply to prefab", None, |tx| tx.apply_instance_to_prefab(p))?;
+			s.respawn_instances_of(&rel);
+			Ok(format!("Applied overrides to {rel}"))
+		}),
+		("Revert All Overrides", |s, p| {
+			s.edit("Revert overrides", None, |tx| tx.revert_instance(p))?;
 			Ok("Reverted the instance to its prefab".into())
 		}),
-		("Unpack Instance", "Unpack prefab", |s, p| s.unpack_instance(p).map(|()| "Unpacked the instance into plain entities".into())),
+		("Unpack Instance", |s, p| {
+			s.edit("Unpack prefab", None, |tx| tx.unpack_instance(p))?;
+			Ok("Unpacked the instance into plain entities".into())
+		}),
 	];
-	for (text, undo, action) in actions {
+	for (text, action) in actions {
 		let (st, tk, path) = (Arc::clone(state), tasks.clone(), path.to_vec());
 		insert_button(tree, sec, text, move || {
-			let res = {
-				let mut guard = st.lock().unwrap();
-				guard.record_undo(undo);
-				action(&mut guard, &path)
-			};
+			let res = action(&mut st.lock().unwrap(), &path);
 			super::asset_browser::refresh_after(&st, &tk, res);
 		});
 	}
@@ -254,12 +284,8 @@ fn insert_remove_button(tree: &mut UiTree, parent: ObjectID, source: &NodeSource
 			.font_size(12.0)
 			.variant(ButtonVariant::Outlined)
 			.on_click(move || {
-				{
-					let mut guard = state.lock().unwrap();
-					guard.record_undo(format!("Remove {name}"));
-					guard.remove_node_component(&source, name);
-				}
-				refresh_after_structure_change(&state, &tasks, format!("Removed {} component", title_case(name)));
+				let res = state.lock().unwrap().edit(&format!("Remove {name}"), None, |tx| tx.remove_node_component(&source, name));
+				refresh_after_structure_change(&state, &tasks, res.map(|()| format!("Removed {} component", title_case(name))));
 			})
 			.build(),
 	);
@@ -267,11 +293,15 @@ fn insert_remove_button(tree: &mut UiTree, parent: ObjectID, source: &NodeSource
 }
 
 
-fn refresh_after_structure_change(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, msg: String) {
+fn refresh_after_structure_change(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, msg: Result<String, String>) {
 	let state = Arc::clone(state);
 	let tasks_inner = tasks.clone();
 	tasks.push_tree(move |tree| {
-		push_console_log(tree, &state, "ECS", &msg);
+		let (level, msg) = match msg {
+			Ok(m) => ("ECS", m),
+			Err(e) => ("WARN", e),
+		};
+		push_console_log(tree, &state, level, &msg);
 		update_header_and_status(tree, &state, Some(msg));
 		rebuild_hierarchy(tree, &state);
 		rebuild_inspector(tree, &state, &tasks_inner);
@@ -335,17 +365,17 @@ fn build_add_component_section(
 			.text("+ Add Selected Component")
 			.variant(ButtonVariant::Tonal)
 			.on_click(move || {
-				let name = {
+				let res = {
 					let mut guard = state_add.lock().unwrap();
 					let name = missing[guard.add_component_choice.min(missing.len() - 1)];
 					let Some(info) = registry().get(name) else {
 						return;
 					};
-					guard.record_undo(format!("Add {name}"));
-					guard.set_node_component(&source, name, info.default_value());
-					name
+					guard
+						.set_node_component(&format!("Add {name}"), None, &source, name, info.default_value())
+						.map(|()| format!("Added {} component", title_case(name)))
 				};
-				refresh_after_structure_change(&state_add, &tasks_add, format!("Added {} component", title_case(name)));
+				refresh_after_structure_change(&state_add, &tasks_add, res);
 			})
 			.build(),
 	);

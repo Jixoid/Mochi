@@ -70,6 +70,7 @@ Name: "addtopath"; Description: "{cm:AddToPath}"; GroupDescription: "{cm:Additio
 [Files]
 Source: "{#SourceDir}\mochi-studio.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\mochi.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\mochi-server.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\README.tr.md"; DestDir: "{app}"; Flags: ignoreversion

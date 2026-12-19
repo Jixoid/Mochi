@@ -1,0 +1,26 @@
+[package]
+name = "mochi_server"
+edition = "2024"
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "mochi-server"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["derive"] }
+mochi_ecs = { path = "../mochi_ecs" }
+mochi_editor = { path = "../mochi_editor" }
+mochi_except = { path = "../mochi_except" }
+mochi_files = { path = "../mochi_files" }
+mochi_math = { path = "../mochi_math" }
+mochi_mcp = { path = "../mochi_mcp" }
+mochi_project = { path = "../mochi_project" }
+mochi_reflect = { path = "../mochi_reflect" }
+ron = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[lints]
+workspace = true

@@ -46,16 +46,16 @@ jobs:
           shared-key: release-${{ matrix.target }}
 
       - name: Build release binaries
-        run: cargo build --release -p mochi_studio -p mochi_cli --bins
+        run: cargo build --release -p mochi_studio -p mochi_cli -p mochi_server --bins
 
       - name: Package Linux archive
         if: runner.os == 'Linux'
         run: |
           PKG_DIR="mochi-${RELEASE_TAG}-${{ matrix.target }}"
           mkdir -p "$PKG_DIR" dist
-          cp target/release/mochi-studio target/release/mochi LICENSE README.md README.tr.md \
+          cp target/release/mochi-studio target/release/mochi target/release/mochi-server LICENSE README.md README.tr.md \
             crates/mochi_studio/linux/org.qaos.mochi.studio.desktop \
-            packaging/linux/org.qaos.mochi.studio.png "$PKG_DIR/"
+            packaging/linux/org.qaos.mochi.studio.png packaging/linux/mochi-server.service "$PKG_DIR/"
           tar -czf "dist/${PKG_DIR}.tar.gz" "$PKG_DIR"
 
       - name: Package Windows archive
@@ -64,7 +64,7 @@ jobs:
         run: |
           $pkgDir = "mochi-$env:RELEASE_TAG-${{ matrix.target }}"
           New-Item -ItemType Directory -Force -Path $pkgDir, dist | Out-Null
-          Copy-Item target/release/mochi-studio.exe, target/release/mochi.exe, LICENSE, README.md, README.tr.md $pkgDir/
+          Copy-Item target/release/mochi-studio.exe, target/release/mochi.exe, target/release/mochi-server.exe, LICENSE, README.md, README.tr.md $pkgDir/
           Compress-Archive -Path $pkgDir -DestinationPath "dist/$pkgDir.zip"
 
       - name: Build Windows installer

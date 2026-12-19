@@ -112,7 +112,7 @@ pub fn pick_entities_in_rect(
 
 	let mut selected = Vec::new();
 	for (idx, entity) in scene.entities.iter().enumerate() {
-		let pos = super::scene_doc::transform(entity).translation;
+		let pos = mochi_editor::scene_doc::transform(entity).translation;
 		let rel = pos - eye;
 		let z = rel.dot(&fwd);
 		if z <= 0.05 {
@@ -135,7 +135,7 @@ pub fn pick_entities_in_rect(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::editor::scene_doc::new_entity;
+	use mochi_editor::scene_doc::new_entity;
 	use mochi::math::Vec3;
 
 	#[test]

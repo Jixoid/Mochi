@@ -604,22 +604,20 @@ pub(super) fn build_editor_methods(
 						.map(|()| {
 							let label = super::state::scene_title(std::path::Path::new(&parsed.rel));
 							let mut guard = state.lock().unwrap();
-							guard.record_undo(format!("Add: {label}"));
-							let new_idx = guard.scene.entities.len();
 							let mut instance = if is_prefab {
-								super::scene_doc::new_entity(label.clone(), mochi::math::Vec3::ZERO, Vec::new())
+								mochi_editor::scene_doc::new_entity(label.clone(), mochi::math::Vec3::ZERO, Vec::new())
 							} else {
 								let model = mochi::rendering::Model::new(mochi::rendering::MeshSource::asset(parsed.rel.clone()));
-								super::scene_doc::new_entity(label.clone(), mochi::math::Vec3::ZERO, vec![super::scene_doc::component(model)])
+								mochi_editor::scene_doc::new_entity(label.clone(), mochi::math::Vec3::ZERO, vec![mochi_editor::scene_doc::component(model)])
 							};
 							instance.prefab = is_prefab.then(|| parsed.rel.clone());
-							guard.scene.entities.push(instance.clone());
-							guard.selected_index = Some(new_idx);
-							guard.dirty = true;
-							guard.vp_ctrl.add_entity(instance);
+							let path = guard.add_entity(None, instance)?;
+							guard.selected_index = path.first().copied();
+							guard.selected_child = None;
 							guard.vp_ctrl.set_selection(guard.selected_index);
-							label
-						});
+							Ok(label)
+						})
+						.and_then(|r| r);
 					let st = Arc::clone(&state);
 					let tk = tasks.clone();
 					tasks.push_tree(move |tree| match spawn_res {
@@ -979,17 +977,23 @@ pub(super) fn build_editor_methods(
 					scale: mochi::math::Vec3::new(new_gtf.scale.x, new_gtf.scale.y, new_gtf.scale.z),
 				});
 
-				{
+				let refused = {
 					let mut guard = state_inner.lock().unwrap();
-					if let Some(idx) = guard.selected_index {
-						if let Some(entity) = guard.scene.entities.get_mut(idx) {
-							super::scene_doc::set_transform(entity, &new_tf);
-							guard.dirty = true;
+					match guard.selected_index {
+						Some(idx) => {
+							let source = super::scene::NodeSource::Own(vec![idx]);
+							let value = mochi::reflect::Reflect::to_value(&new_tf);
+							guard
+								.set_node_component("Move Entity", Some(format!("gizmo:{idx}")), &source, <mochi::ecs::LocalTransform as mochi::ecs::Component>::NAME, value)
+								.err()
 						}
-						guard.vp_ctrl.set_transform(idx, &new_tf);
+						None => None,
 					}
+				};
+				if refused.is_some() {
+					sync_gizmo_from_selection(tree, &state_inner);
 				}
-				update_header_and_status(tree, &state_inner, None);
+				update_header_and_status(tree, &state_inner, refused);
 			});
 		});
 	}

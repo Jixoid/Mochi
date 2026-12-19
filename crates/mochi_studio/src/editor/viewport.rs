@@ -22,8 +22,11 @@ pub fn update_header_and_status(tree: &mut UiTree, state: &Arc<Mutex<EditorState
 	let (ids, title_text, backend_text) = {
 		let guard = state.lock().unwrap();
 		let Some(ids) = guard.ids else { return };
-		let star = if guard.dirty { " *" } else { "" };
-		(ids, format!("{}{}", guard.entry.title, star), guard.backend_summary())
+		let star = if guard.scene.dirty() { " *" } else { "" };
+		let me = guard.session.link().actor().session;
+		let others: Vec<String> = guard.scene.presence().iter().filter(|p| p.actor.session != me).map(|p| p.actor.label()).collect();
+		let with = if others.is_empty() { String::new() } else { format!("  ·  with {}", others.join(", ")) };
+		(ids, format!("{}{star}{with}", guard.entry.title), guard.backend_summary())
 	};
 
 	if let Some(tb) = tree.get_widget_mut::<TitleBar>(ids.titlebar) {
@@ -96,7 +99,7 @@ pub fn sync_gizmo_from_selection(tree: &mut UiTree, state: &Arc<Mutex<EditorStat
 		let tf_opt = guard
 			.selected_index
 			.and_then(|idx| guard.scene.entities.get(idx))
-			.map(super::scene_doc::transform);
+			.map(mochi_editor::scene_doc::transform);
 		(ids, tf_opt)
 	};
 
@@ -165,7 +168,7 @@ pub fn focus_selected_entity(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>)
 			.selected_index
 			.and_then(|i| guard.scene.entities.get(i))
 			.map(|e| {
-				let t = super::scene_doc::transform(e).translation;
+				let t = mochi_editor::scene_doc::transform(e).translation;
 				[t.x, t.y, t.z]
 			})
 			.unwrap_or([0.0, 0.0, 0.0]);

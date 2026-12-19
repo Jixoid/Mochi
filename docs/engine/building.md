@@ -122,4 +122,6 @@ Platform installers and packaging scripts live in [`packaging/`](../../packaging
 - **Windows installer:** [`packaging/windows/mochi.iss`](../../packaging/windows/mochi.iss) (Inno Setup 6; built
   automatically in release CI or locally with `iscc packaging\windows\mochi.iss`).
 - **Arch Linux (AUR):** [`packaging/arch/mochi-bin/PKGBUILD`](../../packaging/arch/mochi-bin/PKGBUILD).
+- **Linux service:** [`packaging/linux/mochi-server.service`](../../packaging/linux/mochi-server.service), a systemd
+  unit for `mochi-server`, shipped in the release archive and installed by the Arch package.
 - **Android Studio APK:** [`packaging/android/build_apk.sh`](../../packaging/android/build_apk.sh).

@@ -38,6 +38,18 @@ struct Cli {
 	/// AHI audio backend override (e.g. `cpal`)
 	#[arg(long)]
 	backend_ahi: Option<String>,
+
+	/// Let MCP clients (AI agents) read and edit the open scene; connect them with `mochi mcp`
+	#[arg(long, conflicts_with = "server")]
+	mcp: bool,
+
+	/// Edit a project hosted by `mochi-server` at host:port (token: MOCHI_TOKEN or servers.ron in the user config folder)
+	#[arg(long, conflicts_with_all = ["path", "scene"])]
+	server: Option<String>,
+
+	/// The server project to open, when the server hosts several
+	#[arg(long, requires = "server")]
+	project: Option<String>,
 }
 
 
@@ -49,6 +61,9 @@ fn main() {
 		backend_rhi: cli.backend_rhi,
 		backend_phi: cli.backend_phi,
 		backend_ahi: cli.backend_ahi,
+		mcp: cli.mcp,
+		server: cli.server,
+		project: cli.project,
 	};
 
 	if let Err(err) = mochi_studio::run(options) {

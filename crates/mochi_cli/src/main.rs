@@ -192,62 +192,16 @@ pub enum MainCommands {
 	},
 
 	/// Export project to a standalone platform package (e.g. Android APK)
-	Export {
-		/// Project directory
-		#[arg(default_value = ".")]
-		path: PathBuf,
+	Export(ExportArgs),
 
-		/// Target platform
-		#[arg(short, long, value_enum, default_value_t = export::ExportTarget::Android)]
-		target: export::ExportTarget,
-
-		/// Output file (e.g. `game.apk`)
+	/// Connect an MCP client (on stdin/stdout) to a running Mochi Studio started with `--mcp`
+	Mcp {
+		/// Pick the Studio that has this project open (default: the newest one)
+		#[arg(short, long, conflicts_with = "server")]
+		project: Option<PathBuf>,
+		/// Connect to a mochi-server at host:port instead (token: MOCHI_TOKEN or servers.ron in the user config folder)
 		#[arg(short, long)]
-		output: PathBuf,
-
-		/// Android ABI (e.g. `arm64-v8a`, `armeabi-v7a`)
-		#[arg(long, default_value = "arm64-v8a")]
-		abi: String,
-
-		/// Android minimum SDK API level
-		#[arg(long, default_value_t = 29)]
-		api_level: u32,
-
-		/// Android package ID (defaults to `org.qaos.mochi.<project_name>`)
-		#[arg(long)]
-		package_id: Option<String>,
-
-		/// Optional prebuilt `libmochi_runtime.so` export template
-		#[arg(long)]
-		runtime_so: Option<PathBuf>,
-
-		/// Optional path to `libVkLayer_khronos_validation.so` (for the target ABI) to bundle Vulkan validation layers
-		#[arg(long)]
-		validation_layer: Option<PathBuf>,
-
-		/// Skip automatic asset/scene compilation before exporting
-		#[arg(long)]
-		no_compile: bool,
-
-		/// Force recompilation of assets, scenes, and runtime template
-		#[arg(short, long)]
-		force: bool,
-
-		/// Optional signing keystore path (auto-generates debug keystore if omitted)
-		#[arg(long)]
-		keystore: Option<PathBuf>,
-
-		/// Keystore password
-		#[arg(long, default_value = "android")]
-		ks_pass: String,
-
-		/// Keystore key alias
-		#[arg(long, default_value = "androiddebugkey")]
-		ks_key_alias: String,
-
-		/// Key password
-		#[arg(long, default_value = "android")]
-		key_pass: String,
+		server: Option<String>,
 	},
 
 	/// Launch Mochi Studio (forwards all remaining arguments to mochi-studio)
@@ -257,6 +211,73 @@ pub enum MainCommands {
 		#[arg(trailing_var_arg = true, allow_hyphen_values = true)]
 		args: Vec<String>,
 	},
+
+	/// Host projects for several Studios and MCP clients (forwards all remaining arguments to mochi-server)
+	#[command(disable_help_flag = true)]
+	Server {
+		/// Arguments forwarded directly to mochi-server
+		#[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+		args: Vec<String>,
+	},
+}
+
+#[derive(clap::Args, Debug)]
+pub struct ExportArgs {
+	/// Project directory
+	#[arg(default_value = ".")]
+	path: PathBuf,
+
+	/// Target platform
+	#[arg(short, long, value_enum, default_value_t = export::ExportTarget::Android)]
+	target: export::ExportTarget,
+
+	/// Output file (e.g. `game.apk`)
+	#[arg(short, long)]
+	output: PathBuf,
+
+	/// Android ABI (e.g. `arm64-v8a`, `armeabi-v7a`)
+	#[arg(long, default_value = "arm64-v8a")]
+	abi: String,
+
+	/// Android minimum SDK API level
+	#[arg(long, default_value_t = 29)]
+	api_level: u32,
+
+	/// Android package ID (defaults to `org.qaos.mochi.<project_name>`)
+	#[arg(long)]
+	package_id: Option<String>,
+
+	/// Optional prebuilt `libmochi_runtime.so` export template
+	#[arg(long)]
+	runtime_so: Option<PathBuf>,
+
+	/// Optional path to `libVkLayer_khronos_validation.so` (for the target ABI) to bundle Vulkan validation layers
+	#[arg(long)]
+	validation_layer: Option<PathBuf>,
+
+	/// Skip automatic asset/scene compilation before exporting
+	#[arg(long)]
+	no_compile: bool,
+
+	/// Force recompilation of assets, scenes, and runtime template
+	#[arg(short, long)]
+	force: bool,
+
+	/// Optional signing keystore path (auto-generates debug keystore if omitted)
+	#[arg(long)]
+	keystore: Option<PathBuf>,
+
+	/// Keystore password
+	#[arg(long, default_value = "android")]
+	ks_pass: String,
+
+	/// Keystore key alias
+	#[arg(long, default_value = "androiddebugkey")]
+	ks_key_alias: String,
+
+	/// Key password
+	#[arg(long, default_value = "android")]
+	key_pass: String,
 }
 
 #[derive(clap::Args, Debug)]
@@ -404,53 +425,53 @@ fn main_cmd(cmd: MainCommands) {
 			.doit();
 		}
 
-		MainCommands::Export {
-			path,
-			target,
-			output,
-			abi,
-			api_level,
-			package_id,
-			runtime_so,
-			validation_layer,
-			no_compile,
-			force,
-			keystore,
-			ks_pass,
-			ks_key_alias,
-			key_pass,
-		} => {
+		MainCommands::Export(a) => {
 			export::ExportInfo {
-				path,
-				target,
-				output,
-				abi,
-				api_level,
-				package_id,
-				runtime_so,
-				validation_layer,
-				no_compile,
-				force,
-				keystore,
-				ks_pass,
-				ks_key_alias,
-				key_pass,
+				path: a.path,
+				target: a.target,
+				output: a.output,
+				abi: a.abi,
+				api_level: a.api_level,
+				package_id: a.package_id,
+				runtime_so: a.runtime_so,
+				validation_layer: a.validation_layer,
+				no_compile: a.no_compile,
+				force: a.force,
+				keystore: a.keystore,
+				ks_pass: a.ks_pass,
+				ks_key_alias: a.ks_key_alias,
+				key_pass: a.key_pass,
 			}
 			.doit();
 		}
 
+		MainCommands::Mcp { project, server } => {
+			let result = match &server {
+				Some(addr) => mochi_server::client_token(addr)
+					.and_then(|token| mochi_mcp::run_stdio_bridge(mochi_mcp::BridgeTarget::Remote { addr, token: &token })),
+				None => mochi_mcp::run_stdio_bridge(mochi_mcp::BridgeTarget::Local {
+					project: project.as_deref(),
+				}),
+			};
+			if let Err(e) = result {
+				eprintln!("{} {e}", "error:".red().bold());
+				std::process::exit(1);
+			}
+		}
 		MainCommands::Studio { args } => {
-			launch_studio(args);
+			launch_sibling("mochi-studio", args);
+		}
+		MainCommands::Server { args } => {
+			launch_sibling("mochi-server", args);
 		}
 	}
 }
 
 
-fn launch_studio(args: Vec<String>) {
-	#[cfg(debug_assertions)]
-	const CANDIDATES: &[&str] = &["mochi-studio.debug", "mochi-studio"];
-	#[cfg(not(debug_assertions))]
-	const CANDIDATES: &[&str] = &["mochi-studio"];
+/// Runs another Mochi binary (`mochi-studio`, `mochi-server`): the one next to this executable, else the one on PATH.
+fn launch_sibling(binary: &str, args: Vec<String>) {
+	let debug = format!("{binary}.debug");
+	let candidates: &[&str] = if cfg!(debug_assertions) { &[&debug, binary] } else { &[binary] };
 
 	let suffix = std::env::consts::EXE_SUFFIX;
 
@@ -458,7 +479,7 @@ fn launch_studio(args: Vec<String>) {
 	if let Ok(exe) = std::env::current_exe()
 		&& let Some(dir) = exe.parent()
 	{
-		for name in CANDIDATES {
+		for name in candidates {
 			let candidate = dir.join(format!("{name}{suffix}"));
 			if candidate.is_file() {
 				match Command::new(&candidate).args(&args).status() {
@@ -478,7 +499,7 @@ fn launch_studio(args: Vec<String>) {
 	}
 
 	// Fallback to PATH
-	for name in CANDIDATES {
+	for name in candidates {
 		match Command::new(name).args(&args).status() {
 			Ok(status) => exit(status.code().unwrap_or(1)),
 			Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -490,10 +511,10 @@ fn launch_studio(args: Vec<String>) {
 	}
 
 	eprintln!(
-		"{}{} could not find studio binary (tried: {})",
+		"{}{} could not find {binary} (tried: {})",
 		"error".red().bold(),
 		":".bright_black(),
-		CANDIDATES.join(", ")
+		candidates.join(", ")
 	);
 	exit(1);
 }
