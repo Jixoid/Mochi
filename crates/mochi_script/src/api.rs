@@ -1407,48 +1407,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			let _ = world.insert_one(new_entity, v);
 		}
 		copy_physics(world, src_entity, new_entity);
-
-		// Clone direct visual/skinned children attached to the source template entity
-		let child_entities: Vec<hecs::Entity> = world
-			.query::<&Parent>()
-			.iter()
-			.filter_map(|(e, p)| (p.get() == src_entity).then_some(e))
-			.collect();
-		for child in child_entities {
-			let c_tf = world.get::<&LocalTransform>(child).map(|t| *t).unwrap_or_default();
-			let c_mesh = world.get::<&MeshRenderer>(child).ok().map(|m| MeshRenderer {
-				mesh: std::sync::Arc::clone(&m.mesh),
-				material: std::sync::Arc::clone(&m.material),
-				cast_shadows: m.cast_shadows,
-				receive_shadows: m.receive_shadows,
-				is_visible: true,
-			});
-			let c_skel = world.get::<&Skeleton>(child).ok().map(|s| s.joint_matrices.len());
-			let c_anim = world.get::<&AnimationPlayer>(child).ok().map(|a| (*a).clone());
-			let c_animator = world.get::<&AnimatorState>(child).ok().map(|a| (*a).clone());
-			let is_part = world.get::<&SubmeshPart>(child).is_ok();
-			let new_child = world.spawn((c_tf,));
-			mochi_ecs::set_parent(world, new_child, new_entity);
-			if is_part {
-				let _ = world.insert_one(new_child, SubmeshPart);
-			}
-			if let Some(m) = c_mesh {
-				let _ = world.insert_one(new_child, m);
-			}
-			copy_physics(world, child, new_child);
-			if let Some(jc) = c_skel {
-				let mut skel = Skeleton::new(jc);
-				if let Some(mut anim) = c_anim {
-					anim.evaluate(0.0, &mut skel);
-					let _ = world.insert_one(new_child, anim);
-				}
-				if let Some(mut a) = c_animator {
-					a.evaluate(0.0, &mut skel, None);
-					let _ = world.insert_one(new_child, a);
-				}
-				let _ = world.insert_one(new_child, skel);
-			}
-		}
+		clone_children(world, src_entity, new_entity);
 
 		// The clone's body must exist right away: scripts usually push or launch what they just spawned.
 		let physics = unsafe { &mut *ctx.physics.as_ptr() };
@@ -1456,6 +1415,48 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 
 		new_entity.to_bits().get()
 	})
+}
+
+/// Clones the visual, skinned and physics parts of `src`'s descendants under `dst`. Recursive because a model on a
+/// child entity draws its extra submeshes with `SubmeshPart` grandchildren.
+fn clone_children(world: &mut hecs::World, src: hecs::Entity, dst: hecs::Entity) {
+	let children: Vec<hecs::Entity> = world.get::<&Children>(src).map(|c| c.as_slice().to_vec()).unwrap_or_default();
+	for child in children {
+		let c_tf = world.get::<&LocalTransform>(child).map(|t| *t).unwrap_or_default();
+		let c_mesh = world.get::<&MeshRenderer>(child).ok().map(|m| MeshRenderer {
+			mesh: std::sync::Arc::clone(&m.mesh),
+			material: std::sync::Arc::clone(&m.material),
+			cast_shadows: m.cast_shadows,
+			receive_shadows: m.receive_shadows,
+			is_visible: true,
+		});
+		let c_skel = world.get::<&Skeleton>(child).ok().map(|s| s.joint_matrices.len());
+		let c_anim = world.get::<&AnimationPlayer>(child).ok().map(|a| (*a).clone());
+		let c_animator = world.get::<&AnimatorState>(child).ok().map(|a| (*a).clone());
+		let is_part = world.get::<&SubmeshPart>(child).is_ok();
+		let new_child = world.spawn((c_tf,));
+		mochi_ecs::set_parent(world, new_child, dst);
+		if is_part {
+			let _ = world.insert_one(new_child, SubmeshPart);
+		}
+		if let Some(m) = c_mesh {
+			let _ = world.insert_one(new_child, m);
+		}
+		copy_physics(world, child, new_child);
+		if let Some(jc) = c_skel {
+			let mut skel = Skeleton::new(jc);
+			if let Some(mut anim) = c_anim {
+				anim.evaluate(0.0, &mut skel);
+				let _ = world.insert_one(new_child, anim);
+			}
+			if let Some(mut a) = c_animator {
+				a.evaluate(0.0, &mut skel, None);
+				let _ = world.insert_one(new_child, a);
+			}
+			let _ = world.insert_one(new_child, skel);
+		}
+		clone_children(world, child, new_child);
+	}
 }
 
 fn copy_physics(world: &mut hecs::World, src: hecs::Entity, dst: hecs::Entity) {
