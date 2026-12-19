@@ -1,7 +1,7 @@
 # Maintainer: Kadir Aydın <jixoid@gmail.com>
 
 pkgname=mochi-bin
-pkgver=0.7.0
+pkgver=0.8.0
 pkgrel=1
 pkgdesc='Mochi 3D game engine: CLI, Hub, Studio editor and project server'
 arch=('x86_64')

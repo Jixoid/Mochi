@@ -93,7 +93,12 @@ pub(crate) fn create_instance(app_name: &str, major: u16, minor: u16, patch: u16
 		.application_name(&app_cname)
 		.application_version(vk::make_api_version(0, major as u32, minor as u32, patch as u32))
 		.engine_name(c"Mochi")
-		.engine_version(vk::make_api_version(0, 0, 1, 0))
+		.engine_version(vk::make_api_version(
+			0,
+			env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap_or(0),
+			env!("CARGO_PKG_VERSION_MINOR").parse().unwrap_or(0),
+			env!("CARGO_PKG_VERSION_PATCH").parse().unwrap_or(0),
+		))
 		.api_version(api_version);
 
 	let supported_exts = unsafe { entry.enumerate_instance_extension_properties(None).unwrap_or_default() };
