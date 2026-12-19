@@ -16,7 +16,8 @@ setting (on the `Environment` entity) lists the effects to run, in order:
 ),
 ```
 
-Each entry can be switched off with `enabled: false`. `params` changes parameters from the defaults in the effect file.
+In Studio, the `PostProcess` section of the Environment shows each effect with its parameters, read from the effect
+file, and has buttons to reorder, reset, remove and add effects. Each entry can be switched off with `enabled: false`. `params` changes parameters from the defaults in the effect file.
 A value always has four numbers; a parameter uses as many as its type needs. A switched-off or missing effect costs
 nothing. A scene without the setting runs bloom and tonemapping.
 
@@ -38,6 +39,15 @@ The engine's effects live under `engine://post/`. Their files, with every parame
 Exposure (manual and automatic) is the scene's `Exposure` setting, and screen-space ambient occlusion is its
 `AmbientOcclusion` setting. Neither is an effect: every effect gets the exposure with its push constants, and ambient
 occlusion feeds lighting.
+
+### Changing a built-in effect
+
+`mochi eject bloom` (or **Copy to project** on the effect in Studio's inspector) copies the effect into the project:
+`post/bloom.mpost.ron`, its pass shaders next to it, and the engine's shader modules they import in `post/lib/`.
+The copy points at the copied shaders; Studio also points the scene's entry at the copy, from the CLI you change the
+path yourself. Shader modules already in `post/lib/` are kept. A `lib` folder next to shader files holds modules, so it
+is not compiled as scripts. A cooked shader is rebuilt when its own file changes, not when a module it imports does:
+touch the shader, or run `mochi compile --force`.
 
 Scripts switch effects and set parameters by path or file name
 ([`mochi.qw`](../../crates/mochi_script/src/mochi.qw)):

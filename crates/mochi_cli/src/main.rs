@@ -135,6 +135,9 @@ pub enum MainCommands {
 		project: PathBuf,
 	},
 
+	/// Copy an engine post effect (e.g. `engine://post/bloom.mpost.ron`) with its shaders into the project's `post/` folder
+	Eject(EjectArgs),
+
 	/// Unpack or inspect a `.mpak` archive
 	Unpack {
 		/// Base `.mpak` file
@@ -255,6 +258,16 @@ pub enum MainCommands {
 	},
 }
 
+#[derive(clap::Args, Debug)]
+pub struct EjectArgs {
+	/// Engine effect path or name (`bloom`)
+	effect: String,
+
+	/// Project directory
+	#[arg(short, long, default_value = ".")]
+	project: PathBuf,
+}
+
 fn main_cmd(cmd: MainCommands) {
 	match cmd {
 		MainCommands::Compile {
@@ -324,6 +337,26 @@ fn main_cmd(cmd: MainCommands) {
 				exit(1);
 			}
 		},
+
+		MainCommands::Eject(EjectArgs { effect, project }) => {
+			let effect = if effect.contains("://") { effect } else { format!("engine://post/{effect}.mpost.ron") };
+			match mochi::asset::eject_effect(&project, &effect) {
+				Ok(report) => {
+					println!("{} '{effect}' -> '{}'", "Copied".green().bold(), report.effect);
+					for file in &report.written {
+						println!("  wrote {file}");
+					}
+					for file in &report.kept {
+						println!("  kept  {file} (already in the project)");
+					}
+					println!("Point the scene's PostProcess entry at '{}' to use the copy.", report.effect);
+				}
+				Err(e) => {
+					eprintln!("{} {e}", "error:".red().bold());
+					exit(1);
+				}
+			}
+		}
 
 		MainCommands::Unpack {
 			path,

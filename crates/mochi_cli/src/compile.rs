@@ -433,7 +433,7 @@ fn collect_sources(project_dir: &Path, dir: &Path, out: &mut Sources) {
 
 		if path.is_dir() {
 			// target/ ve gizli dizinleri (.git vb.) atla
-			if (dir == project_dir && name == "target") || name.starts_with('.') {
+			if (dir == project_dir && name == "target") || name.starts_with('.') || is_shader_library(&path) {
 				continue;
 			}
 			collect_sources(project_dir, &path, out);
@@ -448,6 +448,14 @@ fn collect_sources(project_dir: &Path, dir: &Path, out: &mut Sources) {
 			}
 		}
 	}
+}
+
+/// A `lib` folder next to shader files holds QW modules that shaders import, not scripts.
+fn is_shader_library(dir: &Path) -> bool {
+	dir.file_name().is_some_and(|n| n == "lib")
+		&& dir.parent().and_then(|p| fs::read_dir(p).ok()).is_some_and(|entries| {
+			entries.flatten().any(|e| AssetKind::of(&e.file_name().to_string_lossy()) == Some(AssetKind::Shader))
+		})
 }
 
 /// The project files the asset pipeline cooks: materials and shaders, the files scenes and prefabs refer to, and what

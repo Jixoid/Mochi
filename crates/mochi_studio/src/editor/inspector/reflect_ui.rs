@@ -24,6 +24,9 @@ use super::fields::{euler_deg_to_quat, insert_label, insert_section, quat_to_eul
 use super::rebuild_inspector;
 
 
+mod post_effects;
+
+
 /// The components scenes can hold.
 pub fn registry() -> &'static ComponentRegistry {
 	static REGISTRY: OnceLock<ComponentRegistry> = OnceLock::new();
@@ -170,7 +173,11 @@ pub(super) fn build_component_section(
 		target: &target,
 		entities: &entities,
 	};
-	ui.value(section, None, &info.type_info(), FieldAttrs::default(), &full, Vec::new());
+	if info.name() == mochi::rendering::PostProcessSettings::NAME {
+		ui.post_effects(section, &full);
+	} else {
+		ui.value(section, None, &info.type_info(), FieldAttrs::default(), &full, Vec::new());
+	}
 	section
 }
 

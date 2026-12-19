@@ -9,11 +9,13 @@
 
 mod components;
 mod document;
+mod eject;
 pub mod manager;
 pub mod source;
 pub mod vfs;
 
 pub use components::engine_components;
+pub use eject::{EjectReport, eject_effect};
 pub use document::{asset_paths, check_document, check_instances, cooked_files, document_files, read_component, write_component};
 pub use manager::*;
 pub use source::*;

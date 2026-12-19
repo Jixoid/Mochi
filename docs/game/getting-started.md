@@ -212,6 +212,7 @@ are the best place to see the API in use.
 | `mochi run game.mpak` | Run a packed game. |
 | `mochi unpack game.mpak --tree` | List or extract the files in an archive. |
 | `mochi mv <from> <to>` | Move or rename a project file or folder and update every reference to it (scenes, prefabs, materials, sidecars, scripts). |
+| `mochi eject <effect>` | Copy an engine post effect (`bloom`, or `engine://post/bloom.mpost.ron`) with its shaders into `post/`, to change it. See [Post effects](post-effects.md#changing-a-built-in-effect). |
 | `mochi export -o game.apk [path]` | Build an Android APK. |
 | `mochi studio` | Open the editor. |
 
