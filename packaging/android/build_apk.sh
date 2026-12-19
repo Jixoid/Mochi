@@ -24,18 +24,20 @@ APKSIGNER="$BUILD_TOOLS/apksigner"
 
 mkdir -p "$OUT_DIR" "$JNI_DIR"
 
-echo "==> [1/6] Building libmochi_studio.so via cargo-ndk..."
+echo "==> [1/6] Building libmochi_hub.so and libmochi_studio.so via cargo-ndk..."
 cd "$ROOT_DIR"
+cargo ndk -t "$ABI" -P "$API_LEVEL" -o "$JNI_DIR" build -p mochi_hub --lib --release
 cargo ndk -t "$ABI" -P "$API_LEVEL" -o "$JNI_DIR" build -p mochi_studio --lib --release --features embed_shaders
 
-SO_PATH="$JNI_DIR/$ABI/libmochi_studio.so"
-if [[ ! -f "$SO_PATH" ]]; then
-    echo "ERROR: Expected $SO_PATH not found" >&2
-    exit 1
-fi
+for SO_PATH in "$JNI_DIR/$ABI/libmochi_hub.so" "$JNI_DIR/$ABI/libmochi_studio.so"; do
+    if [[ ! -f "$SO_PATH" ]]; then
+        echo "ERROR: Expected $SO_PATH not found" >&2
+        exit 1
+    fi
+done
 
 READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-if "$READELF" -d "$SO_PATH" | grep -q "libc++_shared.so"; then
+if "$READELF" -d "$JNI_DIR/$ABI/"libmochi_*.so | grep -q "libc++_shared.so"; then
     case "$ABI" in
         arm64-v8a) NDK_TRIPLE="aarch64-linux-android" ;;
         armeabi-v7a) NDK_TRIPLE="arm-linux-androideabi" ;;
@@ -48,7 +50,7 @@ if "$READELF" -d "$SO_PATH" | grep -q "libc++_shared.so"; then
     fi
 fi
 
-echo "==> [2/6] Compiling NimbusActivity.kt -> classes.dex..."
+echo "==> [2/6] Compiling NimbusActivity.kt (Hub) and NimbusEditorActivity (its copy, for the editor) -> classes.dex..."
 NIMBUS_KT="$(cargo metadata --format-version 1 | python3 -c '
 import json, os, sys
 meta = json.load(sys.stdin)
@@ -69,6 +71,13 @@ CLASSES_DIR="$OUT_DIR/classes"
 DEX_DIR="$OUT_DIR/dex"
 rm -rf "$CLASSES_DIR" "$DEX_DIR"
 mkdir -p "$CLASSES_DIR" "$DEX_DIR"
+# Two activity classes, so the editor can have its own process and library (see AndroidManifest.xml).
+EDITOR_KT="$OUT_DIR/NimbusEditorActivity.kt"
+sed 's/\bNimbusActivity\b/NimbusEditorActivity/g' "$NIMBUS_KT" > "$EDITOR_KT"
+if ! grep -q "^class NimbusEditorActivity:" "$EDITOR_KT"; then
+    echo "ERROR: Could not derive NimbusEditorActivity from $NIMBUS_KT" >&2
+    exit 1
+fi
 kotlinc -jvm-target 1.8 \
     -Xmetadata-version=2.0.0 \
     -Xno-param-assertions \
@@ -76,7 +85,7 @@ kotlinc -jvm-target 1.8 \
     -Xno-receiver-assertions \
     -classpath "$PLATFORM_JAR" \
     -d "$CLASSES_DIR" \
-    "$NIMBUS_KT"
+    "$NIMBUS_KT" "$EDITOR_KT"
 if javap -p -c "$CLASSES_DIR/org/qaos/nimbus/"*.class | grep -i "kotlin/"; then
     echo "ERROR: Unexpected kotlin-stdlib bytecode reference in NimbusActivity!" >&2
     exit 1

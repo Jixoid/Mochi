@@ -32,7 +32,7 @@ pub(crate) enum Step {
 	Done,
 }
 
-/// The work done behind the splash before the Hub or the editor opens: plugins, then engine shaders.
+/// The work done behind the splash before the editor opens: plugins, then engine shaders.
 pub(crate) fn run(project_dir: Option<&Path>, report: &(dyn Fn(Step) + Sync)) -> Result<(), String> {
 	report(Step::Plugins);
 	load_plugins(&plugin_dirs(project_dir));

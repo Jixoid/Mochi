@@ -18,6 +18,7 @@ mod host;
 mod link;
 mod mcp;
 mod net;
+mod saved;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -25,9 +26,10 @@ mod wire;
 
 
 pub use client::{ClientScene, Received};
-pub use config::{ProjectEntry, Role, ServerConfig, UserConfig, client_token, credentials_file, server_config_file};
+pub use config::{ProjectEntry, Role, ServerConfig, UserConfig, client_token, server_config_file};
 pub use files::{base64_decode, checked_rel, hash};
 pub use host::Host;
 pub use link::{HostLink, STUDIO_HANDSHAKE};
 pub use net::{Accept, Listener};
+pub use saved::{SavedServer, SavedServers};
 pub use wire::{ClientMsg, FileEntry, HostMsg, Reply, SceneKey, Snapshot};

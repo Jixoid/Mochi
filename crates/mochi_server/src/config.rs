@@ -119,22 +119,16 @@ impl ServerConfig {
 }
 
 
-/// The token for a server address: `MOCHI_TOKEN`, else `servers.ron` in the user config folder (a map of
-/// `"host:port": "token"`).
+/// The token for a server address: `MOCHI_TOKEN`, else the newest one saved for it in `servers.ron`
+/// ([`crate::SavedServers`]).
 pub fn client_token(addr: &str) -> Result<String, String> {
 	if let Ok(token) = std::env::var("MOCHI_TOKEN")
 		&& !token.is_empty()
 	{
 		return Ok(token);
 	}
-	let file = credentials_file().ok_or("no user config folder on this platform; set MOCHI_TOKEN")?;
-	let text = std::fs::read_to_string(&file).unwrap_or_default();
-	let tokens: std::collections::BTreeMap<String, String> = ron::from_str(&text).unwrap_or_default();
-	tokens.get(addr).cloned().ok_or_else(|| {
-		format!(
-			"no token for {addr}: add `\"{addr}\": \"<token>\"` to {} or set MOCHI_TOKEN",
-			file.display()
-		)
+	crate::SavedServers::load().token(addr).map(str::to_string).ok_or_else(|| {
+		format!("no token for {addr}: add the server in Mochi Hub (Servers) or set MOCHI_TOKEN")
 	})
 }
 
@@ -143,9 +137,6 @@ pub fn server_config_file() -> Option<PathBuf> {
 	Some(mochi_project::UserDirs::for_app("Mochi")?.config().join("server.ron"))
 }
 
-pub fn credentials_file() -> Option<PathBuf> {
-	Some(mochi_project::UserDirs::for_app("Mochi")?.config().join("servers.ron"))
-}
 
 
 #[cfg(test)]

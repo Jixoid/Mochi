@@ -124,4 +124,9 @@ Platform installers and packaging scripts live in [`packaging/`](../../packaging
 - **Arch Linux (AUR):** [`packaging/arch/mochi-bin/PKGBUILD`](../../packaging/arch/mochi-bin/PKGBUILD).
 - **Linux service:** [`packaging/linux/mochi-server.service`](../../packaging/linux/mochi-server.service), a systemd
   unit for `mochi-server`, shipped in the release archive and installed by the Arch package.
-- **Android Studio APK:** [`packaging/android/build_apk.sh`](../../packaging/android/build_apk.sh).
+- **Android Studio APK:** [`packaging/android/build_apk.sh`](../../packaging/android/build_apk.sh). The APK has two
+  activities ([`AndroidManifest.xml`](../../packaging/android/AndroidManifest.xml)): the Hub (`libmochi_hub.so`, the
+  launcher entry) and the editor (`libmochi_studio.so`, in its own process), which the Hub starts with intent extras.
+- **Linux desktop entries:** [`org.qaos.mochi.hub.desktop`](../../crates/mochi_hub/linux/org.qaos.mochi.hub.desktop)
+  (the Hub) and [`org.qaos.mochi.studio.desktop`](../../crates/mochi_studio/linux/org.qaos.mochi.studio.desktop)
+  (opens scene files in the editor).

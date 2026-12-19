@@ -20,20 +20,36 @@
         android:hasCode="true"
         android:debuggable="true">
 
+        <!-- Mochi Hub: the launcher entry. -->
         <activity
             android:name="org.qaos.nimbus.NimbusActivity"
-            android:label="Mochi Studio"
+            android:label="Mochi Hub"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:exported="true">
             <meta-data
                 android:name="android.app.lib_name"
-                android:value="mochi_studio" />
+                android:value="mochi_hub" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- The editor, started by the Hub with a `scene`, or `server` and `project`, extra. It runs in its own
+             process: both libraries register the same native methods and expect one native activity per process. -->
+        <activity
+            android:name="org.qaos.nimbus.NimbusEditorActivity"
+            android:label="Mochi Studio"
+            android:process=":editor"
+            android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|keyboardHidden|screenSize|screenLayout|smallestScreenSize|uiMode"
+            android:exported="false">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="mochi_studio" />
         </activity>
     </application>
 </manifest>

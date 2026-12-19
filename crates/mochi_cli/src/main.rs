@@ -199,10 +199,13 @@ pub enum MainCommands {
 		/// Pick the Studio that has this project open (default: the newest one)
 		#[arg(short, long, conflicts_with = "server")]
 		project: Option<PathBuf>,
-		/// Connect to a mochi-server at host:port instead (token: MOCHI_TOKEN or servers.ron in the user config folder)
+		/// Connect to a mochi-server at host:port instead (token: MOCHI_TOKEN, else the one saved in Mochi Hub)
 		#[arg(short, long)]
 		server: Option<String>,
 	},
+
+	/// Open Mochi Hub: recent projects, new projects and saved servers
+	Hub,
 
 	/// Launch Mochi Studio (forwards all remaining arguments to mochi-studio)
 	#[command(disable_help_flag = true)]
@@ -458,6 +461,9 @@ fn main_cmd(cmd: MainCommands) {
 				std::process::exit(1);
 			}
 		}
+		MainCommands::Hub => {
+			launch_sibling("mochi-hub", Vec::new());
+		}
 		MainCommands::Studio { args } => {
 			launch_sibling("mochi-studio", args);
 		}
@@ -468,53 +474,14 @@ fn main_cmd(cmd: MainCommands) {
 }
 
 
-/// Runs another Mochi binary (`mochi-studio`, `mochi-server`): the one next to this executable, else the one on PATH.
+/// Runs another Mochi binary (`mochi-studio`, `mochi-hub`, `mochi-server`) and exits with its status.
 fn launch_sibling(binary: &str, args: Vec<String>) {
-	let debug = format!("{binary}.debug");
-	let candidates: &[&str] = if cfg!(debug_assertions) { &[&debug, binary] } else { &[binary] };
-
-	let suffix = std::env::consts::EXE_SUFFIX;
-
-	// Check sibling directory of current executable first
-	if let Ok(exe) = std::env::current_exe()
-		&& let Some(dir) = exe.parent()
-	{
-		for name in candidates {
-			let candidate = dir.join(format!("{name}{suffix}"));
-			if candidate.is_file() {
-				match Command::new(&candidate).args(&args).status() {
-					Ok(status) => exit(status.code().unwrap_or(1)),
-					Err(e) => {
-						eprintln!(
-							"{}{} failed to launch '{}': {e}",
-							"error".red().bold(),
-							":".bright_black(),
-							candidate.display()
-						);
-						exit(1);
-					}
-				}
-			}
+	let path = mochi::project::sibling_binary(binary);
+	match Command::new(&path).args(&args).status() {
+		Ok(status) => exit(status.code().unwrap_or(1)),
+		Err(e) => {
+			eprintln!("{}{} failed to launch '{}': {e}", "error".red().bold(), ":".bright_black(), path.display());
+			exit(1);
 		}
 	}
-
-	// Fallback to PATH
-	for name in candidates {
-		match Command::new(name).args(&args).status() {
-			Ok(status) => exit(status.code().unwrap_or(1)),
-			Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-			Err(e) => {
-				eprintln!("{}{} failed to launch '{name}': {e}", "error".red().bold(), ":".bright_black());
-				exit(1);
-			}
-		}
-	}
-
-	eprintln!(
-		"{}{} could not find {binary} (tried: {})",
-		"error".red().bold(),
-		":".bright_black(),
-		candidates.join(", ")
-	);
-	exit(1);
 }

@@ -43,8 +43,8 @@ server instead.
 claude mcp add mochi -e MOCHI_TOKEN=<token> -- mochi mcp --server <host>:<port>
 ```
 
-The token is the agent's from the server's `server.ron`. Instead of `MOCHI_TOKEN`, `servers.ron` in the user config
-folder can map `"<host>:<port>"` to tokens.
+The token is the agent's from the server's `server.ron`. Without `MOCHI_TOKEN`, the bridge uses the token saved for
+that address in Mochi Hub (see [Working together](collaboration.md#connecting-studio)).
 
 ## What clients can do
 

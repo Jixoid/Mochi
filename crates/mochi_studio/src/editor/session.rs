@@ -140,6 +140,7 @@ impl HostSession {
 		let sink = Arc::clone(&inbox);
 		progress(&format!("Connecting to {addr}"));
 		let link = Arc::new(HostLink::connect(addr, &token, move |m| sink.push(m))?);
+		let asked = project;
 		let project = match project {
 			Some(p) if link.projects().iter().any(|n| n == p) => p.to_string(),
 			Some(p) => return Err(format!("{addr} has no project `{p}`; it has {}", link.projects().join(", "))),
@@ -148,6 +149,11 @@ impl HostSession {
 				all => return Err(format!("Name the project with --project: {addr} has {}", all.join(", "))),
 			},
 		};
+		let mut saved = mochi_server::SavedServers::load();
+		saved.remember(addr, asked, &token);
+		if let Err(e) = saved.save() {
+			mochi::except::mochi_warn!("Could not save {addr} to the server list: {e}");
+		}
 		let cache = mochi::project::UserDirs::for_app("Mochi").ok_or("no user cache folder on this platform")?;
 		let safe_addr: String = addr
 			.chars()

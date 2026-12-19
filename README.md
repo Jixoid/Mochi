@@ -28,7 +28,7 @@ Playable demos: [MochiDemos](https://github.com/Jixoid/MochiDemos)
   - **Inspectors & Editors:** Scene hierarchy and a reflection-based Component Inspector that shows every registered component without per-component UI code (multi-component copy/paste), node-based **PurplePrint Visual Shader Builder** (`Post-Process` & `Object Surface` with live Save & Compile), and docked **Material Editor** tabs for `.mmaterial.ron`.
   - **Prefabs:** Hierarchy shows prefab instances expanded; edits to their entities are stored as overrides (marked in the inspector, with Revert), and instances can be applied to their prefab, reverted, unpacked or opened. "Save as Prefab" turns an entity into an instance, and "Extract Materials" copies a model's materials into editable `.mmaterial.ron` files.
   - **AI Agents (MCP):** `mochi studio --mcp` lets MCP clients such as Claude Code (connected with `mochi mcp`) list, create, edit and delete entities and components in the open scene, live and with undo, while you work in it.
-  - **Working Together:** `mochi server` hosts projects for several Studios (`mochi studio --server host:port`) and MCP clients at once: edits show up for everyone live, components being edited are locked, and each user undoes only their own edits.
+  - **Working Together:** `mochi server` hosts projects for several Studios (joined from Mochi Hub's Servers tab or with `mochi studio --server host:port`) and MCP clients at once: edits show up for everyone live, components being edited are locked, and each user undoes only their own edits.
   - **Asset Browser:** VFS tree with reload, one-click `.hdr` sky import, direct editor dispatch, and Move/Rename that updates every reference in the project (also `mochi mv`). Engine post effects can be copied into the project to edit (also `mochi eject`).
 - **Modular Physics, Audio & Scripting:**
   - **Physics (PHI):** Pluggable backends selectable via `--backend-phi` — **Baryon** *(default, pure Rust)*, **Jolt Physics**, and **NVIDIA PhysX**; compound bodies built from colliders on child entities, joints (`Spring`, `Distance`, `Fixed`, `Hinge` with angle limits), plus a backend-agnostic kinematic capsule `CharacterController` (slope limit, auto step-up, ground snapping).
@@ -45,10 +45,10 @@ Playable demos: [MochiDemos](https://github.com/Jixoid/MochiDemos)
 
 Download pre-built installers and archives from [Releases](https://github.com/Jixoid/Mochi/releases) (Windows setup `.exe`, portable `.zip`/`.tar.gz`, or Arch Linux AUR `mochi-bin`). To build from source instead, see [Building](docs/engine/building.md).
 
-Launch Mochi Studio:
+Open Mochi Hub to pick, create or join a project (it starts Mochi Studio for you):
 
 ```bash
-mochi studio
+mochi hub
 ```
 
 Run a project directly in debug mode (with optional physics backend override):

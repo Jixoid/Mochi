@@ -28,7 +28,7 @@ Oynanabilir demolar: [MochiDemos](https://github.com/Jixoid/MochiDemos)
   - **Denetçiler ve Editörler:** Sahne hiyerarşisi ve her kayıtlı bileşeni bileşene özel arayüz kodu olmadan gösteren yansıma (reflection) tabanlı Bileşen Denetçisi (çoklu bileşen kopyala/yapıştır), düğüm tabanlı **PurplePrint Görsel Shader Editörü** (canlı Kaydet & Derle destekli `Post-Process` ve `Object Surface` grafikleri) ve `.mmaterial.ron` için sekmeli **Materyal Editörü**.
   - **Prefab'lar:** Hiyerarşi prefab örneklerini açılmış gösterir; varlıklarındaki düzenlemeler geçersiz kılma (override) olarak saklanır (denetçide işaretlenir, geri alınabilir); örnekler prefab'a uygulanabilir, sıfırlanabilir, çözülebilir (unpack) veya açılabilir. "Save as Prefab" bir varlığı örneğe dönüştürür, "Extract Materials" bir modelin materyallerini düzenlenebilir `.mmaterial.ron` dosyalarına kopyalar.
   - **Yapay Zekâ Ajanları (MCP):** `mochi studio --mcp`, Claude Code gibi MCP istemcilerinin (`mochi mcp` ile bağlanır) açık sahnedeki varlıkları ve bileşenleri siz çalışırken canlı ve geri alınabilir şekilde listelemesine, oluşturmasına, düzenlemesine ve silmesine izin verir.
-  - **Birlikte Çalışma:** `mochi server`, projeleri aynı anda birden fazla Studio (`mochi studio --server host:port`) ve MCP istemcisi için barındırır: düzenlemeler herkese canlı yansır, düzenlenen bileşenler kilitlenir ve her kullanıcı yalnızca kendi düzenlemelerini geri alır.
+  - **Birlikte Çalışma:** `mochi server`, projeleri aynı anda birden fazla Studio (Mochi Hub'ın Sunucular sekmesinden ya da `mochi studio --server host:port` ile bağlanan) ve MCP istemcisi için barındırır: düzenlemeler herkese canlı yansır, düzenlenen bileşenler kilitlenir ve her kullanıcı yalnızca kendi düzenlemelerini geri alır.
   - **Varlık Tarayıcı:** Yenileme butonlu VFS ağacı, `.hdr` dosyasından tek tıkla gökyüzü içe aktarma, doğrudan editör açma ve projedeki tüm referansları güncelleyen Taşı/Yeniden Adlandır (`mochi mv` ile de). Motorun post efektleri düzenlemek için projeye kopyalanabilir (`mochi eject` ile de).
 - **Modüler Fizik, Ses ve Script:**
   - **Fizik (PHI):** `--backend-phi` ile seçilebilen değiştirilebilir arka uçlar — **Baryon** *(varsayılan, saf Rust)*, **Jolt Physics** ve **NVIDIA PhysX**; alt nesnelerdeki collider'lardan oluşan bileşik gövdeler, eklemler (`Spring`, `Distance`, `Fixed`, açı sınırlı `Hinge`); ayrıca arka uçtan bağımsız kinematik kapsül `CharacterController` (eğim sınırı, otomatik basamak çıkma, zemine yapışma).
@@ -45,10 +45,10 @@ Oynanabilir demolar: [MochiDemos](https://github.com/Jixoid/MochiDemos)
 
 Hazır kurulum dosyalarını ve arşivleri [Releases](https://github.com/Jixoid/Mochi/releases) sayfasından indirebilirsiniz (Windows kurulum `.exe`, taşınabilir `.zip`/`.tar.gz` veya Arch Linux AUR `mochi-bin`). Kaynaktan derlemek için [Building](docs/engine/building.md) sayfasına bakın.
 
-Mochi Studio'yu açmak için:
+Bir projeyi seçmek, oluşturmak ya da bir sunucuya katılmak için Mochi Hub'ı açın (Mochi Studio'yu sizin için başlatır):
 
 ```bash
-mochi studio
+mochi hub
 ```
 
 Bir projeyi doğrudan çalıştırmak için (isteğe bağlı fizik arka ucu seçimiyle):

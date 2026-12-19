@@ -15,28 +15,33 @@ use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole, Theme};
 use nimbus::ui::{Button, ButtonVariant, Card, HBox, Spacer, Text, Toast, ToastKind, VBox};
 
-use crate::projects::{self, LaunchOptions, RecentProjectEntry, RecentProjectsRegistry};
+use mochi_server::{SavedServer, SavedServers};
+
+use crate::projects::{self, RecentProjectEntry, RecentProjectsRegistry};
 
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WelcomeTab {
 	Projects,
 	NewProject,
+	Servers,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct WelcomeIds {
 	pub nav_projects: ObjectID,
 	pub nav_new_scene: ObjectID,
+	pub nav_servers: ObjectID,
 	pub page_projects: ObjectID,
 	pub page_new_scene: ObjectID,
+	pub page_servers: ObjectID,
 	pub scene_list: ObjectID,
+	pub server_list: ObjectID,
 	pub create_status: ObjectID,
 }
 
 pub(crate) struct HubState {
 	pub ids: Option<WelcomeIds>,
-	pub launch_options: Arc<Mutex<LaunchOptions>>,
 	pub project_name: String,
 	pub project_path: String,
 	pub project_desc: String,
@@ -45,15 +50,18 @@ pub(crate) struct HubState {
 	pub project_cards: Vec<(ObjectID, RecentProjectEntry)>,
 	pub registry_path: PathBuf,
 	pub cwd: PathBuf,
-	pub on_open_scene: Arc<dyn Fn(PathBuf) + Send + Sync>,
+	pub server_addr: String,
+	pub server_project: String,
+	pub server_token: String,
+	/// Called once an editor was started.
+	pub on_opened: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl HubState {
-	pub(crate) fn new(cwd: PathBuf, on_open_scene: Arc<dyn Fn(PathBuf) + Send + Sync>) -> Self {
+	pub(crate) fn new(cwd: PathBuf, on_opened: Arc<dyn Fn() + Send + Sync>) -> Self {
 		let registry_path = RecentProjectsRegistry::default_file_path(&cwd);
 		Self {
 			ids: None,
-			launch_options: Arc::new(Mutex::new(LaunchOptions::default())),
 			project_name: "my_mochi_game".to_string(),
 			project_path: "./projects/my_mochi_game".to_string(),
 			project_desc: "Mochi 3D Engine project".to_string(),
@@ -62,7 +70,10 @@ impl HubState {
 			project_cards: Vec::new(),
 			registry_path,
 			cwd,
-			on_open_scene,
+			server_addr: String::new(),
+			server_project: String::new(),
+			server_token: String::new(),
+			on_opened,
 		}
 	}
 }
@@ -83,19 +94,20 @@ pub fn mount_welcome(
 	cwd: PathBuf,
 	theme: Theme,
 	tasks: &TaskQueue,
-	on_open_scene: Arc<dyn Fn(PathBuf) + Send + Sync>,
+	on_opened: Arc<dyn Fn() + Send + Sync>,
 ) -> Result<(), String> {
-	let state = Arc::new(Mutex::new(HubState::new(cwd, on_open_scene)));
+	let state = Arc::new(Mutex::new(HubState::new(cwd, on_opened)));
 	let methods = build_method_table(Arc::clone(&state), tasks.clone());
 
 	clear_tree_roots(tree);
-	let qdl_scene = nimbus::qdl::load_into_tree(include_str!("../../design/welcome.qdl"), tree, &theme, &methods)
+	let qdl_scene = nimbus::qdl::load_into_tree(include_str!("../design/welcome.qdl"), tree, &theme, &methods)
 		.map_err(|e| format!("Failed to parse welcome.qdl: {e}"))?;
 
 	let ids = extract_welcome_ids(&qdl_scene)?;
 	state.lock().unwrap().ids = Some(ids);
 
 	reload_scene_lists(tree, &state, tasks);
+	reload_servers(tree, &state, tasks);
 	Ok(())
 }
 
@@ -110,9 +122,12 @@ pub(crate) fn extract_welcome_ids(scene: &nimbus::qdl::QdlScene) -> Result<Welco
 	Ok(WelcomeIds {
 		nav_projects: get("nav_projects")?,
 		nav_new_scene: get("nav_new_scene")?,
+		nav_servers: get("nav_servers")?,
 		page_projects: get("page_projects")?,
 		page_new_scene: get("page_new_scene")?,
+		page_servers: get("page_servers")?,
 		scene_list: get("scene_list")?,
+		server_list: get("server_list")?,
 		create_status: get("create_status")?,
 	})
 }
@@ -121,7 +136,11 @@ pub(crate) fn extract_welcome_ids(scene: &nimbus::qdl::QdlScene) -> Result<Welco
 pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) -> MethodTable {
 	let mut methods = MethodTable::new();
 
-	for (name, tab) in [("NavProjects", WelcomeTab::Projects), ("NavNewScene", WelcomeTab::NewProject)] {
+	for (name, tab) in [
+		("NavProjects", WelcomeTab::Projects),
+		("NavNewScene", WelcomeTab::NewProject),
+		("NavServers", WelcomeTab::Servers),
+	] {
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
 		methods.register(name, move || {
@@ -245,7 +264,146 @@ pub(crate) fn build_method_table(state: Arc<Mutex<HubState>>, tasks: TaskQueue) 
 		});
 	}
 
+	for (name, field) in [("OnServerAddrChanged", 0), ("OnServerProjectChanged", 1), ("OnServerTokenChanged", 2)] {
+		let state = Arc::clone(&state);
+		methods.register(name, move |val: String| {
+			let mut guard = state.lock().unwrap();
+			let slot = match field {
+				0 => &mut guard.server_addr,
+				1 => &mut guard.server_project,
+				_ => &mut guard.server_token,
+			};
+			*slot = val.trim().to_string();
+		});
+	}
+	{
+		let state = Arc::clone(&state);
+		let tasks = tasks.clone();
+		methods.register("ConnectServer", move || {
+			let (addr, project, token) = {
+				let guard = state.lock().unwrap();
+				(guard.server_addr.clone(), guard.server_project.clone(), guard.server_token.clone())
+			};
+			let project = Some(project).filter(|p| !p.is_empty());
+			let result = if addr.is_empty() || token.is_empty() {
+				Err("Enter the server address and your token.".to_string())
+			} else {
+				let mut saved = SavedServers::load();
+				saved.remember(&addr, project.as_deref(), &token);
+				saved.save()
+			};
+			match result {
+				Ok(()) => connect(&state, &tasks, &addr, project.as_deref()),
+				Err(e) => tasks.push_tree(move |tree| {
+					Toast::builder().title("Server").message(e).kind(ToastKind::Error).show(tree);
+				}),
+			}
+		});
+	}
+
 	methods
+}
+
+
+/// Starts an editor on the server; on success the server moves to the top of the saved list.
+fn connect(state: &Arc<Mutex<HubState>>, tasks: &TaskQueue, addr: &str, project: Option<&str>) {
+	match projects::open_remote(addr, project) {
+		Ok(()) => {
+			let mut saved = SavedServers::load();
+			if let Some(token) = saved.servers.iter().find(|s| s.addr == addr && s.project.as_deref() == project).map(|s| s.token.clone()) {
+				saved.remember(addr, project, &token);
+				let _ = saved.save();
+			}
+			let on_opened = Arc::clone(&state.lock().unwrap().on_opened);
+			on_opened();
+			let state = Arc::clone(state);
+			let tasks_inner = tasks.clone();
+			tasks.push_tree(move |tree| reload_servers(tree, &state, &tasks_inner));
+		}
+		Err(e) => tasks.push_tree(move |tree| {
+			Toast::builder().title("Server").message(e).kind(ToastKind::Error).show(tree);
+		}),
+	}
+}
+
+
+pub(crate) fn reload_servers(tree: &mut UiTree, state: &Arc<Mutex<HubState>>, tasks: &TaskQueue) {
+	let Some(ids) = state.lock().unwrap().ids else {
+		return;
+	};
+	clear_children(tree, ids.server_list);
+	let saved = SavedServers::load();
+	if saved.servers.is_empty() {
+		tree.insert_child(
+			ids.server_list,
+			Text::builder()
+				.text("No saved servers yet. Ask the server's host for its address and your token.")
+				.font_size(13.0)
+				.color(DColor::from(MonetRole::OnSurfaceVariant))
+				.build(),
+		);
+	}
+	for server in saved.servers {
+		server_card(tree, ids.server_list, server, state, tasks);
+	}
+	tree.needs_layout = true;
+	tree.needs_redraw = true;
+}
+
+
+fn server_card(tree: &mut UiTree, list_id: ObjectID, server: SavedServer, state: &Arc<Mutex<HubState>>, tasks: &TaskQueue) {
+	let card_id = tree.insert_child(
+		list_id,
+		Card::builder()
+			.paddings(16.0)
+			.corner_radius(12.0)
+			.color(DColor::from(MonetRole::SurfaceContainerHigh))
+			.build(),
+	);
+	tree.set_anchor(card_id, Some(Anchor::TopFill));
+	let row = tree.insert_child(card_id, HBox::builder().spacing(8.0).color(Color::TRANSPARENT).build());
+	tree.set_anchor(row, Some(Anchor::TopFill));
+
+	tree.insert_child(
+		row,
+		Text::builder()
+			.text(server.label())
+			.font_size(16.0)
+			.color(DColor::from(MonetRole::Primary))
+			.build(),
+	);
+	let spacer = tree.insert_child(row, Spacer::default());
+	tree.set_anchor(spacer, Some(Anchor::Fill));
+
+	let (addr, project) = (server.addr.clone(), server.project.clone());
+	let rem_state = Arc::clone(state);
+	let rem_tasks = tasks.clone();
+	tree.insert_child(
+		row,
+		Button::builder()
+			.text("Remove")
+			.variant(ButtonVariant::Outlined)
+			.on_click(move || {
+				let mut saved = SavedServers::load();
+				saved.forget(&addr, project.as_deref());
+				let _ = saved.save();
+				let st = Arc::clone(&rem_state);
+				let tk = rem_tasks.clone();
+				rem_tasks.push_tree(move |tree| reload_servers(tree, &st, &tk));
+			})
+			.build(),
+	);
+
+	let con_state = Arc::clone(state);
+	let con_tasks = tasks.clone();
+	tree.insert_child(
+		row,
+		Button::builder()
+			.text("Connect")
+			.variant(ButtonVariant::Tonal)
+			.on_click(move || connect(&con_state, &con_tasks, &server.addr, server.project.as_deref()))
+			.build(),
+	);
 }
 
 
@@ -253,6 +411,7 @@ pub(crate) fn switch_tab(tree: &mut UiTree, ids: WelcomeIds, active: WelcomeTab)
 	let tabs = [
 		(WelcomeTab::Projects, ids.nav_projects, ids.page_projects),
 		(WelcomeTab::NewProject, ids.nav_new_scene, ids.page_new_scene),
+		(WelcomeTab::Servers, ids.nav_servers, ids.page_servers),
 	];
 
 	for (tab, nav_id, page_id) in tabs {
@@ -504,34 +663,38 @@ fn populate_project_cards(
 			);
 		} else if let Some(scene_entry) = entry.primary_scene() {
 			let run_entry = scene_entry.clone();
-			let run_state = Arc::clone(state);
 			tree.insert_child(
 				actions_row,
 				Button::builder()
 					.text("Run")
 					.variant(ButtonVariant::Outlined)
-					.on_click(move || {
-						let opts = run_state.lock().unwrap().launch_options.lock().unwrap().clone();
-						projects::launch_scene(&run_entry, &opts);
-					})
+					.on_click(move || projects::launch_scene(&run_entry))
 					.build(),
 			);
 
 			let edit_scene_path = scene_entry.scene_path.clone();
 			let touch_dir = scene_entry.project_dir.clone();
 			let touch_state = Arc::clone(state);
-			let on_open_scene = Arc::clone(&state.lock().unwrap().on_open_scene);
+			let touch_tasks = tasks.clone();
 			tree.insert_child(
 				actions_row,
 				Button::builder()
 					.text("Editor")
 					.variant(ButtonVariant::Tonal)
 					.on_click(move || {
-						let reg_path = touch_state.lock().unwrap().registry_path.clone();
+						let (reg_path, on_opened) = {
+							let guard = touch_state.lock().unwrap();
+							(guard.registry_path.clone(), Arc::clone(&guard.on_opened))
+						};
 						let mut reg = RecentProjectsRegistry::load(&reg_path);
 						let _ = reg.add_or_touch(&touch_dir);
 						let _ = reg.save(&reg_path);
-						on_open_scene(edit_scene_path.clone());
+						match projects::open_editor(&edit_scene_path) {
+							Ok(()) => on_opened(),
+							Err(e) => touch_tasks.push_tree(move |tree| {
+								Toast::builder().title("Editor").message(e).kind(ToastKind::Error).show(tree);
+							}),
+						}
 					})
 					.build(),
 			);

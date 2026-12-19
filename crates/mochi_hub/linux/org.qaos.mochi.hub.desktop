@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Mochi Hub
+Comment=Open and create Mochi projects, or join a Mochi server
+Exec=mochi-hub
+Icon=org.qaos.mochi.studio
+Terminal=false
+Categories=Development;Graphics;3DGraphics;
+StartupWMClass=org.qaos.mochi.hub
+StartupNotify=true

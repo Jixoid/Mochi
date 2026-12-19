@@ -1,0 +1,29 @@
+[package]
+name = "mochi_hub"
+edition = "2024"
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "mochi-hub"
+path = "src/main.rs"
+
+[lib]
+name = "mochi_hub"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+mochi_cli = { path = "../mochi_cli", default-features = false }
+mochi_except = { path = "../mochi_except" }
+mochi_nimbus = { path = "../mochi_nimbus" }
+mochi_project = { path = "../mochi_project" }
+mochi_server = { path = "../mochi_server" }
+nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "c1039e585d84b9f82f9c1ed870eb834051affcd9", default-features = false }
+ron = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", features = ["android-native-activity"] }
+
+[lints]
+workspace = true

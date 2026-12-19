@@ -7,9 +7,11 @@
 // Copyright Kadir Aydın
 
 
+mod bins;
 mod config;
 mod dirs;
 
 
+pub use bins::sibling_binary;
 pub use config::{ProjectConfig, RenderingConfig, SceneConfig, WindowConfig};
 pub use dirs::UserDirs;

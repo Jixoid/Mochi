@@ -44,12 +44,17 @@ The connection is plain TCP for now: run the server on a network you trust, or r
 
 ## Connecting Studio
 
+In Mochi Hub (`mochi hub`), open **Servers**, enter the address, the project (only when the server hosts several)
+and your token, then **Save and Connect**. Saved servers are listed below the form: **Connect** opens one again,
+**Remove** forgets it. From a terminal:
+
 ```sh
 MOCHI_TOKEN=<token> mochi studio --server <host>:<port> [--project <name>]
 ```
 
-Instead of `MOCHI_TOKEN`, put the token in `servers.ron` in the user config folder (`~/.config/mochi` on Linux), as
-`{ "<host>:<port>": "<token>" }`. `--project` is needed only when the server hosts several projects.
+Without `MOCHI_TOKEN`, Studio and `mochi mcp --server` use the token saved for that address. Studio saves every
+server it logs in to. The list is `servers.ron` in the user config folder (`~/.config/mochi` on Linux), readable only
+by you.
 
 Studio copies the project's files into the user cache folder and keeps the copy up to date while files change on the
 server. The scenes themselves live on the server: every edit goes there and comes back to everyone else.

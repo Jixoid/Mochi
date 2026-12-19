@@ -43,9 +43,11 @@ Download a pre-built release from [Mochi Releases](https://github.com/Jixoid/Moc
   `mochi-studio`, creates Start Menu shortcuts and optionally adds Mochi to your `PATH`. A portable `.zip` archive is
   also available.
 - **Arch Linux (AUR):** Install `mochi-bin` (see [`packaging/arch/mochi-bin/PKGBUILD`](../../packaging/arch/mochi-bin/PKGBUILD)).
-- **Other Linux:** Extract the `.tar.gz` archive and put `mochi` and `mochi-studio` on your `PATH`.
+- **Other Linux:** Extract the `.tar.gz` archive and put `mochi`, `mochi-hub` and `mochi-studio` on your `PATH`.
 
-`mochi studio` starts the editor. It looks for `mochi-studio` next to the `mochi` binary first, then on your `PATH`.
+`mochi hub` opens Mochi Hub, where you pick a recent project, create one or join a server; it starts the editor
+(`mochi-studio`) for you. `mochi studio <scene>` opens the editor directly, and without a scene it opens the Hub. Both
+look for the program next to the `mochi` binary first, then on your `PATH`.
 
 > Want to build from source instead (for example, to work on the engine)? See [Building](../engine/building.md).
 
@@ -214,7 +216,8 @@ are the best place to see the API in use.
 | `mochi mv <from> <to>` | Move or rename a project file or folder and update every reference to it (scenes, prefabs, materials, sidecars, scripts). |
 | `mochi eject <name>` | Copy an engine post effect (`bloom`) into `post/` or an engine shader (`pbr.frag`) into `shaders/`, to change it. See [Post effects](post-effects.md#changing-a-built-in-effect) and [Surface shaders](surface-shaders.md#replacing-the-pbr-shader). |
 | `mochi export -o game.apk [path]` | Build an Android APK. |
-| `mochi studio` | Open the editor. `--mcp` lets AI agents edit the open scene, see [AI agents in Studio](mcp.md); `--server <host:port>` edits a project on a `mochi-server`, see [Working together](collaboration.md). |
+| `mochi hub` | Open Mochi Hub: recent projects, new projects and saved servers. |
+| `mochi studio` | Open the editor (the Hub without a scene or `--server`). `--mcp` lets AI agents edit the open scene, see [AI agents in Studio](mcp.md); `--server <host:port>` edits a project on a `mochi-server`, see [Working together](collaboration.md). |
 | `mochi mcp` | Connect an MCP client to a running Studio, or with `--server` to a `mochi-server` (register it as the client's server command). |
 | `mochi server` | Host projects for several Studios and MCP clients (runs `mochi-server`), see [Working together](collaboration.md). |
 

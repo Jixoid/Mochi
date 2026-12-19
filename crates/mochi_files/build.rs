@@ -8,9 +8,7 @@
 
 
 fn main() {
-	if std::env::var_os("CARGO_FEATURE_RAW").is_some() {
-		embed_engine_library();
-	}
+	embed_engine_library();
 	#[cfg(feature = "compress")]
 	{
 		let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();

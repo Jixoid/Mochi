@@ -30,7 +30,7 @@ fn main() {
 
 	let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR not set"));
 
-	// Studio window icon
+	// Window icon of Studio and Hub
 	let icon_256 = imageops::resize(&src, 256, 256, FilterType::Lanczos3);
 	save_png(&icon_256, &out_dir.join("mochi_icon_256.png"));
 

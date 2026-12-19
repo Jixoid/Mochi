@@ -43,7 +43,7 @@ struct Cli {
 	#[arg(long, conflicts_with = "server")]
 	mcp: bool,
 
-	/// Edit a project hosted by `mochi-server` at host:port (token: MOCHI_TOKEN or servers.ron in the user config folder)
+	/// Edit a project hosted by `mochi-server` at host:port (token: MOCHI_TOKEN, else the one saved in Mochi Hub)
 	#[arg(long, conflicts_with_all = ["path", "scene"])]
 	server: Option<String>,
 

@@ -69,6 +69,7 @@ Name: "addtopath"; Description: "{cm:AddToPath}"; GroupDescription: "{cm:Additio
 
 [Files]
 Source: "{#SourceDir}\mochi-studio.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\mochi-hub.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\mochi.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\mochi-server.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
@@ -77,12 +78,12 @@ Source: "{#RepoRoot}\README.tr.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "mochi.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Mochi Studio"; Filename: "{app}\mochi-studio.exe"; IconFilename: "{app}\mochi.ico"
+Name: "{group}\Mochi Hub"; Filename: "{app}\mochi-hub.exe"; IconFilename: "{app}\mochi.ico"
 Name: "{group}\{cm:UninstallProgram,Mochi}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Mochi Studio"; Filename: "{app}\mochi-studio.exe"; IconFilename: "{app}\mochi.ico"; Tasks: desktopicon
+Name: "{autodesktop}\Mochi Hub"; Filename: "{app}\mochi-hub.exe"; IconFilename: "{app}\mochi.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\mochi-studio.exe"; Description: "{cm:LaunchProgram,Mochi Studio}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\mochi-hub.exe"; Description: "{cm:LaunchProgram,Mochi Hub}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function GetEnvRootKey: Integer;

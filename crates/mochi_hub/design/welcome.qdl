@@ -29,7 +29,7 @@ root qstd::hbox {
 
     node qstd::text {
       style: "brand_title"
-      text: "Mochi Studio"
+      text: "Mochi Hub"
       anchor: "top-center"
       color: "monet(PrimaryFixed)"
     }
@@ -62,6 +62,13 @@ root qstd::hbox {
         variant: "outlined"
         anchor: "top-fill"
         on_click: "NavNewScene"
+      }
+
+      node qstd::button "nav_servers" {
+        text: "Servers"
+        variant: "outlined"
+        anchor: "top-fill"
+        on_click: "NavServers"
       }
     }
 
@@ -194,6 +201,72 @@ root qstd::hbox {
             on_click: "CreateProject"
           }
         }
+      }
+    }
+
+    // Page 3: Servers
+    node qstd::vbox "page_servers" {
+      spacing: 14
+      anchor: "top-fill"
+      color: "color(transparent)"
+      visible: false
+
+      node qstd::text {
+        style: "section_title"
+        text: "Servers"
+        color: "monet(OnSurface)"
+      }
+
+      node qstd::card {
+        paddings: 18
+        corner_radius: 12
+        anchor: "top-fill"
+        color: "monet(SurfaceContainerHigh)"
+
+        node qstd::vbox {
+          spacing: 12
+          color: "color(transparent)"
+
+          node qstd::edit "server_addr" {
+            title: "Address (host:port)"
+            text: ""
+            anchor: "top-fill"
+            on_changed: "OnServerAddrChanged"
+          }
+
+          node qstd::edit "server_project" {
+            title: "Project (leave empty when the server hosts one)"
+            text: ""
+            anchor: "top-fill"
+            on_changed: "OnServerProjectChanged"
+          }
+
+          node qstd::edit "server_token" {
+            title: "Token"
+            text: ""
+            anchor: "top-fill"
+            on_changed: "OnServerTokenChanged"
+          }
+
+          node qstd::text {
+            style: "subtitle"
+            text: "Saved servers and their tokens are kept in servers.ron in your user config folder, readable only by you."
+            color: "monet(OnSurfaceVariant)"
+          }
+
+          node qstd::button {
+            text: "Save and Connect"
+            variant: "filled"
+            anchor: "right"
+            on_click: "ConnectServer"
+          }
+        }
+      }
+
+      node qstd::vbox "server_list" {
+        spacing: 12
+        anchor: "top-fill"
+        color: "color(transparent)"
       }
     }
   }

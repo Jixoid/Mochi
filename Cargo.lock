@@ -1886,6 +1886,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "mochi_hub"
+version = "0.7.0"
+dependencies = [
+ "mochi_cli",
+ "mochi_except",
+ "mochi_nimbus",
+ "mochi_project",
+ "mochi_server",
+ "nimbus",
+ "ron 0.8.1",
+ "serde",
+ "winit",
+]
+
+[[package]]
 name = "mochi_input"
 version = "0.7.0"
 dependencies = [
@@ -1931,6 +1946,9 @@ dependencies = [
 name = "mochi_nimbus"
 version = "0.7.0"
 dependencies = [
+ "image",
+ "jni 0.21.1",
+ "ndk-context",
  "nimbus",
  "ron 0.8.1",
  "serde",
@@ -2133,9 +2151,7 @@ name = "mochi_studio"
 version = "0.7.0"
 dependencies = [
  "clap",
- "image",
  "mochi",
- "mochi_cli",
  "mochi_editor",
  "mochi_files",
  "mochi_mcp",

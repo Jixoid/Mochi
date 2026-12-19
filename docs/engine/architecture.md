@@ -9,7 +9,7 @@ Mochi is a Cargo workspace. Every crate lives in [`crates/`](../../crates); the 
 
 ```
  App        mochi_cli   mochi_studio   mochi_runtime         mochi_nimbus   mochi_plugin
-            mochi_server  mochi_editor  mochi_mcp
+            mochi_hub   mochi_server  mochi_editor  mochi_mcp
                \            |             /
  Core                   mochi_core  ── picks concrete backends behind features
                             |
@@ -77,11 +77,12 @@ Lower layers never depend on higher ones; `cargo self-test` checks this ([stage 
 | `mochi_core` | The engine: backend selection, frame loop, runners for desktop and Android |
 | `mochi_cli` | The `mochi` binary |
 | `mochi_runtime` | `cdylib` that runs exported games (Android) |
-| `mochi_studio` | The editor (`mochi-studio`); UI layouts in `design/*.qdl` |
+| `mochi_studio` | The editor (`mochi-studio`); UI layouts in `design/*.qdl`. Started without a scene or server, it starts the Hub |
+| `mochi_hub` | Mochi Hub (`mochi-hub`): recent and new projects, saved servers. It starts the editor as another process (on Android, another activity with intent extras) and does not depend on `mochi_studio` |
 | `mochi_editor` | Editing scenes without a UI: scene documents with prefab views, ops and transactions, per-user history, component locks, actors |
 | `mochi_server` | The session host (projects, open scenes, sessions, broadcast), its wire protocol and TCP listener, Studio's link and scene copy, the MCP tools, and the `mochi-server` binary |
 | `mochi_mcp` | Model Context Protocol (JSON-RPC lines) for any backend, connection files of local Studios, and the stdio bridge behind `mochi mcp` |
-| `mochi_nimbus` | Editor widgets on top of the Nimbus UI library |
+| `mochi_nimbus` | Widgets on top of the Nimbus UI library, the window icon and theme of Studio and the Hub, and Android activity helpers |
 | `mochi_plugin` | Loading native plugins |
 | `mochi_self_test` | The `cargo self-test` gate |
 
