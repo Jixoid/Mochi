@@ -225,14 +225,15 @@ pub fn is_cooked_current(project_dir: &Path, target_dir: &Path, source: &str, co
 
 /// Reads a `.mmaterial.ron` and checks the files it names.
 pub fn read_material(project_dir: &Path, source: &str) -> Result<Material, ImportError> {
-	let text = fs::read_to_string(project_dir.join(source)).map_err(|_| ImportError::NotFound(source.to_string()))?;
+	let root = fs::canonicalize(project_dir).map_err(|_| ImportError::NotFound(project_dir.display().to_string()))?;
+	let text = fs::read_to_string(root.join(source)).map_err(|_| ImportError::NotFound(source.to_string()))?;
 	let material: Material = ron::from_str(&text).map_err(|e| ImportError::Ron(source.to_string(), e))?;
 	let check = |file: &Option<String>, kind: AssetKind| -> Result<(), ImportError> {
 		let Some(file) = file.as_deref().filter(|f| !f.is_empty()) else { return Ok(()) };
 		if AssetKind::of(file) != Some(kind) {
 			return Err(ImportError::Material(format!("{source}: '{file}' is not a {} file", kind.name())));
 		}
-		resolve_in_project(project_dir, project_dir, split_label(file).0).map(|_| ())
+		resolve_in_project(&root, &root, split_label(file).0).map(|_| ())
 	};
 	for texture in material.textures() {
 		check(texture, AssetKind::Texture)?;
