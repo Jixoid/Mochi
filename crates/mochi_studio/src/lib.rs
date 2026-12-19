@@ -194,6 +194,7 @@ pub fn run_android(android_app: winit::platform::android::activity::AndroidApp) 
 	use ui_kit::android::intent_extra;
 	use winit::platform::android::activity::WindowManagerFlags;
 
+	ui_kit::android::init(android_app.vm_as_ptr(), android_app.activity_as_ptr())?;
 	android_app.set_window_flags(
 		WindowManagerFlags::FULLSCREEN | WindowManagerFlags::LAYOUT_IN_SCREEN,
 		WindowManagerFlags::empty(),
@@ -250,4 +251,6 @@ pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
 	if let Err(err) = run_android(app) {
 		eprintln!("[Mochi Studio Android] Fatal error: {err}");
 	}
+	// A finished activity may be started again in this process, but winit cannot create a second event loop.
+	std::process::exit(0);
 }

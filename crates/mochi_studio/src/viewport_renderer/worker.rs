@@ -57,6 +57,9 @@ impl ProjectAssets {
 	/// stale. Prefabs are cooked with the files they refer to.
 	fn cook_source(&self, source: &str) {
 		let source = split_label(source).0;
+		if source.starts_with("engine://") {
+			return;
+		}
 		if AssetKind::of(source) == Some(AssetKind::Prefab) {
 			let Ok(text) = std::fs::read_to_string(self.root.join(source)) else {
 				return;

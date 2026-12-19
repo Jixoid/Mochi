@@ -9,7 +9,9 @@
 //! The Hub and the editor are separate activities (and processes) of one APK; they talk only through intents.
 
 
-use jni::objects::{JObject, JString, JValue};
+use std::sync::OnceLock;
+
+use jni::objects::{GlobalRef, JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
 
 
@@ -17,12 +19,46 @@ pub const HUB_ACTIVITY: &str = "org.qaos.nimbus.NimbusActivity";
 pub const EDITOR_ACTIVITY: &str = "org.qaos.nimbus.NimbusEditorActivity";
 
 
+static ACTIVITY: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
+
+
+/// Remembers this process's activity (`AndroidApp::vm_as_ptr`, `AndroidApp::activity_as_ptr`); call it first in
+/// `android_main`. `ndk_context` holds the Application instead, which cannot start activities or read the intent.
+pub fn init(vm: *mut std::ffi::c_void, activity: *mut std::ffi::c_void) -> Result<(), String> {
+	if ACTIVITY.get().is_some() {
+		return Ok(());
+	}
+	let vm = unsafe { JavaVM::from_raw(vm.cast()) }.map_err(|e| e.to_string())?;
+	let activity = {
+		let env = vm.attach_current_thread().map_err(|e| e.to_string())?;
+		let local = unsafe { JObject::from_raw(activity.cast()) };
+		env.new_global_ref(&local).map_err(|e| e.to_string())?
+	};
+	let _ = ACTIVITY.set((vm, activity));
+	Ok(())
+}
+
+
 fn with_activity<T>(f: impl FnOnce(&mut JNIEnv<'_>, &JObject<'_>) -> jni::errors::Result<T>) -> Result<T, String> {
-	let ctx = ndk_context::android_context();
-	let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }.map_err(|e| e.to_string())?;
+	let (vm, activity) = ACTIVITY.get().ok_or("mochi_nimbus::android::init was not called")?;
 	let mut env = vm.attach_current_thread().map_err(|e| e.to_string())?;
-	let activity = unsafe { JObject::from_raw(ctx.context().cast()) };
-	f(&mut env, &activity).map_err(|e| e.to_string())
+	match f(&mut env, activity.as_obj()) {
+		Ok(value) => Ok(value),
+		Err(jni::errors::Error::JavaException) => Err(take_exception(&mut env)),
+		Err(e) => Err(e.to_string()),
+	}
+}
+
+/// Clears the pending Java exception and returns its `toString()`.
+fn take_exception(env: &mut JNIEnv<'_>) -> String {
+	let Ok(exception) = env.exception_occurred() else {
+		return "Java exception was thrown".into();
+	};
+	let _ = env.exception_clear();
+	env.call_method(&exception, "toString", "()Ljava/lang/String;", &[])
+		.and_then(|v| v.l())
+		.and_then(|s| env.get_string(&JString::from(s)).map(String::from))
+		.unwrap_or_else(|_| "Java exception was thrown".into())
 }
 
 /// Starts `class` (one of this APK's activities) with string extras.

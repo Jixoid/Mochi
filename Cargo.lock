@@ -1948,7 +1948,6 @@ version = "0.7.0"
 dependencies = [
  "image",
  "jni 0.21.1",
- "ndk-context",
  "nimbus",
  "ron 0.8.1",
  "serde",
