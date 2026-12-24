@@ -46,7 +46,7 @@ pub(super) fn cook_gltf(
 				let path = cooked_path(&format!("{source}#{label}"));
 				out.push(CookedFile {
 					path: path.clone(),
-					bytes: rgba_texture(w, h, &pixels, settings.generate_mipmaps, compression),
+					bytes: rgba_texture(w, h, &pixels, settings, compression),
 				});
 				path
 			})

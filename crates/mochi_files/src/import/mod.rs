@@ -73,6 +73,8 @@ pub struct ImportSettings {
 	pub generate_tangents: bool,
 	/// Images and model textures.
 	pub generate_mipmaps: bool,
+	/// Images and model textures: block compression, which blurs the colors of pixel art.
+	pub compress: bool,
 }
 
 impl Default for ImportSettings {
@@ -83,6 +85,7 @@ impl Default for ImportSettings {
 			exclude_meshes: Vec::new(),
 			generate_tangents: true,
 			generate_mipmaps: true,
+			compress: true,
 		}
 	}
 }
@@ -197,7 +200,7 @@ pub fn cook(project_dir: &Path, source: &str, compression: TextureCompression) -
 	let settings = ImportSettings::load(&root, source)?;
 	let single = |bytes| Ok(vec![CookedFile { path: cooked_path(source), bytes }]);
 	match AssetKind::of(source) {
-		Some(AssetKind::Texture) => single(texture::cook_image(&path, settings.generate_mipmaps, compression)?),
+		Some(AssetKind::Texture) => single(texture::cook_image(&path, &settings, compression)?),
 		Some(AssetKind::Shader) => single(shader::cook_shader(&path, source)?),
 		Some(AssetKind::Material) => single(read_material(&root, source)?.cooked().to_bytes()),
 		Some(AssetKind::PostEffect) => single(read_post_effect(&root, source)?.cooked().to_bytes()),

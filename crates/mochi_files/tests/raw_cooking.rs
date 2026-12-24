@@ -235,6 +235,11 @@ fn sidecar_settings_apply_and_default_when_missing() {
 	assert_eq!(mips(tmp.path()), 4);
 	fs::write(tmp.path().join("a.png.meta.ron"), "(generate_mipmaps: false)").unwrap();
 	assert_eq!(mips(tmp.path()), 1);
+	fs::write(tmp.path().join("a.png.meta.ron"), "(compress: false)").unwrap();
+	let plain = single(cook(tmp.path(), "a.png", TextureCompression::default()).unwrap());
+	assert_eq!(TextureFile::load(&plain).unwrap().meta.format, TextureFormat::Rgba8);
+	fs::write(tmp.path().join("a.png.mtexture"), &plain).unwrap();
+	assert!(TextureCompression::default().matches_cooked_file(&tmp.path().join("a.png.mtexture")), "not stale because of the setting");
 	fs::write(tmp.path().join("a.png.meta.ron"), "(unknown: 1)").unwrap();
 	assert!(matches!(cook(tmp.path(), "a.png", TextureCompression::None), Err(ImportError::Ron(..))));
 }

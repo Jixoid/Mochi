@@ -85,10 +85,12 @@ pub(super) fn gltf_image_to_rgba8(img: &::gltf::image::Data) -> Vec<u8> {
 }
 
 /// Cooks an RGBA8 image into `.mtexture` bytes.
-pub(super) fn rgba_texture(width: u32, height: u32, mip0: &[u8], generate_mipmaps: bool, compression: TextureCompression) -> Vec<u8> {
+pub(super) fn rgba_texture(width: u32, height: u32, mip0: &[u8], settings: &ImportSettings, compression: TextureCompression) -> Vec<u8> {
+	// The codec is recorded even when the settings turn compression off, so that the file does not count as stale.
 	let codec = compression.codec_id();
+	let compression = if settings.compress { compression } else { TextureCompression::None };
 	let mut rgba_mips: Vec<(u32, u32, Vec<u8>)> = vec![(width, height, mip0.to_vec())];
-	if generate_mipmaps && (width > 1 || height > 1) {
+	if settings.generate_mipmaps && (width > 1 || height > 1) {
 		let (mut w, mut h) = (width, height);
 		while w > 1 || h > 1 {
 			let nw = (w / 2).max(1);
@@ -338,14 +340,14 @@ pub(super) fn f32_to_f16(value: f32) -> u16 {
 }
 
 /// Cooks an image file: `.hdr` into a linear RGBA16F texture, others into RGBA8 (optionally block-compressed).
-pub(super) fn cook_image(path: &Path, generate_mipmaps: bool, compression: TextureCompression) -> Result<Vec<u8>, ImportError> {
+pub(super) fn cook_image(path: &Path, settings: &ImportSettings, compression: TextureCompression) -> Result<Vec<u8>, ImportError> {
 	let image = image::open(path).map_err(|e| ImportError::Image(format!("{}: {e}", path.display())))?;
 	if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("hdr")) {
 		return Ok(hdri_texture(image, compression));
 	}
 	let rgba = image.to_rgba8();
 	let (w, h) = rgba.dimensions();
-	Ok(rgba_texture(w, h, rgba.as_raw(), generate_mipmaps, compression))
+	Ok(rgba_texture(w, h, rgba.as_raw(), settings, compression))
 }
 
 fn hdri_texture(image: image::DynamicImage, compression: TextureCompression) -> Vec<u8> {
