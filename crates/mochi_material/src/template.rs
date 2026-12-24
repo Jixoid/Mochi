@@ -30,6 +30,7 @@ pub struct MaterialTemplate {
 	id: u16,
 	blend_mode: BlendMode,
 	cull_mode: CullMode,
+	moves_vertices: bool,
 	forward_pipeline: RwLock<Arc<dyn PipelineGraphics>>,
 	masked_pipeline: RwLock<Option<Arc<dyn PipelineGraphics>>>,
 	shadow_pipeline: Option<Arc<dyn PipelineGraphics>>,
@@ -99,6 +100,7 @@ impl MaterialTemplate {
 			id,
 			blend_mode,
 			cull_mode,
+			moves_vertices,
 			forward_pipeline: RwLock::new(forward),
 			masked_pipeline: RwLock::new(masked),
 			shadow_pipeline: shadow,
@@ -167,6 +169,11 @@ impl MaterialTemplate {
 	/// Whether the depth and shadow passes draw with [`Self::pipeline`] and not with the engine's fast path.
 	pub fn draws_own_depth(&self) -> bool {
 		self.shadow_pipeline.is_some()
+	}
+
+	/// Whether a project's vertex shader can change the shape from frame to frame.
+	pub fn moves_vertices(&self) -> bool {
+		self.moves_vertices
 	}
 
 	pub fn id(&self) -> u16 {

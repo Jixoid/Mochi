@@ -285,10 +285,11 @@ impl RenderQueue {
 		let base = self.packets.len();
 		for batch in self.view_batches(view) {
 			let packet = self.batch_packet(batch);
-			if packet.joint_buffer_addr != 0 || packet.draws_own_depth() {
+			let template = packet.material.template();
+			if packet.joint_buffer_addr != 0 || template.moves_vertices() {
 				return None;
 			}
-			(Arc::as_ptr(&packet.mesh) as usize, batch.count).hash(&mut h);
+			(Arc::as_ptr(&packet.mesh) as usize, batch.count, template.draws_own_depth()).hash(&mut h);
 			let first = batch.first_instance as usize - base;
 			for inst in &self.view_instances[first..first + batch.count as usize] {
 				inst.model.map(f32::to_bits).hash(&mut h);
