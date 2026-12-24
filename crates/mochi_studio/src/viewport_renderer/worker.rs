@@ -148,6 +148,7 @@ pub(super) fn mochi_render_thread_main(
 	event_tx: Sender<RenderEvent>,
 	ui_tasks: TaskQueue,
 	frame_stats: FrameStatsSlot,
+	frame_waiting: Arc<AtomicBool>,
 ) {
 	let mut mochi: Option<MochiGpuContext> = None;
 	let mut current_size: (u32, u32) = (0, 0);
@@ -158,6 +159,7 @@ pub(super) fn mochi_render_thread_main(
 	let mut selected_index: Option<usize> = None;
 	let mut overlays = ViewportOverlayOptions::default();
 	let mut active = false;
+	let mut focused = true;
 	let mut is_playing = false;
 	let mut is_paused = false;
 	let mut step_once = false;
@@ -174,7 +176,8 @@ pub(super) fn mochi_render_thread_main(
 
 	loop {
 		let exposure_settling = exposure_settle_until.is_some_and(|t| Instant::now() < t);
-		let first_cmd = if ((is_playing && !is_paused) || particles_animating || exposure_settling) && active {
+		let animating = active && focused && ((is_playing && !is_paused) || particles_animating || exposure_settling);
+		let first_cmd = if animating {
 			match cmd_rx.recv_timeout(Duration::from_millis(16)) {
 				Ok(cmd) => Some(cmd),
 				Err(RecvTimeoutError::Timeout) => None,
@@ -201,7 +204,7 @@ pub(super) fn mochi_render_thread_main(
 		let mut pending_navmesh: Option<Option<Vec<u8>>> = None;
 		let mut pending_playing: Option<bool> = None;
 		let mut delta_cmds: Vec<RenderCommand> = Vec::new();
-		let mut needs_render = is_playing || particles_animating || exposure_settling;
+		let mut needs_render = animating && !frame_waiting.load(Ordering::Acquire);
 		let mut shutdown = false;
 
 		for cmd in batch {
@@ -250,6 +253,10 @@ pub(super) fn mochi_render_thread_main(
 					distance = d;
 					target = t;
 					needs_render = true;
+				}
+				RenderCommand::SetFocused(focus) => {
+					focused = focus;
+					needs_render |= focus;
 				}
 				RenderCommand::SetSelection { index } => {
 					selected_index = index;
@@ -627,6 +634,7 @@ pub(super) fn mochi_render_thread_main(
 			vram_images_mb: vram_mb[3],
 		});
 
+		frame_waiting.store(true, Ordering::Release);
 		let _ = event_tx.send(RenderEvent::FrameReady);
 		ui_tasks.push_tree(|tree| {
 			tree.needs_redraw = true;

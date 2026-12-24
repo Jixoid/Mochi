@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
@@ -91,6 +92,8 @@ pub enum RenderCommand {
 	SetPlaying(bool),
 	SetPlayPaused(bool),
 	StepPlayFrame,
+	/// Whether the editor window has the focus. Without it only changes are drawn, and nothing moves on its own.
+	SetFocused(bool),
 	Deactivate,
 	Shutdown,
 }
@@ -263,6 +266,9 @@ pub struct StudioViewportBridge {
 	loading_node_id: Arc<Mutex<Option<ObjectID>>>,
 	tick_cb: Arc<Mutex<Option<TickCallback>>>,
 	last_tick: Instant,
+	focused: bool,
+	/// Set while a frame waits to be shown; the worker animates no further until then.
+	frame_waiting: Arc<AtomicBool>,
 	event_rx: Receiver<RenderEvent>,
 	cmd_tx: Sender<RenderCommand>,
 	worker: Option<JoinHandle<()>>,
@@ -277,12 +283,14 @@ impl StudioViewportBridge {
 		let tick_cb = Arc::new(Mutex::new(None));
 		let frame_stats: FrameStatsSlot = Arc::new(Mutex::new(None));
 		let worker_stats = Arc::clone(&frame_stats);
+		let frame_waiting = Arc::new(AtomicBool::new(false));
+		let worker_waiting = Arc::clone(&frame_waiting);
 
 		let worker = thread::Builder::new()
 			.name("mochi-viewport-render".to_string())
 			.spawn(move || {
 				// The default panic hook only reaches stderr, which is invisible under Wine/Proton.
-				let run = std::panic::AssertUnwindSafe(|| mochi_render_thread_main(cmd_rx, event_tx, ui_tasks, worker_stats));
+				let run = std::panic::AssertUnwindSafe(|| mochi_render_thread_main(cmd_rx, event_tx, ui_tasks, worker_stats, worker_waiting));
 				if let Err(payload) = std::panic::catch_unwind(run) {
 					let msg = payload
 						.downcast_ref::<&str>()
@@ -308,6 +316,8 @@ impl StudioViewportBridge {
 			loading_node_id,
 			tick_cb,
 			last_tick: Instant::now(),
+			focused: true,
+			frame_waiting,
 			event_rx,
 			cmd_tx,
 			worker: Some(worker),
@@ -321,8 +331,13 @@ impl StudioViewportBridge {
 		let now = Instant::now();
 		let dt = now.duration_since(self.last_tick).as_secs_f32().clamp(0.0, 0.05);
 		self.last_tick = now;
+		if window.is_focused() != self.focused {
+			self.focused = window.is_focused();
+			let _ = self.cmd_tx.send(RenderCommand::SetFocused(self.focused));
+		}
 		if let Some(cb) = &mut *self.tick_cb.lock().unwrap() {
-			cb(window.tree_mut(), dt);
+			// A key held while the focus is lost must not keep the camera flying.
+			cb(window.tree_mut(), if self.focused { dt } else { 0.0 });
 		}
 		#[cfg(any(unix, windows))]
 		let mut latest_target: Option<PendingTarget> = None;
@@ -345,6 +360,7 @@ impl StudioViewportBridge {
 				}
 				RenderEvent::FrameReady => {
 					frame_ready = true;
+					self.frame_waiting.store(false, Ordering::Release);
 				}
 			}
 		}
