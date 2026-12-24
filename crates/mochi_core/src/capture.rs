@@ -144,6 +144,8 @@ impl Engine {
 		let depth_format = swapchain.depth_format().unwrap_or(Format::Depth32f);
 		let mut surface = CaptureSurface::new(Arc::clone(self.rendering.gpu()), display.width(), display.height(), format, depth_format);
 
+		// A swapchain waits for the frame whose command buffer comes next; this surface has nothing to wait on.
+		self.device.wait_idle();
 		self.prepare_render();
 		self.rendering.render(&mut surface, &self.scene, time, dt);
 		self.device.wait_idle();

@@ -65,7 +65,7 @@ impl RenderingSystem {
 				self.record_frame(scene, &FrameView { transform: &cam_transform, camera: &camera }, &targets, time, delta_time)
 			}
 			None => {
-				let frame = (self.frame_index % Self::MAX_FRAMES_IN_FLIGHT as u64) as usize;
+				let frame = self.next_slot();
 				self.cmd_buffers[frame].begin();
 				frame
 			}
@@ -111,7 +111,7 @@ impl RenderingSystem {
 			}
 		}
 
-		let frame = (self.frame_index as usize) % (Self::MAX_FRAMES_IN_FLIGHT as usize);
+		let frame = self.next_slot();
 		let img_idx = display.acquire_next_image();
 		let (width, height) = (display.width(), display.height());
 

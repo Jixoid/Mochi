@@ -198,8 +198,9 @@ impl Command for VkCommand {
 								| vk::PipelineStageFlags2::FRAGMENT_SHADER,
 						)
 						.src_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE | vk::AccessFlags2::SHADER_READ)
-						.dst_stage_mask(vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS)
-						.dst_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE)
+						// A resolve writes as a color attachment, also of depth.
+						.dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
+						.dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
 						.old_layout(vk::ImageLayout::UNDEFINED)
 						.new_layout(depth_layout)
 						.image(depth.resolve.0)
@@ -431,16 +432,16 @@ impl Command for VkCommand {
 		if let Some(depth) = &target.depth
 			&& (is_depth_only || target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
 		{
-			let depth_image_to_transition = if depth.resolve.0 != vk::Image::null() {
-				depth.resolve.0
+			let (depth_image_to_transition, src_stage, src_access) = if depth.resolve.0 != vk::Image::null() {
+				(depth.resolve.0, vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT, vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
 			} else {
-				depth.image
+				(depth.image, vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS, vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE)
 			};
 
 			barriers.push(
 				vk::ImageMemoryBarrier2::default()
-					.src_stage_mask(vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS)
-					.src_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE)
+					.src_stage_mask(src_stage)
+					.src_access_mask(src_access)
 					.dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)
 					.dst_access_mask(vk::AccessFlags2::SHADER_READ)
 					.old_layout(depth_layout)

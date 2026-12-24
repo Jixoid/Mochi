@@ -139,6 +139,14 @@ fn output_target(ctx: &PassContext<'_>, handle: Handle) -> Box<dyn rhi::RenderTa
 }
 
 impl RenderingSystem {
+	/// The slot whose command buffer and buffers the next present uses. The surface waits for the present before the
+	/// last one, so each present must take one.
+	pub(super) fn next_slot(&mut self) -> usize {
+		let slot = (self.presents % u64::from(Self::MAX_FRAMES_IN_FLIGHT)) as usize;
+		self.presents += 1;
+		slot
+	}
+
 	/// Records one frame into its slot's command buffer, which is left open; returns the slot.
 	pub(super) fn record_frame(&mut self, scene: &Scene, view: &FrameView<'_>, targets: &FrameTargets<'_>, time: f32, delta_time: f32) -> usize {
 		let gpu = Arc::clone(&self.gpu);
@@ -147,7 +155,7 @@ impl RenderingSystem {
 		let pipemng = gpu.pipeline_manager.as_ref();
 		let uploader = gpu.uploader.as_ref();
 
-		let frame = (self.frame_index % Self::MAX_FRAMES_IN_FLIGHT as u64) as usize;
+		let frame = self.next_slot();
 		let (width, height) = (targets.width, targets.height);
 		let aspect = if height > 0 { width as f32 / height as f32 } else { 1.0 };
 		let (render_w, render_h) = self.aa_mode.render_extent(width, height);

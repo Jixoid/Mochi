@@ -75,7 +75,7 @@ impl Stage {
 	}
 
 	fn draw<P: rhi::NoUninit>(&self, cmd: &mut dyn rhi::Command, device: &dyn rhi::Device, target: &GraphTexture, pc: &P) {
-		let rt = target.render_target(device, None);
+		let rt = target.render_target(device, Some([0.0; 4]));
 		cmd.record_graphics(rt.as_ref(), |pass| {
 			pass.set_viewport_and_scissor(target.desc.width, target.desc.height);
 			pass.bind_pipeline(self.pipeline.as_ref());

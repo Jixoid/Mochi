@@ -127,6 +127,8 @@ pub struct RenderingSystem {
 	gpu_profiler: GpuProfiler,
 	cpu_wait: CpuWaitTimes,
 	frame_index: u64,
+	/// Presents so far. Frame generation presents twice for each `frame_index`.
+	presents: u64,
 	// Kept last so all GPU resources owned by RenderingSystem drop before the RHI context.
 	gpu: Arc<rhi::GpuContext>,
 }
@@ -204,6 +206,7 @@ impl RenderingSystem {
 			gpu_profiler: GpuProfiler::new(Self::MAX_FRAMES_IN_FLIGHT as usize),
 			cpu_wait: CpuWaitTimes::default(),
 			frame_index: 0,
+			presents: 0,
 			gpu,
 		})
 	}
