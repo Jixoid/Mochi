@@ -243,6 +243,7 @@ engine_vmt! {
 	bind_action => mochi_bind_action(name_ptr: *const u8, name_len: usize, binding_ptr: *const u8, binding_len: usize) -> bool;
 	clear_action => mochi_clear_action(name_ptr: *const u8, name_len: usize);
 	set_global_illumination => mochi_set_global_illumination(enabled: bool, intensity: f32, radius: f32);
+	hud_image => mochi_hud_image(path_ptr: *const u8, path_len: usize, x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32);
 }
 
 

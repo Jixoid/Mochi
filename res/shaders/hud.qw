@@ -69,6 +69,8 @@ pub fun paint(
 	![loc = 0] color: vec4,
 	![loc = 1] uv: vec2,
 	![loc = 2, flat] glyph: uvec3,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
 ) -> ![loc = 0] vec4 {
 	if glyph.z == 1 {
 		let col = (uv.x * 8.0) as u32;
@@ -80,6 +82,9 @@ pub fun paint(
 		if ((word >> shift) & 1) == 0 {
 			discard();
 		}
+	}
+	if glyph.z == 2 {
+		ret color * u_textures[glyph.x.nonuniform() as usize].sample(u_samplers[0], uv);
 	}
 	color
 }

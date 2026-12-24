@@ -110,7 +110,8 @@ impl ShaderCode {
 	}
 
 	/// The entry point to use for `stage`, or `None` when the file has none. `names` is what a reference writes after
-	/// the `#` (`shaders/cloth.qw#wave,paint`); a stage with several entry points needs its name there.
+	/// the `#` (`shaders/cloth.qw#wave,paint`). A stage with several entry points needs its name there, unless the
+	/// reference names only other stages: then the file has none for it.
 	pub fn select(&self, stage: ShaderStage, names: Option<&str>) -> Result<Option<&EntryPoint>, String> {
 		let names: Vec<&str> = names.unwrap_or_default().split(',').map(str::trim).filter(|n| !n.is_empty()).collect();
 		if let Some(unknown) = names.iter().find(|n| self.get(n).is_none()) {
@@ -121,6 +122,7 @@ impl ShaderCode {
 		match (named.as_slice(), of_stage.as_slice()) {
 			([entry], _) | ([], [entry]) => Ok(Some(entry)),
 			([], []) => Ok(None),
+			([], _) if !names.is_empty() => Ok(None),
 			_ => Err(format!("which {} entry point? Name one after a `#`; the file has {}", stage.name(), self.describe())),
 		}
 	}
@@ -228,6 +230,7 @@ mod tests {
 		assert_eq!(pick(Fragment, Some("paint_red")), Ok(Some("paint_red".into())));
 		assert_eq!(pick(Fragment, Some("wave, paint")), Ok(Some("paint".into())));
 		assert_eq!(pick(Compute, None), Ok(None));
+		assert_eq!(pick(Fragment, Some("wave")), Ok(None));
 		assert!(pick(Fragment, None).unwrap_err().contains("'paint' (fragment), 'paint_red' (fragment)"));
 		assert!(pick(Fragment, Some("blue")).unwrap_err().contains("no entry point 'blue'"));
 	}

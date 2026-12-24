@@ -230,7 +230,17 @@ impl CharacterController {
 				break;
 			}
 			let dir = remaining * (1.0 / len);
-			let Some(hit) = self.sweep(physics, pos, dir, len + skin, ignore_body) else {
+			let mut swept = self.sweep(physics, pos, dir, len + skin, ignore_body);
+			// On wide ground a sweep along it may take the skin for an overlap, which has no normal to slide along
+			if pass == SlidePass::Horizontal && swept.as_ref().is_some_and(|hit| hit.distance <= 0.0) {
+				let raised = pos + UP * (skin * 0.5);
+				let again = self.sweep(physics, raised, dir, len + skin, ignore_body);
+				if again.as_ref().is_none_or(|hit| hit.distance > 0.0) {
+					pos = raised;
+					swept = again;
+				}
+			}
+			let Some(hit) = swept else {
 				pos += remaining;
 				break;
 			};

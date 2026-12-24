@@ -167,7 +167,8 @@ shows every component the same way.
 
 ### Scripts
 
-A script is a QW file attached to an entity with a `Script` component. It holds a state struct, implements the
+A script is a QW file attached to an entity with the `Scripts` component
+(`"Scripts": (slots: [(path: "scripts/spin.qw")])`). It holds a state struct, implements the
 `Script` trait for it, and gives the engine the first state in `mochi_script`:
 
 ```qw
@@ -190,6 +191,9 @@ impl Spin: Script {
 `me` is the entity. Write only the methods you need: `start`, `update`, `fixed_update`, `destroy`, `collision_enter`,
 `collision_exit`, `trigger_enter` and `trigger_exit`. Each entity has a state of its own.
 
+A script can name project files in its text (`play_sound("audio/hit.wav", 1.0)`,
+`hud_image("textures/title.png", ...)`); `mochi compile` finds images and models between quotes and includes them.
+
 Everything a script can call (`Entity`, `Vec3`, input, physics, audio, HUD, ...) is declared in
 [`crates/mochi_script/src/mochi.qw`](../../crates/mochi_script/src/mochi.qw). The scripts in [`examples/`](../../examples)
 are the best place to see the API in use.
@@ -199,6 +203,7 @@ are the best place to see the API in use.
 | Command | What it does |
 |---|---|
 | `mochi debug [path]` | Compile what changed, then run. `-s <scene>` picks another start scene, `--backend-phi jolt` another physics backend. |
+| `mochi record -o film.mp4 [path]` | Write what the game draws to a video (with `ffmpeg`) or, if the output is a folder, to a PNG for each frame. Every frame is one step of `--fps`, however slow the machine is, so films come out smooth and the same each time. `--from` and `--seconds` pick the part, `--size 1920x1080` the resolution. There is no sound. |
 | `mochi compile [path]` | Compile into `target/` only. `-f` rebuilds everything, `--texture-format bc7\|astc\|none` picks texture compression. |
 | `mochi pack -o game.mpak [path]` | Compile and pack the project into one `.mpak` archive. |
 | `mochi run game.mpak` | Run a packed game. |

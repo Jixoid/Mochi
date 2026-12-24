@@ -1368,6 +1368,11 @@ pub extern "C" fn mochi_set_visible(entity_id: u64, visible: bool) {
 			if let Ok(mut mr) = world.get::<&mut MeshRenderer>(entity) {
 				mr.is_visible = visible;
 			}
+			for (_, (mr, parent)) in world.query_mut::<(&mut MeshRenderer, &mochi_ecs::Parent)>().with::<&SubmeshPart>() {
+				if parent.get() == entity {
+					mr.is_visible = visible;
+				}
+			}
 		}
 	});
 }
@@ -2311,7 +2316,7 @@ fn with_tweens<R>(default: R, f: impl FnOnce(&mut crate::TweenSystem) -> R) -> R
 }
 
 /// Property names for `mochi_tween`: position, rotation (euler degrees), scale, light_color, light_intensity,
-/// light_radius, fov, base_color, emissive (rgb + intensity), roughness, metallic,
+/// light_radius, light_direction, fov, base_color, emissive (rgb + intensity), roughness, metallic,
 /// `param:<name>` (a parameter of the material) or `var:<name>`.
 fn tween_property(name: &str) -> Option<crate::TweenProperty> {
 	use crate::TweenProperty as P;
@@ -2322,6 +2327,7 @@ fn tween_property(name: &str) -> Option<crate::TweenProperty> {
 		"light_color" => P::LightColor,
 		"light_intensity" => P::LightIntensity,
 		"light_radius" => P::LightRadius,
+		"light_direction" => P::LightDirection,
 		"fov" => P::CameraFov,
 		"base_color" => P::MaterialBaseColor,
 		"emissive" => P::MaterialEmissive,
@@ -2588,6 +2594,14 @@ pub extern "C" fn mochi_hud_screen_height() -> f32 {
 
 pub extern "C" fn mochi_hud_rect(x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32) {
 	with_link((), |link| link.hud.rect(x, y, w, h, [r, g, b, a]));
+}
+
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn mochi_hud_image(path_ptr: *const u8, path_len: usize, x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32) {
+	let Some(path) = decode_str(path_ptr, path_len) else {
+		return;
+	};
+	with_link((), |link| link.hud.image(&path, x, y, w, h, [r, g, b, a]));
 }
 
 pub extern "C" fn mochi_hud_rect_outline(x: f32, y: f32, w: f32, h: f32, thickness: f32, r: f32, g: f32, b: f32, a: f32) {

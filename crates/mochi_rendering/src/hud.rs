@@ -25,11 +25,11 @@ pub struct HudQuad {
 	pub rect: [f32; 4],
 	/// Linear/sRGB RGBA color.
 	pub color: [f32; 4],
-	/// Rows 0..3 of an 8x8 bitmap glyph (row 0 in bits 0..7, bit 0 = leftmost pixel).
+	/// Rows 0..3 of an 8x8 bitmap glyph (row 0 in bits 0..7, bit 0 = leftmost pixel), or the texture of an image.
 	pub glyph_lo: u32,
 	/// Rows 4..7 of an 8x8 bitmap glyph.
 	pub glyph_hi: u32,
-	/// 0 = solid rectangle, 1 = 8x8 bitmap glyph.
+	/// 0 = solid rectangle, 1 = 8x8 bitmap glyph, 2 = image.
 	pub kind: u32,
 	pub _pad: u32,
 }
@@ -57,6 +57,8 @@ const _: () = {
 #[derive(Default, Clone)]
 pub struct HudDraw {
 	pub quads: Vec<HudQuad>,
+	/// The texture files of the quads that show an image, each with the index of its quad.
+	pub images: Vec<(usize, String)>,
 }
 
 impl HudDraw {
@@ -66,6 +68,7 @@ impl HudDraw {
 
 	pub fn clear(&mut self) {
 		self.quads.clear();
+		self.images.clear();
 	}
 
 	pub fn is_empty(&self) -> bool {
@@ -84,6 +87,27 @@ impl HudDraw {
 			kind: 0,
 			_pad: 0,
 		});
+	}
+
+	/// The image file `path`, multiplied by `color`.
+	pub fn image(&mut self, path: &str, x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) {
+		if w <= 0.0 || h <= 0.0 || color[3] <= 0.0 {
+			return;
+		}
+		self.images.push((self.quads.len(), path.to_string()));
+		self.quads.push(HudQuad { rect: [x, y, w, h], color, kind: 2, ..HudQuad::default() });
+	}
+
+	/// Adds what `other` draws on top. `texture` gives the texture of an image file; an image without one is left out.
+	pub fn append(&mut self, mut other: Self, mut texture: impl FnMut(&str) -> Option<u32>) {
+		for (index, path) in &other.images {
+			let quad = &mut other.quads[*index];
+			match texture(path) {
+				Some(id) => quad.glyph_lo = id,
+				None => (quad.kind, quad.color) = (0, [0.0; 4]),
+			}
+		}
+		self.quads.append(&mut other.quads);
 	}
 
 	pub fn rect_outline(&mut self, x: f32, y: f32, w: f32, h: f32, thickness: f32, color: [f32; 4]) {

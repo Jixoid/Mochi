@@ -9,7 +9,7 @@
 use mochi_ecs::{EntityId, LocalTransform, World, set_parent};
 use mochi_math::{Transform, Vec3};
 use mochi_phi_baryon::BaryonBackend;
-use mochi_physics::{BodyKind, BoxCollider, FixedJoint, Physics, PhysicsConfig, PhysicsWorld, RigidBody, SphereCollider};
+use mochi_physics::{BodyKind, BoxCollider, CharacterController, FixedJoint, Physics, PhysicsConfig, PhysicsWorld, RigidBody, SphereCollider};
 
 
 fn physics() -> Physics {
@@ -154,4 +154,33 @@ fn components_register_by_name() {
 	assert!(registry.get("RigidBody").is_some());
 	assert!(registry.get("BoxCollider").is_some());
 	assert!(registry.get("CharacterController").is_some());
+}
+
+#[test]
+fn a_character_walks_on_over_a_wide_floor() {
+	let mut world = World::new();
+	let mut physics = physics();
+	world.spawn((
+		at(0.0, -0.25, 0.0),
+		BoxCollider {
+			half_extents: Vec3::new(37.7, 0.25, 29.9),
+			..Default::default()
+		},
+	));
+	physics.sync(&world);
+	let mut stuck = 0;
+	for way in 0..200 {
+		let turn = way as f32 * 0.7;
+		let mut cc = CharacterController::new(1.7, 0.32, 45.0, 0.3, 0.02);
+		let mut p = Vec3::new(20.0 * (turn * 1.3).sin(), 1.0, 14.0 * turn.cos());
+		let step = if way % 2 == 0 { 0.055 } else { 0.33 };
+		for _ in 0..30 {
+			let by = Vec3::new(turn.sin() * step, -0.1, turn.cos() * step);
+			let next = cc.move_and_slide(&physics, p, by, None);
+			let gone = Vec3::new(next.x - p.x, 0.0, next.z - p.z).length();
+			stuck += (gone < step * 0.9) as usize;
+			p = next;
+		}
+	}
+	assert_eq!(stuck, 0);
 }

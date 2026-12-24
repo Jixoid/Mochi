@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 use owo_colors::OwoColorize;
 
-use mochi::core::Engine;
+use mochi::core::{Engine, RecordOptions};
 use mochi::project::ProjectConfig;
 
 use crate::compile::CompileInfo;
@@ -27,6 +27,9 @@ pub struct DebugInfo {
 	pub backend_rhi: Option<String>,
 	pub backend_ahi: Option<String>,
 	pub backend_phi: Option<String>,
+
+	/// Writes the game to a file instead of showing it, in images of this size.
+	pub record: Option<(RecordOptions, Option<(u32, u32)>)>,
 }
 
 impl DebugInfo {
@@ -96,9 +99,16 @@ impl DebugInfo {
 
 		eprintln!("{:>12}", "Running".green().bold());
 
+		if let Some((_, Some((width, height)))) = self.record {
+			(config.window.width, config.window.height) = (width, height);
+		}
 		let engine = Engine::new(config);
 
-		if let Err(err) = engine.run() {
+		let ended = match self.record {
+			Some((options, _)) => engine.record(options),
+			None => engine.run(),
+		};
+		if let Err(err) = ended {
 			exit_panic!("runtime error: {err}");
 		}
 

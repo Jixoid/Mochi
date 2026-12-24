@@ -32,6 +32,10 @@ struct WindowedRunner {
 	last_real_fps: u32,
 	last_display_fps: u32,
 	test: TestHooks,
+	#[cfg(feature = "dev_hooks")]
+	recorder: Option<crate::capture::Recorder>,
+	#[cfg(feature = "dev_hooks")]
+	record_error: Option<String>,
 	#[cfg(not(target_os = "android"))]
 	gamepads: mochi_input::Gamepads,
 }
@@ -86,6 +90,10 @@ impl WindowedRunner {
 			last_real_fps: 0,
 			last_display_fps: 0,
 			test: TestHooks::from_env(),
+			#[cfg(feature = "dev_hooks")]
+			recorder: None,
+			#[cfg(feature = "dev_hooks")]
+			record_error: None,
 			#[cfg(not(target_os = "android"))]
 			gamepads: mochi_input::Gamepads::new(),
 		}
@@ -189,11 +197,15 @@ impl ApplicationHandler for WindowedRunner {
 				let now = frame_start;
 				let mut dt = self.last_frame_time.map_or(0.016, |t| (now - t).as_secs_f32());
 				self.last_frame_time = Some(now);
-				let mut time = self.engine.elapsed_time();
-				if self.test.capture.is_some() {
-					dt = TestHooks::FIXED_DT;
-					time = self.engine.frame_count() as f32 * dt;
+				#[cfg(feature = "dev_hooks")]
+				let fixed_dt = self.recorder.as_ref().map(|r| r.dt()).or(self.test.capture.is_some().then_some(TestHooks::FIXED_DT));
+				#[cfg(not(feature = "dev_hooks"))]
+				let fixed_dt: Option<f32> = None;
+				if let Some(fixed_dt) = fixed_dt {
+					dt = fixed_dt;
+					self.engine.set_clock(self.engine.frame_count() as f32 * dt);
 				}
+				let time = self.engine.elapsed_time();
 
 				let is_fg_present = self.engine.rendering.is_frame_gen_present_phase();
 				let mut title_dirty = false;
@@ -254,6 +266,20 @@ impl ApplicationHandler for WindowedRunner {
 
 				if title_dirty && let Some(display) = &self.display {
 					display.window().set_title(&self.format_title());
+				}
+
+				#[cfg(feature = "dev_hooks")]
+				if let (Some(recorder), Some(display)) = (&mut self.recorder, &self.display) {
+					match recorder.frame(&mut self.engine, display) {
+						Ok(true) => display.request_redraw(),
+						Ok(false) => event_loop.exit(),
+						Err(e) => {
+							self.record_error = Some(e);
+							event_loop.exit();
+						}
+					}
+					self.engine.input.reset_frame();
+					return;
 				}
 
 				if let Some(display) = &mut self.display {
@@ -322,6 +348,19 @@ pub(crate) fn run_windowed(engine: Engine) -> Result<(), Box<dyn std::error::Err
 	let mut runner = WindowedRunner::new(engine);
 	event_loop.run_app(&mut runner)?;
 	Ok(())
+}
+
+#[cfg(feature = "dev_hooks")]
+pub(crate) fn record(engine: Engine, options: crate::RecordOptions) -> Result<(), Box<dyn std::error::Error>> {
+	let event_loop = EventLoop::new()?;
+	event_loop.set_control_flow(ControlFlow::Poll);
+	let mut runner = WindowedRunner::new(engine);
+	runner.recorder = Some(crate::capture::Recorder::new(options));
+	event_loop.run_app(&mut runner)?;
+	if let Some(recorder) = &mut runner.recorder {
+		recorder.finish()?;
+	}
+	runner.record_error.map_or(Ok(()), |e| Err(e.into()))
 }
 
 #[cfg(target_os = "android")]

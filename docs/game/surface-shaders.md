@@ -24,7 +24,8 @@ A `.qw` file in a folder named `shaders`, or in a folder below it, is shader cod
 A shader file may hold several entry points with any names. Their attribute (`![vertex]`, `![fragment]`,
 `![compute]`) gives the stage. A file without entry points is a module for the others.
 
-A reference names the entry point after a `#` when the file has more than one of a stage:
+A reference names the entry point after a `#` when the file has more than one of a stage, and one of each stage with a
+comma between them (`air.qw#fall,drop`). A stage with several entry points and none of them named is left to the engine:
 
 ```ron
 shader: Some("shaders/cloth.qw#silk"),

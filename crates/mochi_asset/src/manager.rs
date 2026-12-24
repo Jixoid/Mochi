@@ -67,6 +67,7 @@ pub struct AssetManager {
 	anim_graphs: HashMap<String, Arc<AnimGraph>>,
 	prefabs: HashMap<String, Arc<Document>>,
 	registry: ComponentRegistry,
+	missing_hud_images: std::collections::HashSet<String>,
 	/// The HDRI currently bound as the sky.
 	hdri: Option<String>,
 }
@@ -101,6 +102,7 @@ impl AssetManager {
 			anim_graphs: HashMap::new(),
 			prefabs: HashMap::new(),
 			registry: crate::engine_components(),
+			missing_hud_images: std::collections::HashSet::new(),
 			hdri: None,
 		}
 	}
@@ -123,6 +125,7 @@ impl AssetManager {
 		self.materials.clear();
 		self.default_material = None;
 		self.textures.clear();
+		self.missing_hud_images.clear();
 		self.anim_graphs.clear();
 		self.prefabs.clear();
 		self.hdri = None;
@@ -294,6 +297,20 @@ impl AssetManager {
 		let id = tex_mng.load_texture_mips(device, alloc, uploader, file.meta.width, file.meta.height, format, &file.mips());
 		self.textures.insert(key, id);
 		Ok(id)
+	}
+
+	/// The texture of an image that the HUD shows. Tells once about a file that can't be loaded.
+	pub fn hud_texture(&mut self, path: &str, gpu: &rhi::GpuContext, rendering: &mut RenderingSystem) -> Option<u32> {
+		if self.missing_hud_images.contains(path) {
+			return None;
+		}
+		// The HUD is drawn in display values, so the file's are used as they are.
+		self.load_texture(path, false, gpu.device.as_ref(), gpu.allocator.as_ref(), gpu.uploader.as_ref(), rendering)
+			.inspect_err(|e| {
+				mochi_error!("HUD image '{path}': {e}");
+				self.missing_hud_images.insert(path.to_string());
+			})
+			.ok()
 	}
 
 	/// Loads a `.mmaterial` (a project path or its cooked path) with its textures and shader.

@@ -453,8 +453,8 @@ fn collect_sources(project_dir: &Path, dir: &Path, out: &mut Sources) {
 	}
 }
 
-/// The project files the asset pipeline cooks: materials and shaders, the files scenes and prefabs refer to, and what
-/// those need in turn.
+/// The project files the asset pipeline cooks: materials and shaders, the files that scenes, prefabs and the text of
+/// scripts name, and what those need in turn.
 fn referenced_assets(project_dir: &Path, sources: &Sources) -> Vec<PathBuf> {
 	let rel = |p: &Path| p.strip_prefix(project_dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
 	let registry = mochi::asset::engine_components();
@@ -464,6 +464,11 @@ fn referenced_assets(project_dir: &Path, sources: &Sources) -> Vec<PathBuf> {
 			continue;
 		};
 		pending.extend(mochi::asset::document_files(&registry, &doc).into_iter().map(|(path, _)| split_label(&path).0.to_string()));
+	}
+	for script in &sources.scripts {
+		// Between two quotes is a string; what is no file of the project falls out below.
+		let text = fs::read_to_string(script).unwrap_or_default();
+		pending.extend(text.lines().flat_map(|l| l.split('"').skip(1).step_by(2)).map(str::to_string));
 	}
 	let mut seen = std::collections::BTreeSet::new();
 	while let Some(source) = pending.pop() {

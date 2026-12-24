@@ -8,7 +8,9 @@
 
 
 
-use std::path::Path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command as Process, Stdio};
 use std::sync::Arc;
 
 use mochi_display::Display;
@@ -19,6 +21,90 @@ use mochi_rhi::{
 };
 
 use crate::Engine;
+
+
+/// What [`Engine::record`] writes.
+#[derive(Clone, Debug)]
+pub struct RecordOptions {
+	/// A video (`film.mp4`, written by `ffmpeg`), or a folder that gets a PNG for each frame.
+	pub output: PathBuf,
+	/// Seconds of the game to skip.
+	pub from: f32,
+	pub seconds: f32,
+	pub fps: u32,
+}
+
+/// Steps the game with the time of one video frame and writes each frame, however long it takes to draw.
+pub(crate) struct Recorder {
+	options: RecordOptions,
+	surface: Option<CaptureSurface>,
+	video: Option<Child>,
+	frame: u64,
+}
+
+impl Recorder {
+	pub(crate) fn new(options: RecordOptions) -> Self {
+		Self { options, surface: None, video: None, frame: 0 }
+	}
+
+	pub(crate) fn dt(&self) -> f32 {
+		1.0 / self.options.fps.max(1) as f32
+	}
+
+	/// Draws the frame that was stepped to and writes it. False after the last one.
+	pub(crate) fn frame(&mut self, engine: &mut Engine, display: &Display) -> Result<bool, String> {
+		let first = (self.options.from * self.options.fps as f32).round() as u64;
+		let count = ((self.options.seconds * self.options.fps as f32).round() as u64).max(1);
+		if self.surface.is_none() {
+			self.surface = Some(CaptureSurface::for_display(engine, display)?);
+		}
+		let dt = self.dt();
+		let surface = self.surface.as_mut().ok_or("record: no image to draw into")?;
+		let pixels = engine.draw_into(surface, self.frame as f32 * dt, dt)?;
+		if self.frame >= first {
+			let (width, height) = (surface.width, surface.height);
+			self.write(self.frame - first, &pixels, width, height)?;
+		}
+		self.frame += 1;
+		Ok(self.frame < first + count)
+	}
+
+	fn write(&mut self, index: u64, pixels: &[u8], width: u32, height: u32) -> Result<(), String> {
+		let output = &self.options.output;
+		if output.extension().is_none() {
+			std::fs::create_dir_all(output).map_err(|e| format!("record: could not create '{}': {e}", output.display()))?;
+			return save_png(&output.join(format!("frame_{:05}.png", index + 1)), pixels, width, height);
+		}
+		if self.video.is_none() {
+			let child = Process::new("ffmpeg")
+				.args(["-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &format!("{width}x{height}")])
+				.args(["-r", &self.options.fps.to_string(), "-i", "-", "-pix_fmt", "yuv420p"])
+				.arg(output)
+				.stdin(Stdio::piped())
+				.spawn()
+				.map_err(|e| format!("record: could not start ffmpeg, which writes videos: {e}"))?;
+			self.video = Some(child);
+		}
+		let stdin = self.video.as_mut().and_then(|v| v.stdin.as_mut()).ok_or("record: ffmpeg takes no input")?;
+		stdin.write_all(pixels).map_err(|e| format!("record: ffmpeg stopped: {e}"))
+	}
+
+	/// Ends the video file.
+	pub(crate) fn finish(&mut self) -> Result<(), String> {
+		let Some(mut child) = self.video.take() else { return Ok(()) };
+		drop(child.stdin.take());
+		match child.wait() {
+			Ok(status) if status.success() => Ok(()),
+			Ok(status) => Err(format!("record: ffmpeg failed ({status})")),
+			Err(e) => Err(format!("record: {e}")),
+		}
+	}
+}
+
+fn save_png(path: &Path, pixels: &[u8], width: u32, height: u32) -> Result<(), String> {
+	image::save_buffer(path, pixels, width, height, image::ExtendedColorType::Rgba8)
+		.map_err(|e| format!("could not write '{}': {e}", path.display()))
+}
 
 
 /// A stand-in for the window's swapchain: one ordinary color + depth target with the swapchain's formats, read back
@@ -69,6 +155,13 @@ impl CaptureSurface {
 			target,
 			pixels: None,
 		}
+	}
+
+	fn for_display(engine: &Engine, display: &Display) -> Result<Self, String> {
+		let swapchain = display.render_target(0).ok_or("capture: the display has no swapchain image")?;
+		let format = swapchain.color_formats().first().copied().unwrap_or(Format::BGRA8Unorm);
+		let depth_format = swapchain.depth_format().unwrap_or(Format::Depth32f);
+		Ok(Self::new(Arc::clone(engine.rendering.gpu()), display.width(), display.height(), format, depth_format))
 	}
 
 	/// Tightly packed RGBA8 rows of the presented frame.
@@ -139,19 +232,23 @@ impl Engine {
 	/// Renders the next frame as it would go to `display`, but into an image that is saved as a PNG at `path`.
 	/// For golden-image tests (`MOCHI_TEST_CAPTURE`): the window is not presented to.
 	pub fn capture_frame(&mut self, display: &Display, path: &Path, time: f32, dt: f32) -> Result<(), String> {
-		let swapchain = display.render_target(0).ok_or("capture: the display has no swapchain image")?;
-		let format = swapchain.color_formats().first().copied().unwrap_or(Format::BGRA8Unorm);
-		let depth_format = swapchain.depth_format().unwrap_or(Format::Depth32f);
-		let mut surface = CaptureSurface::new(Arc::clone(self.rendering.gpu()), display.width(), display.height(), format, depth_format);
+		let mut surface = CaptureSurface::for_display(self, display)?;
+		let pixels = self.draw_into(&mut surface, time, dt)?;
+		save_png(path, &pixels, surface.width, surface.height)
+	}
 
+	fn draw_into(&mut self, surface: &mut CaptureSurface, time: f32, dt: f32) -> Result<Vec<u8>, String> {
 		// A swapchain waits for the frame whose command buffer comes next; this surface has nothing to wait on.
 		self.device.wait_idle();
 		self.prepare_render();
-		self.rendering.render(&mut surface, &self.scene, time, dt);
+		self.rendering.render(surface, &self.scene, time, dt);
 		self.device.wait_idle();
+		self.count_frame();
+		surface.pixels.take().ok_or("capture: the frame was not presented")?
+	}
 
-		let pixels = surface.pixels.take().ok_or("capture: the frame was not presented")??;
-		image::save_buffer(path, &pixels, surface.width, surface.height, image::ExtendedColorType::Rgba8)
-			.map_err(|e| format!("capture: could not write '{}': {e}", path.display()))
+	/// Runs the game without showing it and writes its frames, each one `1 / fps` seconds after the last.
+	pub fn record(self, options: RecordOptions) -> Result<(), Box<dyn std::error::Error>> {
+		crate::runner::record(self, options)
 	}
 }

@@ -29,6 +29,8 @@ pub enum TweenProperty {
 	LightIntensity,
 	/// Point or spot light radius.
 	LightRadius,
+	/// Where a directional light shines to.
+	LightDirection,
 	CameraFov,
 	/// RGBA.
 	MaterialBaseColor,
@@ -364,6 +366,7 @@ pub(crate) fn read(world: &World, e: Entity, property: &TweenProperty) -> Option
 				.ok()?;
 			[r, 0.0, 0.0, 0.0]
 		}
+		TweenProperty::LightDirection => vec3_value(world.get::<&DirectionalLight>(e).ok()?.direction),
 		TweenProperty::CameraFov => [world.get::<&Camera>(e).ok()?.fov_deg, 0.0, 0.0, 0.0],
 		TweenProperty::MaterialBaseColor => {
 			let c = material()?.base_color;
@@ -442,6 +445,10 @@ pub(crate) fn write(world: &mut World, e: Entity, property: &TweenProperty, v: T
 				any = true;
 			}
 			any
+		}
+		TweenProperty::LightDirection => {
+			let length = v3.length();
+			length > 1e-6 && world.get::<&mut DirectionalLight>(e).map(|mut l| l.direction = v3 / length).is_ok()
 		}
 		TweenProperty::CameraFov => world
 			.get::<&mut Camera>(e)

@@ -84,6 +84,9 @@ pub enum MainCommands {
 		backend_phi: Option<String>,
 	},
 
+	/// Write what the game draws to a video or to images, at a steady frame rate however slow the machine is (no sound)
+	Record(RecordArgs),
+
 	/// Create a new mochi project
 	Init {
 		/// Directory to initialize
@@ -225,6 +228,50 @@ pub enum MainCommands {
 }
 
 #[derive(clap::Args, Debug)]
+pub struct RecordArgs {
+	/// Directory or scene to record
+	#[arg(default_value = ".")]
+	path: PathBuf,
+
+	/// The video (`film.mp4`, needs `ffmpeg`), or a folder for one PNG per frame
+	#[arg(short, long)]
+	output: PathBuf,
+
+	/// How long the recording is
+	#[arg(long, default_value_t = 10.0)]
+	seconds: f32,
+
+	/// Seconds of the game to skip
+	#[arg(long, default_value_t = 0.0)]
+	from: f32,
+
+	/// Frames in a second
+	#[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u32).range(1..=1000))]
+	fps: u32,
+
+	/// Size of the images, `1920x1080` (default: the window size in `mochi.ron`)
+	#[arg(long, value_parser = parse_size)]
+	size: Option<(u32, u32)>,
+
+	/// Override the start scene
+	#[arg(short, long)]
+	scene: Option<String>,
+
+	/// Skip automatic asset/scene compilation before launch
+	#[arg(long)]
+	no_compile: bool,
+}
+
+/// `1920x1080`. Videos need even numbers.
+fn parse_size(text: &str) -> Result<(u32, u32), String> {
+	let size = text.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+	match size {
+		Some((w, h)) if w >= 16 && h >= 16 && w % 2 == 0 && h % 2 == 0 => Ok((w, h)),
+		_ => Err("expected two even numbers like 1920x1080".to_string()),
+	}
+}
+
+#[derive(clap::Args, Debug)]
 pub struct ExportArgs {
 	/// Project directory
 	#[arg(default_value = ".")]
@@ -327,6 +374,30 @@ fn main_cmd(cmd: MainCommands) {
 				backend_rhi,
 				backend_ahi,
 				backend_phi,
+				record: None,
+			}
+			.doit();
+		}
+
+		MainCommands::Record(args) => {
+			debug::DebugInfo {
+				path: args.path,
+				scene: args.scene,
+				validation: false,
+				no_compile: args.no_compile,
+				force_recompile: false,
+				backend_rhi: None,
+				backend_ahi: None,
+				backend_phi: None,
+				record: Some((
+					mochi::core::RecordOptions {
+						output: args.output,
+						from: args.from,
+						seconds: args.seconds,
+						fps: args.fps,
+					},
+					args.size,
+				)),
 			}
 			.doit();
 		}

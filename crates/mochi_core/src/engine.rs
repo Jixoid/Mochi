@@ -179,6 +179,7 @@ pub struct Engine {
 
 	start_time: Instant,
 	frame_count: u64,
+	clock: Option<f32>,
 	hitstop_remaining: f32,
 	fixed_accumulator: f32,
 	pub(crate) budget: FrameBudget,
@@ -325,6 +326,7 @@ impl Engine {
 			device,
 			start_time: Instant::now(),
 			frame_count: 0,
+			clock: None,
 			hitstop_remaining: 0.0,
 			fixed_accumulator: 0.0,
 			budget: FrameBudget::default(),
@@ -388,7 +390,12 @@ impl Engine {
 	}
 
 	pub fn elapsed_time(&self) -> f32 {
-		self.start_time.elapsed().as_secs_f32()
+		self.clock.unwrap_or_else(|| self.start_time.elapsed().as_secs_f32())
+	}
+
+	/// Sets the time that scripts and shaders see from now on, in place of the real one.
+	pub(crate) fn set_clock(&mut self, seconds: f32) {
+		self.clock = Some(seconds);
 	}
 
 	pub fn frame_count(&self) -> u64 {
@@ -482,12 +489,21 @@ impl Engine {
 		&self.schedule
 	}
 
+	/// Moves the scripts' HUD into the renderer, with the textures of its images.
+	fn take_hud(&mut self) {
+		let pending = self.script.link_mut().take_hud();
+		if pending.is_empty() {
+			return;
+		}
+		let gpu = Arc::clone(self.rendering.gpu());
+		let mut hud = std::mem::take(self.rendering.hud_draw_mut());
+		hud.append(pending, |path| self.assets.hud_texture(path, &gpu, &mut self.rendering));
+		*self.rendering.hud_draw_mut() = hud;
+	}
+
 	/// Moves the scripts' HUD into the renderer and brings world transforms up to date.
 	pub(crate) fn prepare_render(&mut self) {
-		let pending_hud = self.script.link_mut().take_hud();
-		if !pending_hud.is_empty() {
-			self.rendering.hud_draw_mut().quads.extend(pending_hud.quads);
-		}
+		self.take_hud();
 		self.scene.propagate_transforms();
 	}
 
@@ -503,8 +519,7 @@ impl Engine {
 		self.budget.gpu = self.rendering.gpu_timings();
 
 		if !is_fg_present {
-			self.frame_count += 1;
-			self.save_pso_cache_now_and_then();
+			self.count_frame();
 		}
 	}
 
@@ -517,10 +532,7 @@ impl Engine {
 		time: f32,
 		dt: f32,
 	) -> bool {
-		let pending_hud = self.script.link_mut().take_hud();
-		if !pending_hud.is_empty() {
-			self.rendering.hud_draw_mut().quads.extend(pending_hud.quads);
-		}
+		self.take_hud();
 		self.scene.propagate_transforms();
 
 		let active = if camera_override.is_none() {
@@ -537,9 +549,13 @@ impl Engine {
 		self.budget.render_ns += t_render.elapsed().as_nanos() as u64;
 		(self.budget.forward_draws, self.budget.shadow_draws) = self.rendering.draw_stats();
 		self.budget.gpu = self.rendering.gpu_timings();
+		self.count_frame();
+		true
+	}
+
+	pub(crate) fn count_frame(&mut self) {
 		self.frame_count += 1;
 		self.save_pso_cache_now_and_then();
-		true
 	}
 
 	/// Pipelines are mostly created in the first frames; saving every few hundred frames keeps them if the process dies.

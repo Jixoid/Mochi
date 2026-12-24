@@ -18,7 +18,7 @@ use core::option::*;
 
 
 ![C, export]
-pub fun mochi_abi_version() -> u32 { 4 }
+pub fun mochi_abi_version() -> u32 { 5 }
 
 
 // Scripts
@@ -510,6 +510,7 @@ trait Engine {
 	fun bind_action(&self, name: &str, binding: &str) -> bool;
 	fun clear_action(&self, name: &str);
 	fun set_global_illumination(&self, enabled: bool, intensity: f32, radius: f32);
+	fun hud_image(&self, path: &str, x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32);
 }
 
 struct Host { api: &dyn Engine; }
@@ -893,6 +894,9 @@ impl Entity {
 	pub fun set_light_intensity(self, intensity: f32) { self.set_value("light_intensity", intensity); }
 	pub fun light_radius(self) -> f32 { self.get("light_radius")[0] }
 	pub fun set_light_radius(self, radius: f32) { self.set_value("light_radius", radius); }
+
+	/// Where a directional light shines to.
+	pub fun set_light_direction(self, to: Vec3) { self.set("light_direction", [to.x, to.y, to.z, 0.0]); }
 
 	pub fun set_light(self, color: Color, intensity: f32) {
 		self.set_light_color(color);
@@ -1282,6 +1286,11 @@ pub fun hud_rect(x, y, w, h: f32, color: Color) {
 
 pub fun hud_outline(x, y, w, h, thickness: f32, color: Color) {
 	engine().hud_rect_outline(x, y, w, h, thickness, color.r, color.g, color.b, color.a);
+}
+
+/// An image file of the project (`"textures/title.png"`), multiplied by `color`.
+pub fun hud_image(path: &str, x, y, w, h: f32, color: Color) {
+	engine().hud_image(path, x, y, w, h, color.r, color.g, color.b, color.a);
 }
 
 /// Text with characters of 8 by 8 pixels times `scale`.
