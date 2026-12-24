@@ -110,7 +110,6 @@ fn save_png(path: &Path, pixels: &[u8], width: u32, height: u32) -> Result<(), S
 /// A stand-in for the window's swapchain: one ordinary color + depth target with the swapchain's formats, read back
 /// after the frame. The frame is recorded exactly as for the window; only presentation differs.
 struct CaptureSurface {
-	gpu: Arc<rhi::GpuContext>,
 	width: u32,
 	height: u32,
 	format: Format,
@@ -120,6 +119,8 @@ struct CaptureSurface {
 	_depth_view: Box<dyn View2>,
 	target: Box<dyn RenderTarget>,
 	pixels: Option<Result<Vec<u8>, String>>,
+	/// The last field, for the images are dropped before the device.
+	gpu: Arc<rhi::GpuContext>,
 }
 
 impl CaptureSurface {
