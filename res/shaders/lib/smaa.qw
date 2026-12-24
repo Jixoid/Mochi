@@ -88,12 +88,12 @@ pub fun smaa_color_edge_detection_ps(
 	smp_pt: Sampler,
 ) -> vec2 {
 	let th = smaa_threshold();
-	let c = color_tex.sample(smp_pt, texcoord);
+	let c = color_tex.sample_lod(smp_pt, texcoord, 0.0);
 
-	let c_left = color_tex.sample(smp_pt, vec2::new(o0.x, o0.y));
+	let c_left = color_tex.sample_lod(smp_pt, vec2::new(o0.x, o0.y), 0.0);
 	let dx = max3_abs_diff(c, c_left);
 
-	let c_top = color_tex.sample(smp_pt, vec2::new(o0.z, o0.w));
+	let c_top = color_tex.sample_lod(smp_pt, vec2::new(o0.z, o0.w), 0.0);
 	let dy = max3_abs_diff(c, c_top);
 
 	var edges = vec2::new(step_f32(th, dx), step_f32(th, dy));
@@ -101,18 +101,18 @@ pub fun smaa_color_edge_detection_ps(
 		discard();
 	}
 
-	let c_right = color_tex.sample(smp_pt, vec2::new(o1.x, o1.y));
+	let c_right = color_tex.sample_lod(smp_pt, vec2::new(o1.x, o1.y), 0.0);
 	let dz1 = max3_abs_diff(c, c_right);
 
-	let c_bottom = color_tex.sample(smp_pt, vec2::new(o1.z, o1.w));
+	let c_bottom = color_tex.sample_lod(smp_pt, vec2::new(o1.z, o1.w), 0.0);
 	let dw1 = max3_abs_diff(c, c_bottom);
 
 	var max_delta = vec2::new(dx.max(dz1), dy.max(dw1));
 
-	let c_ll = color_tex.sample(smp_pt, vec2::new(o2.x, o2.y));
+	let c_ll = color_tex.sample_lod(smp_pt, vec2::new(o2.x, o2.y), 0.0);
 	let dz2 = max3_abs_diff(c, c_ll);
 
-	let c_tt = color_tex.sample(smp_pt, vec2::new(o2.z, o2.w));
+	let c_tt = color_tex.sample_lod(smp_pt, vec2::new(o2.z, o2.w), 0.0);
 	let dw2 = max3_abs_diff(c, c_tt);
 
 	max_delta = vec2::new(max_delta.x.max(dz2), max_delta.y.max(dw2));
@@ -420,7 +420,7 @@ pub fun smaa_blending_weight_calculation_ps(
 	var wb: f32 = 0.0;
 	var wa: f32 = 0.0;
 
-	let es = edges_tex.sample(smp_lin, texcoord);
+	let es = edges_tex.sample_lod(smp_lin, texcoord, 0.0);
 	var ex = es.x;
 	let ey = es.y;
 
@@ -475,9 +475,9 @@ pub fun smaa_neighborhood_blending_ps(
 	blend_tex: Texture2D,
 	smp_lin: Sampler,
 ) -> vec4 {
-	let ax = blend_tex.sample(smp_lin, vec2::new(offset.x, offset.y)).w;
-	let ay = blend_tex.sample(smp_lin, vec2::new(offset.z, offset.w)).y;
-	let azw = blend_tex.sample(smp_lin, texcoord);
+	let ax = blend_tex.sample_lod(smp_lin, vec2::new(offset.x, offset.y), 0.0).w;
+	let ay = blend_tex.sample_lod(smp_lin, vec2::new(offset.z, offset.w), 0.0).y;
+	let azw = blend_tex.sample_lod(smp_lin, texcoord, 0.0);
 	let aw = azw.x;
 	let az = azw.z;
 
@@ -507,9 +507,9 @@ pub fun smaa_neighborhood_blending_reproject_ps(
 	velocity_tex: Texture2D,
 	smp_lin: Sampler,
 ) -> vec4 {
-	let ax = blend_tex.sample(smp_lin, vec2::new(offset.x, offset.y)).w;
-	let ay = blend_tex.sample(smp_lin, vec2::new(offset.z, offset.w)).y;
-	let azw = blend_tex.sample(smp_lin, texcoord);
+	let ax = blend_tex.sample_lod(smp_lin, vec2::new(offset.x, offset.y), 0.0).w;
+	let ay = blend_tex.sample_lod(smp_lin, vec2::new(offset.z, offset.w), 0.0).y;
+	let azw = blend_tex.sample_lod(smp_lin, texcoord, 0.0);
 	let aw = azw.x;
 	let az = azw.z;
 

@@ -29,17 +29,17 @@ pub fun main(
 	let smp = u_samplers[0];
 	let texel = vec2::new(pc.rt_metrics.x, pc.rt_metrics.y);
 
-	let es = tex.sample(smp, uv);
+	let es = tex.sample_lod(smp, uv, 0.0);
 	let e = vec3::new(es.x, es.y, es.z);
 
 	if pc.sharpness <= 0.001 {
 		ret vec4::new(e.x, e.y, e.z, 1.0);
 	}
 
-	let bs = tex.sample(smp, uv + vec2::new(0.0, -texel.y));
-	let ds = tex.sample(smp, uv + vec2::new(-texel.x, 0.0));
-	let fs = tex.sample(smp, uv + vec2::new(texel.x, 0.0));
-	let hs = tex.sample(smp, uv + vec2::new(0.0, texel.y));
+	let bs = tex.sample_lod(smp, uv + vec2::new(0.0, -texel.y), 0.0);
+	let ds = tex.sample_lod(smp, uv + vec2::new(-texel.x, 0.0), 0.0);
+	let fs = tex.sample_lod(smp, uv + vec2::new(texel.x, 0.0), 0.0);
+	let hs = tex.sample_lod(smp, uv + vec2::new(0.0, texel.y), 0.0);
 
 	let b = vec3::new(bs.x, bs.y, bs.z);
 	let d = vec3::new(ds.x, ds.y, ds.z);

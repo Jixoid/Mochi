@@ -39,7 +39,7 @@ fun get_dilated_velocity(
 		var x: i32 = -1;
 		while x <= 1 {
 			let sample_uv = uv + vec2::new(x as f32, y as f32) * texel;
-			let d = depth_tex.sample(smp, sample_uv).x;
+			let d = depth_tex.sample_lod(smp, sample_uv, 0.0).x;
 			if d < min_depth {
 				min_depth = d;
 				best_uv = sample_uv;
@@ -49,7 +49,7 @@ fun get_dilated_velocity(
 		y += 1;
 	}
 
-	let v = vel_tex.sample(smp, best_uv);
+	let v = vel_tex.sample_lod(smp, best_uv, 0.0);
 	vec2::new(v.x, v.y)
 }
 
@@ -68,7 +68,7 @@ pub fun main(
 	let smp_pt = u_samplers[1];
 	let texel = vec2::new(pc.rt_metrics.x, pc.rt_metrics.y);
 
-	let cs = color_tex.sample(smp_lin, uv);
+	let cs = color_tex.sample_lod(smp_lin, uv, 0.0);
 	let current_rgb = vec3::new(cs.x, cs.y, cs.z).max(vec3::splat(0.0));
 	let current_ycocg = rgb_to_ycocg(hdr_tonemap(current_rgb));
 
@@ -87,7 +87,7 @@ pub fun main(
 		while x <= 1 {
 			if !(x == 0 && y == 0) {
 				let sample_uv = uv + vec2::new(x as f32, y as f32) * texel;
-				let s = color_tex.sample(smp_lin, sample_uv);
+				let s = color_tex.sample_lod(smp_lin, sample_uv, 0.0);
 				let c_raw = vec3::new(s.x, s.y, s.z).max(vec3::splat(0.0));
 				let c = rgb_to_ycocg(hdr_tonemap(c_raw));
 				m1 = m1 + c;

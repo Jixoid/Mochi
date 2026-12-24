@@ -32,7 +32,7 @@ fun get_dilated_velocity_5tap(
 	uv: vec2,
 	texel: vec2,
 ) -> vec2 {
-	var min_depth = depth_tex.sample(smp, uv).x;
+	var min_depth = depth_tex.sample_lod(smp, uv, 0.0).x;
 	var best_uv = uv;
 
 	let offsets = [
@@ -45,7 +45,7 @@ fun get_dilated_velocity_5tap(
 	var i: usize = 0;
 	while i < 4 {
 		let sample_uv = uv + offsets[i];
-		let d = depth_tex.sample(smp, sample_uv).x;
+		let d = depth_tex.sample_lod(smp, sample_uv, 0.0).x;
 		if d < min_depth {
 			min_depth = d;
 			best_uv = sample_uv;
@@ -53,7 +53,7 @@ fun get_dilated_velocity_5tap(
 		i += 1;
 	}
 
-	let v = vel_tex.sample(smp, best_uv);
+	let v = vel_tex.sample_lod(smp, best_uv, 0.0);
 	vec2::new(v.x, v.y)
 }
 
@@ -70,7 +70,7 @@ pub fun main(
 	let smp_pt = u_samplers[1];
 	let texel = vec2::new(pc.display_metrics.x, pc.display_metrics.y);
 
-	let cs = curr_tex.sample(smp_lin, uv);
+	let cs = curr_tex.sample_lod(smp_lin, uv, 0.0);
 	let curr_rgb = vec3::new(cs.x, cs.y, cs.z);
 
 	if pc.has_history == 0 {
@@ -121,7 +121,7 @@ pub fun main(
 		while x <= 1 {
 			if !(x == 0 && y == 0) {
 				let tap_uv = uv + vec2::new(x as f32, y as f32) * texel;
-				let ts = curr_tex.sample(smp_lin, tap_uv);
+				let ts = curr_tex.sample_lod(smp_lin, tap_uv, 0.0);
 				let c = rgb_to_ycocg(vec3::new(ts.x, ts.y, ts.z));
 				box_min = box_min.min(c);
 				box_max = box_max.max(c);

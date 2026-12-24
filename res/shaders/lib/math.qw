@@ -268,17 +268,17 @@ pub fun sample_catmull_rom(tex: Texture2D, smp: Sampler, uv: vec2, texel: vec2) 
 	let tex_pos12 = (tex_pos1 + offset12) * texel;
 
 	var result = vec4::splat(0.0);
-	result = result + tex.sample(smp, vec2::new(tex_pos0.x,  tex_pos0.y )) * (w0.x  * w0.y );
-	result = result + tex.sample(smp, vec2::new(tex_pos12.x, tex_pos0.y )) * (w12.x * w0.y );
-	result = result + tex.sample(smp, vec2::new(tex_pos3.x,  tex_pos0.y )) * (w3.x  * w0.y );
+	result = result + tex.sample_lod(smp, vec2::new(tex_pos0.x,  tex_pos0.y ), 0.0) * (w0.x  * w0.y );
+	result = result + tex.sample_lod(smp, vec2::new(tex_pos12.x, tex_pos0.y ), 0.0) * (w12.x * w0.y );
+	result = result + tex.sample_lod(smp, vec2::new(tex_pos3.x,  tex_pos0.y ), 0.0) * (w3.x  * w0.y );
 
-	result = result + tex.sample(smp, vec2::new(tex_pos0.x,  tex_pos12.y)) * (w0.x  * w12.y);
-	result = result + tex.sample(smp, vec2::new(tex_pos12.x, tex_pos12.y)) * (w12.x * w12.y);
-	result = result + tex.sample(smp, vec2::new(tex_pos3.x,  tex_pos12.y)) * (w3.x  * w12.y);
+	result = result + tex.sample_lod(smp, vec2::new(tex_pos0.x,  tex_pos12.y), 0.0) * (w0.x  * w12.y);
+	result = result + tex.sample_lod(smp, vec2::new(tex_pos12.x, tex_pos12.y), 0.0) * (w12.x * w12.y);
+	result = result + tex.sample_lod(smp, vec2::new(tex_pos3.x,  tex_pos12.y), 0.0) * (w3.x  * w12.y);
 
-	result = result + tex.sample(smp, vec2::new(tex_pos0.x,  tex_pos3.y )) * (w0.x  * w3.y );
-	result = result + tex.sample(smp, vec2::new(tex_pos12.x, tex_pos3.y )) * (w12.x * w3.y );
-	result = result + tex.sample(smp, vec2::new(tex_pos3.x,  tex_pos3.y )) * (w3.x  * w3.y );
+	result = result + tex.sample_lod(smp, vec2::new(tex_pos0.x,  tex_pos3.y ), 0.0) * (w0.x  * w3.y );
+	result = result + tex.sample_lod(smp, vec2::new(tex_pos12.x, tex_pos3.y ), 0.0) * (w12.x * w3.y );
+	result = result + tex.sample_lod(smp, vec2::new(tex_pos3.x,  tex_pos3.y ), 0.0) * (w3.x  * w3.y );
 
 	result.max(vec4::splat(0.0))
 }

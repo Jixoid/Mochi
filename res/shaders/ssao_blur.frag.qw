@@ -39,8 +39,8 @@ pub fun main(
 	let smp_lin = u_samplers[0];
 	let smp_pt = u_samplers[1];
 
-	let center_ao = ssao_tex.sample(smp_lin, uv).x;
-	let center_depth = depth_tex.sample(smp_pt, uv).x;
+	let center_ao = ssao_tex.sample_lod(smp_lin, uv, 0.0).x;
+	let center_depth = depth_tex.sample_lod(smp_pt, uv, 0.0).x;
 	if center_depth >= 0.99999 {
 		ret 1.0;
 	}
@@ -55,15 +55,15 @@ pub fun main(
 		let w = gaussian_weight(i);
 
 		let uv_p = uv + off;
-		let dp = depth_tex.sample(smp_pt, uv_p).x;
-		let aop = ssao_tex.sample(smp_lin, uv_p).x;
+		let dp = depth_tex.sample_lod(smp_pt, uv_p, 0.0).x;
+		let aop = ssao_tex.sample_lod(smp_lin, uv_p, 0.0).x;
 		let wp = w * (-(dp - center_depth).abs() / depth_sigma).exp();
 		accum = accum + aop * wp;
 		w_sum = w_sum + wp;
 
 		let uv_n = uv - off;
-		let dn = depth_tex.sample(smp_pt, uv_n).x;
-		let aon = ssao_tex.sample(smp_lin, uv_n).x;
+		let dn = depth_tex.sample_lod(smp_pt, uv_n, 0.0).x;
+		let aon = ssao_tex.sample_lod(smp_lin, uv_n, 0.0).x;
 		let wn = w * (-(dn - center_depth).abs() / depth_sigma).exp();
 		accum = accum + aon * wn;
 		w_sum = w_sum + wn;

@@ -72,13 +72,13 @@ pub fun main(
 	let smp_lin = u_samplers[0];
 	let smp_pt = u_samplers[1];
 
-	let center = color_tex.sample(smp_lin, uv);
+	let center = color_tex.sample_lod(smp_lin, uv, 0.0);
 	if prm.max_blur <= 0.01 || prm.aperture <= 0.0001 {
 		ret center;
 	}
 
 	let scene_ptr = pc.scene_addr;
-	let center_depth = depth_tex.sample(smp_pt, uv).x;
+	let center_depth = depth_tex.sample_lod(smp_pt, uv, 0.0).x;
 	let center_dist = depth_to_distance(scene_ptr, uv, center_depth);
 	let center_coc = compute_coc(center_dist, prm.focus_distance, prm.aperture);
 
@@ -101,12 +101,12 @@ pub fun main(
 		let offset = vec2::new(theta.cos(), theta.sin()) * r * radius;
 		let sample_uv = (uv + offset).clamp(vec2::splat(0.001), vec2::splat(0.999));
 
-		let sample_depth = depth_tex.sample(smp_pt, sample_uv).x;
+		let sample_depth = depth_tex.sample_lod(smp_pt, sample_uv, 0.0).x;
 		let sample_dist = depth_to_distance(scene_ptr, sample_uv, sample_depth);
 		let sample_coc = compute_coc(sample_dist, prm.focus_distance, prm.aperture);
 
 		let w = if sample_coc >= center_coc { 1.0 } else { sample_coc };
-		let s = color_tex.sample(smp_lin, sample_uv);
+		let s = color_tex.sample_lod(smp_lin, sample_uv, 0.0);
 		accum = accum + vec3::new(s.x, s.y, s.z) * w;
 		w_sum = w_sum + w;
 		i += 1;

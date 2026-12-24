@@ -43,13 +43,13 @@ pub fun main(
 	let smp = u_samplers[0];
 	let texel = vec2::new(pc.texel_w, pc.texel_h);
 
-	let rgb_m = tex.sample(smp, uv);
+	let rgb_m = tex.sample_lod(smp, uv, 0.0);
 	let luma_m = rgb_to_luma(rgb_m);
 
-	let luma_n = rgb_to_luma(tex.sample(smp, uv + vec2::new(0.0, -texel.y)));
-	let luma_s = rgb_to_luma(tex.sample(smp, uv + vec2::new(0.0,  texel.y)));
-	let luma_w = rgb_to_luma(tex.sample(smp, uv + vec2::new(-texel.x, 0.0)));
-	let luma_e = rgb_to_luma(tex.sample(smp, uv + vec2::new( texel.x, 0.0)));
+	let luma_n = rgb_to_luma(tex.sample_lod(smp, uv + vec2::new(0.0, -texel.y), 0.0));
+	let luma_s = rgb_to_luma(tex.sample_lod(smp, uv + vec2::new(0.0,  texel.y), 0.0));
+	let luma_w = rgb_to_luma(tex.sample_lod(smp, uv + vec2::new(-texel.x, 0.0), 0.0));
+	let luma_e = rgb_to_luma(tex.sample_lod(smp, uv + vec2::new( texel.x, 0.0), 0.0));
 
 	let luma_min = luma_m.min(luma_n.min(luma_w).min(luma_s.min(luma_e)));
 	let luma_max = luma_m.max(luma_n.max(luma_w).max(luma_s.max(luma_e)));
@@ -59,10 +59,10 @@ pub fun main(
 		ret vec4::new(rgb_m.x, rgb_m.y, rgb_m.z, 1.0);
 	}
 
-	let luma_nw = rgb_to_luma(tex.sample(smp, uv + vec2::new(-texel.x, -texel.y)));
-	let luma_ne = rgb_to_luma(tex.sample(smp, uv + vec2::new( texel.x, -texel.y)));
-	let luma_sw = rgb_to_luma(tex.sample(smp, uv + vec2::new(-texel.x,  texel.y)));
-	let luma_se = rgb_to_luma(tex.sample(smp, uv + vec2::new( texel.x,  texel.y)));
+	let luma_nw = rgb_to_luma(tex.sample_lod(smp, uv + vec2::new(-texel.x, -texel.y), 0.0));
+	let luma_ne = rgb_to_luma(tex.sample_lod(smp, uv + vec2::new( texel.x, -texel.y), 0.0));
+	let luma_sw = rgb_to_luma(tex.sample_lod(smp, uv + vec2::new(-texel.x,  texel.y), 0.0));
+	let luma_se = rgb_to_luma(tex.sample_lod(smp, uv + vec2::new( texel.x,  texel.y), 0.0));
 
 	let luma_l = (luma_n + luma_s + luma_e + luma_w) * 2.0 + (luma_nw + luma_ne + luma_sw + luma_se);
 	let subpix_a = (luma_l * (1.0 / 12.0) - luma_m).abs();
@@ -106,8 +106,8 @@ pub fun main(
 	var uv2 = current_uv + offset;
 
 	let luma_edge_center = (luma_m + luma_opposite) * 0.5;
-	var luma_end1 = rgb_to_luma(tex.sample(smp, uv1)) - luma_edge_center;
-	var luma_end2 = rgb_to_luma(tex.sample(smp, uv2)) - luma_edge_center;
+	var luma_end1 = rgb_to_luma(tex.sample_lod(smp, uv1, 0.0)) - luma_edge_center;
+	var luma_end2 = rgb_to_luma(tex.sample_lod(smp, uv2, 0.0)) - luma_edge_center;
 
 	var reached1 = luma_end1.abs() >= gradient_scaled;
 	var reached2 = luma_end2.abs() >= gradient_scaled;
@@ -117,12 +117,12 @@ pub fun main(
 		let s = fxaa_step(i);
 		if !reached1 {
 			uv1 = uv1 - offset * s;
-			luma_end1 = rgb_to_luma(tex.sample(smp, uv1)) - luma_edge_center;
+			luma_end1 = rgb_to_luma(tex.sample_lod(smp, uv1, 0.0)) - luma_edge_center;
 			reached1 = luma_end1.abs() >= gradient_scaled;
 		}
 		if !reached2 {
 			uv2 = uv2 + offset * s;
-			luma_end2 = rgb_to_luma(tex.sample(smp, uv2)) - luma_edge_center;
+			luma_end2 = rgb_to_luma(tex.sample_lod(smp, uv2, 0.0)) - luma_edge_center;
 			reached2 = luma_end2.abs() >= gradient_scaled;
 		}
 		if reached1 && reached2 {
@@ -153,6 +153,6 @@ pub fun main(
 		vec2::new(uv.x + final_blend * step_length, uv.y)
 	};
 
-	let res = tex.sample(smp, final_uv);
+	let res = tex.sample_lod(smp, final_uv, 0.0);
 	vec4::new(res.x, res.y, res.z, 1.0)
 }

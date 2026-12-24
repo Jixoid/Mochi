@@ -56,8 +56,8 @@ pub fun main(
 	let smp_lin = u_samplers[0];
 	let smp_pt = u_samplers[1];
 
-	let center = color_tex.sample(smp_lin, uv);
-	let vel_s = vel_tex.sample(smp_pt, uv);
+	let center = color_tex.sample_lod(smp_lin, uv, 0.0);
+	let vel_s = vel_tex.sample_lod(smp_pt, uv, 0.0);
 	var vel = vec2::new(vel_s.x, vel_s.y) * prm.intensity;
 
 	let speed = vel.length();
@@ -69,7 +69,7 @@ pub fun main(
 		vel = vel * (prm.max_radius / speed);
 	}
 
-	let center_depth = depth_tex.sample(smp_pt, uv).x;
+	let center_depth = depth_tex.sample_lod(smp_pt, uv, 0.0).x;
 
 	var accum = vec3::new(center.x, center.y, center.z);
 	var w_sum: f32 = 1.0;
@@ -80,10 +80,10 @@ pub fun main(
 		let t = ((i as f32) / ((count - 1) as f32)) - 0.5;
 		let sample_uv = (uv + vel * t).clamp(vec2::splat(0.001), vec2::splat(0.999));
 
-		let sample_depth = depth_tex.sample(smp_pt, sample_uv).x;
+		let sample_depth = depth_tex.sample_lod(smp_pt, sample_uv, 0.0).x;
 		let depth_w = smoothstep(center_depth - 0.002, center_depth - 0.0002, sample_depth);
 
-		let s = color_tex.sample(smp_lin, sample_uv);
+		let s = color_tex.sample_lod(smp_lin, sample_uv, 0.0);
 		accum = accum + vec3::new(s.x, s.y, s.z) * depth_w;
 		w_sum = w_sum + depth_w;
 		i += 1;
