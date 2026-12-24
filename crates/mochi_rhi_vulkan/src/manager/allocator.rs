@@ -13,7 +13,7 @@ use gpu_allocator::vulkan::{AllocationCreateDesc, AllocationScheme, Allocator as
 
 use mochi_rhi::{
 	AllocationCreate, AllocationLocation, Allocator, AllocatorStatisticsHelper, Buffer, BufferBuilder, BufferUsage, Format, Image2,
-	Image2Builder, ImageTiling, ImageUsage, MsaaSamples, RhiError, RhiResult, Sampler2, Sampler2Builder, SamplerAddressMode,
+	Image2Builder, ImageTiling, ImageUsage, MsaaSamples, RhiError, RhiResult, Sampler2, Sampler2Builder, SamplerAddressMode, SamplerFilter,
 	SamplerMipmapMode, View2, View2Builder,
 };
 
@@ -216,7 +216,9 @@ impl Allocator for VkAllocator {
 			Some(val) if self.compat.caps.has_sampler_anisotropy => (true, val.max(1.0)),
 			Some(_) => (false, 1.0),
 			None => {
-				let enable = self.compat.caps.has_sampler_anisotropy && !is_clamp_to_border;
+				// With anisotropy, drivers may filter linearly even when the filters are nearest.
+				let is_linear = desc.mag_filter == SamplerFilter::Linear && desc.min_filter == SamplerFilter::Linear;
+				let enable = self.compat.caps.has_sampler_anisotropy && !is_clamp_to_border && is_linear;
 				(enable, if enable { 16.0 } else { 1.0 })
 			}
 		};
