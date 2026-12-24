@@ -1,0 +1,33 @@
+use mochi::*;
+
+
+let EDGE: f32 = 32.0;
+
+/// Drifts to the right and comes back from the left.
+pub struct Mist {
+	time: f32 = 0.0;
+	speed: f32 = 0.0;
+	color: Color = Color::WHITE;
+}
+
+![C, export]
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Mist {}); }
+
+
+impl Mist: Script {
+	fun start(&uniq self, me: Entity) {
+		self.time = random_range(0.0, 60.0);
+		self.speed = random_range(0.15, 0.4);
+		self.color = me.sprite_color();
+	}
+
+	fun update(&uniq self, me: Entity, dt: f32) {
+		self.time += dt;
+		var p = me.pos();
+		p.x += self.speed * dt;
+		if p.x > EDGE { p.x = -EDGE; }
+		me.set_pos(p);
+		let c = self.color;
+		me.set_sprite_color(Color::rgba(c.r, c.g, c.b, c.a * (0.8 + (self.time * 0.5).sin() * 0.2)));
+	}
+}

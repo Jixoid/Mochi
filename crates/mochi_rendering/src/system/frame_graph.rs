@@ -459,13 +459,18 @@ impl RenderingSystem {
 	}
 }
 
-fn record_shadow_maps(cmd: &mut dyn rhi::Command, r: &Renderers, frame: FrameAddresses) {
+fn record_shadow_maps(cmd: &mut dyn rhi::Command, r: &Renderers, frame: FrameAddresses, slot: usize) {
 	let Some(sm) = &r.shadow_manager else { return };
 	let queue = &r.shadow_queue;
 	let draw = |pass: &mut dyn rhi::RecordGraphics, view: usize, view_proj: [f32; 16]| {
 		let view_addr = queue.view_address(view);
 		record_depth(pass, queue, queue.view_batches(view).iter(), PassKind::ShadowCaster, sm.pipeline.as_ref(), frame, (view_proj, view_addr));
+		if let Some(sprites) = &r.sprite_renderer {
+			sprites.record_casters(pass, slot, view_proj);
+		}
 	};
+	let sprites = r.sprite_renderer.as_ref().map_or(0, |s| s.caster_signature());
+	let signature = |view: usize, view_proj: &[f32; 16]| queue.view_signature(view, view_proj).map(|s| s ^ sprites);
 	let mut shadow_view = 0usize;
 	for set in sm.cascade_sets.iter().flatten() {
 		for cascade in set.cascades.iter().take(CASCADE_COUNT) {
@@ -478,7 +483,7 @@ fn record_shadow_maps(cmd: &mut dyn rhi::Command, r: &Renderers, frame: FrameAdd
 	}
 
 	for spot in sm.spot_shadow_sets.iter().take(sm.active_spot_count).flatten() {
-		if spot.needs_redraw(queue.view_signature(shadow_view, &spot.view_proj)) {
+		if spot.needs_redraw(signature(shadow_view, &spot.view_proj)) {
 			cmd.record_graphics(spot.render_target.as_ref(), |pass| {
 				pass.set_viewport_and_scissor(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE);
 				draw(pass, shadow_view, spot.view_proj);
@@ -489,7 +494,7 @@ fn record_shadow_maps(cmd: &mut dyn rhi::Command, r: &Renderers, frame: FrameAdd
 
 	for point in sm.point_shadow_sets.iter().take(sm.active_point_count).flatten() {
 		for face in &point.faces {
-			if face.needs_redraw(queue.view_signature(shadow_view, &face.view_proj)) {
+			if face.needs_redraw(signature(shadow_view, &face.view_proj)) {
 				cmd.record_graphics(face.render_target.as_ref(), |pass| {
 					pass.set_viewport_and_scissor(POINT_SHADOW_MAP_SIZE, POINT_SHADOW_MAP_SIZE);
 					draw(pass, shadow_view, face.view_proj);
@@ -555,7 +560,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 
 	g.add_pass("shadows", |p| {
 		p.write(shadow_maps);
-	}, |ctx, s| record_shadow_maps(ctx.cmd, s.r, s.addresses));
+	}, |ctx, s| record_shadow_maps(ctx.cmd, s.r, s.addresses, s.slot));
 
 	let (inv_proj, near, far, orthographic) = (i.inv_proj, i.near, i.far, i.orthographic);
 	g.add_pass("light clusters", |p| {

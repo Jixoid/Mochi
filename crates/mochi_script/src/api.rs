@@ -18,7 +18,7 @@ use mochi_phi::{BodyHandle, Ray};
 use mochi_animation::{AnimationPlayer, AnimatorState, InverseKinematics, LookAtIkConstraint, TwoBoneIkConstraint, Skeleton};
 use mochi_audio::AudioSource;
 use mochi_nav::NavAgent;
-use mochi_rendering::{Camera, MeshRenderer, ParticleEmitter, PointLight, SpotLight, Sprite, SubmeshPart};
+use mochi_rendering::{Camera, LitSprite, MeshRenderer, ParticleEmitter, PointLight, SpotLight, Sprite, SubmeshPart};
 use mochi_physics::{
 	BodyKind, BoxCollider, CapsuleCollider, CharacterController, CylinderCollider, DistanceJoint, FixedJoint, HingeJoint, Physics, RigidBody,
 	SphereCollider, SpringJoint,
@@ -1424,6 +1424,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			visible: true,
 			..Sprite::clone(&s)
 		});
+		let lit_sprite = world.get::<&LitSprite>(src_entity).ok().map(|s| LitSprite::clone(&s));
 		// Clones start with a fresh particle pool (same settings/texture), not a copy of the live particles.
 		let emitter = world.get::<&ParticleEmitter>(src_entity).ok().map(|e| {
 			let mut fresh = ParticleEmitter::new(e.settings.clone());
@@ -1449,6 +1450,9 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			let _ = world.insert_one(new_entity, m);
 		}
 		if let Some(s) = sprite {
+			let _ = world.insert_one(new_entity, s);
+		}
+		if let Some(s) = lit_sprite {
 			let _ = world.insert_one(new_entity, s);
 		}
 		if let Some(jc) = skel_joints {

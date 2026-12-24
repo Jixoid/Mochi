@@ -131,7 +131,6 @@ pub fun shade(
 ) -> vec4 {
 	let scene_ptr = pc.scene_address;
 	let world_pos = frag.world_pos;
-	let n = surface.normal;
 	let alpha = surface.alpha;
 
 	let view_z = -rm_mul_vec4(scene_ptr.view, vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0)).z;
@@ -139,10 +138,9 @@ pub fun shade(
 	let v = (cam_pos - world_pos).normalize();
 	let is_trans = step_f32(alpha, 0.999);
 
-	var lo = directional_lights(scene_ptr, surface, v, world_pos, view_z, textures, samplers);
-	lo += clustered_lights(scene_ptr, surface, v, frag, view_z, textures, samplers);
+	let lo = direct_light(scene_ptr, surface, v, frag.coord.:xy, world_pos, view_z, textures, samplers);
 
-	let n_dot_v = n.dot(v).max(0.0);
+	let n_dot_v = surface.normal.dot(v).max(0.0);
 	var occlusion = surface.occlusion;
 	if scene_ptr.ssao_data.y != 0 && is_trans < 0.5 {
 		let ao_tex = textures[scene_ptr.ssao_data.x.nonuniform() as usize];
@@ -150,28 +148,7 @@ pub fun shade(
 		occlusion = occlusion * sample_ssao_upsampled(scene_ptr.cluster_screen_size, frag.coord.:xyz, frag.depth_slope, ao_tex, depth_tex);
 	}
 
-	let ambient = if (scene_ptr.ibl_ids.w & 1) != 0 {
-		let f_ibl = fresnel_schlick_roughness(n_dot_v, reflectance(surface), surface.roughness);
-		let k_d_ibl = (vec3::splat(1.0) - f_ibl) * (1.0 - surface.metallic);
-		let k_d_ibl_eff = mix_vec3(k_d_ibl, k_d_ibl * alpha, is_trans);
-
-		let rot = scene_ptr.ibl_params.z;
-		let n_env = rotate_y(n, rot);
-		let r_env = rotate_y((-v).reflect(n), rot);
-
-		let irr_s = cubemaps[scene_ptr.ibl_ids.x.nonuniform() as usize].sample_lod(samplers[0], n_env, 0.0);
-		let diffuse_ibl = irr_s.:xyz.max(vec3::splat(0.0)) * surface.albedo;
-
-		let lod = surface.roughness * scene_ptr.ibl_params.y;
-		let pref_s = cubemaps[scene_ptr.ibl_ids.y.nonuniform() as usize].sample_lod(samplers[0], r_env, lod);
-		let prefiltered = pref_s.:xyz.max(vec3::splat(0.0));
-		let brdf = textures[scene_ptr.ibl_ids.z.nonuniform() as usize].sample_lod(samplers[0], vec2::new(n_dot_v, surface.roughness), 0.0);
-		let specular_ibl = prefiltered * (f_ibl * brdf.x + vec3::splat(brdf.y));
-
-		(k_d_ibl_eff * diffuse_ibl + specular_ibl) * (occlusion * scene_ptr.ibl_params.x)
-	} else {
-		scene_ptr.ambient_color.:xyz * surface.albedo * (occlusion * mix_f32(1.0, alpha, is_trans))
-	};
+	let ambient = ambient_light(scene_ptr, surface, v, occlusion, textures, cubemaps, samplers);
 
 	var bounced = vec3::splat(0.0);
 	if scene_ptr.ssao_data.w != 0 && is_trans < 0.5 {
@@ -197,6 +174,60 @@ pub fun shade(
 	}
 
 	vec4::new(color.x, color.y, color.z, final_alpha)
+}
+
+/// The light of the scene's lights that a surface at `world_pos` sends towards `v`. `pixel` is where it is on the screen.
+pub fun direct_light(
+	scene_ptr: BufPtr<SceneFrameData>,
+	surface: Surface,
+	v: vec3,
+	pixel: vec2,
+	world_pos: vec3,
+	view_z: f32,
+	textures: &[Texture2D],
+	samplers: &[Sampler],
+) -> vec3 {
+	directional_lights(scene_ptr, surface, v, world_pos, view_z, textures, samplers)
+		+ clustered_lights(scene_ptr, surface, v, pixel, world_pos, view_z, textures, samplers)
+}
+
+/// The light of the sky, or the ambient color, that a surface sends towards `v`.
+pub fun ambient_light(
+	scene_ptr: BufPtr<SceneFrameData>,
+	surface: Surface,
+	v: vec3,
+	occlusion: f32,
+	textures: &[Texture2D],
+	cubemaps: &[TextureCube],
+	samplers: &[Sampler],
+) -> vec3 {
+	let n = surface.normal;
+	let n_dot_v = n.dot(v).max(0.0);
+	let alpha = surface.alpha;
+	let is_trans = step_f32(alpha, 0.999);
+
+	if (scene_ptr.ibl_ids.w & 1) != 0 {
+		let f_ibl = fresnel_schlick_roughness(n_dot_v, reflectance(surface), surface.roughness);
+		let k_d_ibl = (vec3::splat(1.0) - f_ibl) * (1.0 - surface.metallic);
+		let k_d_ibl_eff = mix_vec3(k_d_ibl, k_d_ibl * alpha, is_trans);
+
+		let rot = scene_ptr.ibl_params.z;
+		let n_env = rotate_y(n, rot);
+		let r_env = rotate_y((-v).reflect(n), rot);
+
+		let irr_s = cubemaps[scene_ptr.ibl_ids.x.nonuniform() as usize].sample_lod(samplers[0], n_env, 0.0);
+		let diffuse_ibl = irr_s.:xyz.max(vec3::splat(0.0)) * surface.albedo;
+
+		let lod = surface.roughness * scene_ptr.ibl_params.y;
+		let pref_s = cubemaps[scene_ptr.ibl_ids.y.nonuniform() as usize].sample_lod(samplers[0], r_env, lod);
+		let prefiltered = pref_s.:xyz.max(vec3::splat(0.0));
+		let brdf = textures[scene_ptr.ibl_ids.z.nonuniform() as usize].sample_lod(samplers[0], vec2::new(n_dot_v, surface.roughness), 0.0);
+		let specular_ibl = prefiltered * (f_ibl * brdf.x + vec3::splat(brdf.y));
+
+		(k_d_ibl_eff * diffuse_ibl + specular_ibl) * (occlusion * scene_ptr.ibl_params.x)
+	} else {
+		scene_ptr.ambient_color.:xyz * surface.albedo * (occlusion * mix_f32(1.0, alpha, is_trans))
+	}
 }
 
 /// The part of the light from direction `l` that the surface sends towards `v`.
@@ -286,7 +317,8 @@ fun clustered_lights(
 	scene_ptr: BufPtr<SceneFrameData>,
 	surface: Surface,
 	v: vec3,
-	frag: Fragment,
+	pixel: vec2,
+	world_pos: vec3,
 	view_z: f32,
 	textures: &[Texture2D],
 	samplers: &[Sampler],
@@ -295,12 +327,11 @@ fun clustered_lights(
 	if scene_ptr.cluster_grid_address == 0 {
 		ret lo;
 	}
-	let world_pos = frag.world_pos;
 	let dims = scene_ptr.cluster_dims;
 	let grid = BufPtr::<[ClusterRecord]>::from_addr(scene_ptr.cluster_grid_address);
 
-	var tile_x = (frag.coord.x * (dims.x as f32) / scene_ptr.cluster_screen_size.x) as u32;
-	var tile_y = (frag.coord.y * (dims.y as f32) / scene_ptr.cluster_screen_size.y) as u32;
+	var tile_x = (pixel.x * (dims.x as f32) / scene_ptr.cluster_screen_size.x) as u32;
+	var tile_y = (pixel.y * (dims.y as f32) / scene_ptr.cluster_screen_size.y) as u32;
 	if tile_x >= dims.x { tile_x = dims.x - 1; }
 	if tile_y >= dims.y { tile_y = dims.y - 1; }
 

@@ -1,17 +1,17 @@
 use mochi::*;
 
 
-let GROUND: i32 = 12;
-let WALK_SPEED: f32 = 4.0;
+let WALK_SPEED: f32 = 3.0;
 let FRAMES_PER_SECOND: f32 = 8.0;
+let WORLD_EDGE: f32 = 22.0;
+let CAMERA_EDGE: f32 = 14.0;
 
-// A/D or the arrows walk, the wheel zooms, a click puts a coin on the grid.
 pub struct Game {
-	hero: Entity = Entity::NULL;
-	cursor: Entity = Entity::NULL;
-	coin: Entity = Entity::NULL;
-	crate_box: Entity = Entity::NULL;
+	knight: Entity = Entity::NULL;
+	lantern: Entity = Entity::NULL;
+	light: Entity = Entity::NULL;
 	walked: f32 = 0.0;
+	time: f32 = 0.0;
 	left: bool = false;
 }
 
@@ -19,59 +19,97 @@ pub struct Game {
 pub fun mochi_script(slot: &uniq Slot) { slot.fill(Game {}); }
 
 
-impl Game: Script {
-	fun start(&uniq self, me: Entity) {
-		// Temporal anti-aliasing and upscaling would blur the pixels.
-		set_aa_mode(Aa::Off);
-		self.hero = Entity::find("Hero");
-		self.cursor = Entity::find("Cursor");
-		self.coin = Entity::find("Coin");
-		self.crate_box = Entity::find("Crate");
-
-		let tile = Entity::find("Tile");
-		for x in -GROUND..GROUND {
-			tile.clone_at(Vec3::new(x as f32, -0.5, 0.0));
-			let dirt = tile.clone_at(Vec3::new(x as f32, -1.5, 0.0));
-			dirt.set_sprite_region(16.0, 0.0, 16.0, 16.0);
-		}
-	}
-
-	fun update(&uniq self, me: Entity, dt: f32) {
-		let walk = (key_axis(Key::A, Key::D) + key_axis(Key::Left, Key::Right)).max(-1.0).min(1.0);
+impl Game {
+	fun walk(&uniq self, dt: f32) {
+		let run = if key_down(Key::Shift) { 1.8 } else { 1.0 };
+		let walk = (key_axis(Key::A, Key::D) + key_axis(Key::Left, Key::Right)).max(-1.0).min(1.0) * run;
+		var p = self.knight.pos();
 		if walk != 0.0 {
-			self.walked += dt;
+			self.walked += dt * run;
 			self.left = walk < 0.0;
-			let p = self.hero.pos();
-			let x = (p.x + walk * WALK_SPEED * dt).max(-10.0).min(10.0);
-			self.hero.set_pos(Vec3::new(x, p.y, p.z));
+			p.x = (p.x + walk * WALK_SPEED * dt).max(-WORLD_EDGE).min(WORLD_EDGE);
+			self.knight.set_pos(p);
 		} else {
 			self.walked = 0.0;
 		}
 		let frame = (self.walked * FRAMES_PER_SECOND) as i32 % 4;
-		self.hero.set_sprite_region((frame * 16) as f32, 0.0, 16.0, 16.0);
-		self.hero.set_sprite_flip(self.left, false);
+		self.knight.set_sprite_region((frame * 32) as f32, 0.0, 32.0, 40.0);
+		self.knight.set_sprite_flip(self.left, false);
+	}
 
-		self.crate_box.rotate(0.0, dt, 0.0);
+	/// The lantern hangs from the hand, or follows the cursor while the right mouse button is held.
+	fun carry_lantern(&uniq self, dt: f32) {
+		let p = self.knight.pos();
+		let hand = if self.left { -0.65 } else { 0.65 };
+		var to = Vec3::new(p.x + hand, p.y + 0.9 + (self.time * 2.0).sin() * 0.03, 0.4);
+		if mouse_down(Mouse::Right) {
+			let (x, y) = mouse_pos();
+			if let Some(cursor) = screen_to_world(x, y, 0.4) { to = cursor; }
+		}
+		let at = self.lantern.pos().lerp(to, (dt * 14.0).min(1.0));
+		self.lantern.set_pos(at);
+		// In front of the sprites, to shine on their faces.
+		self.light.set_pos(Vec3::new(at.x, at.y, 1.4));
+	}
+
+	/// Follows the knight. What is far away moves along with the camera, so that it passes by more slowly.
+	fun move_camera(&self, camera: Entity, dt: f32) {
+		var p = camera.pos();
+		let ahead = if self.left { -1.0 } else { 1.0 };
+		let to = (self.knight.pos().x + ahead).max(-CAMERA_EDGE).min(CAMERA_EDGE);
+		p.x = lerp(p.x, to, (dt * 2.5).min(1.0));
+		camera.set_pos(p);
+
+		follow("Sky", p.x);
+		follow("Moon", p.x - 4.6);
+		follow("MoonHalo", p.x - 4.6);
+		follow("Castle", p.x * 0.85 + 3.2);
+		follow("Trees", p.x * 0.5);
+		follow("Foreground", p.x * -0.25);
 
 		let wheel = mouse_wheel();
-		if wheel != 0.0 { me.set_ortho_height((me.ortho_height() * (1.0 - wheel * 0.1)).max(3.0).min(20.0)); }
+		if wheel != 0.0 { camera.set_ortho_height((camera.ortho_height() * (1.0 - wheel * 0.1)).max(4.0).min(9.5)); }
+	}
+}
 
-		let (mx, my) = mouse_pos();
-		if let Some(at) = screen_to_world(mx, my, 0.0) {
-			let cell = Vec3::new((at.x + 0.5).floor(), (at.y + 0.5).floor() + 0.5, 0.0);
-			self.cursor.set_pos(cell);
-			if mouse_pressed(Mouse::Left) { self.coin.clone_at(cell); }
+fun follow(name: &str, x: f32) {
+	let layer = Entity::find(name);
+	let p = layer.pos();
+	layer.set_pos(Vec3::new(x, p.y, p.z));
+}
+
+fun place_torch(at: Vec3) {
+	Entity::find("Sconce").clone_at(Vec3::new(at.x, at.y, -0.3));
+	Entity::find("Fire").clone_at(Vec3::new(at.x, at.y + 0.12, 0.0));
+	Entity::find("Embers").clone_at(Vec3::new(at.x, at.y + 0.3, 0.0));
+	Entity::find("TorchLight").clone_at(Vec3::new(at.x, at.y + 0.4, 0.9));
+}
+
+impl Game: Script {
+	fun start(&uniq self, me: Entity) {
+		// Temporal anti-aliasing and upscaling would blur the pixels.
+		set_aa_mode(Aa::Off);
+		self.knight = Entity::find("Knight");
+		self.lantern = Entity::find("Lantern");
+		self.light = Entity::find("LanternLight");
+	}
+
+	fun update(&uniq self, me: Entity, dt: f32) {
+		self.time += dt;
+		self.walk(dt);
+		self.carry_lantern(dt);
+		self.move_camera(me, dt);
+
+		if mouse_pressed(Mouse::Left) {
+			let (x, y) = mouse_pos();
+			if let Some(at) = screen_to_world(x, y, -0.3) { place_torch(at); }
 		}
 
-		hud_write(24.0, 16.0, 30.0, Color::WHITE, "2D sprites", shadow: true);
-		hud_write(
-			24.0,
-			54.0,
-			18.0,
-			Color::WHITE,
-			"A/D: walk   Click: place a coin   Wheel: zoom   Esc: quit",
-			shadow: true,
-		);
+		let fade = (6.0 - self.time).max(0.0).min(1.0);
+		if fade > 0.0 {
+			let color = Color::rgba(0.8, 0.87, 1.0, fade);
+			hud_write(24.0, 16.0, 18.0, color, "A/D: walk   Shift: run   Click: place a torch   Right mouse button: move the lantern   Wheel: zoom");
+		}
 		if key_pressed(Key::Escape) { quit(); }
 	}
 }

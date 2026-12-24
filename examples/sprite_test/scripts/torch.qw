@@ -1,0 +1,25 @@
+use mochi::*;
+
+
+/// Makes the light of its entity flicker like a flame.
+pub struct Torch {
+	time: f32 = 0.0;
+	intensity: f32 = 0.0;
+}
+
+![C, export]
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Torch {}); }
+
+
+impl Torch: Script {
+	fun start(&uniq self, me: Entity) {
+		self.time = random_range(0.0, 60.0);
+		self.intensity = me.light_intensity();
+	}
+
+	fun update(&uniq self, me: Entity, dt: f32) {
+		self.time += dt;
+		let flicker = (self.time * 9.0).sin() * 0.4 + (self.time * 14.7).sin() * 0.35 + (self.time * 27.1).sin() * 0.25;
+		me.set_light_intensity(self.intensity * (1.0 + flicker * 0.13));
+	}
+}

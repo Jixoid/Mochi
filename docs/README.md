@@ -16,7 +16,7 @@ instead of copying it.
 | [Getting started](game/getting-started.md) | Install the tools, create a project, run it |
 | [Examples](game/examples.md) | The sample projects in `examples/` and what each one demonstrates |
 | [Input](game/input.md) | Actions driven by keys, mouse buttons and gamepads |
-| [2D sprites](game/sprites.md) | Orthographic cameras, sprites, pixel art |
+| [2D sprites](game/sprites.md) | Orthographic cameras, sprites, light on sprites, pixel art |
 | [HUD](game/hud.md) | Text, shapes and images over the scene |
 | [Post effects](game/post-effects.md) | The post-process effect list, `.mpost.ron` files and pass shaders |
 | [Global illumination](game/global-illumination.md) | Light that goes on from surface to surface |

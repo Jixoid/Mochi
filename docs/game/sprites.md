@@ -20,9 +20,9 @@ Sprites lie on the XY plane, so the camera stands at a positive Z and looks alon
 
 ```ron
 "Sprite": (
-	texture: "textures/hero.png",
-	region: (0.0, 0.0, 16.0, 16.0),
-	size: (1.5, 0.0),
+	texture: "textures/knight.png",
+	region: (0.0, 0.0, 32.0, 40.0),
+	size: (2.0, 0.0),
 	pivot: (0.5, 0.0),
 	layer: 2,
 	filter: Nearest,
@@ -40,13 +40,46 @@ All fields are in [`crates/mochi_rendering/src/scene/sprite.rs`](../../crates/mo
 ## What is in front
 
 Sprites are drawn by `layer`, then by `order`, then from the farthest to the nearest. 3D objects hide the sprites behind
-them, whatever their layer. Particles are drawn over all sprites. Lights do not change sprites.
+them, whatever their layer. Particles are drawn over all sprites.
+
+An orthographic camera shows what is far away in the same size and at the same speed as what is near. For depth, let a
+script move the far layers along with the camera, as [`scripts/game.qw`](../../examples/sprite_test/scripts/game.qw) does.
+The [`Fog`](../../crates/mochi_rendering/src/scene/settings.rs) setting fades sprites by their distance from the camera.
+
+## Light
+
+Lights change a sprite only if its entity has a `LitSprite` too. It is then lit like a 3D object, by the same lights, sky
+and shadows.
+
+```ron
+"LitSprite": (
+	normal_map: "textures/knight_n.png",
+	surface_map: "textures/knight_s.png",
+	emissive_map: "textures/knight_e.png",
+	metallic: 0.7,
+	tones: 6,
+	cast_shadows: true,
+),
+```
+
+- The maps have the same layout as the image of the sprite, so that `region` and flipping work for all of them.
+- `normal_map` tells which way each pixel faces: red to the right, green up. Without one, `volume` lights the sprite as if
+  its shape was round at the edges. Leave it at 0 for tiles that fill their part of the image.
+- `surface_map` holds occlusion, roughness and metallic in red, green and blue. `emissive_map` is what glows in the dark.
+- `tones` turns smooth light into steps, as if shaded by hand, and `dither` breaks up their edges. `palette` is an image
+  of one row whose colors are the only ones that the sprite gets.
+- With `filter: Nearest`, light and shadows have the pixels of the image.
+- `cast_shadows` lets the image throw a shadow on the sprites and 3D objects behind it, from lights that cast shadows.
+
+Place lights in front of the sprites, at a higher Z: a light in the plane of a sprite only touches its edges. The higher
+the Z of the light, the wider and the more even is what it lights. Turn off texture compression for the maps of pixel art
+and for palettes.
 
 ## Pixel art
 
 - Set `filter: Nearest` on the sprite.
 - Turn off texture compression, which mixes the colors of neighboring pixels, with a file next to the image, such as
-  `hero.png.meta.ron`: `(compress: false)`.
+  `knight.png.meta.ron`: `(compress: false)`.
 - Leave anti-aliasing off. TAA and FSR blur the pixels.
 - Turn off tonemapping to keep the colors of the image: `tonemapper` 4 of the
   [tonemap effect](post-effects.md). Bloom still works.

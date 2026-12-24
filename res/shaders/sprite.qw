@@ -11,8 +11,12 @@ mod lib;
 
 use core::gpu::*;
 use lib::fog::apply_fog;
-use lib::math::rm_mul_vec4;
+use lib::math::{clamp_f32, rm_mul_vec4};
+use lib::pbr::{Surface, ambient_light, direct_light};
 use lib::scene_frame::SceneFrameData;
+use lib::screen::eye_position;
+
+let NONE: u32 = 0xFFFFFFFF;
 
 ![layout: scalar, derive(Copy)]
 pub struct Sprite {
@@ -27,8 +31,22 @@ pub struct Sprite {
 	pub color: vec4;
 	pub texture_id: u32;
 	pub nearest: u32;
-	pub _pad0: u32;
-	pub _pad1: u32;
+	pub lit: u32;
+	pub palette_size: u32;
+	pub normal_id: u32;
+	/// Occlusion, roughness and metallic.
+	pub surface_id: u32;
+	pub emissive_id: u32;
+	pub palette_id: u32;
+	/// The size of a pixel of the image in texture coordinates.
+	pub texel: vec2;
+	pub volume: f32;
+	/// Steps of brightness, or 0.
+	pub tones: f32;
+	pub roughness: f32;
+	pub metallic: f32;
+	pub emissive: f32;
+	pub dither: f32;
 }
 
 ![layout: scalar, derive(Copy)]
@@ -49,13 +67,11 @@ pub struct VsOut {
 	![loc = 3, flat] pub nearest: u32;
 	![loc = 4, flat] pub uv_bounds: vec4;
 	![loc = 5] pub world_pos: vec3;
+	![loc = 6, flat] pub index: u32;
 }
 
-![vertex]
-pub fun place(![builtin: vertex_index] vid: u32, ![push_constant] pc: SpritePushConstants) -> VsOut {
-	let sprites = pc.data_address;
-	let s = sprites[(vid / 6) as usize];
-
+/// The corners of the two triangles of a sprite.
+fun corner(vid: u32) -> vec2 {
 	let corners = [
 		vec2::new(0.0, 0.0),
 		vec2::new(1.0, 0.0),
@@ -64,7 +80,15 @@ pub fun place(![builtin: vertex_index] vid: u32, ![push_constant] pc: SpritePush
 		vec2::new(1.0, 1.0),
 		vec2::new(0.0, 1.0),
 	];
-	let at = corners[(vid % 6) as usize];
+	corners[(vid % 6) as usize]
+}
+
+![vertex]
+pub fun place(![builtin: vertex_index] vid: u32, ![push_constant] pc: SpritePushConstants) -> VsOut {
+	let sprites = pc.data_address;
+	let s = sprites[(vid / 6) as usize];
+
+	let at = corner(vid);
 	let p = s.origin + s.right * at.x + s.up * at.y;
 
 	VsOut {
@@ -75,6 +99,7 @@ pub fun place(![builtin: vertex_index] vid: u32, ![push_constant] pc: SpritePush
 		nearest: s.nearest,
 		uv_bounds: s.uv_bounds,
 		world_pos: vec3::new(p.x, p.y, p.z),
+		index: vid / 6,
 	}
 }
 
@@ -87,13 +112,14 @@ pub fun paint(
 	![loc = 3, flat] nearest: u32,
 	![loc = 4, flat] uv_bounds: vec4,
 	![loc = 5] world_pos: vec3,
+	![loc = 6, flat] index: u32,
 	![push_constant] pc: SpritePushConstants,
 	![group = 0, binding = 0] u_textures: &[Texture2D],
 	![group = 0, binding = 1] u_cubemaps: &[TextureCube],
 	![group = 0, binding = 2] u_samplers: &[Sampler],
 ) -> ![loc = 0] vec4 {
 	var tex = vec4::new(1.0, 1.0, 1.0, 1.0);
-	if texture_id != 0xFFFFFFFF {
+	if texture_id != NONE {
 		let at = uv.clamp(vec2::new(uv_bounds.x, uv_bounds.y), vec2::new(uv_bounds.z, uv_bounds.w));
 		if nearest != 0 {
 			tex = u_textures[texture_id.nonuniform() as usize].sample_lod(u_samplers[1], at, 0.0);
@@ -109,7 +135,202 @@ pub fun paint(
 		discard();
 	}
 
-	let rgb = vec3::new(color.x * tex.x, color.y * tex.y, color.z * tex.z);
+	var rgb = vec3::new(color.x * tex.x, color.y * tex.y, color.z * tex.z);
+	let sprites = pc.data_address;
+	if sprites[index as usize].lit != 0 {
+		rgb = light_sprite(pc.scene_address, sprites[index as usize], rgb, uv, fc.:xy, u_textures, u_cubemaps, u_samplers);
+	}
 	let out_rgb = apply_fog(pc.scene_address, world_pos, rgb, u_cubemaps, u_samplers);
 	vec4::new(out_rgb.x, out_rgb.y, out_rgb.z, alpha)
+}
+
+/// The color of a sprite of color `albedo` under the lights of the scene.
+fun light_sprite(
+	scene: BufPtr<SceneFrameData>,
+	s: Sprite,
+	albedo: vec3,
+	uv_at: vec2,
+	screen: vec2,
+	textures: &[Texture2D],
+	cubemaps: &[TextureCube],
+	samplers: &[Sampler],
+) -> vec3 {
+	// Pixel art is lit once per pixel of the image, so that light has the same hard pixels.
+	var uv = uv_at;
+	var cell = screen.floor();
+	if s.nearest != 0 {
+		cell = (uv_at / s.texel).floor();
+		uv = (cell + vec2::splat(0.5)) * s.texel;
+	}
+	let at = vec2::new((uv.x - s.uv.x) / (s.uv.z - s.uv.x), (uv.y - s.uv.w) / (s.uv.y - s.uv.w));
+	let on_sprite = s.origin.:xyz + s.right.:xyz * at.x + s.up.:xyz * at.y;
+	let smp = samplers[if s.nearest != 0 { 1 } else { 0 }];
+	let inside = uv.clamp(s.uv_bounds.:xy, s.uv_bounds.:zw);
+
+	let right = s.right.:xyz.normalize();
+	let up = s.up.:xyz.normalize();
+	let v = (eye_position(scene, on_sprite) - on_sprite).normalize();
+	var front = right.cross(up);
+	if front.dot(v) < 0.0 { front = -front; }
+
+	var n = vec3::new(0.0, 0.0, 1.0);
+	if s.normal_id != NONE {
+		n = textures[s.normal_id.nonuniform() as usize].sample_lod(smp, inside, 0.0).:xyz * 2.0 - vec3::splat(1.0);
+	} else {
+		if s.volume > 0.0 { n = rounded(s, uv, textures, samplers); }
+	}
+	let flip_x = if s.uv.z < s.uv.x { -1.0 } else { 1.0 };
+	let flip_y = if s.uv.w < s.uv.y { -1.0 } else { 1.0 };
+	let normal = (right * (n.x * flip_x) + up * (n.y * flip_y) + front * n.z.max(0.05)).normalize();
+
+	var occlusion = 1.0;
+	var roughness = s.roughness;
+	var metallic = s.metallic;
+	if s.surface_id != NONE {
+		let orm = textures[s.surface_id.nonuniform() as usize].sample_lod(smp, inside, 0.0);
+		occlusion = orm.x;
+		roughness = roughness * orm.y;
+		metallic = metallic * orm.z;
+	}
+	let surface = Surface {
+		albedo: albedo,
+		alpha: 1.0,
+		normal: normal,
+		metallic: clamp_f32(metallic, 0.0, 1.0),
+		roughness: clamp_f32(roughness, 0.04, 1.0),
+		occlusion: occlusion,
+		emissive: vec3::splat(0.0),
+	};
+
+	// A little in front of the sprite, which would otherwise lie in its own shadow.
+	let world_pos = on_sprite + front * 0.03;
+	let view_z = -rm_mul_vec4(scene.view, vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0)).z;
+	var color = direct_light(scene, surface, v, screen, world_pos, view_z, textures, samplers)
+		+ ambient_light(scene, surface, v, occlusion, textures, cubemaps, samplers);
+
+	if s.tones > 0.0 {
+		// The light is stepped and not the color, so that the shades that the artist drew stay.
+		let own = albedo.x.max(albedo.y).max(albedo.z).max(0.04);
+		let level = color.x.max(color.y).max(color.z) / own;
+		if level > 0.0001 {
+			let step = (level.sqrt() * s.tones + (bayer(cell) - 0.5) * s.dither).round().max(0.0) / s.tones;
+			color = color * (step * step / level);
+		}
+	}
+
+	if s.emissive_id != NONE {
+		color += textures[s.emissive_id.nonuniform() as usize].sample_lod(smp, inside, 0.0).:xyz * s.emissive;
+	}
+	if s.palette_id != NONE && s.palette_size > 0 {
+		let bright = color.x.max(color.y).max(color.z).max(1.0);
+		color = nearest_color(s, color / bright, textures[s.palette_id.nonuniform() as usize], samplers[1]) * bright;
+	}
+	color
+}
+
+/// A normal for an image without a normal map: as if its shape was round at the edges. Right, up and out of the image.
+fun rounded(s: Sprite, uv: vec2, textures: &[Texture2D], samplers: &[Sampler]) -> vec3 {
+	let size = (s.uv_bounds.:zw - s.uv_bounds.:xy) / s.texel;
+	let reach = (size.x.min(size.y) * 0.08).max(4.0);
+	let image = textures[s.texture_id.nonuniform() as usize];
+	var sum = vec2::splat(0.0);
+	var i: u32 = 0;
+	while i < 32 {
+		let angle = ((i % 8) as f32) * 0.7853982;
+		let to = vec2::new(angle.cos(), angle.sin());
+		let there = uv + vec2::new(to.x, -to.y) * s.texel * (reach * ((i / 8 + 1) as f32) * 0.25);
+		let half = s.texel * 0.5;
+		let out = there.x < s.uv_bounds.x - half.x || there.y < s.uv_bounds.y - half.y
+			|| there.x > s.uv_bounds.z + half.x || there.y > s.uv_bounds.w + half.y;
+		if out {
+			sum += to;
+		} else {
+			sum += to * (1.0 - image.sample_lod(samplers[1], there, 0.0).w);
+		}
+		i += 1;
+	}
+	// 9.7 is the sum at a straight edge.
+	let slope = sum * (s.volume * 1.5 / 9.7);
+	vec3::new(slope.x, slope.y, 1.0).normalize()
+}
+
+/// From 0 to 1, evenly spread over 4x4 cells.
+fun bayer(cell: vec2) -> f32 {
+	let order: [f32; 16] = [
+		0.0, 8.0, 2.0, 10.0,
+		12.0, 4.0, 14.0, 6.0,
+		3.0, 11.0, 1.0, 9.0,
+		15.0, 7.0, 13.0, 5.0,
+	];
+	let x = cell.x.max(0.0) as u32 % 4;
+	let y = cell.y.max(0.0) as u32 % 4;
+	order[(y * 4 + x) as usize] / 15.0
+}
+
+fun nearest_color(s: Sprite, color: vec3, palette: Texture2D, smp: Sampler) -> vec3 {
+	// Distances between square roots are closer to what the eye sees.
+	let wanted = color.max(vec3::splat(0.0)).sqrt();
+	var best = color;
+	var best_distance = 1000.0;
+	var i: u32 = 0;
+	while i < s.palette_size {
+		let c = palette.sample_lod(smp, vec2::new(((i as f32) + 0.5) / (s.palette_size as f32), 0.5), 0.0).:xyz;
+		let d = c.sqrt() - wanted;
+		let distance = d.dot(d);
+		if distance < best_distance {
+			best_distance = distance;
+			best = c;
+		}
+		i += 1;
+	}
+	best
+}
+
+
+![layout: scalar, derive(Copy)]
+pub struct CasterPushConstants {
+	pub view_proj: mat4;
+	pub data_address: BufPtr<[Sprite]>;
+	pub first: u32;
+	pub _pad: u32;
+}
+
+![derive(Copy)]
+pub struct CasterOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub uv: vec2;
+	![loc = 1, flat] pub index: u32;
+}
+
+![vertex]
+pub fun place_caster(![builtin: vertex_index] vid: u32, ![push_constant] pc: CasterPushConstants) -> CasterOut {
+	let sprites = pc.data_address;
+	let index = pc.first + vid / 6;
+	let s = sprites[index as usize];
+	let at = corner(vid);
+	let p = s.origin + s.right * at.x + s.up * at.y;
+	CasterOut {
+		pos: rm_mul_vec4(pc.view_proj, vec4::new(p.x, p.y, p.z, 1.0)),
+		uv: vec2::new(s.uv.x + (s.uv.z - s.uv.x) * at.x, s.uv.w + (s.uv.y - s.uv.w) * at.y),
+		index: index,
+	}
+}
+
+/// Leaves the shadow map as it is where the image is clear.
+![fragment]
+pub fun cast(
+	![loc = 0] uv: vec2,
+	![loc = 1, flat] index: u32,
+	![push_constant] pc: CasterPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) {
+	let sprites = pc.data_address;
+	let s = sprites[index as usize];
+	var alpha = s.color.w;
+	if s.texture_id != NONE {
+		let at = uv.clamp(s.uv_bounds.:xy, s.uv_bounds.:zw);
+		alpha = alpha * u_textures[s.texture_id.nonuniform() as usize].sample_lod(u_samplers[1], at, 0.0).w;
+	}
+	if alpha < 0.5 { discard(); }
 }

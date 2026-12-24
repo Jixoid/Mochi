@@ -20,7 +20,7 @@ pub enum SpriteFilter {
 	Nearest,
 }
 
-/// A flat image on the entity's XY plane. It is not lit. Sprites are drawn by `layer`, then by `order`, then from the
+/// A flat image on the entity's XY plane. Lights only change it if the entity has a [`LitSprite`] too. Sprites are drawn by `layer`, then by `order`, then from the
 /// farthest to the nearest, and 3D objects in front of them hide them.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct Sprite {
@@ -63,6 +63,76 @@ impl Default for Sprite {
 			visible: true,
 		}
 	}
+}
+
+/// Lets the lights of the scene fall on the [`Sprite`] of the entity. With [`SpriteFilter::Nearest`], light has the same
+/// hard pixels as the image.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct LitSprite {
+	/// Which way each pixel of the image faces: red to the right, green up, blue out of the image. Laid out like
+	/// [`Sprite::texture`], as are the other maps.
+	#[reflect(asset = "texture")]
+	pub normal_map: String,
+	/// Occlusion in red, roughness in green and metallic in blue; multiplies `roughness` and `metallic`.
+	#[reflect(asset = "texture")]
+	pub surface_map: String,
+	/// What glows by itself, also in the dark.
+	#[reflect(asset = "texture")]
+	pub emissive_map: String,
+	/// Multiplies `emissive_map`. Values above 1 glow with bloom.
+	pub emissive: f32,
+	/// Without a normal map, how round the edges of the image's shape are lit. 0 is flat.
+	#[reflect(range(0.0, 1.0))]
+	pub volume: f32,
+	#[reflect(range(0.0, 1.0))]
+	pub roughness: f32,
+	#[reflect(range(0.0, 1.0))]
+	pub metallic: f32,
+	/// Steps of light between dark and full brightness, as if shaded by hand. 0 is smooth.
+	pub tones: u32,
+	/// Breaks up the edges between the steps of `tones` with a pattern of pixels.
+	#[reflect(range(0.0, 1.0))]
+	pub dither: f32,
+	/// An image with one color in each pixel of a row. The lit sprite only has these colors.
+	#[reflect(asset = "texture")]
+	pub palette: String,
+	/// Whether the image keeps the light of shadow-casting lights from what is behind it.
+	pub cast_shadows: bool,
+}
+
+impl Default for LitSprite {
+	fn default() -> Self {
+		Self {
+			normal_map: String::new(),
+			surface_map: String::new(),
+			emissive_map: String::new(),
+			emissive: 1.0,
+			volume: 0.0,
+			roughness: 0.8,
+			metallic: 0.0,
+			tones: 0,
+			dither: 0.0,
+			palette: String::new(),
+			cast_shadows: false,
+		}
+	}
+}
+
+impl LitSprite {
+	/// The images, in the order of [`LitSpriteTextures::ids`], and whether they hold colors.
+	pub fn images(&self) -> [(&str, bool); 4] {
+		[(&self.normal_map, false), (&self.surface_map, false), (&self.emissive_map, true), (&self.palette, true)]
+	}
+}
+
+/// The loaded images of a [`LitSprite`], added by the asset manager.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LitSpriteTextures {
+	/// The [`LitSprite::images`] these were loaded for.
+	pub paths: [String; 4],
+	/// `None` if there is no image, or it could not be loaded.
+	pub ids: [Option<u32>; 4],
+	pub palette_size: u32,
 }
 
 /// The loaded image of a [`Sprite`], added by the asset manager.

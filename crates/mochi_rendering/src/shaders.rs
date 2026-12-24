@@ -205,6 +205,8 @@ pub const PARTICLE_FRAG: BuiltinShader = BuiltinShader::new("particle", "paint",
 
 pub const SPRITE_VERT: BuiltinShader = BuiltinShader::new("sprite", "place", ShaderStage::Vertex);
 pub const SPRITE_FRAG: BuiltinShader = BuiltinShader::new("sprite", "paint", ShaderStage::Pixel);
+pub const SPRITE_SHADOW_VERT: BuiltinShader = BuiltinShader::new("sprite", "place_caster", ShaderStage::Vertex);
+pub const SPRITE_SHADOW_FRAG: BuiltinShader = BuiltinShader::new("sprite", "cast", ShaderStage::Pixel);
 
 pub const LUMINANCE_HISTOGRAM_COMP: BuiltinShader = BuiltinShader::new("luminance", "histogram", ShaderStage::Compute);
 pub const LUMINANCE_AVG_COMP: BuiltinShader = BuiltinShader::new("luminance", "average", ShaderStage::Compute);

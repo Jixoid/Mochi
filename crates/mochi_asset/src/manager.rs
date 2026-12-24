@@ -30,7 +30,7 @@ use mochi_animation::{
 	Skeleton, SkeletonRig, mat3x4_to_mat4x4,
 };
 use mochi_ecs::{Children, ComponentRegistry, Entity, EntityId, LocalTransform, Scene};
-use mochi_rendering::{Mesh, MeshRenderer, Model, ModelState, ParticleEmitter, Sprite, SpriteTexture, SubmeshPart, Vertex};
+use mochi_rendering::{LitSprite, LitSpriteTextures, Mesh, MeshRenderer, Model, ModelState, ParticleEmitter, Sprite, SpriteTexture, SubmeshPart, Vertex};
 
 use crate::source::{AssetError, AssetSource, DirSource, PakSource};
 
@@ -756,6 +756,32 @@ impl AssetManager {
 			let size = texture_id.and_then(|id| rendering.texture_manager_mut()?.size(id));
 			let (width, height) = size.unwrap_or((1, 1));
 			let _ = scene.world_mut().insert_one(entity, SpriteTexture { path, texture_id, width, height });
+		}
+
+		let pending: Vec<(Entity, LitSprite)> = scene
+			.world()
+			.query::<(&LitSprite, Option<&LitSpriteTextures>)>()
+			.iter()
+			.filter(|(_, (lit, loaded))| {
+				let images = lit.images();
+				loaded.map_or(images.iter().any(|(path, _)| !path.is_empty()), |l| (0..4).any(|i| l.paths[i] != images[i].0))
+			})
+			.map(|(entity, (lit, _))| (entity, lit.clone()))
+			.collect();
+		for (entity, lit) in pending {
+			let mut loaded = LitSpriteTextures::default();
+			for (i, (path, color)) in lit.images().into_iter().enumerate() {
+				loaded.paths[i] = path.to_string();
+				if !path.is_empty() {
+					loaded.ids[i] = self
+						.load_texture(path, color, device, alloc, uploader, rendering)
+						.inspect_err(|err| mochi_error!("Failed to load sprite texture '{path}': {err}"))
+						.ok();
+				}
+			}
+			let size = loaded.ids[3].and_then(|id| rendering.texture_manager_mut()?.size(id));
+			loaded.palette_size = size.map_or(0, |(width, _)| width);
+			let _ = scene.world_mut().insert_one(entity, loaded);
 		}
 	}
 
