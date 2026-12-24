@@ -232,7 +232,7 @@ impl MeshSource {
 					for x in 0..segs {
 						let a = y * stride + x;
 						let b = a + stride;
-						indices.extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
+						indices.extend_from_slice(&[a, a + 1, b, a + 1, b + 1, b]);
 					}
 				}
 			}
@@ -362,12 +362,30 @@ mod tests {
 
 		let grid = build(true, 3);
 		assert_eq!((grid.positions.len(), grid.indices.len()), (32, 108));
-		// Every triangle turns to the side of its normal.
-		for triangle in grid.indices.as_chunks::<3>().0 {
-			let [a, b, c] = triangle.map(|i| grid.positions[i as usize].pos);
-			let up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
-			let normal = decode_oct_snorm16(grid.attributes[triangle[0] as usize].normal_oct)[1];
-			assert!(up * normal > 0.0);
+	}
+
+	/// Every triangle turns to the side of its normals.
+	#[test]
+	fn shapes_show_their_outside() {
+		let shapes = [
+			MeshSource::cube(2.0),
+			MeshSource::Plane { size: Vec2::new(4.0, 2.0), double_sided: true, segments: 3 },
+			MeshSource::Sphere { radius: 1.0, segments: 0, rings: 0 },
+			MeshSource::Cylinder { radius: 1.0, height: 2.0, segments: 0 },
+		];
+		for shape in shapes {
+			let mesh = shape.shape_geometry().unwrap();
+			for triangle in mesh.indices.as_chunks::<3>().0 {
+				let [a, b, c] = triangle.map(|i| Vec3::from(mesh.positions[i as usize].pos));
+				let normal = Vec3::from(decode_oct_snorm16(mesh.attributes[triangle[0] as usize].normal_oct));
+				// The triangles at the poles of a sphere have no area.
+				assert!((b - a).cross(&(c - a)).dot(&normal) > -1e-4, "{shape:?}");
+			}
+			let area: f32 = mesh.indices.as_chunks::<3>().0.iter().map(|t| {
+				let [a, b, c] = t.map(|i| Vec3::from(mesh.positions[i as usize].pos));
+				(b - a).cross(&(c - a)).length() * 0.5
+			}).sum();
+			assert!(area > 1.0, "{shape:?}");
 		}
 	}
 }
