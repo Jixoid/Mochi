@@ -13,6 +13,9 @@ members = [
   "crates/*"
 ]
 
+[profile.release]
+lto = "thin"
+
 # Crates opt in with `[lints] workspace = true`.
 [workspace.lints.rust]
 unreachable_pub = "warn"
