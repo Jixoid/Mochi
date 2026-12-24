@@ -563,6 +563,12 @@ trait Engine {
 	fun sprite_frame(&self, entity: Entity) -> i32;
 	fun sprite_event_fired(&self, entity: Entity, name: &str) -> bool;
 	fun sprite_point(&self, entity: Entity, name: &str, out_pos: &uniq Vec3) -> bool;
+	fun tilemap_size(&self, entity: Entity, out_columns: &uniq i32, out_rows: &uniq i32);
+	fun tile_at(&self, entity: Entity, x: i32, y: i32) -> i32;
+	fun set_tile(&self, entity: Entity, x: i32, y: i32, tile: i32) -> bool;
+	fun tile_has_tag(&self, entity: Entity, x: i32, y: i32, tag: &str) -> bool;
+	fun cell_at(&self, entity: Entity, point: &Vec3, out_x: &uniq i32, out_y: &uniq i32) -> bool;
+	fun cell_center(&self, entity: Entity, x: i32, y: i32, out_pos: &uniq Vec3) -> bool;
 }
 
 struct Host { api: &dyn Engine; }
@@ -1072,6 +1078,34 @@ impl Entity {
 	pub fun sprite_point(self, name: &str) -> ?Vec3 {
 		var at = Vec3::ZERO;
 		if engine().sprite_point(self, name, at.&uniq) { at }
+	}
+}
+
+/// Tilemaps. Cells are counted from 0 at the top left: the column `x`, then the row `y`.
+impl Entity {
+	/// How many columns and rows it has.
+	pub fun tilemap_size(self) -> (i32, i32) {
+		var x: i32 = 0;
+		var y: i32 = 0;
+		engine().tilemap_size(self, x.&uniq, y.&uniq);
+		(x, y)
+	}
+	/// The number of the tile in the grid of the sprite sheet, or -1 if the cell is empty.
+	pub fun tile(self, x, y: i32) -> i32 { engine().tile_at(self, x, y) }
+	/// Puts a tile there, or none if it is negative; what is solid follows. False if there is no such cell or tile.
+	pub fun set_tile(self, x, y, tile: i32) -> bool { engine().set_tile(self, x, y, tile) }
+	/// Whether the sprite sheet gives this tag to the tile there.
+	pub fun tile_is(self, x, y: i32, tag: &str) -> bool { engine().tile_has_tag(self, x, y, tag) }
+	/// The cell at a point of the world, which may lie outside the map. None if it has no tilemap.
+	pub fun cell_at(self, point: Vec3) -> ?(i32, i32) {
+		var x: i32 = 0;
+		var y: i32 = 0;
+		if engine().cell_at(self, point.&, x.&uniq, y.&uniq) { (x, y) }
+	}
+	/// Where the middle of a cell is in the world. None if it has no tilemap.
+	pub fun cell_center(self, x, y: i32) -> ?Vec3 {
+		var at = Vec3::ZERO;
+		if engine().cell_center(self, x, y, at.&uniq) { at }
 	}
 }
 

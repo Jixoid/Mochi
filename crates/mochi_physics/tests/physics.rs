@@ -9,7 +9,7 @@
 use mochi_ecs::{EntityId, LocalTransform, World, set_parent};
 use mochi_math::{Transform, Vec3};
 use mochi_phi_baryon::BaryonBackend;
-use mochi_physics::{BodyKind, BoxCollider, CharacterController, FixedJoint, Physics, PhysicsConfig, PhysicsWorld, RigidBody, SphereCollider};
+use mochi_physics::{BodyKind, BoxCollider, CharacterController, FixedJoint, Physics, PhysicsConfig, PhysicsWorld, RigidBody, SphereCollider, ColliderShape, TilemapCollider, TilemapColliderShapes};
 
 
 fn physics() -> Physics {
@@ -183,4 +183,31 @@ fn a_character_walks_on_over_a_wide_floor() {
 		}
 	}
 	assert_eq!(stuck, 0);
+}
+
+#[test]
+fn bodies_rest_on_the_tiles_of_a_tilemap() {
+	let mut physics = physics();
+	let mut world = World::new();
+	let ramp = |z: f32| [[2.0, 0.0], [6.0, 4.0], [6.0, 0.0]].map(|[x, y]: [f32; 2]| Vec3::new(x, y, z));
+	let ramp = ColliderShape::ConvexHull { vertices: ramp(-1.0).into_iter().chain(ramp(1.0)).collect() };
+	let floor = (Vec3::new(0.0, -0.5, 0.0), ColliderShape::box_shape(8.0, 0.5, 1.0));
+	let shapes = TilemapColliderShapes { version: 1, shapes: vec![floor, (Vec3::ZERO, ramp)] };
+	let map = world.spawn((at(0.0, 1.0, 0.0), TilemapCollider::default(), shapes));
+	let body = || (RigidBody::new(BodyKind::Dynamic), SphereCollider::default());
+	let on_floor = world.spawn((at(-4.0, 3.0, 0.0), body().0, body().1));
+	let on_ramp = world.spawn((at(5.0, 7.0, 0.0), body().0, body().1));
+	step(&mut physics, &mut world, 180);
+	assert_eq!((physics.collider_count(), physics.body_kind(map)), (4, Some(BodyKind::Static)));
+	let y = |world: &World, e| world.get::<&LocalTransform>(e).unwrap().translation;
+	assert!((y(&world, on_floor).y - 1.5).abs() < 0.05, "{:?}", y(&world, on_floor));
+	assert!(y(&world, on_ramp).x < 3.0, "it rolls down: {:?}", y(&world, on_ramp));
+
+	*world.get::<&mut TilemapColliderShapes>(map).unwrap() = TilemapColliderShapes { version: 2, shapes: Vec::new() };
+	step(&mut physics, &mut world, 60);
+	assert_eq!(physics.collider_count(), 2);
+	assert!(y(&world, on_floor).y < 0.0, "the floor is gone");
+	world.despawn(map).unwrap();
+	step(&mut physics, &mut world, 1);
+	assert!(physics.body_of(map).is_none());
 }

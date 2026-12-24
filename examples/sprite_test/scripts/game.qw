@@ -3,7 +3,9 @@ use mochi::*;
 
 let WALK_SPEED: f32 = 3.0;
 let RUN_SPEED: f32 = 5.4;
-let WORLD_EDGE: f32 = 22.0;
+/// A tile of `sprites/tiles.msprite.ron`.
+let STONE: i32 = 5;
+let WORLD_EDGE: f32 = 21.0;
 let CAMERA_EDGE: f32 = 14.0;
 
 pub struct Game {
@@ -87,6 +89,15 @@ fun place_torch(at: Vec3) {
 	Entity::find("TorchLight").clone_at(Vec3::new(at.x, at.y + 0.4, 0.9));
 }
 
+/// Takes the tile at a point of the world out of the map, or puts a stone there.
+fun toggle_tile(at: Vec3) {
+	let map = Entity::find("Courtyard");
+	if let Some(cell) = map.cell_at(at) {
+		let (x, y) = cell;
+		map.set_tile(x, y, if map.tile(x, y) < 0 { STONE } else { -1 });
+	}
+}
+
 impl Game: Script {
 	fun start(&uniq self, me: Entity) {
 		// Temporal anti-aliasing and upscaling would blur the pixels.
@@ -102,15 +113,17 @@ impl Game: Script {
 		self.carry_lantern(dt);
 		self.move_camera(me, dt);
 
-		if mouse_pressed(Mouse::Left) {
-			let (x, y) = mouse_pos();
-			if let Some(at) = screen_to_world(x, y, -0.3) { place_torch(at); }
+		let (x, y) = mouse_pos();
+		if let Some(at) = screen_to_world(x, y, 0.0) {
+			if mouse_pressed(Mouse::Left) { place_torch(at); }
+			if key_pressed(Key::Q) { toggle_tile(at); }
+			if key_pressed(Key::E) { spawn_prefab("prefabs/urn.mprefab.ron", at); }
 		}
 
 		let fade = (6.0 - self.time).max(0.0).min(1.0);
 		if fade > 0.0 {
 			let color = Color::rgba(0.8, 0.87, 1.0, fade);
-			hud_write(24.0, 16.0, 18.0, color, "A/D: walk   Shift: run   Click: place a torch   Right mouse button: move the lantern   Wheel: zoom");
+			hud_write(24.0, 16.0, 18.0, color, "A/D: walk   Shift: run   Click: torch   Right button: move the lantern   E: drop an urn   Q: put or take a stone   Wheel: zoom");
 		}
 		if key_pressed(Key::Escape) { quit(); }
 	}

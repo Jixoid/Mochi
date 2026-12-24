@@ -266,7 +266,7 @@ fun directional_lights(
 		let light = scene_ptr.dir_lights[i as usize];
 		let l = -(light.direction.:xyz.normalize());
 		var shadow = 1.0;
-		let cascade = if light.direction.w > 0.5 { find_csm_cascade(scene_ptr, view_z) } else { -1 };
+		let cascade = if light.direction.w > 0.5 && surface.normal.dot(l) > 0.0 { find_csm_cascade(scene_ptr, view_z) } else { -1 };
 		if cascade >= 0 {
 			let c = cascade as usize;
 			let ids = scene_ptr.cascade_shadow_ids[i as usize];
@@ -359,8 +359,8 @@ fun clustered_lights(
 			let light_vec = light_pos - world_pos;
 			let distance = light_vec.length();
 			let radius = light.position.w;
-			if distance <= radius {
-				let l = light_vec.normalize();
+			let l = light_vec.normalize();
+			if distance <= radius && surface.normal.dot(l) > 0.0 {
 				let shadow = point_shadow(scene_ptr, light_idx, light_pos, l, world_pos, surface.normal, textures, samplers);
 				lo += reflected_light(surface, v, l) * light.color.:xyz * (light.color.w * distance_attenuation(distance, radius) * shadow);
 			}
@@ -385,7 +385,7 @@ fun clustered_lights(
 			let l = light_vec.normalize();
 			let cos_theta = (-l).dot(light.direction_cos_inner.:xyz);
 			let cos_outer = light.params.x;
-			if distance <= radius && cos_theta >= cos_outer {
+			if distance <= radius && cos_theta >= cos_outer && surface.normal.dot(l) > 0.0 {
 				let epsilon = (light.direction_cos_inner.w - cos_outer).max(0.0001);
 				let cone = clamp_f32((cos_theta - cos_outer) / epsilon, 0.0, 1.0);
 				var shadow = 1.0;

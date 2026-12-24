@@ -42,16 +42,39 @@ pub struct LoadedSpriteSheet {
 	sheet: SpriteSheet,
 	/// What each clip shows, in pixels.
 	regions: Vec<Vec<[f32; 4]>>,
+	/// Columns and rows of the grid.
+	cells: [u32; 2],
 }
 
 impl LoadedSpriteSheet {
 	pub fn new(sheet: SpriteSheet, width: u32, height: u32) -> Result<Self, String> {
 		sheet.validate()?;
-		if sheet.clips.is_empty() {
-			return Err("it has no clips".into());
-		}
 		let regions = sheet.clips.iter().map(|clip| sheet.clip_regions(clip, width, height)).collect::<Result<_, _>>()?;
-		Ok(Self { sheet, regions })
+		let cells = sheet.grid.count(width, height);
+		Ok(Self { sheet, regions, cells })
+	}
+
+	pub fn sheet(&self) -> &SpriteSheet {
+		&self.sheet
+	}
+
+	pub fn tile_count(&self) -> u32 {
+		self.cells[0] * self.cells[1]
+	}
+
+	pub(crate) fn columns(&self) -> u32 {
+		self.cells[0]
+	}
+
+	/// The images of `lit` with those of the sheet in their place; see [`LitSprite::images`].
+	pub fn images<'a>(&'a self, lit: &'a LitSprite) -> [(&'a str, bool); 4] {
+		let mut images = lit.images();
+		for (image, own) in images.iter_mut().zip([&self.sheet.normal_map, &self.sheet.surface_map, &self.sheet.emissive_map]) {
+			if !own.is_empty() {
+				image.0 = own;
+			}
+		}
+		images
 	}
 
 	/// The cooked path of its image.
@@ -87,7 +110,7 @@ impl SpriteAnimatorState {
 
 	fn playing(&self) -> Option<(&SpriteClip, &[[f32; 4]])> {
 		let sheet = self.sheet.as_ref()?;
-		Some((&sheet.sheet.clips[self.clip], &sheet.regions[self.clip]))
+		Some((sheet.sheet.clips.get(self.clip)?, &sheet.regions[self.clip]))
 	}
 
 	/// Plays the clip from its beginning at the next update.
@@ -111,26 +134,13 @@ impl SpriteAnimatorState {
 		self.fired.iter().any(|f| f == name)
 	}
 
-	/// The image of the sheet, once it is loaded.
-	pub fn texture(&self) -> Option<&str> {
-		Some(&self.sheet.as_ref()?.sheet.texture)
+	/// The sheet, once it is loaded.
+	pub fn sheet(&self) -> Option<&LoadedSpriteSheet> {
+		self.sheet.as_deref()
 	}
 
 	pub(crate) fn region(&self) -> Option<[f32; 4]> {
 		Some(self.playing()?.1[self.frame()])
-	}
-
-	/// The images of `lit` with those of the sheet in their place; see [`LitSprite::images`].
-	pub fn images<'a>(&'a self, lit: &'a LitSprite) -> [(&'a str, bool); 4] {
-		let mut images = lit.images();
-		if let Some(loaded) = &self.sheet {
-			for (image, own) in images.iter_mut().zip([&loaded.sheet.normal_map, &loaded.sheet.surface_map, &loaded.sheet.emissive_map]) {
-				if !own.is_empty() {
-					image.0 = own;
-				}
-			}
-		}
-		images
 	}
 
 	/// Where the named point of the clip is now, from the entity and before its transform.
@@ -158,6 +168,10 @@ impl SpriteAnimatorState {
 		};
 		let clips = &sheet.sheet.clips;
 		self.wanted = Some(animator.clip.clone());
+		if clips.is_empty() {
+			mochi_warn!("Sprite sheet '{}' has no clips", self.path);
+			return false;
+		}
 		self.clip = clips.iter().position(|c| c.name == animator.clip).unwrap_or_else(|| {
 			if !animator.clip.is_empty() {
 				mochi_warn!("Sprite sheet '{}' has no clip '{}'", self.path, animator.clip);
@@ -176,7 +190,7 @@ impl SpriteAnimatorState {
 			return;
 		}
 		let Some(sheet) = self.sheet.clone() else { return };
-		let clip = &sheet.sheet.clips[self.clip];
+		let Some(clip) = sheet.sheet.clips.get(self.clip) else { return };
 		let count = clip.frame_count();
 		let before = self.time as usize;
 		let time = self.time + dt * animator.speed.max(0.0) * clip.fps;

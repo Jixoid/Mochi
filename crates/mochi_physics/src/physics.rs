@@ -14,13 +14,14 @@ use mochi_ecs::{InactiveInHierarchy, Entity, LocalTransform, Parent, World, worl
 use mochi_except::{mochi_verb, mochi_warn};
 use mochi_math::{Quat, Transform, Vec3};
 use mochi_phi::{
-	BodyHandle, ColliderDef, ColliderHandle, CollisionFilter, DistanceJointDef, FixedJointDef, JointHandle, PhysicsMaterial, PhysicsWorld,
+	BodyHandle, ColliderDef, ColliderHandle, CollisionFilter, DistanceJointDef, FixedJointDef, JointHandle, PhysicsWorld,
 	RevoluteJointDef, SpringJointDef,
 };
 
 use crate::collider::Collider;
 use crate::{
 	BodyKind, BoxCollider, CapsuleCollider, CylinderCollider, DistanceJoint, FixedJoint, HingeJoint, RigidBody, SphereCollider, SpringJoint,
+	TilemapCollider, TilemapColliderShapes,
 };
 
 
@@ -67,6 +68,15 @@ struct ColliderBinding {
 	def: ColliderDef,
 }
 
+struct TilemapBinding {
+	handles: Vec<ColliderHandle>,
+	owner: Entity,
+	collider: TilemapCollider,
+	version: u64,
+	/// Relative to the owner.
+	pose: (Vec3<f32>, Quat<f32>),
+}
+
 struct JointBinding {
 	handle: JointHandle,
 	bodies: (BodyHandle, BodyHandle),
@@ -85,6 +95,7 @@ pub struct Physics {
 	bodies: HashMap<Entity, BodyBinding>,
 	body_entities: HashMap<BodyHandle, Entity>,
 	colliders: HashMap<(Entity, ShapeSlot), ColliderBinding>,
+	tilemaps: HashMap<Entity, TilemapBinding>,
 	collider_entities: HashMap<ColliderHandle, Entity>,
 	joints: HashMap<(Entity, JointSlot), JointBinding>,
 	missing_targets: HashSet<(Entity, JointSlot)>,
@@ -111,6 +122,7 @@ impl Physics {
 			bodies: HashMap::new(),
 			body_entities: HashMap::new(),
 			colliders: HashMap::new(),
+			tilemaps: HashMap::new(),
 			collider_entities: HashMap::new(),
 			joints: HashMap::new(),
 			missing_targets: HashSet::new(),
@@ -138,7 +150,7 @@ impl Physics {
 	}
 
 	pub fn collider_count(&self) -> usize {
-		self.colliders.len()
+		self.colliders.len() + self.tilemaps.values().map(|t| t.handles.len()).sum::<usize>()
 	}
 
 	pub fn joint_count(&self) -> usize {
@@ -160,6 +172,7 @@ impl Physics {
 		for key in colliders {
 			self.remove_collider(key);
 		}
+		self.remove_tilemap(entity);
 		let joints: Vec<_> = self.joints.keys().filter(|(e, _)| *e == entity).copied().collect();
 		for key in joints {
 			self.remove_joint(key);
@@ -175,6 +188,10 @@ impl Physics {
 		let colliders: Vec<_> = self.colliders.keys().copied().collect();
 		for key in colliders {
 			self.remove_collider(key);
+		}
+		let tilemaps: Vec<_> = self.tilemaps.keys().copied().collect();
+		for entity in tilemaps {
+			self.remove_tilemap(entity);
 		}
 		let joints: Vec<_> = self.joints.keys().copied().collect();
 		for key in joints {
@@ -194,7 +211,13 @@ impl Physics {
 			.iter()
 			.map(|(e, rb)| (e, (*rb, false)))
 			.collect();
-		for (entity, ..) in &colliders {
+		let tilemaps: Vec<Entity> = world
+			.query::<(&TilemapCollider, &TilemapColliderShapes)>()
+			.without::<&InactiveInHierarchy>()
+			.iter()
+			.map(|(e, _)| e)
+			.collect();
+		for entity in colliders.iter().map(|(e, ..)| e).chain(&tilemaps) {
 			if owner_of(world, *entity).is_none() {
 				wanted.entry(*entity).or_insert((RigidBody::new(BodyKind::Static), true));
 			}
@@ -273,6 +296,14 @@ impl Physics {
 			self.remove_collider(key);
 		}
 
+		for &entity in &tilemaps {
+			created[1] += self.sync_tilemap(world, entity);
+		}
+		let stale: Vec<_> = self.tilemaps.keys().filter(|e| !tilemaps.contains(e)).copied().collect();
+		for entity in stale {
+			self.remove_tilemap(entity);
+		}
+
 		let mut seen = HashSet::new();
 		for (entity, slot, request) in collect_joints(world) {
 			let key = (entity, slot);
@@ -349,6 +380,52 @@ impl Physics {
 		written
 	}
 
+
+	/// Returns how many colliders were created.
+	fn sync_tilemap(&mut self, world: &World, entity: Entity) -> usize {
+		let owner = owner_of(world, entity).unwrap_or(entity);
+		let Some(body) = self.bodies.get(&owner).map(|b| b.handle) else { return 0 };
+		let Ok(mut query) = world.query_one::<(&TilemapCollider, &TilemapColliderShapes)>(entity) else { return 0 };
+		let Some((collider, shapes)) = query.get() else { return 0 };
+		let rel = unscaled(&world_pose(world, owner)).inverse() * unscaled(&world_pose(world, entity));
+		let pose = (rel.translation, rel.rotation);
+		if self
+			.tilemaps
+			.get(&entity)
+			.is_some_and(|t| t.owner == owner && t.version == shapes.version && t.collider == *collider && same_pose(t.pose, pose))
+		{
+			return 0;
+		}
+		self.remove_tilemap(entity);
+		let mut handles = Vec::with_capacity(shapes.shapes.len());
+		for (center, shape) in &shapes.shapes {
+			let def = ColliderDef {
+				shape: shape.clone(),
+				material: collider.material.into(),
+				offset_position: rel.translation + rel.rotation * *center,
+				offset_rotation: rel.rotation,
+				is_trigger: collider.is_trigger,
+				filter: CollisionFilter::new(collider.layers.layer, collider.layers.mask),
+			};
+			match self.world.add_collider(body, &def) {
+				Ok(handle) => {
+					self.collider_entities.insert(handle, entity);
+					handles.push(handle);
+				}
+				Err(e) => mochi_warn!("Failed to add a collider of a tilemap: {e:?}"),
+			}
+		}
+		let created = handles.len();
+		self.tilemaps.insert(entity, TilemapBinding { handles, owner, collider: *collider, version: shapes.version, pose });
+		created
+	}
+
+	fn remove_tilemap(&mut self, entity: Entity) {
+		for handle in self.tilemaps.remove(&entity).into_iter().flat_map(|t| t.handles) {
+			self.collider_entities.remove(&handle);
+			let _ = self.world.remove_collider(handle);
+		}
+	}
 
 	fn resolve_joint(&self, world: &World, entity: Entity, request: &JointRequest) -> Option<((BodyHandle, BodyHandle), JointDef)> {
 		let owner = owner_of(world, entity)?;
@@ -431,6 +508,10 @@ impl Physics {
 		for key in colliders {
 			self.remove_collider(key);
 		}
+		let tilemaps: Vec<_> = self.tilemaps.iter().filter(|(_, t)| t.owner == entity).map(|(e, _)| *e).collect();
+		for tilemap in tilemaps {
+			self.remove_tilemap(tilemap);
+		}
 		self.body_entities.remove(&body.handle);
 		let _ = self.world.destroy_body(body.handle);
 	}
@@ -461,11 +542,7 @@ impl ColliderRequest {
 		Self {
 			def: ColliderDef {
 				shape: c.shape(),
-				material: PhysicsMaterial {
-					friction: p.material.friction,
-					restitution: p.material.restitution,
-					density: p.material.density,
-				},
+				material: p.material.into(),
 				offset_position: Vec3::ZERO,
 				offset_rotation: Quat::IDENTITY,
 				is_trigger: p.is_trigger,

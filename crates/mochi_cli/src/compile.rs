@@ -274,7 +274,7 @@ struct Job {
 
 #[derive(Default)]
 struct Sources {
-	/// Materials, shaders and sprite sheets, cooked whether or not something refers to them.
+	/// Materials, shaders, sprite sheets and tilemaps, cooked whether or not something refers to them.
 	assets: Vec<PathBuf>,
 	mscenes: Vec<PathBuf>,
 	mprefabs: Vec<PathBuf>,
@@ -445,7 +445,7 @@ fn collect_sources(project_dir: &Path, dir: &Path, out: &mut Sources) {
 			match AssetKind::of(&rel) {
 				// A shader without an entry point is a module of others.
 				Some(AssetKind::Shader) if name.ends_with(".qw") && !import::has_entry_point(&path) => {}
-				Some(AssetKind::Material | AssetKind::Shader | AssetKind::PostEffect | AssetKind::SpriteSheet) => out.assets.push(path),
+				Some(AssetKind::Material | AssetKind::Shader | AssetKind::PostEffect | AssetKind::SpriteSheet | AssetKind::Tilemap) => out.assets.push(path),
 				Some(AssetKind::Scene) => out.mscenes.push(path),
 				Some(AssetKind::Prefab) => out.mprefabs.push(path),
 				Some(AssetKind::AnimGraph) => out.manimgraphs.push(path),

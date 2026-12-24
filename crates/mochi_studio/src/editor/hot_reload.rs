@@ -68,7 +68,7 @@ impl HotReloadWatcher {
 		if name.ends_with(".mprefab.ron") {
 			return Some(HotReloadKind::Prefab);
 		}
-		let cooked_source = [".mmaterial.ron", ".mmesh.ron", ".mtexture.ron", ".mshader.ron", ".mpost.ron", ".msprite.ron", ".meta.ron"];
+		let cooked_source = [".mmaterial.ron", ".mmesh.ron", ".mtexture.ron", ".mshader.ron", ".mpost.ron", ".msprite.ron", ".mtilemap.ron", ".meta.ron"];
 		let asset_ext = ["png", "jpg", "jpeg", "webp", "ktx2", "hdr", "exr", "glb", "gltf", "bin"];
 		let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase());
 		let is_shader_code = AssetKind::of(&path.to_string_lossy()) == Some(AssetKind::Shader);

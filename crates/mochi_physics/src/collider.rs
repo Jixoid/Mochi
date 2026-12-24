@@ -35,6 +35,12 @@ impl Default for ColliderMaterial {
 	}
 }
 
+impl From<ColliderMaterial> for PhysicsMaterial {
+	fn from(m: ColliderMaterial) -> Self {
+		Self { friction: m.friction, restitution: m.restitution, density: m.density }
+	}
+}
+
 /// Collision filtering: two colliders touch when each one's `layer` bits overlap the other's `mask`.
 #[derive(Reflect, Copy, Clone, Debug, PartialEq, Eq)]
 pub struct CollisionLayers {
@@ -145,3 +151,35 @@ collider!(
 		height: f32 = 1.0,
 	} => |c| ColliderShape::Cylinder { radius: c.radius, height: c.height }
 );
+
+
+/// Makes the solid tiles of the entity's tilemap collide. Their shapes come from its sprite sheet.
+#[derive(Component, Copy, Clone, Debug, PartialEq)]
+pub struct TilemapCollider {
+	/// How far it reaches along the entity's Z axis, half of it to each side.
+	#[reflect(range(0.0, 1000.0))]
+	pub depth: f32,
+	/// Reports overlaps to scripts instead of colliding.
+	pub is_trigger: bool,
+	pub material: ColliderMaterial,
+	pub layers: CollisionLayers,
+}
+
+impl Default for TilemapCollider {
+	fn default() -> Self {
+		Self {
+			depth: 2.0,
+			is_trigger: false,
+			material: ColliderMaterial::default(),
+			layers: CollisionLayers::default(),
+		}
+	}
+}
+
+/// The shapes of a [`TilemapCollider`] with their centers, added by the engine.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TilemapColliderShapes {
+	/// Differs whenever `shapes` does.
+	pub version: u64,
+	pub shapes: Vec<(Vec3<f32>, ColliderShape)>,
+}

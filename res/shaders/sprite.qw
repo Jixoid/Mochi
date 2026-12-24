@@ -47,12 +47,15 @@ pub struct Sprite {
 	pub metallic: f32;
 	pub emissive: f32;
 	pub dither: f32;
+	/// 0, or 1 more than where its tilemap begins in the buffer of tiles; `uv` then counts cells.
+	pub map: u32;
 }
 
 ![layout: scalar, derive(Copy)]
 pub struct SpritePushConstants {
 	pub scene_address: BufPtr<SceneFrameData>;
 	pub data_address: BufPtr<[Sprite]>;
+	pub tiles_address: BufPtr<[u32]>;
 	pub depth_tex_id: u32;
 	pub _pad: u32;
 	pub inv_screen_size: vec2;
@@ -62,12 +65,8 @@ pub struct SpritePushConstants {
 pub struct VsOut {
 	![builtin: position] pub pos: vec4;
 	![loc = 0] pub uv: vec2;
-	![loc = 1, flat] pub color: vec4;
-	![loc = 2, flat] pub texture_id: u32;
-	![loc = 3, flat] pub nearest: u32;
-	![loc = 4, flat] pub uv_bounds: vec4;
-	![loc = 5] pub world_pos: vec3;
-	![loc = 6, flat] pub index: u32;
+	![loc = 1] pub world_pos: vec3;
+	![loc = 2, flat] pub index: u32;
 }
 
 /// The corners of the two triangles of a sprite.
@@ -83,6 +82,65 @@ fun corner(vid: u32) -> vec2 {
 	corners[(vid % 6) as usize]
 }
 
+![derive(Copy)]
+struct Tile {
+	/// The tile as a sprite of its own.
+	sprite: Sprite;
+	uv: vec2;
+	empty: bool;
+}
+
+/// The tile at `at` cells from the top left of a tilemap. The layout is that of `TileHeader` in `sprites.rs`, and the
+/// flags of cells are in `mtilemap.rs`.
+fun tile_at(tiles: BufPtr<[u32]>, map: Sprite, at: vec2) -> Tile {
+	let head = map.map - 1;
+	let columns = tiles[head as usize];
+	let rows = tiles[(head + 1) as usize];
+	let sheet_columns = tiles[(head + 2) as usize];
+	let size = vec2::new(tiles[(head + 3) as usize] as f32, tiles[(head + 4) as usize] as f32);
+	let margin = vec2::new(tiles[(head + 5) as usize] as f32, tiles[(head + 6) as usize] as f32);
+	let spacing = vec2::new(tiles[(head + 7) as usize] as f32, tiles[(head + 8) as usize] as f32);
+
+	let grid = vec2::new(columns as f32, rows as f32);
+	let cell = at.floor().clamp(vec2::splat(0.0), grid - vec2::splat(1.0));
+	let word = tiles[(head + 9 + (cell.y as u32) * columns + (cell.x as u32)) as usize];
+	var s = map;
+	if word == 0 {
+		ret Tile { sprite: s, uv: at, empty: true };
+	}
+	let right = map.right / grid.x;
+	let up = map.up / grid.y;
+	let origin = map.origin + right * cell.x + up * (grid.y - 1.0 - cell.y);
+	var inside = vec2::new(at.x - cell.x, 1.0 - (at.y - cell.y));
+	s.origin = origin;
+	s.right = right;
+	s.up = up;
+	if (word & 0x80000000) != 0 {
+		s.origin = origin + up;
+		s.right = -up;
+		s.up = right;
+		inside = vec2::new(1.0 - inside.y, inside.x);
+	}
+
+	let tile = (word & 0x1FFFFFFF) - 1;
+	let first = (margin + vec2::new((tile % sheet_columns) as f32, (tile / sheet_columns) as f32) * (size + spacing)) * s.texel;
+	let last = first + size * s.texel;
+	s.uv_bounds = vec4::new(first.x + s.texel.x * 0.5, first.y + s.texel.y * 0.5, last.x - s.texel.x * 0.5, last.y - s.texel.y * 0.5);
+	let flip_x = (word & 0x20000000) != 0;
+	let flip_y = (word & 0x40000000) != 0;
+	s.uv = vec4::new(
+		if flip_x { last.x } else { first.x },
+		if flip_y { last.y } else { first.y },
+		if flip_x { first.x } else { last.x },
+		if flip_y { first.y } else { last.y },
+	);
+	Tile {
+		sprite: s,
+		uv: vec2::new(s.uv.x + (s.uv.z - s.uv.x) * inside.x, s.uv.w + (s.uv.y - s.uv.w) * inside.y),
+		empty: false,
+	}
+}
+
 ![vertex]
 pub fun place(![builtin: vertex_index] vid: u32, ![push_constant] pc: SpritePushConstants) -> VsOut {
 	let sprites = pc.data_address;
@@ -94,10 +152,6 @@ pub fun place(![builtin: vertex_index] vid: u32, ![push_constant] pc: SpritePush
 	VsOut {
 		pos: rm_mul_vec4(pc.scene_address.view_proj, vec4::new(p.x, p.y, p.z, 1.0)),
 		uv: vec2::new(s.uv.x + (s.uv.z - s.uv.x) * at.x, s.uv.w + (s.uv.y - s.uv.w) * at.y),
-		color: s.color,
-		texture_id: s.texture_id,
-		nearest: s.nearest,
-		uv_bounds: s.uv_bounds,
 		world_pos: vec3::new(p.x, p.y, p.z),
 		index: vid / 6,
 	}
@@ -106,25 +160,38 @@ pub fun place(![builtin: vertex_index] vid: u32, ![push_constant] pc: SpritePush
 ![fragment]
 pub fun paint(
 	![builtin: frag_coord] fc: vec4,
-	![loc = 0] uv: vec2,
-	![loc = 1, flat] color: vec4,
-	![loc = 2, flat] texture_id: u32,
-	![loc = 3, flat] nearest: u32,
-	![loc = 4, flat] uv_bounds: vec4,
-	![loc = 5] world_pos: vec3,
-	![loc = 6, flat] index: u32,
+	![loc = 0] uv_in: vec2,
+	![loc = 1] world_pos: vec3,
+	![loc = 2, flat] index: u32,
 	![push_constant] pc: SpritePushConstants,
 	![group = 0, binding = 0] u_textures: &[Texture2D],
 	![group = 0, binding = 1] u_cubemaps: &[TextureCube],
 	![group = 0, binding = 2] u_samplers: &[Sampler],
 ) -> ![loc = 0] vec4 {
+	let sprites = pc.data_address;
+	var s = sprites[index as usize];
+	var uv = uv_in;
+	// Of the map and not of the tile, which jumps from one cell to the next.
+	var ddx = vec2::new(uv.x.dpdx(), uv.y.dpdx());
+	var ddy = vec2::new(uv.x.dpdy(), uv.y.dpdy());
+	if s.map != 0 {
+		let tile = tile_at(pc.tiles_address, s, uv);
+		if tile.empty { discard(); }
+		s = tile.sprite;
+		uv = tile.uv;
+		let size = (s.uv_bounds.:zw - s.uv_bounds.:xy) + s.texel;
+		ddx = ddx * size;
+		ddy = ddy * size;
+	}
+	let color = s.color;
+
 	var tex = vec4::new(1.0, 1.0, 1.0, 1.0);
-	if texture_id != NONE {
-		let at = uv.clamp(vec2::new(uv_bounds.x, uv_bounds.y), vec2::new(uv_bounds.z, uv_bounds.w));
-		if nearest != 0 {
-			tex = u_textures[texture_id.nonuniform() as usize].sample_lod(u_samplers[1], at, 0.0);
+	if s.texture_id != NONE {
+		let at = uv.clamp(s.uv_bounds.:xy, s.uv_bounds.:zw);
+		if s.nearest != 0 {
+			tex = u_textures[s.texture_id.nonuniform() as usize].sample_lod(u_samplers[1], at, 0.0);
 		} else {
-			tex = u_textures[texture_id.nonuniform() as usize].sample(u_samplers[0], at);
+			tex = u_textures[s.texture_id.nonuniform() as usize].sample_grad(u_samplers[0], at, ddx, ddy);
 		}
 	}
 
@@ -136,9 +203,8 @@ pub fun paint(
 	}
 
 	var rgb = vec3::new(color.x * tex.x, color.y * tex.y, color.z * tex.z);
-	let sprites = pc.data_address;
-	if sprites[index as usize].lit != 0 {
-		rgb = light_sprite(pc.scene_address, sprites[index as usize], rgb, uv, fc.:xy, u_textures, u_cubemaps, u_samplers);
+	if s.lit != 0 {
+		rgb = light_sprite(pc.scene_address, s, rgb, uv, fc.:xy, u_textures, u_cubemaps, u_samplers);
 	}
 	let out_rgb = apply_fog(pc.scene_address, world_pos, rgb, u_cubemaps, u_samplers);
 	vec4::new(out_rgb.x, out_rgb.y, out_rgb.z, alpha)
@@ -291,6 +357,7 @@ fun nearest_color(s: Sprite, color: vec3, palette: Texture2D, smp: Sampler) -> v
 pub struct CasterPushConstants {
 	pub view_proj: mat4;
 	pub data_address: BufPtr<[Sprite]>;
+	pub tiles_address: BufPtr<[u32]>;
 	pub first: u32;
 	pub _pad: u32;
 }
@@ -319,14 +386,21 @@ pub fun place_caster(![builtin: vertex_index] vid: u32, ![push_constant] pc: Cas
 /// Leaves the shadow map as it is where the image is clear.
 ![fragment]
 pub fun cast(
-	![loc = 0] uv: vec2,
+	![loc = 0] uv_in: vec2,
 	![loc = 1, flat] index: u32,
 	![push_constant] pc: CasterPushConstants,
 	![group = 0, binding = 0] u_textures: &[Texture2D],
 	![group = 0, binding = 2] u_samplers: &[Sampler],
 ) {
 	let sprites = pc.data_address;
-	let s = sprites[index as usize];
+	var s = sprites[index as usize];
+	var uv = uv_in;
+	if s.map != 0 {
+		let tile = tile_at(pc.tiles_address, s, uv);
+		if tile.empty { discard(); }
+		s = tile.sprite;
+		uv = tile.uv;
+	}
 	var alpha = s.color.w;
 	if s.texture_id != NONE {
 		let at = uv.clamp(s.uv_bounds.:xy, s.uv_bounds.:zw);

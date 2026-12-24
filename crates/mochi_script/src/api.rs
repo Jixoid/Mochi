@@ -18,11 +18,9 @@ use mochi_phi::{BodyHandle, Ray};
 use mochi_animation::{AnimationPlayer, AnimatorState, InverseKinematics, LookAtIkConstraint, TwoBoneIkConstraint, Skeleton};
 use mochi_audio::AudioSource;
 use mochi_nav::NavAgent;
-use mochi_rendering::{Camera, LitSprite, MeshRenderer, ParticleEmitter, PointLight, SpotLight, Sprite, SpriteAnimator, SpriteAnimatorState, SubmeshPart};
-use mochi_physics::{
-	BodyKind, BoxCollider, CapsuleCollider, CharacterController, CylinderCollider, DistanceJoint, FixedJoint, HingeJoint, Physics, RigidBody,
-	SphereCollider, SpringJoint,
-};
+use mochi_rendering::{Camera, LitSprite, MeshRenderer, ParticleEmitter, PointLight, SpotLight, Sprite, SpriteAnimator, SpriteAnimatorState, SubmeshPart, Tilemap, TilemapState};
+use mochi_physics::{BodyKind, BoxCollider, CapsuleCollider, CharacterController, CylinderCollider, DistanceJoint, FixedJoint, HingeJoint, Physics, RigidBody,
+	SphereCollider, SpringJoint, TilemapCollider};
 use mochi_ecs::{Children, Name, Parent, Tag, LocalTransform};
 use crate::ScriptVars;
 use mochi_rhi::MsaaSamples;
@@ -1425,6 +1423,8 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			..Sprite::clone(&s)
 		});
 		let lit_sprite = world.get::<&LitSprite>(src_entity).ok().map(|s| LitSprite::clone(&s));
+		let tilemap = world.get::<&Tilemap>(src_entity).ok().map(|t| Tilemap::clone(&t));
+		let tilemap_collider = world.get::<&TilemapCollider>(src_entity).ok().map(|t| *t);
 		let sprite_animator = world.get::<&SpriteAnimator>(src_entity).ok().map(|a| SpriteAnimator::clone(&a));
 		// Clones start with a fresh particle pool (same settings/texture), not a copy of the live particles.
 		let emitter = world.get::<&ParticleEmitter>(src_entity).ok().map(|e| {
@@ -1455,6 +1455,12 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		}
 		if let Some(s) = lit_sprite {
 			let _ = world.insert_one(new_entity, s);
+		}
+		if let Some(t) = tilemap {
+			let _ = world.insert_one(new_entity, t);
+		}
+		if let Some(t) = tilemap_collider {
+			let _ = world.insert_one(new_entity, t);
 		}
 		if let Some(a) = sprite_animator {
 			let _ = world.insert_one(new_entity, a);
@@ -2712,6 +2718,71 @@ pub extern "C" fn mochi_sprite_point(entity_id: u64, name_ptr: *const u8, name_l
 		let point = world.query_one::<(&SpriteAnimatorState, &Sprite)>(entity).ok().and_then(|mut q| q.get().and_then(|(state, sprite)| state.point(&name, sprite)));
 		let Some(point) = point else { return false };
 		write_cvec(out_pos, mochi_ecs::world_pose(world, entity).transform_point(point));
+		true
+	})
+}
+
+fn with_tilemap<R>(entity_id: u64, default: R, f: impl FnOnce(&mut TilemapState) -> R) -> R {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return default;
+	};
+	with_world(None, |world| world.get::<&mut TilemapState>(entity).ok().map(|mut t| f(&mut t))).unwrap_or(default)
+}
+
+/// How many columns and rows a tilemap has.
+pub extern "C" fn mochi_tilemap_size(entity_id: u64, out_columns: *mut i32, out_rows: *mut i32) {
+	let (columns, rows) = with_tilemap(entity_id, (0, 0), |t| t.size());
+	if !out_columns.is_null() && !out_rows.is_null() {
+		unsafe {
+			*out_columns = columns as i32;
+			*out_rows = rows as i32;
+		}
+	}
+}
+
+/// The tile in a cell of a tilemap, counted from the top left, or -1.
+pub extern "C" fn mochi_tile_at(entity_id: u64, x: i32, y: i32) -> i32 {
+	with_tilemap(entity_id, None, |t| t.tile(x, y)).map_or(-1, |t| t as i32)
+}
+
+/// Puts a tile into a cell, or empties it if `tile` is negative.
+pub extern "C" fn mochi_set_tile(entity_id: u64, x: i32, y: i32, tile: i32) -> bool {
+	with_tilemap(entity_id, false, |t| t.set_tile(x, y, u32::try_from(tile).ok()))
+}
+
+pub extern "C" fn mochi_tile_has_tag(entity_id: u64, x: i32, y: i32, tag_ptr: *const u8, tag_len: usize) -> bool {
+	let Some(tag) = decode_str(tag_ptr, tag_len) else {
+		return false;
+	};
+	with_tilemap(entity_id, false, |t| t.has_tag(x, y, &tag))
+}
+
+/// The cell at a point of the world, which may lie outside the map. False if the entity has no tilemap.
+pub extern "C" fn mochi_cell_at(entity_id: u64, point: *const CVec3, out_x: *mut i32, out_y: *mut i32) -> bool {
+	let (Some(entity), Some(point)) = (hecs::Entity::from_bits(entity_id), read_cvec(point)) else {
+		return false;
+	};
+	with_world(false, |world| {
+		let local = mochi_ecs::world_pose(world, entity).inverse().transform_point(point);
+		let cell = world.query_one::<(&TilemapState, &Sprite)>(entity).ok().and_then(|mut q| q.get().and_then(|(t, sprite)| t.cell_at(sprite, local)));
+		let Some((x, y)) = cell.filter(|_| !out_x.is_null() && !out_y.is_null()) else { return false };
+		unsafe {
+			*out_x = x;
+			*out_y = y;
+		}
+		true
+	})
+}
+
+/// Where the middle of a cell is in the world. False if the entity has no tilemap.
+pub extern "C" fn mochi_cell_center(entity_id: u64, x: i32, y: i32, out_pos: *mut CVec3) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	with_world(false, |world| {
+		let center = world.query_one::<(&TilemapState, &Sprite)>(entity).ok().and_then(|mut q| q.get().and_then(|(t, sprite)| t.cell_center(sprite, x, y)));
+		let Some(center) = center else { return false };
+		write_cvec(out_pos, mochi_ecs::world_pose(world, entity).transform_point(center));
 		true
 	})
 }

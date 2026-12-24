@@ -90,10 +90,12 @@
         (
             id: Entity(3164417596544026707),
             components: {
-                "Name": "Floor",
-                "Transform": (translation: (0, 0, 0.3)),
-                "Sprite": (texture: "textures/floor.png", size: (48.0, 0.0), pivot: (0.5, 1.0), layer: -40, filter: Nearest),
-                "LitSprite": (normal_map: "textures/floor_n.png", roughness: 0.45, tones: 6, dither: 0.5),
+                "Name": "Courtyard",
+                "Transform": (translation: (0, -2.0, 0.3)),
+                "Sprite": (size: (1.0, 0.0), pivot: (0.5, 0.0), layer: -25, filter: Nearest),
+                "Tilemap": (map: "maps/courtyard.mtilemap.ron"),
+                "TilemapCollider": (),
+                "LitSprite": (roughness: 0.45, tones: 6, dither: 0.5, cast_shadows: true),
             },
         ),
         (

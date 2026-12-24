@@ -80,6 +80,51 @@ The `SpriteAnimator` plays it on the `Sprite` of the same entity:
 `mochi compile` reports frames outside the image and wrong names. The format is in
 [`crates/mochi_files/src/msprite.rs`](../../crates/mochi_files/src/msprite.rs).
 
+## Tilemaps
+
+A tilemap is a `.mtilemap.ron` file with one layer of tiles from the grid of a sprite sheet. Each word is a cell: `.` is
+empty, and a number is a cell of the sheet's grid. `x` and `y` after the number flip the tile, `r` turns it clockwise.
+
+```ron
+Tilemap(
+	sheet: "sprites/tiles.msprite.ron",
+	rows: [
+		".  .  11x 10 10 11",
+		".  .  .   .  .  . ",
+		"0  1  1   2  0  1 ",
+	],
+)
+```
+
+The entity has a `Sprite` too, whose `size` is that of one tile and whose `pivot` is a point of the whole map:
+
+```ron
+"Sprite": (size: (1.0, 0.0), pivot: (0.5, 0.0), layer: -25, filter: Nearest),
+"Tilemap": (map: "maps/courtyard.mtilemap.ron"),
+"TilemapCollider": (),
+"LitSprite": (roughness: 0.45, cast_shadows: true),
+```
+
+- For more layers, use more entities. A map is drawn as one sprite, so its size hardly matters for speed.
+- `flip_x` and `flip_y` of the sprite do nothing.
+- Leave `volume` of the `LitSprite` at 0. The normal map comes from the sheet.
+- Isometric and hexagonal maps are not supported.
+
+`TilemapCollider` makes the map solid. The sheet says which part of a tile is, in pixels from its top left:
+
+```ron
+tiles: {
+	0: (shape: Full),
+	9: (shape: Polygon([(0, 16), (16, 0), (16, 16)])),
+	10: (shape: Box((0, 0, 16, 5)), tags: ["wood"]),
+},
+```
+
+A `Polygon` has to be convex. Tiles that are not listed are only an image. Boxes that touch are joined, so that nothing
+gets caught between two tiles. Like other colliders, those of a map ignore the scale of its entity; change the `size` of
+the sprite instead. Let 2D bodies move and turn only in the plane: see
+[`prefabs/urn.mprefab.ron`](../../examples/sprite_test/prefabs/urn.mprefab.ron).
+
 ## What is in front
 
 Sprites are drawn by `layer`, then by `order`, then from the farthest to the nearest. 3D objects hide the sprites behind
@@ -158,6 +203,17 @@ if let Some(at) = screen_to_world(x, y, 0.0) { me.set_pos(at); }
 `play_sprite` goes on with a clip that already plays, so it can be called in every update; `replay_sprite` begins it
 again. `sprite_finished` tells when a clip that does not loop is over. `sprite_point` is in the world and follows the
 flipping of the sprite.
+
+Scripts count the cells of a tilemap from 0 at the top left, and can change them. Light, shadows and collisions follow;
+the file does not change.
+
+```qw
+if let Some(cell) = map.cell_at(me.pos()) {
+	let (x, y) = cell;
+	if map.tile_is(x, y + 1, "wood") { play_sound("audio/creak.ogg", 1.0); }
+	map.set_tile(x, y, -1);
+}
+```
 
 `screen_to_world` gives the point of the plane at a Z that the camera shows there, and `screen_ray` the ray for a
 `raycast`. All functions are in [`crates/mochi_script/src/mochi.qw`](../../crates/mochi_script/src/mochi.qw).

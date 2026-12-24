@@ -50,5 +50,8 @@ winit = { version = "0.30", features = ["android-native-activity"] }
 [target.'cfg(target_os = "windows")'.dependencies]
 mochi_rhi_directx = { path = "../mochi_rhi_directx", optional = true }
 
+[dev-dependencies]
+mochi_files = { path = "../mochi_files" }
+
 [lints]
 workspace = true

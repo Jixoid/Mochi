@@ -1883,6 +1883,7 @@ dependencies = [
  "mochi_display",
  "mochi_ecs",
  "mochi_except",
+ "mochi_files",
  "mochi_input",
  "mochi_material",
  "mochi_math",

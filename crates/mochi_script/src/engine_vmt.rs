@@ -259,6 +259,12 @@ engine_vmt! {
 	sprite_frame => mochi_sprite_frame(entity_id: u64) -> i32;
 	sprite_event_fired => mochi_sprite_event_fired(entity_id: u64, name_ptr: *const u8, name_len: usize) -> bool;
 	sprite_point => mochi_sprite_point(entity_id: u64, name_ptr: *const u8, name_len: usize, out_pos: *mut CVec3) -> bool;
+	tilemap_size => mochi_tilemap_size(entity_id: u64, out_columns: *mut i32, out_rows: *mut i32);
+	tile_at => mochi_tile_at(entity_id: u64, x: i32, y: i32) -> i32;
+	set_tile => mochi_set_tile(entity_id: u64, x: i32, y: i32, tile: i32) -> bool;
+	tile_has_tag => mochi_tile_has_tag(entity_id: u64, x: i32, y: i32, tag_ptr: *const u8, tag_len: usize) -> bool;
+	cell_at => mochi_cell_at(entity_id: u64, point: *const CVec3, out_x: *mut i32, out_y: *mut i32) -> bool;
+	cell_center => mochi_cell_center(entity_id: u64, x: i32, y: i32, out_pos: *mut CVec3) -> bool;
 }
 
 

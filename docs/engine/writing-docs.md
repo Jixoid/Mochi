@@ -46,6 +46,7 @@ Copied field lists and signatures go stale without anyone noticing. Link to the 
 | Post effects | [`crates/mochi_files/src/mpost.rs`](../../crates/mochi_files/src/mpost.rs) |
 | Animation graphs | [`crates/mochi_files/src/manimgraph.rs`](../../crates/mochi_files/src/manimgraph.rs) |
 | Sprite sheets | [`crates/mochi_files/src/msprite.rs`](../../crates/mochi_files/src/msprite.rs) |
+| Tilemaps | [`crates/mochi_files/src/mtilemap.rs`](../../crates/mochi_files/src/mtilemap.rs) |
 | CLI flags | [`crates/mochi_cli/src/main.rs`](../../crates/mochi_cli/src/main.rs) or `mochi <command> --help` |
 | Working samples | [`examples/`](../../examples) |
 

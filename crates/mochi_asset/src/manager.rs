@@ -17,6 +17,7 @@ use mochi_files::document::{Document, DocumentKind, EntityDocument};
 use mochi_files::mmaterial::{AlphaMode, Material};
 use mochi_files::mpost::PostEffect;
 use mochi_files::msprite::SpriteSheet;
+use mochi_files::mtilemap::TilemapFile;
 use mochi_files::mmesh::{AnimationInterpolation, AnimationPath, IndexFormat, MeshFile, Position, SubmeshDesc, VertexAttr, VertexSkin, VertexUv1};
 use mochi_files::mshader::{ShaderCode, ShaderFile, ShaderStage};
 use mochi_files::mtexture::{TextureFile, TextureFormat};
@@ -33,7 +34,7 @@ use mochi_animation::{
 use mochi_ecs::{Children, ComponentRegistry, Entity, EntityId, LocalTransform, Scene};
 use mochi_rendering::{
 	LitSprite, LitSpriteTextures, LoadedSpriteSheet, Mesh, MeshRenderer, Model, ModelState, ParticleEmitter, Sprite, SpriteAnimator, SpriteAnimatorState,
-	SpriteTexture, SubmeshPart, Vertex};
+	SpriteTexture, Tilemap, TilemapState, SubmeshPart, Vertex};
 
 use crate::source::{AssetError, AssetSource, DirSource, PakSource};
 
@@ -180,6 +181,21 @@ impl AssetManager {
 		let sheet = LoadedSpriteSheet::new(sheet, width, height).map(Arc::new).map_err(|e| AssetError::Runtime(format!("sprite sheet '{path}': {e}")))?;
 		self.sprite_sheets.insert(path, Arc::clone(&sheet));
 		Ok(sheet)
+	}
+
+	fn load_tilemap(
+		&mut self,
+		path: &str,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+	) -> Result<(TilemapFile, Arc<LoadedSpriteSheet>), AssetError> {
+		let map = TilemapFile::from_bytes(&self.source.read(&cooked_path(path))?)?;
+		let sheet = self.load_sprite_sheet(&map.sheet, device, alloc, uploader, rendering)?;
+		let [w, h] = sheet.sheet().grid.cell;
+		map.check_tiles(sheet.tile_count(), w == h).map_err(AssetError::Runtime)?;
+		Ok((map, sheet))
 	}
 
 	/// Loads (and caches) a `.mshader` (a project path or its cooked path; an entry point after a `#` is ignored).
@@ -792,6 +808,25 @@ impl AssetManager {
 			};
 			let _ = scene.world_mut().insert_one(entity, SpriteAnimatorState::new(path, sheet));
 		}
+		let orphans: Vec<Entity> = scene.world().query::<&TilemapState>().without::<&Tilemap>().iter().map(|(e, _)| e).collect();
+		for entity in orphans {
+			let _ = scene.world_mut().remove_one::<TilemapState>(entity);
+		}
+		let pending: Vec<(Entity, String)> = scene
+			.world()
+			.query::<(&Tilemap, Option<&TilemapState>)>()
+			.iter()
+			.filter(|(_, (tilemap, state))| state.map_or(!tilemap.map.is_empty(), |s| s.path() != tilemap.map))
+			.map(|(entity, (tilemap, _))| (entity, tilemap.map.clone()))
+			.collect();
+		for (entity, path) in pending {
+			let map = if path.is_empty() {
+				None
+			} else {
+				self.load_tilemap(&path, device, alloc, uploader, rendering).inspect_err(|err| mochi_error!("Failed to load tilemap '{path}': {err}")).ok()
+			};
+			let _ = scene.world_mut().insert_one(entity, TilemapState::new(path, map));
+		}
 		// Also without a simulation, as in the editor.
 		for (_, (animator, state)) in scene.world_mut().query_mut::<(&SpriteAnimator, &mut SpriteAnimatorState)>() {
 			state.select(animator);
@@ -799,10 +834,13 @@ impl AssetManager {
 
 		let pending: Vec<(Entity, String)> = scene
 			.world()
-			.query::<(&Sprite, Option<&SpriteAnimatorState>, Option<&SpriteTexture>)>()
+			.query::<(&Sprite, Option<&SpriteAnimatorState>, Option<&TilemapState>, Option<&SpriteTexture>)>()
 			.iter()
-			.map(|(entity, (sprite, animator, loaded))| (entity, animator.and_then(|a| a.texture()).unwrap_or(&sprite.texture), loaded))
-			.filter(|(_, texture, loaded)| !texture.is_empty() && loaded.is_none_or(|l| l.path != *texture))
+			.map(|(entity, (sprite, animator, tilemap, loaded))| {
+				let sheet = tilemap.and_then(|t| t.sheet()).or(animator.and_then(|a| a.sheet()));
+				(entity, sheet.map_or(&sprite.texture, |s| &s.sheet().texture), loaded)
+			})
+			.filter(|(_, texture, loaded)| !texture.is_empty() && loaded.is_none_or(|l| l.path != **texture))
 			.map(|(entity, texture, _)| (entity, texture.to_string()))
 			.collect();
 		for (entity, path) in pending {
@@ -817,9 +855,12 @@ impl AssetManager {
 
 		let pending: Vec<(Entity, [(String, bool); 4])> = scene
 			.world()
-			.query::<(&LitSprite, Option<&SpriteAnimatorState>, Option<&LitSpriteTextures>)>()
+			.query::<(&LitSprite, Option<&SpriteAnimatorState>, Option<&TilemapState>, Option<&LitSpriteTextures>)>()
 			.iter()
-			.map(|(entity, (lit, animator, loaded))| (entity, animator.map_or_else(|| lit.images(), |a| a.images(lit)), loaded))
+			.map(|(entity, (lit, animator, tilemap, loaded))| {
+				let sheet = tilemap.and_then(|t| t.sheet()).or(animator.and_then(|a| a.sheet()));
+				(entity, sheet.map_or_else(|| lit.images(), |s| s.images(lit)), loaded)
+			})
 			.filter(|(_, images, loaded)| {
 				loaded.map_or(images.iter().any(|(path, _)| !path.is_empty()), |l| (0..4).any(|i| l.paths[i] != images[i].0))
 			})

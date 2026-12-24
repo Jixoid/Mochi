@@ -19,9 +19,9 @@ mod physics;
 
 pub use body::{AxisLock, BodyKind, PhysicsSettings, RigidBody};
 pub use character::CharacterController;
-pub use collider::{BoxCollider, CapsuleCollider, ColliderMaterial, CollisionLayers, CylinderCollider, SphereCollider};
+pub use collider::{BoxCollider, CapsuleCollider, ColliderMaterial, CollisionLayers, CylinderCollider, SphereCollider, TilemapCollider, TilemapColliderShapes};
 pub use joint::{DistanceJoint, FixedJoint, HingeJoint, SpringJoint};
-pub use mochi_phi::{BodyHandle, ColliderHandle, JointHandle, PhysicsConfig, PhysicsEvent, PhysicsWorld};
+pub use mochi_phi::{BodyHandle, ColliderHandle, ColliderShape, JointHandle, PhysicsConfig, PhysicsEvent, PhysicsWorld};
 pub use physics::Physics;
 
 
@@ -33,6 +33,7 @@ pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
 	registry.register::<SphereCollider>();
 	registry.register::<CapsuleCollider>();
 	registry.register::<CylinderCollider>();
+	registry.register::<TilemapCollider>();
 	registry.register::<FixedJoint>();
 	registry.register::<HingeJoint>();
 	registry.register::<DistanceJoint>();

@@ -22,6 +22,7 @@ use crate::asset_path::{AssetKind, cooked_path, sidecar_path, split_label};
 use crate::mmaterial::{AlphaMode, Material};
 use crate::mpost::PostEffect;
 use crate::msprite::SpriteSheet;
+use crate::mtilemap::{TilemapFile, TilemapSource};
 use crate::mmesh::{
 	AnimationChannelInput, AnimationInterpolation, AnimationPath, MeshWriter, NodeDesc, Position, SubmeshInput, VertexAttr, VertexSkin,
 	VertexUv1,
@@ -152,6 +153,7 @@ pub enum ImportError {
 	Material(String),
 	PostEffect(String),
 	SpriteSheet(String),
+	Tilemap(String),
 }
 
 impl std::fmt::Display for ImportError {
@@ -168,6 +170,7 @@ impl std::fmt::Display for ImportError {
 			Self::Material(e) => write!(f, "material error: {e}"),
 			Self::PostEffect(e) => write!(f, "post effect error: {e}"),
 			Self::SpriteSheet(e) => write!(f, "sprite sheet error: {e}"),
+			Self::Tilemap(e) => write!(f, "tilemap error: {e}"),
 		}
 	}
 }
@@ -190,7 +193,7 @@ pub struct CookedFile {
 /// Whether `source` (a project-relative path) is cooked by [`cook`].
 pub fn is_cookable(source: &str) -> bool {
 	split_label(source).1.is_none()
-		&& matches!(AssetKind::of(source), Some(AssetKind::Mesh | AssetKind::Material | AssetKind::Texture | AssetKind::Shader | AssetKind::PostEffect | AssetKind::SpriteSheet))
+		&& matches!(AssetKind::of(source), Some(AssetKind::Mesh | AssetKind::Material | AssetKind::Texture | AssetKind::Shader | AssetKind::PostEffect | AssetKind::SpriteSheet | AssetKind::Tilemap))
 }
 
 /// Cooks a project file. Models also produce their materials and textures (`car.glb#material0`).
@@ -208,16 +211,19 @@ pub fn cook(project_dir: &Path, source: &str, compression: TextureCompression) -
 		Some(AssetKind::Material) => single(read_material(&root, source)?.cooked().to_bytes()),
 		Some(AssetKind::PostEffect) => single(read_post_effect(&root, source)?.cooked().to_bytes()),
 		Some(AssetKind::SpriteSheet) => single(read_sprite_sheet(&root, source)?.to_bytes()),
+		Some(AssetKind::Tilemap) => single(read_tilemap(&root, source)?.to_bytes()),
 		_ => gltf::cook_gltf(&root, &path, source, &settings, compression),
 	}
 }
 
-/// Project files `source` needs cooked along with it (a material's textures and shader, a post effect's shaders, a sprite sheet's images).
+/// Project files `source` needs cooked along with it (a material's textures and shader, a post effect's shaders, a sprite sheet's images,
+/// a tilemap's sheet).
 pub fn dependencies(project_dir: &Path, source: &str) -> Vec<String> {
 	let files: Vec<String> = match AssetKind::of(source) {
 		Some(AssetKind::Material) => read_material(project_dir, source).map(|m| m.files().into_iter().map(str::to_string).collect()),
 		Some(AssetKind::PostEffect) => read_post_effect(project_dir, source).map(|e| e.files().into_iter().map(str::to_string).collect()),
 		Some(AssetKind::SpriteSheet) => read_sprite_sheet(project_dir, source).map(|s| s.files().into_iter().map(str::to_string).collect()),
+		Some(AssetKind::Tilemap) => read_tilemap(project_dir, source).map(|t| vec![t.sheet]),
 		_ => return Vec::new(),
 	}
 	.unwrap_or_default();
@@ -249,6 +255,7 @@ pub fn is_cooked_current(project_dir: &Path, target_dir: &Path, source: &str, co
 			Some(AssetKind::Material) => cooked_bytes().is_some_and(|bytes| Material::from_bytes(&bytes).is_ok()),
 			Some(AssetKind::PostEffect) => cooked_bytes().is_some_and(|bytes| PostEffect::from_bytes(&bytes).is_ok()),
 			Some(AssetKind::SpriteSheet) => cooked_bytes().is_some_and(|bytes| SpriteSheet::from_bytes(&bytes).is_ok()),
+			Some(AssetKind::Tilemap) => cooked_bytes().is_some_and(|bytes| TilemapFile::from_bytes(&bytes).is_ok()),
 			_ => true,
 		}
 }
@@ -294,6 +301,26 @@ pub fn read_sprite_sheet(project_dir: &Path, source: &str) -> Result<SpriteSheet
 		}
 	}
 	Ok(sheet)
+}
+
+/// Reads a `.mtilemap.ron` and checks its tiles against its sprite sheet.
+pub fn read_tilemap(project_dir: &Path, source: &str) -> Result<TilemapFile, ImportError> {
+	let root = fs::canonicalize(project_dir).map_err(|_| ImportError::NotFound(project_dir.display().to_string()))?;
+	let text = fs::read_to_string(root.join(source)).map_err(|_| ImportError::NotFound(source.to_string()))?;
+	let map: TilemapSource = ron::from_str(&text).map_err(|e| ImportError::Ron(source.to_string(), e))?;
+	let wrong = |e: String| ImportError::Tilemap(format!("{source}: {e}"));
+	let map = map.parse().map_err(wrong)?;
+	if AssetKind::of(&map.sheet) != Some(AssetKind::SpriteSheet) {
+		return Err(wrong(format!("'{}' is not a sprite sheet", map.sheet)));
+	}
+	resolve_in_project(&root, &root, &map.sheet)?;
+	let sheet = read_sprite_sheet(&root, &map.sheet)?;
+	if split_label(&sheet.texture).1.is_none() {
+		let (width, height) = image::image_dimensions(root.join(&sheet.texture)).map_err(|e| ImportError::Image(format!("{}: {e}", sheet.texture)))?;
+		let [columns, rows] = sheet.grid.count(width, height);
+		map.check_tiles(columns * rows, sheet.grid.cell[0] == sheet.grid.cell[1]).map_err(wrong)?;
+	}
+	Ok(map)
 }
 
 /// Reads a `.mpost.ron`, validates it and checks its shaders exist.

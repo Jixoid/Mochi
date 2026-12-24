@@ -1,0 +1,15 @@
+(
+    entities: [
+        (
+            id: Entity(2208911453360177163),
+            components: {
+                "Name": "FallingUrn",
+                "Transform": (),
+                "Sprite": (texture: "textures/props.png", size: (0.75, 0.0), layer: -20, region: (168.0, 33.0, 16.0, 23.0), filter: Nearest),
+                "LitSprite": (normal_map: "textures/props_n.png", roughness: 0.7, tones: 6, dither: 0.5, cast_shadows: true),
+                "RigidBody": (lock_translation: (z: true), lock_rotation: (x: true, y: true)),
+                "BoxCollider": (half_extents: (0.32, 0.52, 0.3), material: (friction: 0.6, restitution: 0.15)),
+            },
+        ),
+    ],
+)

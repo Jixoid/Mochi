@@ -469,8 +469,10 @@ fn record_shadow_maps(cmd: &mut dyn rhi::Command, r: &Renderers, frame: FrameAdd
 			sprites.record_casters(pass, slot, view_proj);
 		}
 	};
-	let sprites = r.sprite_renderer.as_ref().map_or(0, |s| s.caster_signature());
-	let signature = |view: usize, view_proj: &[f32; 16]| queue.view_signature(view, view_proj).map(|s| s ^ sprites);
+	let signature = |view: usize, view_proj: &[f32; 16]| {
+		let sprites = r.sprite_renderer.as_ref().map_or(0, |s| s.caster_signature(view_proj));
+		queue.view_signature(view, view_proj).map(|s| s ^ sprites)
+	};
 	let mut shadow_view = 0usize;
 	for set in sm.cascade_sets.iter().flatten() {
 		for cascade in set.cascades.iter().take(CASCADE_COUNT) {

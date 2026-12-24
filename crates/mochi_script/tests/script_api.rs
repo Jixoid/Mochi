@@ -901,3 +901,39 @@ fn script_plays_sprite_sheets() {
 	let copy = hecs::Entity::from_bits(mochi_clone_entity(id, std::ptr::null())).unwrap();
 	assert_eq!(scene.world().get::<&SpriteAnimator>(copy).unwrap().clip, "cut");
 }
+
+#[test]
+fn script_reads_and_changes_tiles() {
+	use mochi_files::msprite::{SpriteGrid, SpriteSheet, SpriteTile};
+	use mochi_files::mtilemap::TilemapSource;
+	use mochi_rendering::{LoadedSpriteSheet, TilemapState};
+	use mochi_script::api::{mochi_cell_at, mochi_cell_center, mochi_set_tile, mochi_tile_at, mochi_tile_has_tag, mochi_tilemap_size};
+
+	let sheet = SpriteSheet {
+		texture: "a.png".into(),
+		grid: SpriteGrid { cell: [8, 8], ..Default::default() },
+		tiles: [(1, SpriteTile { tags: vec!["ladder".into()], ..Default::default() })].into(),
+		..Default::default()
+	};
+	let map = TilemapSource { sheet: String::new(), rows: vec![". 1".into(), "0 0".into(), "0 0".into()] }.parse().unwrap();
+	let state = TilemapState::new(String::new(), Some((map, std::sync::Arc::new(LoadedSpriteSheet::new(sheet, 16, 8).unwrap()))));
+
+	let mut scene = Scene::new();
+	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
+	let input = Input::new();
+	let sprite = Sprite { pivot: [0.0, 0.0], ..Default::default() };
+	let id = scene.world_mut().spawn((LocalTransform::new(Vec3::new(10.0, 0.0, 0.0)), sprite, state)).to_bits().get();
+	let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
+
+	let (mut x, mut y) = (0, 0);
+	mochi_tilemap_size(id, &mut x, &mut y);
+	assert_eq!((x, y), (2, 3));
+	assert!(mochi_cell_at(id, &CVec3 { x: 11.5, y: 2.5, z: 0.0 }, &mut x, &mut y));
+	assert_eq!((x, y, mochi_tile_at(id, x, y)), (1, 0, 1));
+	let mut center = CVec3::default();
+	assert!(mochi_cell_center(id, 1, 0, &mut center));
+	assert_eq!((center.x, center.y), (11.5, 2.5));
+	assert!(mochi_tile_has_tag(id, 1, 0, "ladder".as_ptr(), 6) && !mochi_tile_has_tag(id, 0, 1, "ladder".as_ptr(), 6));
+	assert!(mochi_set_tile(id, 1, 0, -1) && !mochi_set_tile(id, 1, 0, 2));
+	assert_eq!((mochi_tile_at(id, 1, 0), mochi_tile_at(id, 5, 5)), (-1, -1));
+}

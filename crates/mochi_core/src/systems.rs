@@ -8,15 +8,20 @@
 
 
 
+use std::hash::{Hash, Hasher};
 use std::time::Instant;
 
 use mochi_asset::AssetManager;
 use mochi_audio::AudioSystem;
-use mochi_ecs::{Scene, Schedule, Stage, environment_mut};
+use mochi_ecs::{Scene, Schedule, Stage, World, environment_mut};
 use mochi_except::*;
 use mochi_input::Input;
-use mochi_physics::Physics;
-use mochi_rendering::{AmbientLight, AmbientOcclusionSettings, ExposureSettings, FogSettings, GlobalIlluminationSettings, PostParamValue, PostProcessSettings, RenderingSystem, SkySettings};
+use mochi_math::Vec3;
+use mochi_physics::{ColliderShape, Physics, TilemapCollider, TilemapColliderShapes};
+use mochi_rendering::{
+	AmbientLight, AmbientOcclusionSettings, ExposureSettings, FogSettings, GlobalIlluminationSettings, PostParamValue, PostProcessSettings, RenderingSystem,
+	SkySettings, Sprite, TilemapState,
+};
 use mochi_rhi as rhi;
 use mochi_script::api::{PostProcessRequest, SceneRequest};
 use mochi_script::{EngineCommand, ScriptSystem};
@@ -97,9 +102,34 @@ fn scripts_fixed_update(f: &mut Frame) {
 fn physics_step(f: &mut Frame) {
 	if f.options.physics {
 		let t = Instant::now();
+		tilemap_shapes(f.scene.world_mut());
 		f.physics.sync(f.scene.world());
 		f.physics.step_direct(f.fixed_dt);
 		f.budget.phys_step_ns += t.elapsed().as_nanos() as u64;
+	}
+}
+
+/// Gives the colliders of tilemaps their shapes, again after a tile changed.
+fn tilemap_shapes(world: &mut World) {
+	let mut changed = Vec::new();
+	for (entity, (state, sprite, collider, shapes)) in world.query_mut::<(&TilemapState, &Sprite, &TilemapCollider, Option<&TilemapColliderShapes>)>() {
+		let mut hasher = std::hash::DefaultHasher::new();
+		([sprite.size, sprite.pivot].map(|v| v.map(f32::to_bits)), collider.depth.to_bits(), state.version()).hash(&mut hasher);
+		let version = hasher.finish();
+		if shapes.is_some_and(|s| s.version == version) {
+			continue;
+		}
+		let half_depth = collider.depth * 0.5;
+		let solid = state.shapes(sprite);
+		let boxes = solid.boxes.iter().map(|([x, y], [w, h])| (Vec3::new(*x, *y, 0.0), ColliderShape::box_shape(*w, *h, half_depth)));
+		let polygons = solid.polygons.iter().map(|corners| {
+			let vertices = corners.iter().flat_map(|[x, y]| [-half_depth, half_depth].map(|z| Vec3::new(*x, *y, z))).collect();
+			(Vec3::ZERO, ColliderShape::ConvexHull { vertices })
+		});
+		changed.push((entity, TilemapColliderShapes { version, shapes: boxes.chain(polygons).collect() }));
+	}
+	for (entity, shapes) in changed {
+		let _ = world.insert_one(entity, shapes);
 	}
 }
 
@@ -319,5 +349,44 @@ fn apply_scene_request(f: &mut Frame, request: SceneRequest) {
 				Err(err) => mochi_error!("Could not load scene '{scene_rel}': {err}"),
 			}
 		}
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use std::sync::Arc;
+
+	use mochi_files::msprite::{SpriteGrid, SpriteSheet, SpriteTile, TileShape};
+	use mochi_files::mtilemap::TilemapSource;
+	use mochi_rendering::LoadedSpriteSheet;
+
+	use super::*;
+
+	#[test]
+	fn colliders_follow_the_tiles() {
+		let tile = |shape| SpriteTile { shape, ..Default::default() };
+		let slope = TileShape::Polygon(vec![[0.0, 8.0], [8.0, 0.0], [8.0, 8.0]]);
+		let sheet = SpriteSheet {
+			texture: "a.png".into(),
+			grid: SpriteGrid { cell: [8, 8], ..Default::default() },
+			tiles: [(0, tile(TileShape::Full)), (1, tile(slope))].into(),
+			..Default::default()
+		};
+		let map = TilemapSource { sheet: String::new(), rows: vec!["1 0 0".into()] }.parse().unwrap();
+		let state = TilemapState::new(String::new(), Some((map, Arc::new(LoadedSpriteSheet::new(sheet, 16, 8).unwrap()))));
+		let mut world = World::new();
+		let entity = world.spawn((state, Sprite::default(), TilemapCollider::default()));
+
+		tilemap_shapes(&mut world);
+		let first = TilemapColliderShapes::clone(&world.get::<&TilemapColliderShapes>(entity).unwrap());
+		assert_eq!(first.shapes[0], (Vec3::new(0.5, 0.0, 0.0), ColliderShape::box_shape(1.0, 0.5, 1.0)));
+		assert!(matches!(&first.shapes[1].1, ColliderShape::ConvexHull { vertices } if vertices.len() == 6));
+		tilemap_shapes(&mut world);
+		assert_eq!(*world.get::<&TilemapColliderShapes>(entity).unwrap(), first);
+		assert!(world.get::<&mut TilemapState>(entity).unwrap().set_tile(2, 0, None));
+		tilemap_shapes(&mut world);
+		let shapes = world.get::<&TilemapColliderShapes>(entity).unwrap();
+		assert_eq!(shapes.shapes[0], (Vec3::ZERO, ColliderShape::box_shape(0.5, 0.5, 1.0)));
 	}
 }

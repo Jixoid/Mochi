@@ -33,6 +33,52 @@ pub struct SpriteSheet {
 	/// Parts of the image that do not follow the grid, in pixels from the top left: x, y, width, height.
 	pub regions: BTreeMap<String, [u32; 4]>,
 	pub clips: Vec<SpriteClip>,
+	/// What the cells of the grid are in a tilemap, by their number. Others are only an image.
+	pub tiles: BTreeMap<u32, SpriteTile>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct SpriteTile {
+	pub shape: TileShape,
+	/// Names that scripts ask for, such as "ladder".
+	pub tags: Vec<String>,
+}
+
+/// The solid part of a tile, in pixels from its top left.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub enum TileShape {
+	#[default]
+	Empty,
+	Full,
+	/// x, y, width, height.
+	Box([u32; 4]),
+	/// The corners of a convex shape, in order.
+	Polygon(Vec<[f32; 2]>),
+}
+
+impl TileShape {
+	fn check(&self, [w, h]: [u32; 2]) -> Result<(), &'static str> {
+		match self {
+			Self::Empty | Self::Full => Ok(()),
+			Self::Box([x, y, bw, bh]) => {
+				let fits = *bw > 0 && *bh > 0 && x + bw <= w && y + bh <= h;
+				fits.then_some(()).ok_or("its box is empty or larger than the tile")
+			}
+			Self::Polygon(points) => {
+				if points.iter().any(|p| !(0.0..=w as f32).contains(&p[0]) || !(0.0..=h as f32).contains(&p[1])) {
+					return Err("its polygon is larger than the tile");
+				}
+				let n = points.len();
+				let turns = (0..n).map(|i| {
+					let [a, b, c] = [points[i], points[(i + 1) % n], points[(i + 2) % n]];
+					(b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+				});
+				let (left, right) = turns.fold((0, 0), |(l, r), t| (l + usize::from(t < 0.0), r + usize::from(t > 0.0)));
+				(n >= 3 && (left == n || right == n)).then_some(()).ok_or("its polygon is not convex")
+			}
+		}
+	}
 }
 
 /// Cells of one size, counted from 0 at the top left, row by row.
@@ -45,6 +91,14 @@ pub struct SpriteGrid {
 	pub margin: [u32; 2],
 	/// Pixels between cells.
 	pub spacing: [u32; 2],
+}
+
+impl SpriteGrid {
+	/// How many columns and rows an image of `width` x `height` pixels has.
+	pub fn count(&self, width: u32, height: u32) -> [u32; 2] {
+		let count = |i: usize, size: u32| (size + self.spacing[i]).saturating_sub(self.margin[i]) / (self.cell[i] + self.spacing[i]).max(1);
+		if self.cell.contains(&0) { [0, 0] } else { [count(0, width), count(1, height)] }
+	}
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -103,6 +157,12 @@ impl SpriteSheet {
 		if let Some((name, _)) = self.regions.iter().find(|(_, r)| r[2] == 0 || r[3] == 0) {
 			return Err(format!("region '{name}' is empty"));
 		}
+		if !self.tiles.is_empty() && self.grid.cell.contains(&0) {
+			return Err("it has tiles, but no grid".into());
+		}
+		for (tile, SpriteTile { shape, .. }) in &self.tiles {
+			shape.check(self.grid.cell).map_err(|e| format!("tile {tile}: {e}"))?;
+		}
 		let mut names = HashSet::new();
 		for clip in &self.clips {
 			let who = format!("clip '{}'", clip.name);
@@ -135,7 +195,7 @@ impl SpriteSheet {
 	/// The parts of an image of `width` x `height` pixels that `clip` shows: x, y, width, height.
 	pub fn clip_regions(&self, clip: &SpriteClip, width: u32, height: u32) -> Result<Vec<[f32; 4]>, String> {
 		let SpriteGrid { cell, margin, spacing } = self.grid;
-		let columns = (width + spacing[0]).saturating_sub(margin[0]) / (cell[0] + spacing[0]).max(1);
+		let columns = self.grid.count(width, height)[0];
 		let cells = clip.frames.iter().map(|&frame| {
 			let (column, row) = (frame % columns.max(1), frame / columns.max(1));
 			let at = |i: usize, n: u32| margin[i] + n * (cell[i] + spacing[i]);
@@ -203,6 +263,15 @@ mod tests {
 		assert!(broken(|s| s.clips[1].name = "walk".into()).contains("twice"));
 		assert!(broken(|s| s.clips[1].regions[0] = "axe".into()).contains("'axe'"));
 		assert!(broken(|s| s.clips[1].frames.push(0)).contains("either"));
+		assert!(broken(|s| {
+			s.tiles.insert(4, SpriteTile { shape: TileShape::Box([0, 4, 16, 5]), ..Default::default() });
+		})
+		.contains("tile 4"));
+		assert!(broken(|s| {
+			let corners = vec![[0.0, 0.0], [8.0, 4.0], [16.0, 0.0], [8.0, 8.0]];
+			s.tiles.insert(0, SpriteTile { shape: TileShape::Polygon(corners), ..Default::default() });
+		})
+		.contains("convex"));
 		assert!(broken(|s| s.clips[0].fps = 0.0).contains("fps"));
 		assert!(broken(|s| s.clips[0].points.get_mut("hand").unwrap().push([0.0; 2])).contains("'hand'"));
 		assert!(broken(|s| s.clips[1].events.get_mut("hit").unwrap().push(1)).contains("'hit'"));
