@@ -187,6 +187,8 @@ pub const SHADOW_VERT: BuiltinShader = builtin_shader!("shadow.vert");
 pub const PBR_VERT: BuiltinShader = builtin_shader!("pbr.vert");
 pub const PBR_FRAG: BuiltinShader = builtin_shader!("pbr.frag");
 
+pub const GI_FRAG: BuiltinShader = builtin_shader!("gi.frag");
+pub const GI_BLUR_FRAG: BuiltinShader = builtin_shader!("gi_blur.frag");
 pub const SSAO_FRAG: BuiltinShader = builtin_shader!("ssao.frag");
 pub const SSAO_BLUR_FRAG: BuiltinShader = builtin_shader!("ssao_blur.frag");
 

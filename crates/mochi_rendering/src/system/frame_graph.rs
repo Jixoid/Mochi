@@ -12,7 +12,7 @@ use super::effects::{EffectInputs, PreparedEffect, add_effects};
 use super::nodes::{FrameInfo, NodeFrame, NodeGraph, NodeStage, RenderNode};
 use mochi_files::mpost::{INPUT_VELOCITY, PostStage};
 use crate::graph::{GraphTexture, Handle, PassContext, RenderGraph, TextureDesc};
-use crate::{AmbientOcclusionSettings, ExposureSettings, PostProcessSettings, SkySettings, SsaoTextures};
+use crate::{AmbientOcclusionSettings, GiInputs, GlobalIlluminationSettings, ExposureSettings, PostProcessSettings, SkySettings, SsaoTextures};
 
 
 /// The camera a frame is rendered from.
@@ -64,6 +64,7 @@ struct FrameGraphInputs<'g> {
 	scene: &'g Scene,
 	exposure: ExposureSettings,
 	ao: AmbientOcclusionSettings,
+	gi_settings: GlobalIlluminationSettings,
 	sky: &'g SkySettings,
 	targets: &'g FrameTargets<'g>,
 	effects: &'g [PreparedEffect],
@@ -82,6 +83,7 @@ struct FrameGraphInputs<'g> {
 	delta_time: f32,
 	clear_color: [f32; 4],
 	ssao: bool,
+	gi: bool,
 	velocity: bool,
 	debug: bool,
 	hud: bool,
@@ -92,6 +94,8 @@ struct FrameGraphInputs<'g> {
 struct FrameHandles {
 	/// SSAO's (downsampled depth, result).
 	ssao: Option<(Handle, Handle)>,
+	/// The indirect light.
+	gi: Option<Handle>,
 }
 
 #[derive(Default)]
@@ -168,6 +172,7 @@ impl RenderingSystem {
 		let pp = mochi_ecs::environment::<PostProcessSettings>(scene.world());
 		let exposure = mochi_ecs::environment::<ExposureSettings>(scene.world());
 		let ao = mochi_ecs::environment::<AmbientOcclusionSettings>(scene.world());
+		let gi_settings = mochi_ecs::environment::<GlobalIlluminationSettings>(scene.world());
 		let sky = mochi_ecs::environment::<SkySettings>(scene.world());
 		let (ibl_ids, ibl_params) = self.renderers.environment.as_ref().map_or(([0; 4], [0.0; 4]), |env| env.ibl_gpu_data(&sky));
 
@@ -226,6 +231,7 @@ impl RenderingSystem {
 			scene,
 			exposure,
 			ao,
+			gi_settings,
 			sky: &sky,
 			targets,
 			effects: &effects,
@@ -244,6 +250,7 @@ impl RenderingSystem {
 			delta_time,
 			clear_color: srgb_to_linear_rgba([clear.x, clear.y, clear.z, clear.w]),
 			ssao: SsaoManager::active(&ao) && r.ssao.is_some(),
+			gi: GiManager::active(&gi_settings) && r.gi.is_some(),
 			velocity: self.aa_mode.needs_velocity() || frame_gen.is_some() || effects.iter().any(|e| e.reads(INPUT_VELOCITY)),
 			debug,
 			hud: !r.hud_draw.is_empty(),
@@ -252,10 +259,9 @@ impl RenderingSystem {
 		let (graph, handles) = build_frame_graph(&inputs);
 		let graph = graph.compile(&gpu, &mut self.graph_pool, frame);
 
-		let ssao_data = handles.ssao.map_or([0; 4], |(depth, ao)| {
-			let id = |h| graph.texture(h).map_or(0, GraphTexture::descriptor_id);
-			[id(ao), 1, id(depth), 0]
-		});
+		let id = |h| graph.texture(h).map_or(0, GraphTexture::descriptor_id);
+		let mut ssao_data = handles.ssao.map_or([0; 4], |(depth, ao)| [id(ao), 1, id(depth), 0]);
+		ssao_data[3] = handles.gi.map_or(0, |gi| id(gi) + 1);
 		let (curr_vp, curr_jitter) = self.frame_buffers[frame].update(
 			alloc,
 			uploader,
@@ -576,27 +582,61 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		}
 	});
 
-	let ssao = i.ssao.then(|| {
-		let (sw, sh) = SsaoManager::extent(rw, rh);
-		let ao = |g: &mut FrameGraph<'g, 's>, name| g.texture(name, TextureDesc::new(sw, sh, Format::Norm8U));
-		(g.texture("ssao depth", TextureDesc::new(sw, sh, Format::Depth32f)), ao(&mut g, "ssao raw"), ao(&mut g, "ssao blur"), ao(&mut g, "ssao"))
-	});
-	if let Some((ssao_depth, raw, blur_h, ao)) = ssao {
-		g.add_pass("ssao", |p| {
-			p.read(depth).write(ssao_depth).write(raw).write(blur_h).write(ao);
+	let (half_w, half_h) = SsaoManager::extent(rw, rh);
+	let half_depth = (i.ssao || i.gi).then(|| g.texture("half depth", TextureDesc::new(half_w, half_h, Format::Depth32f)));
+	if let Some(half_depth) = half_depth {
+		g.add_pass("half depth", |p| {
+			p.read(depth).write(half_depth);
 		}, move |ctx, s| {
 			if let Some(m) = &s.r.ssao {
-				let textures = SsaoTextures { depth: ctx.res.texture(ssao_depth), raw: ctx.res.texture(raw), blur_h: ctx.res.texture(blur_h), ao: ctx.res.texture(ao) };
-				m.record(ctx.cmd, ctx.res.device(), textures, ctx.res.texture(depth).descriptor_id(), s.scene_addr, &ao_settings);
+				m.record_half_depth(ctx.cmd, ctx.res.device(), ctx.res.texture(half_depth), ctx.res.texture(depth).descriptor_id());
 			}
 		});
 	}
 
+	let ssao = half_depth.filter(|_| i.ssao).map(|half_depth| {
+		let mut ao = |name| g.texture(name, TextureDesc::new(half_w, half_h, Format::Norm8U));
+		let (raw, blur_h, ao) = (ao("ssao raw"), ao("ssao blur"), ao("ssao"));
+		g.add_pass("ssao", |p| {
+			p.read(half_depth).write(raw).write(blur_h).write(ao);
+		}, move |ctx, s| {
+			if let Some(m) = &s.r.ssao {
+				let textures = SsaoTextures { depth: ctx.res.texture(half_depth), raw: ctx.res.texture(raw), blur_h: ctx.res.texture(blur_h), ao: ctx.res.texture(ao) };
+				m.record(ctx.cmd, ctx.res.device(), textures, s.scene_addr, &ao_settings);
+			}
+		});
+		(half_depth, ao)
+	});
+
+	// The lit image of this frame, for the next one, and the indirect light.
+	let gi = half_depth.filter(|_| i.gi).map(|half_depth| {
+		let desc = TextureDesc::new(half_w, half_h, HDR_COLOR_FORMAT);
+		let (last_light, light) = g.history("gi light", desc);
+		let (last_traced, traced) = g.history("gi", desc);
+		let (half, out) = (g.texture("gi blur", desc), g.texture("gi blurred", desc));
+		let (settings, frame) = (i.gi_settings, i.frame_index as u32);
+		g.add_pass("global illumination", |p| {
+			p.read(half_depth).read(last_light).read(last_traced).write(traced).write(half).write(out);
+		}, move |ctx, s| {
+			if let Some(m) = &s.r.gi {
+				let device = ctx.res.device();
+				let inputs = GiInputs { depth: ctx.res.texture(half_depth), light: ctx.res.texture(last_light), history: ctx.res.texture(last_traced) };
+				let traced = ctx.res.texture(traced);
+				m.record_trace(ctx.cmd, device, inputs, traced, s.scene_addr, frame, &settings);
+				m.record_blur(ctx.cmd, device, traced, ctx.res.texture(half), ctx.res.texture(out), &settings);
+			}
+		});
+		(light, out)
+	});
+
 	let clear_color = i.clear_color;
 	g.add_pass("forward", |p| {
 		p.read(shadow_maps).read(light_clusters).read(environment).write(color).modify(depth);
-		if let Some((.., ao)) = ssao {
+		if let Some((_, ao)) = ssao {
 			p.read(ao);
+		}
+		if let Some((_, gi)) = gi {
+			p.read(gi);
 		}
 		if let Some((msaa_color, msaa_depth)) = msaa {
 			p.write(msaa_color).modify(msaa_depth);
@@ -635,6 +675,16 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 			pr.record(ctx.cmd, ctx.res.device(), s.slot, ctx.res.texture(color), ctx.res.texture(depth).descriptor_id(), s.scene_addr);
 		}
 	});
+
+	if let Some((light, _)) = gi {
+		g.add_pass("gi light", |p| {
+			p.read(color).write(light);
+		}, move |ctx, s| {
+			if let Some(m) = &s.r.gi {
+				m.record_keep_light(ctx.cmd, ctx.res.device(), ctx.res.texture(color), ctx.res.texture(light));
+			}
+		});
+	}
 
 	let velocity = i.velocity.then(|| g.texture("velocity", TextureDesc::new(rw, rh, Format::V2Float16)));
 	if let Some(velocity) = velocity {
@@ -833,7 +883,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		});
 	}
 
-	(g, FrameHandles { ssao: ssao.map(|(depth, .., ao)| (depth, ao)) })
+	(g, FrameHandles { ssao, gi: gi.map(|(_, out)| out) })
 }
 
 /// A fullscreen pass from the LDR image to the output: (cmd, renderers, mode, LDR texture id, target, width, height).

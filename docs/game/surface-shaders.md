@@ -43,7 +43,7 @@ the engine changes them. A project folder named `mochi` next to the shader repla
 ## The engine's lighting
 
 [`lib/pbr.qw`](../../res/shaders/lib/pbr.qw) is the PBR shader in two calls: `material_surface` reads the material and
-its textures, and `shade` lights the result with the scene's lights, shadows, sky, ambient occlusion and fog. A shader
+its textures, and `shade` lights the result with the scene's lights, shadows, sky, indirect light, ambient occlusion and fog. A shader
 of your own changes the `Surface` between them:
 
 ```qw

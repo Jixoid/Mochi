@@ -171,7 +171,13 @@ pub fun shade(
 		scene.ambient_color.:xyz * surface.albedo * (occlusion * mix_f32(1.0, alpha, is_trans))
 	};
 
-	var color = (ambient + lo + surface.emissive).max(vec3::splat(0.0));
+	var bounced = vec3::splat(0.0);
+	if scene.ssao_data.w != 0 && is_trans < 0.5 {
+		let gi_tex = textures[(scene.ssao_data.w - 1).nonuniform() as usize];
+		bounced = sample_gi_upsampled(scene.cluster_screen_size, frag.coord.:xyz, view_z, gi_tex) * surface.albedo * (1.0 - surface.metallic);
+	}
+
+	var color = (ambient + bounced + lo + surface.emissive).max(vec3::splat(0.0));
 	let fresnel_factor = pow_f32(1.0 - n_dot_v, 5.0);
 	let edge_alpha = clamp_f32(alpha + (1.0 - alpha) * fresnel_factor * (1.0 - surface.roughness), 0.0, 1.0);
 	let final_alpha = mix_f32(alpha, edge_alpha, is_trans);
@@ -681,6 +687,32 @@ fun sample_ssao_upsampled(
 			i += 1;
 		}
 		j += 1;
+	}
+	sum / w_sum.max(0.000001)
+}
+
+/// The indirect light at the pixel, from the half-resolution texture whose alpha is the distance.
+fun sample_gi_upsampled(screen_size: vec2, frag: vec3, view_z: f32, gi_tex: Texture2D) -> vec3 {
+	let size_u = gi_tex.size(0);
+	let size_f = vec2::new(size_u.x as f32, size_u.y as f32);
+	let p = frag.: xy * size_f / screen_size.max(vec2::splat(1.0)) - vec2::splat(0.5);
+	let p_fl = p.floor();
+	let base = ivec2::new(p_fl.x as i32, p_fl.y as i32);
+	let f = p - p_fl;
+	let max_c = ivec2::new((size_u.x as i32) - 1, (size_u.y as i32) - 1);
+
+	var sum = vec3::splat(0.0);
+	var w_sum: f32 = 0.0;
+	for j in 0..2 {
+		for i in 0..2 {
+			let c = clamp_ivec2(base + ivec2::new(i, j), ivec2::splat(0), max_c);
+			let bx = if i == 0 { 1.0 - f.x } else { f.x };
+			let by = if j == 0 { 1.0 - f.y } else { f.y };
+			let it = gi_tex.fetch(c, 0);
+			let w = bx * by * ((-(it.w - view_z).abs() / (view_z * 0.03).max(0.0001)).exp() + 0.001);
+			sum += it.: xyz * w;
+			w_sum += w;
+		}
 	}
 	sum / w_sum.max(0.000001)
 }

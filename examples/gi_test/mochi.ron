@@ -1,0 +1,13 @@
+(
+	name: "Mochi Engine - Global Illumination Test",
+	version: "0.1.0",
+	window: WindowConfig(
+		title: "Mochi Engine - Global Illumination",
+		width: 1280,
+		height: 720,
+		vsync: true,
+	),
+	scene: SceneConfig(
+		start_scene: "scenes/main.mscene.ron",
+	)
+)

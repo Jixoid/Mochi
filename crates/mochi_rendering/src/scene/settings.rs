@@ -155,6 +155,23 @@ impl Default for AmbientOcclusionSettings {
 	}
 }
 
+/// Light that surfaces on the screen throw at each other, on the `Environment` entity.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[component(name = "GlobalIllumination", scene_setting)]
+pub struct GlobalIlluminationSettings {
+	pub enabled: bool,
+	/// 1 is as bright as the surfaces are.
+	pub intensity: f32,
+	/// How far light goes, in meters.
+	pub radius: f32,
+}
+
+impl Default for GlobalIlluminationSettings {
+	fn default() -> Self {
+		Self { enabled: false, intensity: 1.0, radius: 6.0 }
+	}
+}
+
 #[derive(Reflect, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(i32)]
 pub enum SkyMode {

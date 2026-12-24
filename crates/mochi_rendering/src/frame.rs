@@ -75,6 +75,7 @@ pub struct SceneFrameData {
 	pub jitter: [f32; 4],
 	pub ibl_ids: [u32; 4],
 	pub ibl_params: [f32; 4],
+	/// SSAO texture id, whether SSAO is on, half-resolution depth id, id + 1 of the indirect light or 0.
 	pub ssao_data: [u32; 4],
 	/// Exponential height fog, see `res/shaders/fog.glsl`:
 	/// `[0]` = (density, height_falloff, base_height, start_distance),

@@ -51,7 +51,7 @@ unsafe impl rhi::NoUninit for SsaoPushConstants {}
 unsafe impl rhi::NoUninit for SsaoBlurPushConstants {}
 
 
-/// The half-resolution textures SSAO draws into: downsampled depth, raw occlusion, horizontal blur and the result.
+/// The half-resolution textures of SSAO: the depth it reads, raw occlusion, horizontal blur and the result.
 pub struct SsaoTextures<'a> {
 	pub depth: &'a GraphTexture,
 	pub raw: &'a GraphTexture,
@@ -153,20 +153,11 @@ impl SsaoManager {
 		(width.div_ceil(2).max(1), height.div_ceil(2).max(1))
 	}
 
-	/// Records depth downsample (from the full-resolution prepass) -> SSAO -> separable depth-aware blur (H + V).
-	pub fn record(
-		&self,
-		cmd: &mut dyn rhi::Command,
-		device: &dyn rhi::Device,
-		t: SsaoTextures<'_>,
-		full_depth_tex_id: u32,
-		scene_addr: u64,
-		settings: &AmbientOcclusionSettings,
-	) {
-		let (width, height) = (t.ao.desc.width, t.ao.desc.height);
-		let depth_rt = t.depth.render_target(device, Some([1.0; 4]));
-		cmd.record_graphics(depth_rt.as_ref(), |pass| {
-			pass.set_viewport_and_scissor(width, height);
+	/// Copies the full-resolution prepass depth to `half`.
+	pub fn record_half_depth(&self, cmd: &mut dyn rhi::Command, device: &dyn rhi::Device, half: &GraphTexture, full_depth_tex_id: u32) {
+		let rt = half.render_target(device, Some([1.0; 4]));
+		cmd.record_graphics(rt.as_ref(), |pass| {
+			pass.set_viewport_and_scissor(half.desc.width, half.desc.height);
 			pass.bind_pipeline(self.downsample_pipeline.as_ref());
 			let pc = DepthDownsamplePushConstants {
 				src_depth_tex_id: full_depth_tex_id,
@@ -174,7 +165,18 @@ impl SsaoManager {
 			pass.push_constant(ShaderStage::Pixel, 0, &pc);
 			pass.draw(3, 1, 0, 0);
 		});
+	}
 
+	/// Records SSAO -> separable depth-aware blur (H + V).
+	pub fn record(
+		&self,
+		cmd: &mut dyn rhi::Command,
+		device: &dyn rhi::Device,
+		t: SsaoTextures<'_>,
+		scene_addr: u64,
+		settings: &AmbientOcclusionSettings,
+	) {
+		let (width, height) = (t.ao.desc.width, t.ao.desc.height);
 		let texel_w = 1.0 / width as f32;
 		let texel_h = 1.0 / height as f32;
 

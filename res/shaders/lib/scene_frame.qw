@@ -46,6 +46,7 @@ pub struct SceneFrameData {
 	pub jitter: vec4;
 	pub ibl_ids: uvec4;
 	pub ibl_params: vec4;
+	/// SSAO texture id, whether SSAO is on, half-resolution depth id, id + 1 of the indirect light or 0.
 	pub ssao_data: uvec4;
 	pub fog_params0: vec4;
 	pub fog_params1: vec4;

@@ -242,6 +242,7 @@ engine_vmt! {
 	is_action_just_released => mochi_is_action_just_released(name_ptr: *const u8, name_len: usize) -> bool;
 	bind_action => mochi_bind_action(name_ptr: *const u8, name_len: usize, binding_ptr: *const u8, binding_len: usize) -> bool;
 	clear_action => mochi_clear_action(name_ptr: *const u8, name_len: usize);
+	set_global_illumination => mochi_set_global_illumination(enabled: bool, intensity: f32, radius: f32);
 }
 
 

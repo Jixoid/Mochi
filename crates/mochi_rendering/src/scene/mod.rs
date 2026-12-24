@@ -35,6 +35,7 @@ pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
 	registry.register::<PostProcessSettings>();
 	registry.register::<ExposureSettings>();
 	registry.register::<AmbientOcclusionSettings>();
+	registry.register::<GlobalIlluminationSettings>();
 	registry.register::<SkySettings>();
 	registry.register::<FogSettings>();
 	registry.register::<AmbientLight>();

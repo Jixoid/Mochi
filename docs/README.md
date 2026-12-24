@@ -17,6 +17,7 @@ instead of copying it.
 | [Examples](game/examples.md) | The sample projects in `examples/` and what each one demonstrates |
 | [Input](game/input.md) | Actions driven by keys, mouse buttons and gamepads |
 | [Post effects](game/post-effects.md) | The post-process effect list, `.mpost.ron` files and pass shaders |
+| [Global illumination](game/global-illumination.md) | Light that goes on from surface to surface |
 | [Surface shaders](game/surface-shaders.md) | Material shaders, the engine shader library, replacing the PBR shader |
 | [AI agents in Studio (MCP)](game/mcp.md) | Letting MCP clients such as Claude Code read and edit scenes |
 | [Working together](game/collaboration.md) | `mochi-server`: several people and agents editing the same project |

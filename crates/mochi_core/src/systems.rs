@@ -16,7 +16,7 @@ use mochi_ecs::{Scene, Schedule, Stage, environment_mut};
 use mochi_except::*;
 use mochi_input::Input;
 use mochi_physics::Physics;
-use mochi_rendering::{AmbientLight, AmbientOcclusionSettings, ExposureSettings, FogSettings, PostParamValue, PostProcessSettings, RenderingSystem, SkySettings};
+use mochi_rendering::{AmbientLight, AmbientOcclusionSettings, ExposureSettings, FogSettings, GlobalIlluminationSettings, PostParamValue, PostProcessSettings, RenderingSystem, SkySettings};
 use mochi_rhi as rhi;
 use mochi_script::api::{PostProcessRequest, SceneRequest};
 use mochi_script::{EngineCommand, ScriptSystem};
@@ -276,6 +276,10 @@ fn apply_post_process(scene: &mut Scene, request: PostProcessRequest) {
 		PostProcessRequest::Ssao { enabled, radius, intensity } => {
 			let ao = environment_mut::<AmbientOcclusionSettings>(world);
 			(ao.enabled, ao.radius, ao.intensity) = (enabled, radius, intensity);
+		}
+		PostProcessRequest::GlobalIllumination { enabled, intensity, radius } => {
+			let gi = environment_mut::<GlobalIlluminationSettings>(world);
+			(gi.enabled, gi.intensity, gi.radius) = (enabled, intensity, radius);
 		}
 		PostProcessRequest::Fog { enabled, density, height_falloff, base_height } => {
 			let fog = environment_mut::<FogSettings>(world);

@@ -509,6 +509,7 @@ trait Engine {
 	fun is_action_just_released(&self, name: &str) -> bool;
 	fun bind_action(&self, name: &str, binding: &str) -> bool;
 	fun clear_action(&self, name: &str);
+	fun set_global_illumination(&self, enabled: bool, intensity: f32, radius: f32);
 }
 
 struct Host { api: &dyn Engine; }
@@ -731,6 +732,10 @@ pub fun set_sun_angles(elevation_deg, azimuth_deg: f32) {
 pub fun set_ambient_light(color: Color) { engine().set_ambient_light(color.r, color.g, color.b); }
 pub fun set_ssao(enabled: bool, radius, intensity: f32) {
 	engine().set_ssao(enabled, radius, intensity);
+}
+/// Light that surfaces on the screen throw at each other, `radius` meters far.
+pub fun set_global_illumination(enabled: bool, intensity, radius: f32) {
+	engine().set_global_illumination(enabled, intensity, radius);
 }
 pub fun set_fog(enabled: bool, density, height_falloff, base_height: f32) {
 	engine().set_fog(enabled, density, height_falloff, base_height);

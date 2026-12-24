@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use core::gpu::*;
+use super::math::{fract, rm_mul_vec4};
+use super::scene_frame::SceneFrameData;
+
+/// Where the point at `uv` with `depth` of the depth buffer is in the world.
+pub fun reconstruct_world_pos(scene_ptr: BufPtr<SceneFrameData>, uv: vec2, depth: f32) -> vec3 {
+	let scene = scene_ptr.^;
+	let ndc = vec2::new(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+	let world_h = rm_mul_vec4(scene.inv_view_proj, vec4::new(ndc.x, ndc.y, depth, 1.0));
+	let w_sign = if world_h.w < 0.0 { -1.0 } else { 1.0 };
+	(vec3::new(world_h.x, world_h.y, world_h.z) / world_h.w.abs().max(0.000001)) * w_sign
+}
+
+/// The normal of the surface at `uv`, from the depths around it.
+pub fun reconstruct_normal(
+	scene_ptr: BufPtr<SceneFrameData>,
+	uv: vec2,
+	center_pos: vec3,
+	center_depth: f32,
+	depth_tex: Texture2D,
+	smp: Sampler,
+	texel_size: vec2,
+) -> vec3 {
+	let uv_l = uv - vec2::new(texel_size.x, 0.0);
+	let uv_r = uv + vec2::new(texel_size.x, 0.0);
+	let uv_u = uv - vec2::new(0.0, texel_size.y);
+	let uv_d = uv + vec2::new(0.0, texel_size.y);
+
+	let dl = depth_tex.sample_lod(smp, uv_l, 0.0).x;
+	let dr = depth_tex.sample_lod(smp, uv_r, 0.0).x;
+	let du = depth_tex.sample_lod(smp, uv_u, 0.0).x;
+	let dd = depth_tex.sample_lod(smp, uv_d, 0.0).x;
+
+	let pos_x = if (dr - center_depth).abs() < (dl - center_depth).abs() {
+		reconstruct_world_pos(scene_ptr, uv_r, dr) - center_pos
+	} else {
+		center_pos - reconstruct_world_pos(scene_ptr, uv_l, dl)
+	};
+
+	let pos_y = if (dd - center_depth).abs() < (du - center_depth).abs() {
+		reconstruct_world_pos(scene_ptr, uv_d, dd) - center_pos
+	} else {
+		center_pos - reconstruct_world_pos(scene_ptr, uv_u, du)
+	};
+
+	let n = pos_y.cross(pos_x);
+	let len = n.length();
+	if len < 0.000001 {
+		ret vec3::new(0.0, 1.0, 0.0);
+	}
+	n / len
+}
+
+/// Noise from 0 to 1 that is even over small groups of pixels.
+pub fun interleaved_gradient_noise(pixel: vec2) -> f32 {
+	fract(52.9829189 * fract(pixel.dot(vec2::new(0.06711056, 0.00583715))))
+}
+
+/// The distance from the camera's plane that `depth` of the depth buffer stands for.
+pub fun linear_depth(scene_ptr: BufPtr<SceneFrameData>, depth: f32) -> f32 {
+	let near = scene_ptr.^.z_near;
+	let far = scene_ptr.^.z_far;
+	near * far / (far - depth * (far - near)).max(0.000001)
+}
