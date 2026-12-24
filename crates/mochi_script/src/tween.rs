@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 use mochi_ecs::{Entity, LocalTransform, World};
 use mochi_math::{Ease, Quat, Vec3, Vec4};
+use mochi_material::MaterialInstance;
 use mochi_rendering::{Camera, DirectionalLight, MeshRenderer, PointLight, SpotLight};
 use crate::ScriptVars;
 
@@ -457,22 +458,12 @@ pub(crate) fn write(world: &mut World, e: Entity, property: &TweenProperty, v: T
 		TweenProperty::MaterialBaseColor
 		| TweenProperty::MaterialEmissive
 		| TweenProperty::MaterialRoughness
-		| TweenProperty::MaterialMetallic => {
-			let Ok(mut m) = world.get::<&mut MeshRenderer>(e) else {
-				return false;
-			};
-			let material = m.own_material();
-			match property {
-				TweenProperty::MaterialBaseColor => material.set_base_color(Vec4::new_with(v[0], v[1], v[2], v[3])),
-				TweenProperty::MaterialEmissive => material.set_emissive(v3, v[3].max(0.0)),
-				TweenProperty::MaterialRoughness => material.set_roughness(v[0].clamp(0.0, 1.0)),
-				_ => material.set_metallic(v[0].clamp(0.0, 1.0)),
-			}
-			true
-		}
+		| TweenProperty::MaterialMetallic => world
+			.get::<&mut MeshRenderer>(e)
+			.is_ok_and(|mut m| write_material(m.own_material(), property, v)),
 		TweenProperty::MaterialParam(name) => world
 			.get::<&mut MeshRenderer>(e)
-			.is_ok_and(|mut m| m.material.param(name).is_some() && m.own_material().set_param(name, v)),
+			.is_ok_and(|mut m| m.material.param(name).is_some() && write_material(m.own_material(), property, v)),
 		TweenProperty::ScriptVar(name) => {
 			if !world.contains(e) {
 				return false;
@@ -486,6 +477,24 @@ pub(crate) fn write(world: &mut World, e: Entity, property: &TweenProperty, v: T
 			world.insert_one(e, vars).is_ok()
 		}
 	}
+}
+
+
+/// Applies `v` to the material of `e` for all that share it; false if `property` is not one of a material.
+pub(crate) fn write_shared(world: &World, e: Entity, property: &TweenProperty, v: TweenValue) -> bool {
+	world.get::<&MeshRenderer>(e).is_ok_and(|m| write_material(&m.material, property, v))
+}
+
+fn write_material(material: &MaterialInstance, property: &TweenProperty, v: TweenValue) -> bool {
+	match property {
+		TweenProperty::MaterialBaseColor => material.set_base_color(Vec4::new_with(v[0], v[1], v[2], v[3])),
+		TweenProperty::MaterialEmissive => material.set_emissive(Vec3::new(v[0], v[1], v[2]), v[3].max(0.0)),
+		TweenProperty::MaterialRoughness => material.set_roughness(v[0].clamp(0.0, 1.0)),
+		TweenProperty::MaterialMetallic => material.set_metallic(v[0].clamp(0.0, 1.0)),
+		TweenProperty::MaterialParam(name) => return material.set_param(name, v),
+		_ => return false,
+	}
+	true
 }
 
 

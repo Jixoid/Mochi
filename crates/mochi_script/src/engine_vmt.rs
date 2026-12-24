@@ -226,6 +226,7 @@ engine_vmt! {
 	look_at_xz => mochi_look_at_xz(entity_id: u64, target: *const CVec3);
 	get_property => mochi_get_property(entity_id: u64, name_ptr: *const u8, name_len: usize, out: *mut [f32; 4]) -> bool;
 	set_property => mochi_set_property(entity_id: u64, name_ptr: *const u8, name_len: usize, value: *const [f32; 4]) -> bool;
+	set_shared => mochi_set_shared(entity_id: u64, name_ptr: *const u8, name_len: usize, value: *const [f32; 4]) -> bool;
 	get_world_position => mochi_get_world_position(entity_id: u64, out_pos: *mut CVec3) -> bool;
 	look_at => mochi_look_at(entity_id: u64, target: *const CVec3);
 	set_active => mochi_set_active(entity_id: u64, active: bool);

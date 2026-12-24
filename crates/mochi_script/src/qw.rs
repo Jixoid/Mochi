@@ -19,7 +19,7 @@ use mochi_project::UserDirs;
 
 static REVISION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-pub const SCRIPT_ABI_VERSION: u32 = 6;
+pub const SCRIPT_ABI_VERSION: u32 = 7;
 
 type AbiVersionFn = unsafe extern "C" fn() -> u32;
 type BindFn = unsafe extern "C" fn(usize);

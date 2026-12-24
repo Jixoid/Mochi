@@ -18,7 +18,7 @@ use core::option::*;
 
 
 ![C, export]
-pub fun mochi_abi_version() -> u32 { 6 }
+pub fun mochi_abi_version() -> u32 { 7 }
 
 
 // Scripts
@@ -510,6 +510,7 @@ trait Engine {
 	fun look_at_xz(&self, entity: Entity, target: &Vec3);
 	fun get_property(&self, entity: Entity, name: &str, out: &uniq [f32; 4]) -> bool;
 	fun set_property(&self, entity: Entity, name: &str, value: &[f32; 4]) -> bool;
+	fun set_shared(&self, entity: Entity, name: &str, value: &[f32; 4]) -> bool;
 	fun get_world_position(&self, entity: Entity, out_pos: &uniq Vec3) -> bool;
 	fun look_at(&self, entity: Entity, target: &Vec3);
 	fun set_active(&self, entity: Entity, active: bool);
@@ -909,9 +910,16 @@ impl Entity {
 		value
 	}
 
-	/// Sets a property; `false` if the entity has none of this name.
+	/// Sets a property; `false` if the entity has none of this name. A property of the material changes only for this
+	/// entity.
 	pub fun set(self, property: &str, value: [f32; 4]) -> bool {
 		engine().set_property(self, property, value.&)
+	}
+
+	/// Sets a property of its material (`base_color`, `param:<name>`, ...) for every entity that shares the material,
+	/// but not for those that got one of their own from `set` or a tween.
+	pub fun set_shared(self, property: &str, value: [f32; 4]) -> bool {
+		engine().set_shared(self, property, value.&)
 	}
 
 	/// Sets a property that is one number: `me.set_value("param:speed", 2.0)`.

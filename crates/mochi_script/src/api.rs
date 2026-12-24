@@ -2756,6 +2756,17 @@ pub extern "C" fn mochi_set_property(entity_id: u64, name_ptr: *const u8, name_l
 	.is_some()
 }
 
+pub extern "C" fn mochi_set_shared(entity_id: u64, name_ptr: *const u8, name_len: usize, value: *const [f32; 4]) -> bool {
+	if value.is_null() {
+		return false;
+	}
+	let value = unsafe { *value };
+	with_property(entity_id, name_ptr, name_len, |world, entity, property| {
+		crate::tween::write_shared(world, entity, property, value).then_some(())
+	})
+	.is_some()
+}
+
 fn euler_deg(pitch: f32, yaw: f32, roll: f32) -> mochi_math::Quat<f32> {
 	use mochi_math::Deg;
 	mochi_math::Euler::from_deg(Deg::new(pitch), Deg::new(yaw), Deg::new(roll)).to_quat()

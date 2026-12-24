@@ -11,6 +11,7 @@ mochi_phi = { path = "../mochi_phi" }
 mochi_animation = { path = "../mochi_animation" }
 mochi_physics = { path = "../mochi_physics" }
 mochi_rendering = { path = "../mochi_rendering" }
+mochi_material = { path = "../mochi_material" }
 mochi_rhi = { path = "../mochi_rhi" }
 mochi_math = { path = "../mochi_math" }
 mochi_except = { path = "../mochi_except" }
