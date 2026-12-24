@@ -1,0 +1,42 @@
+// A curtain in the wind. The vertex shader moves the mesh; the engine's PBR shader draws it.
+mod mochi;
+
+use core::gpu::*;
+use mochi::mesh::{ObjectPushConstants, VsOut};
+
+/// The `params` of the material, in their order.
+![layout: scalar, derive(Copy)]
+struct Params {
+	/// How far the curtain swings per meter below the rail, in meters.
+	strength: f32;
+	speed: f32;
+	/// The number of folds in a meter.
+	folds: f32;
+}
+
+/// The mesh is a plane of `HEIGHT` meters whose -Z edge hangs on the rail.
+let HEIGHT: f32 = 2.6;
+
+![vertex]
+pub fun wave(
+	![builtin: vertex_index] vid: u32,
+	![builtin: instance_index] iid: u32,
+	![push_constant] pc: ObjectPushConstants,
+) -> VsOut {
+	let params = pc.material().params::<Params>();
+	let object = pc.instance(iid);
+	var v = pc.vertex(vid, iid);
+
+	let below = v.local_pos.z + HEIGHT * 0.5;
+	let swing = params.strength * below;
+	let across = params.folds * 6.2831853;
+	let phase = v.local_pos.x * across + below * 1.5 + pc.scene_address.time() * params.speed;
+	v.world_pos += object.direction(vec3::new(0.0, 1.0, 0.0)) * phase.sin() * swing;
+
+	// The plane is the graph of y = f(x, z), so its normal is (-df/dx, 1, -df/dz).
+	let slope_x = phase.cos() * swing * across;
+	let slope_z = phase.sin() * params.strength + phase.cos() * swing * 1.5;
+	let up = object.direction(vec3::new(0.0 - slope_x, 1.0, 0.0 - slope_z));
+	v.normal = if v.normal.dot(up) < 0.0 { up * -1.0 } else { up };
+	pc.project(v)
+}

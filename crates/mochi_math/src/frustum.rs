@@ -91,6 +91,12 @@ impl Frustum<f32> {
 	/// Tests whether a local-space `aabb` transformed by row-major `model` intersects this frustum.
 	#[inline]
 	pub fn intersects_transformed_aabb(&self, aabb: &AABB<f32>, model: &[f32; 16]) -> bool {
+		self.intersects_padded_aabb(aabb, model, 0.0)
+	}
+
+	/// [`Self::intersects_transformed_aabb`] with the box grown by `padding` in world space.
+	#[inline]
+	pub fn intersects_padded_aabb(&self, aabb: &AABB<f32>, model: &[f32; 16], padding: f32) -> bool {
 		let cx = (aabb.min.x + aabb.max.x) * 0.5;
 		let cy = (aabb.min.y + aabb.max.y) * 0.5;
 		let cz = (aabb.min.z + aabb.max.z) * 0.5;
@@ -110,7 +116,7 @@ impl Frustum<f32> {
 		for plane in &self.planes {
 			let dist = plane.normal.x * wc_x + plane.normal.y * wc_y + plane.normal.z * wc_z + plane.distance;
 			let radius = plane.normal.x.abs() * we_x + plane.normal.y.abs() * we_y + plane.normal.z.abs() * we_z;
-			if dist + radius < 0.0 {
+			if dist + radius + padding < 0.0 {
 				return false;
 			}
 		}

@@ -16,7 +16,7 @@ use crate::mmesh::{Position, VertexAttr};
 
 
 /// The geometry a `Model` draws: a mesh file or a shape built at load time. A shape's zero (unset) sizes and counts
-/// take a default: 1 m sides and heights, 0.5 m radii, 32 segments, 16 rings.
+/// take a default: 1 m sides and heights, 0.5 m radii, 32 segments (a plane: 1), 16 rings.
 #[derive(Reflect, Clone, Debug, PartialEq)]
 pub enum MeshSource {
 	/// A model file (`models/car.glb`).
@@ -31,6 +31,9 @@ pub enum MeshSource {
 	Plane {
 		size: Vec2<f32>,
 		double_sided: bool,
+		/// Squares along each side; a vertex shader that bends the plane needs many.
+		#[reflect(range(1, 256))]
+		segments: u32,
 	},
 	Sphere {
 		radius: f32,
@@ -168,25 +171,30 @@ impl MeshSource {
 					[0.0, 0.0, 1.0],
 				);
 			}
-			Self::Plane { size, double_sided } => {
-				let (hx, hz) = (or(size.x, 1.0) * 0.5, or(size.y, 1.0) * 0.5);
-				push_quad(
-					&mut positions,
-					&mut attrs,
-					&mut indices,
-					[[-hx, 0.0, hz], [hx, 0.0, hz], [hx, 0.0, -hz], [-hx, 0.0, -hz]],
-					[0.0, 1.0, 0.0],
-					[1.0, 0.0, 0.0],
-				);
-				if double_sided {
-					push_quad(
-						&mut positions,
-						&mut attrs,
-						&mut indices,
-						[[-hx, 0.0, -hz], [hx, 0.0, -hz], [hx, 0.0, hz], [-hx, 0.0, hz]],
-						[0.0, -1.0, 0.0],
-						[1.0, 0.0, 0.0],
-					);
+			Self::Plane { size, double_sided, segments } => {
+				let (width, depth, segments) = (or(size.x, 1.0), or(size.y, 1.0), segments.max(1));
+				let sides: &[f32] = if double_sided { &[1.0, -1.0] } else { &[1.0] };
+				for &side in sides {
+					let base = positions.len() as u32;
+					for y in 0..=segments {
+						for x in 0..=segments {
+							let (u, v) = (x as f32 / segments as f32, y as f32 / segments as f32);
+							positions.push(Position { pos: [(u - 0.5) * width, 0.0, (0.5 - v) * depth * side] });
+							attrs.push(VertexAttr {
+								normal_oct: encode_oct_snorm16([0.0, side, 0.0]),
+								tangent_oct: encode_oct_snorm16([1.0, 0.0, 0.0]),
+								uv: [u, v],
+								color: [255, 255, 255, 255],
+							});
+						}
+					}
+					let stride = segments + 1;
+					for y in 0..segments {
+						for x in 0..segments {
+							let a = base + y * stride + x;
+							indices.extend_from_slice(&[a, a + 1, a + stride + 1, a, a + stride + 1, a + stride]);
+						}
+					}
 				}
 			}
 			Self::Sphere { radius, segments, rings } => {
@@ -338,4 +346,28 @@ pub fn decode_oct_snorm16(oct: [i16; 2]) -> [f32; 3] {
 	}
 	let len = (x * x + y * y + z * z).sqrt().max(1e-6);
 	[x / len, y / len, z / len]
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_plane_has_a_grid_on_each_side() {
+		let build = |double_sided, segments| MeshSource::Plane { size: Vec2::new(4.0, 2.0), double_sided, segments }.shape_geometry().unwrap();
+		let quad = build(false, 0);
+		assert_eq!((quad.positions.len(), quad.indices.len()), (4, 6));
+		assert_eq!((quad.positions[0].pos, quad.positions[3].pos), ([-2.0, 0.0, 1.0], [2.0, 0.0, -1.0]));
+
+		let grid = build(true, 3);
+		assert_eq!((grid.positions.len(), grid.indices.len()), (32, 108));
+		// Every triangle turns to the side of its normal.
+		for triangle in grid.indices.as_chunks::<3>().0 {
+			let [a, b, c] = triangle.map(|i| grid.positions[i as usize].pos);
+			let up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+			let normal = decode_oct_snorm16(grid.attributes[triangle[0] as usize].normal_oct)[1];
+			assert!(up * normal > 0.0);
+		}
+	}
 }

@@ -23,12 +23,13 @@ pub struct MaterialInstance {
 	properties: RwLock<PbrProperties>,
 	params: RwLock<Vec<ShaderParam>>,
 	alpha_masked: bool,
+	bounds_padding: f32,
 	render_priority: AtomicI32,
 	dirty: AtomicBool,
 }
 
 impl MaterialInstance {
-	pub fn new(template: Arc<MaterialTemplate>, properties: PbrProperties, params: Vec<ShaderParam>) -> Arc<Self> {
+	pub fn new(template: Arc<MaterialTemplate>, properties: PbrProperties, params: Vec<ShaderParam>, bounds_padding: f32) -> Arc<Self> {
 		let id = NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed);
 		let alpha_masked = matches!(template.blend_mode(), BlendMode::Masked { .. }) || properties.alpha_cutoff > 0.001;
 		Arc::new(Self {
@@ -37,13 +38,14 @@ impl MaterialInstance {
 			properties: RwLock::new(properties),
 			params: RwLock::new(params),
 			alpha_masked,
+			bounds_padding,
 			render_priority: AtomicI32::new(0),
 			dirty: AtomicBool::new(true),
 		})
 	}
 
 	pub fn new_default(template: Arc<MaterialTemplate>) -> Arc<Self> {
-		Self::new(template, PbrProperties::default(), Vec::new())
+		Self::new(template, PbrProperties::default(), Vec::new(), 0.0)
 	}
 
 	pub fn id(&self) -> u32 {
@@ -61,6 +63,11 @@ impl MaterialInstance {
 	/// Alpha-tested surface: excluded from the depth prepass and drawn with a depth-writing pipeline.
 	pub fn is_alpha_masked(&self) -> bool {
 		self.alpha_masked
+	}
+
+	/// How far the vertex shader moves vertices out of the mesh's bounds, in world units.
+	pub fn bounds_padding(&self) -> f32 {
+		self.bounds_padding
 	}
 
 	pub fn render_priority(&self) -> i32 {

@@ -15,7 +15,7 @@ use crate::container::{AssetFileError, Blob, Loaded};
 use crate::params::ShaderParam;
 
 
-const FORMAT_VERSION: u16 = 2;
+const FORMAT_VERSION: u16 = 3;
 
 /// Most bytes the parameters of a material take.
 pub const MAX_PARAM_BYTES: usize = 256;
@@ -46,10 +46,14 @@ pub struct Material {
 	/// Occlusion (R), roughness (G) and metallic (B).
 	pub orm_texture: Option<String>,
 	pub emissive_texture: Option<String>,
-	/// Fragment shader replacing the standard surface shader.
+	/// Shader file (or an entry point in it, `shaders/cloth.qw#silk`) whose fragment and vertex shader replace the
+	/// standard ones.
 	pub shader: Option<String>,
 	/// Values of the project's own that `shader` reads (`params()` of the material in `mochi::mesh`).
 	pub params: Vec<ShaderParam>,
+	/// How far the vertex shader of `shader` moves vertices out of the mesh's bounds, in world units, so that the
+	/// object is not culled while it is still in sight.
+	pub bounds_padding: f32,
 }
 
 impl Default for Material {
@@ -68,6 +72,7 @@ impl Default for Material {
 			emissive_texture: None,
 			shader: None,
 			params: Vec::new(),
+			bounds_padding: 0.0,
 		}
 	}
 }
@@ -88,6 +93,9 @@ impl Material {
 		let size: usize = self.params.iter().map(|p| p.value.size()).sum();
 		if size > MAX_PARAM_BYTES {
 			return Err(format!("the parameters take {size} bytes; a material can have {MAX_PARAM_BYTES}"));
+		}
+		if !(self.bounds_padding >= 0.0 && self.bounds_padding.is_finite()) {
+			return Err(format!("bounds_padding is {}; it must be zero or more", self.bounds_padding));
 		}
 		Ok(())
 	}

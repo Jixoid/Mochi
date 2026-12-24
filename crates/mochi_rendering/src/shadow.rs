@@ -11,7 +11,9 @@ use std::sync::Arc;
 use mochi_math::{Mat4x4, Vec3, Vec4};
 
 use crate::frame::MAX_DIRECTIONAL_LIGHTS;
-use crate::queue::RenderQueue;
+use crate::queue::{DrawBatch, RenderQueue};
+use crate::FrameAddresses;
+use mochi_material::{PassKind, SHADOW_BIAS};
 use mochi_rhi::{
 	self as rhi, DepthAttachmentBuilder, Format, Image2Builder, ImageUsage, LoadOp, PipelineGraphics, PipelineGraphicsBuilder,
 	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder,
@@ -65,9 +67,31 @@ pub struct ShadowPushConstants {
 
 unsafe impl rhi::NoUninit for ShadowPushConstants {}
 
-pub fn record_shadow_casters(pass: &mut dyn rhi::RecordGraphics, queue: &RenderQueue, view: usize, view_proj: [f32; 16]) {
-	for batch in queue.view_batches(view) {
+/// Draws `batches` depth-only with `pipeline`, and what a vertex shader moves with the pipeline of its material.
+pub(crate) fn record_depth<'a>(
+	pass: &mut dyn rhi::RecordGraphics,
+	queue: &'a RenderQueue,
+	batches: impl Iterator<Item = &'a DrawBatch>,
+	kind: PassKind,
+	pipeline: &dyn PipelineGraphics,
+	frame: FrameAddresses,
+	(view_proj, view_addr): ([f32; 16], u64),
+) {
+	let mut fast_bound = false;
+	for batch in batches {
 		let packet = queue.batch_packet(batch);
+		if let Some(own) = packet.material.template().pipeline(kind) {
+			pass.bind_pipeline(own.as_ref());
+			fast_bound = false;
+			let pc = queue.object_constants(batch, frame, view_addr);
+			pass.push_constant(ShaderStage::Vertex | ShaderStage::Pixel, 0, &pc);
+			packet.record_draw(pass, batch.count);
+			continue;
+		}
+		if !fast_bound {
+			pass.bind_pipeline(pipeline);
+			fast_bound = true;
+		}
 		let pc = ShadowPushConstants {
 			view_proj,
 			vertex_addr: packet.vertex_buffer_addr,
@@ -158,7 +182,7 @@ impl ShadowManager {
 			.depth(
 				rhi::DepthStateBuilder::new(Format::Depth32f, true)
 					.depth_clamp(true)
-					.bias(rhi::DepthBias::new(1.25, 1.75, 0.0))
+					.bias(SHADOW_BIAS)
 					.build(),
 			)
 			.build(pipemng)

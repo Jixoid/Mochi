@@ -12,10 +12,17 @@ use std::sync::{Arc, RwLock};
 use crate::types::{BlendMode, PassKind};
 use mochi_files::mshader::EntryPoint;
 use mochi_rhi::{
-	self as rhi, BlendState, ColorTargetState, DepthStateBuilder, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout,
+	self as rhi, BlendState, ColorTargetState, DepthBias, DepthStateBuilder, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout,
 	PipelineLayoutBuilder, PolygonMode, PrimitiveTopology, PushConstantSlot, Shader, ShaderBuilder, ShaderStage, VT,
 };
 
+
+/// Of the depth prepass. It is pushed slightly back: without position invariance (DXIL has none) the main pass may land
+/// a few ulps behind and fail.
+pub const PREPASS_BIAS: DepthBias = DepthBias::new(2.0, 1.0, 0.0);
+/// Of the shadow maps.
+pub const SHADOW_BIAS: DepthBias = DepthBias::new(1.25, 1.75, 0.0);
+pub const SHADOW_FORMAT: Format = Format::Depth32f;
 
 static NEXT_TEMPLATE_ID: AtomicU16 = AtomicU16::new(1);
 
@@ -25,7 +32,7 @@ pub struct MaterialTemplate {
 	forward_pipeline: RwLock<Arc<dyn PipelineGraphics>>,
 	masked_pipeline: RwLock<Option<Arc<dyn PipelineGraphics>>>,
 	shadow_pipeline: Option<Arc<dyn PipelineGraphics>>,
-	depth_pipeline: Option<Arc<dyn PipelineGraphics>>,
+	depth_pipeline: RwLock<Option<Arc<dyn PipelineGraphics>>>,
 	layout: Arc<dyn PipelineLayout>,
 	vert_shader: Box<dyn Shader>,
 	frag_shader: Box<dyn Shader>,
@@ -35,34 +42,13 @@ pub struct MaterialTemplate {
 }
 
 impl MaterialTemplate {
+	/// `moves_vertices` says that `vert` is a project's vertex shader, which the depth and shadow passes have to run too;
+	/// without it they draw the object with the engine's fast path.
 	#[allow(clippy::too_many_arguments)]
-	pub fn new_forward(
+	pub fn new(
 		pipe_mng: &dyn rhi::PipelineManager,
 		vert: &EntryPoint,
-		frag: &EntryPoint,
-		blend_mode: BlendMode,
-		color_format: Format,
-		depth_format: Format,
-		push_constant_size: u32,
-		samples: rhi::MsaaSamples,
-	) -> Arc<Self> {
-		Self::try_new_forward(
-			pipe_mng,
-			vert,
-			frag,
-			blend_mode,
-			color_format,
-			depth_format,
-			push_constant_size,
-			samples,
-		)
-		.expect("Failed to create MaterialTemplate")
-	}
-
-	#[allow(clippy::too_many_arguments)]
-	pub fn try_new_forward(
-		pipe_mng: &dyn rhi::PipelineManager,
-		vert: &EntryPoint,
+		moves_vertices: bool,
 		frag: &EntryPoint,
 		blend_mode: BlendMode,
 		color_format: Format,
@@ -97,13 +83,20 @@ impl MaterialTemplate {
 			samples,
 		);
 
+		let shadow = moves_vertices.then(|| {
+			let depth = DepthStateBuilder::new(SHADOW_FORMAT, true).depth_clamp(true).bias(SHADOW_BIAS).build();
+			PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert.as_ref()]).depth(depth).build(pipe_mng)
+		});
+		let shadow = shadow.transpose().map_err(|e| format!("Failed to create the shadow pipeline: {e}"))?;
+		let depth = moves_vertices.then(|| Self::build_depth_pipeline(pipe_mng, layout.as_ref(), vert.as_ref(), depth_format, samples));
+
 		Ok(Arc::new(Self {
 			id,
 			blend_mode,
 			forward_pipeline: RwLock::new(forward),
 			masked_pipeline: RwLock::new(masked),
-			shadow_pipeline: None,
-			depth_pipeline: None,
+			shadow_pipeline: shadow,
+			depth_pipeline: RwLock::new(depth),
 			layout,
 			vert_shader: vert,
 			frag_shader: frag,
@@ -147,6 +140,25 @@ impl MaterialTemplate {
 		(build(false), opaque_like.then(|| build(true)))
 	}
 
+	fn build_depth_pipeline(
+		pipe_mng: &dyn rhi::PipelineManager,
+		layout: &dyn PipelineLayout,
+		vert: &dyn Shader,
+		format: Format,
+		samples: rhi::MsaaSamples,
+	) -> Arc<dyn PipelineGraphics> {
+		PipelineGraphicsBuilder::new(layout, vec![vert])
+			.samples(samples)
+			.depth(DepthStateBuilder::new(format, true).bias(PREPASS_BIAS).build())
+			.build(pipe_mng)
+			.expect("Failed to create depth prepass pipeline")
+	}
+
+	/// Whether the vertex shader is the project's own, so that the depth and shadow passes use [`Self::pipeline`].
+	pub fn moves_vertices(&self) -> bool {
+		self.shadow_pipeline.is_some()
+	}
+
 	pub fn id(&self) -> u16 {
 		self.id
 	}
@@ -168,6 +180,10 @@ impl MaterialTemplate {
 		);
 		*self.forward_pipeline.write().unwrap() = forward;
 		*self.masked_pipeline.write().unwrap() = masked;
+		if self.moves_vertices() {
+			let depth = Self::build_depth_pipeline(pipe_mng, self.layout.as_ref(), self.vert_shader.as_ref(), self.depth_format, samples);
+			*self.depth_pipeline.write().unwrap() = Some(depth);
+		}
 		self.samples.store(samples.count(), Ordering::Relaxed);
 	}
 
@@ -181,17 +197,12 @@ impl MaterialTemplate {
 			.unwrap_or_else(|| self.forward_pipeline.read().unwrap().clone())
 	}
 
+	/// The depth passes have a pipeline only when the template [`Self::moves_vertices`].
 	pub fn pipeline(&self, pass: PassKind) -> Option<Arc<dyn PipelineGraphics>> {
 		match pass {
 			PassKind::ForwardLit => Some(self.forward_pipeline.read().unwrap().clone()),
-			PassKind::ShadowCaster => self
-				.shadow_pipeline
-				.clone()
-				.or_else(|| Some(self.forward_pipeline.read().unwrap().clone())),
-			PassKind::DepthPrepass => self
-				.depth_pipeline
-				.clone()
-				.or_else(|| Some(self.forward_pipeline.read().unwrap().clone())),
+			PassKind::ShadowCaster => self.shadow_pipeline.clone(),
+			PassKind::DepthPrepass => self.depth_pipeline.read().unwrap().clone(),
 		}
 	}
 }

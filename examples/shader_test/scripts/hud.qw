@@ -132,7 +132,7 @@ impl ShaderHud: Script {
 			50.0,
 			1.4,
 			Color::rgb(0.9, 0.9, 0.9),
-			"Left: built-in PBR gold      Middle: Fresnel rim (PurplePrint node graph)",
+			"Left: curtain (vertex shader), built-in PBR gold   Middle: Fresnel rim (PurplePrint node graph)",
 		);
 		hud_text(
 			22.0,

@@ -96,5 +96,16 @@
                 ),
             },
         ),
+        (
+            id: Entity(6074387091947009834),
+            components: {
+                "Name": "Curtain (Vertex Shader)",
+                "Transform": (translation: (-6.6, 1.5, -0.5), rotation: (0.7071068, 0.0, 0.0, 0.7071068)),
+                "Model": (
+                    mesh: Plane(size: (3.6, 2.6), segments: 64),
+                    materials: ["materials/curtain.mmaterial.ron"],
+                ),
+            },
+        ),
     ],
 )

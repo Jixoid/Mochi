@@ -21,7 +21,7 @@ use crate::{DebugDraw, DebugDrawRenderer, EnvironmentManager, GiManager, HDR_COL
 use crate::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
 use crate::{DepthPrepass, GpuPassTimings, GpuProfiler, RenderQueue};
 use crate::graph::TexturePool;
-use crate::{CASCADE_COUNT, MAX_SHADOW_CASTING_POINT_LIGHTS, MAX_SHADOW_CASTING_SPOT_LIGHTS, POINT_SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, record_shadow_casters};
+use crate::{CASCADE_COUNT, MAX_SHADOW_CASTING_POINT_LIGHTS, MAX_SHADOW_CASTING_SPOT_LIGHTS, POINT_SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE, ShadowManager, record_depth};
 use crate::{SmaaBlendPushConstants, SmaaEdgePushConstants, SmaaManager, SmaaNeighborPushConstants, SmaaResolvePushConstants};
 use crate::{Fsr3UpscalePushConstants, FsrManager, FsrRcasPushConstants};
 use crate::{TaaManager, TaaPushConstants, TaaSharpenPushConstants};
@@ -53,6 +53,23 @@ pub struct ObjectPushConstants {
 	pub instance_addr: u64,
 	pub material_id: u32,
 	pub flags: u32,
+	/// The view-projection matrix of the pass.
+	pub view_addr: u64,
+}
+
+/// The buffers of a frame that every object draw refers to.
+#[derive(Copy, Clone, Debug)]
+pub struct FrameAddresses {
+	/// [`SceneFrameData`](crate::SceneFrameData).
+	pub scene: u64,
+	pub materials: u64,
+}
+
+impl FrameAddresses {
+	/// The view-projection matrix of the camera.
+	pub fn camera_view(&self) -> u64 {
+		self.scene + std::mem::offset_of!(crate::SceneFrameData, view_proj) as u64
+	}
 }
 
 #[repr(C, align(16))]
@@ -253,27 +270,31 @@ impl RenderingSystem {
 		let texture_manager = TextureManager::new(device, alloc, uploader);
 		self.texture_manager = Some(texture_manager);
 
-		let template = MaterialTemplate::new_forward(
+		let template = MaterialTemplate::new(
 			pipemng,
 			PBR_VERT.entry_point(pipemng.shader_format()),
+			false,
 			PBR_FRAG.entry_point(pipemng.shader_format()),
 			BlendMode::Opaque,
 			HDR_COLOR_FORMAT,
 			depth_format,
 			std::mem::size_of::<ObjectPushConstants>() as u32,
 			samples,
-		);
+		)
+		.expect("Failed to create the PBR material template");
 
-		let transparent_template = MaterialTemplate::new_forward(
+		let transparent_template = MaterialTemplate::new(
 			pipemng,
 			PBR_VERT.entry_point(pipemng.shader_format()),
+			false,
 			PBR_FRAG.entry_point(pipemng.shader_format()),
 			BlendMode::Transparent,
 			HDR_COLOR_FORMAT,
 			depth_format,
 			std::mem::size_of::<ObjectPushConstants>() as u32,
 			samples,
-		);
+		)
+		.expect("Failed to create the PBR material template");
 
 		let default_mat = MaterialInstance::new_default(Arc::clone(&template));
 		let transparent_mat = MaterialInstance::new_default(Arc::clone(&transparent_template));
@@ -521,13 +542,15 @@ impl RenderingSystem {
 		self.transparent_template.as_ref().map(Arc::clone)
 	}
 
+	/// The template of a project's shaders; the engine's stand in for the ones that are `None`.
 	pub fn get_or_create_custom_material_template(
 		&mut self,
-		frag: &EntryPoint,
+		vert: Option<&EntryPoint>,
+		frag: Option<&EntryPoint>,
 		is_transparent: bool,
 	) -> Result<Arc<MaterialTemplate>, String> {
 		let mut h = std::hash::DefaultHasher::new();
-		(&frag.name, &frag.code).hash(&mut h);
+		[vert, frag].map(|e| e.map(|e| (&e.name, &e.code))).hash(&mut h);
 		let key = (h.finish(), is_transparent);
 		if let Some(tpl) = self.custom_object_templates.get(&key) {
 			return Ok(Arc::clone(tpl));
@@ -539,10 +562,12 @@ impl RenderingSystem {
 		} else {
 			BlendMode::Opaque
 		};
-		let tpl = MaterialTemplate::try_new_forward(
+		let format = pipemng.shader_format();
+		let tpl = MaterialTemplate::new(
 			pipemng,
-			PBR_VERT.entry_point(pipemng.shader_format()),
-			frag,
+			vert.unwrap_or_else(|| PBR_VERT.entry_point(format)),
+			vert.is_some(),
+			frag.unwrap_or_else(|| PBR_FRAG.entry_point(format)),
 			blend,
 			HDR_COLOR_FORMAT,
 			self.pipeline_depth_format,
@@ -572,7 +597,7 @@ mod tests {
 		assert_eq!(
 			std::mem::size_of::<ObjectPushConstants>(),
 			48,
-			"ObjectPushConstants must be 48 bytes (40 B shader block padded to 16) to match mesh.qw and pbr.qw"
+			"ObjectPushConstants must be 48 bytes to match mesh.qw and pbr.qw"
 		);
 
 		let dummy = ObjectPushConstants {
@@ -582,6 +607,7 @@ mod tests {
 			instance_addr: 0,
 			material_id: 0,
 			flags: 0,
+			view_addr: 0,
 		};
 
 		let base = &dummy as *const _ as usize;
@@ -596,5 +622,6 @@ mod tests {
 		assert_eq!(material_addr_offset, 16);
 		assert_eq!(instance_addr_offset, 24);
 		assert_eq!(material_id_offset, 32);
+		assert_eq!(std::mem::offset_of!(ObjectPushConstants, view_addr), 40);
 	}
 }

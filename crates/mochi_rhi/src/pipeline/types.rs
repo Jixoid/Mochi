@@ -103,7 +103,7 @@ pub struct DepthBias {
 }
 
 impl DepthBias {
-	pub fn new(constant_factor: f32, slope_factor: f32, clamp: f32) -> Self {
+	pub const fn new(constant_factor: f32, slope_factor: f32, clamp: f32) -> Self {
 		Self {
 			constant_factor,
 			slope_factor,

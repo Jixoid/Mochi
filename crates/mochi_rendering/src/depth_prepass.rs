@@ -17,7 +17,9 @@ use mochi_rhi::{
 use crate::graph::GraphTexture;
 use crate::queue::RenderQueue;
 use crate::shaders::SHADOW_VERT;
-use crate::shadow::ShadowPushConstants;
+use crate::shadow::{ShadowPushConstants, record_depth};
+use crate::FrameAddresses;
+use mochi_material::{PREPASS_BIAS, PassKind};
 
 
 /// Fills the main depth buffer with opaque, non-masked geometry before the forward pass, which then only
@@ -54,12 +56,7 @@ impl DepthPrepass {
 		}
 		let pipeline = PipelineGraphicsBuilder::new(self.layout.as_ref(), vec![self.vert.as_ref()])
 			.samples(samples)
-			// Pushed slightly back: without position invariance (DXIL has none) the main pass may land a few ulps behind and fail.
-			.depth(
-				DepthStateBuilder::new(format, true)
-					.bias(rhi::DepthBias::new(2.0, 1.0, 0.0))
-					.build(),
-			)
+			.depth(DepthStateBuilder::new(format, true).bias(PREPASS_BIAS).build())
 			.build(pipemng)
 			.expect("Failed to create depth prepass pipeline");
 		self.pipeline = Some((format, samples.count(), Arc::clone(&pipeline)));
@@ -77,6 +74,7 @@ impl DepthPrepass {
 		msaa_depth: Option<&GraphTexture>,
 		queue: &RenderQueue,
 		view_proj: [f32; 16],
+		frame: FrameAddresses,
 	) {
 		let (width, height) = (depth.desc.width, depth.desc.height);
 		let samples = msaa_depth.map_or(rhi::MsaaSamples::Off, |m| m.desc.samples);
@@ -92,21 +90,11 @@ impl DepthPrepass {
 
 		cmd.record_graphics(rt.as_ref(), |pass| {
 			pass.set_viewport_and_scissor(width, height);
-			pass.bind_pipeline(pipeline.as_ref());
-			for batch in &queue.batches {
-				let packet = queue.batch_packet(batch);
-				if packet.is_transparent() || packet.alpha_masked {
-					continue;
-				}
-				let pc = ShadowPushConstants {
-					view_proj,
-					vertex_addr: packet.vertex_buffer_addr,
-					instance_addr: queue.batch_instance_address(batch),
-					position_addr: packet.mesh.position_address(),
-				};
-				pass.push_constant(ShaderStage::Vertex, 0, &pc);
-				packet.record_draw(pass, batch.count);
-			}
+			let batches = queue.batches.iter().filter(|b| {
+				let packet = queue.batch_packet(b);
+				!packet.is_transparent() && !packet.alpha_masked
+			});
+			record_depth(pass, queue, batches, PassKind::DepthPrepass, pipeline.as_ref(), frame, (view_proj, frame.camera_view()));
 		});
 	}
 }

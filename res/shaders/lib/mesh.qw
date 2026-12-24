@@ -6,8 +6,10 @@
 //
 // Copyright Kadir Aydın
 
-// The contract between the engine and mesh shaders: what a surface (fragment) shader of a material receives.
+// The contract between the engine and the shaders of a material.
 //
+// A vertex shader takes the push constants, `![builtin: vertex_index]` and `![builtin: instance_index]`. `pc.vertex(vid, iid)`
+//   is the vertex in the world and `pc.project(v)` the output for it. It also runs in the depth and shadow passes.
 // Vertex outputs, read by the fragment shader at these locations:
 //   loc 0 world_pos: vec3, loc 1 normal: vec3 (world space, not normalized), loc 2 color: vec4 (vertex color),
 //   loc 3 uv: vec2, loc 4 tangent: vec4 (world space; w is the bitangent sign).
@@ -17,6 +19,7 @@
 // Fragment output: loc 0, linear HDR color with alpha.
 
 use core::gpu::*;
+use super::math::{rm_mul_mat3_vec3, rm_mul_vec4};
 use super::scene_frame::SceneFrameData;
 
 ![layout: scalar, derive(Copy)]
@@ -43,6 +46,67 @@ pub struct Instance {
 	pub model: mat4;
 	pub joint_address: BufPtr<[JointTransform]>;
 	pub _pad: u64;
+}
+
+impl Instance {
+	/// `d` of the object, in the world.
+	pub fun direction(&self, d: vec3) -> vec3 {
+		rm_mul_mat3_vec3(self.model, d).normalize()
+	}
+
+	/// Whether the pose of a skeleton moves `v`.
+	pub fun is_skinned(&self, v: Vertex) -> bool {
+		self.joint_address.addr() != 0 && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001
+	}
+
+	/// The movement of `v` by the pose of the skeleton.
+	pub fun pose(&self, v: Vertex) -> JointTransform {
+		let joints = self.joint_address;
+		let j0 = joints[v.joints.x as usize];
+		let j1 = joints[v.joints.y as usize];
+		let j2 = joints[v.joints.z as usize];
+		let j3 = joints[v.joints.w as usize];
+		JointTransform {
+			row0: j0.row0 * v.weights.x + j1.row0 * v.weights.y + j2.row0 * v.weights.z + j3.row0 * v.weights.w,
+			row1: j0.row1 * v.weights.x + j1.row1 * v.weights.y + j2.row1 * v.weights.z + j3.row1 * v.weights.w,
+			row2: j0.row2 * v.weights.x + j1.row2 * v.weights.y + j2.row2 * v.weights.z + j3.row2 * v.weights.w,
+		}
+	}
+}
+
+impl JointTransform {
+	pub fun point(&self, p: vec3) -> vec3 {
+		let h = vec4::new(p.x, p.y, p.z, 1.0);
+		vec3::new(self.row0.dot(h), self.row1.dot(h), self.row2.dot(h))
+	}
+
+	pub fun direction(&self, d: vec3) -> vec3 {
+		vec3::new(self.row0.:xyz.dot(d), self.row1.:xyz.dot(d), self.row2.:xyz.dot(d)).normalize()
+	}
+}
+
+/// A vertex of an object in world space, in the pose of its skeleton.
+![derive(Copy)]
+pub struct SurfaceVertex {
+	/// The position in the object, before its transform.
+	pub local_pos: vec3;
+	pub world_pos: vec3;
+	pub normal: vec3;
+	pub color: vec4;
+	pub uv: vec2;
+	/// w is the bitangent sign.
+	pub tangent: vec4;
+}
+
+/// What a vertex shader gives the fragment shader.
+![derive(Copy)]
+pub struct VsOut {
+	![builtin: position, invariant] pub pos: vec4;
+	![loc = 0] pub world_pos: vec3;
+	![loc = 1] pub normal: vec3;
+	![loc = 2] pub color: vec4;
+	![loc = 3] pub uv: vec2;
+	![loc = 4] pub tangent: vec4;
 }
 
 /// The id of a texture that the material does not have.
@@ -84,6 +148,8 @@ pub struct ObjectPushConstants {
 	pub instance_address: BufPtr<[Instance]>;
 	pub material_id: u32;
 	pub p_flags: u32;
+	/// The matrix from the world to the image that is drawn: the camera, or the light in a shadow pass.
+	pub view_address: BufPtr<mat4>;
 }
 
 impl ObjectPushConstants {
@@ -91,5 +157,51 @@ impl ObjectPushConstants {
 	pub fun material(&self) -> PbrMaterialData {
 		let materials = self.material_address;
 		materials[self.material_id as usize]
+	}
+
+	pub fun instance(&self, iid: u32) -> Instance {
+		let instances = self.instance_address;
+		instances[iid as usize]
+	}
+
+	/// Vertex `vid` of the mesh as instance `iid` has it.
+	pub fun vertex(&self, vid: u32, iid: u32) -> SurfaceVertex {
+		let vertices = self.vertex_address;
+		let v = vertices[vid as usize];
+		let inst = self.instance(iid);
+
+		var pos = v.position.:xyz;
+		var normal = v.normal.:xyz;
+		var tangent = v.tangent.:xyz;
+		if inst.is_skinned(v) {
+			let pose = inst.pose(v);
+			pos = pose.point(pos);
+			normal = pose.direction(normal);
+			tangent = pose.direction(tangent);
+		}
+
+		let world_pos = rm_mul_vec4(inst.model, vec4::new(pos.x, pos.y, pos.z, 1.0));
+		let t = inst.direction(tangent);
+		SurfaceVertex {
+			local_pos: pos,
+			world_pos: world_pos.:xyz,
+			normal: inst.direction(normal),
+			color: v.color,
+			uv: v.uv0,
+			tangent: vec4::new(t.x, t.y, t.z, v.tangent.w),
+		}
+	}
+
+	/// `v` where it is in the image that is drawn.
+	pub fun project(&self, v: SurfaceVertex) -> VsOut {
+		let view = self.view_address;
+		VsOut {
+			pos: rm_mul_vec4(view.^, vec4::new(v.world_pos.x, v.world_pos.y, v.world_pos.z, 1.0)),
+			world_pos: v.world_pos,
+			normal: v.normal,
+			color: v.color,
+			uv: v.uv,
+			tangent: v.tangent,
+		}
 	}
 }

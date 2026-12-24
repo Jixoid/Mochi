@@ -377,7 +377,7 @@ impl AssetManager {
 		{
 			template = custom;
 		}
-		Ok(MaterialInstance::new(template, props, mat.params.clone()))
+		Ok(MaterialInstance::new(template, props, mat.params.clone(), mat.bounds_padding))
 	}
 
 	/// The template of a surface shader; `None` (with a warning) when it cannot be used.
@@ -392,10 +392,11 @@ impl AssetManager {
 			mochi_warn!("Shader '{shader}' has no bytecode for {format:?}");
 			return None;
 		}
-		let template = code
-			.select(ShaderStage::Fragment, split_label(shader).1)
-			.and_then(|frag| frag.ok_or_else(|| "it has no `![fragment]` function".to_string()))
-			.and_then(|frag| rendering.get_or_create_custom_material_template(frag, transparent));
+		let names = split_label(shader).1;
+		let template = code.select(ShaderStage::Vertex, names).and_then(|vert| match (vert, code.select(ShaderStage::Fragment, names)?) {
+			(None, None) => Err("it has no `![vertex]` or `![fragment]` function".to_string()),
+			(vert, frag) => rendering.get_or_create_custom_material_template(vert, frag, transparent),
+		});
 		template.inspect_err(|err| mochi_warn!("Failed to build shader '{shader}': {err}")).ok()
 	}
 

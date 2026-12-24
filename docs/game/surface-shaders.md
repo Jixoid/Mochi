@@ -2,8 +2,8 @@
 
 > **Stability:** Evolving
 
-A material is drawn by the engine's PBR shader ([`pbr.qw`](../../res/shaders/pbr.qw)) unless it names its
-own fragment shader in `shader`:
+A material is drawn by the engine's PBR shader ([`pbr.qw`](../../res/shaders/pbr.qw)) unless it names a shader of its
+own in `shader`:
 
 ```ron
 (
@@ -12,10 +12,11 @@ own fragment shader in `shader`:
 )
 ```
 
-The shader is a `![fragment]` function in a `.qw` file of a `shaders/` folder, or an `Object Surface` graph from Studio's shader builder (`.mshader.ron`). It runs
-after the engine's PBR vertex shader, and its output is linear HDR color with alpha.
-[`examples/shader_test`](../../examples/shader_test) has one of each, and one that uses the engine's lighting with
-parameters.
+The shader is a `.qw` file of a `shaders/` folder, or an `Object Surface` graph from Studio's shader builder
+(`.mshader.ron`). A file can have a `![fragment]` function, a `![vertex]` function or both; the engine's own shader does
+what the file leaves out. The output of a fragment shader is linear HDR color with alpha.
+[`examples/shader_test`](../../examples/shader_test) has a fragment shader, a graph, a shader that uses the engine's
+lighting with parameters, and a vertex shader.
 
 ## Shader files
 
@@ -87,6 +88,48 @@ pub fun wet(
 
 `reflected_light(surface, v, l)` is the light one direction adds, for a light the engine does not know about.
 
+## Vertex shaders
+
+A `![vertex]` function moves the vertices of the object. `pc.vertex(vid, iid)` gives the vertex in world space, in the
+pose of its skeleton, and `pc.project(v)` turns it into the output that the fragment shader reads:
+
+```qw
+mod mochi;
+
+use core::gpu::*;
+use mochi::mesh::{ObjectPushConstants, VsOut};
+
+![vertex]
+pub fun wave(
+	![builtin: vertex_index] vid: u32,
+	![builtin: instance_index] iid: u32,
+	![push_constant] pc: ObjectPushConstants,
+) -> VsOut {
+	var v = pc.vertex(vid, iid);
+	v.world_pos.y += (v.world_pos.x * 4.0 + pc.scene_address.time()).sin() * 0.1;
+	pc.project(v)
+}
+```
+
+The fields of `v` are `world_pos`, `normal`, `tangent`, `uv`, `color` and `local_pos` (the position in the object). Set
+`normal` too when the surface turns, or the light stays as it was.
+
+The same function draws the depth and the shadows of the object, so its shadow moves with it. In a shadow pass
+`pc.project` projects for the light. Do not use `scene.view_proj` for the output position.
+
+The engine knows only the bounds of the mesh. `bounds_padding` says how far the shader moves a vertex out of them, in
+world units, so that the object is not culled while a part of it is in sight:
+
+```ron
+(
+    shader: Some("shaders/curtain.qw"),
+    bounds_padding: 0.6,
+)
+```
+
+A shape that bends needs enough vertices: `Plane(size: (3.6, 2.6), segments: 64)` is a plane of 64 × 64 squares.
+[`curtain.qw`](../../examples/shader_test/shaders/curtain.qw) is a complete example.
+
 ## Parameters
 
 `params` gives the shader values of its own. They have a type, a name and optionally the range of the slider in
@@ -147,5 +190,6 @@ A cooked shader is rebuilt when its file, a module it imports or the engine libr
 while you edit.
 
 Current limits:
-- **Vertex shaders:** every material uses the engine's vertex shader.
+- **Motion:** TAA, FSR and motion blur know the motion of the camera, not of vertices that a shader moves. Fast motion
+  leaves a trail in TAA and FSR.
 - **Textures:** a material has the four textures of the PBR material; `params` can't hold one.

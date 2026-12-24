@@ -36,8 +36,7 @@ pub(super) struct FrameTargets<'a> {
 /// What a running pass gets besides its context.
 pub(crate) struct PassState<'a> {
 	r: &'a mut Renderers,
-	scene_addr: u64,
-	material_addr: u64,
+	addresses: FrameAddresses,
 	view_proj: [f32; 16],
 	slot: usize,
 }
@@ -45,7 +44,7 @@ pub(crate) struct PassState<'a> {
 impl PassState<'_> {
 	pub(super) fn info(&self) -> FrameInfo {
 		let exposure_addr = self.r.post_process.as_ref().and_then(PostProcessManager::exposure_state_address).unwrap_or(0);
-		FrameInfo { scene_addr: self.scene_addr, slot: self.slot, exposure_addr }
+		FrameInfo { scene_addr: self.addresses.scene, slot: self.slot, exposure_addr }
 	}
 }
 
@@ -330,8 +329,7 @@ impl RenderingSystem {
 		self.gpu_profiler.begin(device, cmd, frame);
 		let mut state = PassState {
 			r: &mut self.renderers,
-			scene_addr: self.frame_buffers[frame].address(),
-			material_addr: self.material_storage.buffer_address(),
+			addresses: FrameAddresses { scene: self.frame_buffers[frame].address(), materials: self.material_storage.buffer_address() },
 			view_proj: curr_vp,
 			slot: frame,
 		};
@@ -405,8 +403,7 @@ impl RenderingSystem {
 		width: u32,
 		height: u32,
 		render_queue: &RenderQueue,
-		scene_addr: u64,
-		material_addr: u64,
+		frame: FrameAddresses,
 		environment: Option<&EnvironmentManager>,
 		sky: &SkySettings,
 	) {
@@ -414,17 +411,17 @@ impl RenderingSystem {
 
 		let mut bound = None;
 		for batch in render_queue.batches.iter().filter(|b| !render_queue.batch_packet(b).is_transparent()) {
-			Self::draw_batch(pass, render_queue, batch, scene_addr, material_addr, &mut bound);
+			Self::draw_batch(pass, render_queue, batch, frame, &mut bound);
 		}
 
 		// Depth LessOrEqual at z = 1: after the opaque pass for early-Z, before transparents so they blend over it.
 		if let Some(env) = environment {
-			env.record_skybox(pass, width, height, scene_addr, sky);
+			env.record_skybox(pass, width, height, frame.scene, sky);
 		}
 
 		let mut bound = None;
 		for batch in render_queue.batches.iter().filter(|b| render_queue.batch_packet(b).is_transparent()) {
-			Self::draw_batch(pass, render_queue, batch, scene_addr, material_addr, &mut bound);
+			Self::draw_batch(pass, render_queue, batch, frame, &mut bound);
 		}
 	}
 
@@ -432,8 +429,7 @@ impl RenderingSystem {
 		pass: &mut dyn rhi::RecordGraphics,
 		render_queue: &RenderQueue,
 		batch: &crate::DrawBatch,
-		scene_addr: u64,
-		material_addr: u64,
+		frame: FrameAddresses,
 		currently_bound_pipeline_id: &mut Option<u32>,
 	) {
 		let packet = render_queue.batch_packet(batch);
@@ -450,39 +446,35 @@ impl RenderingSystem {
 			}
 		}
 
-		let pc = ObjectPushConstants {
-			scene_addr,
-			vertex_addr: packet.vertex_buffer_addr,
-			material_addr,
-			instance_addr: render_queue.batch_instance_address(batch),
-			material_id: packet.material_id,
-			flags: 0,
-		};
+		let pc = render_queue.object_constants(batch, frame, frame.camera_view());
 		pass.push_constant(rhi::ShaderStage::Vertex | rhi::ShaderStage::Pixel, 0, &pc);
 		packet.record_draw(pass, batch.count);
 	}
 }
 
-fn record_shadow_maps(cmd: &mut dyn rhi::Command, r: &Renderers) {
+fn record_shadow_maps(cmd: &mut dyn rhi::Command, r: &Renderers, frame: FrameAddresses) {
 	let Some(sm) = &r.shadow_manager else { return };
+	let queue = &r.shadow_queue;
+	let draw = |pass: &mut dyn rhi::RecordGraphics, view: usize, view_proj: [f32; 16]| {
+		let view_addr = queue.view_address(view);
+		record_depth(pass, queue, queue.view_batches(view).iter(), PassKind::ShadowCaster, sm.pipeline.as_ref(), frame, (view_proj, view_addr));
+	};
 	let mut shadow_view = 0usize;
 	for set in sm.cascade_sets.iter().flatten() {
 		for cascade in set.cascades.iter().take(CASCADE_COUNT) {
 			cmd.record_graphics(cascade.render_target.as_ref(), |pass| {
 				pass.set_viewport_and_scissor(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-				pass.bind_pipeline(sm.pipeline.as_ref());
-				record_shadow_casters(pass, &r.shadow_queue, shadow_view, cascade.view_proj);
+				draw(pass, shadow_view, cascade.view_proj);
 			});
 			shadow_view += 1;
 		}
 	}
 
 	for spot in sm.spot_shadow_sets.iter().take(sm.active_spot_count).flatten() {
-		if spot.needs_redraw(r.shadow_queue.view_signature(shadow_view, &spot.view_proj)) {
+		if spot.needs_redraw(queue.view_signature(shadow_view, &spot.view_proj)) {
 			cmd.record_graphics(spot.render_target.as_ref(), |pass| {
 				pass.set_viewport_and_scissor(SPOT_SHADOW_MAP_SIZE, SPOT_SHADOW_MAP_SIZE);
-				pass.bind_pipeline(sm.pipeline.as_ref());
-				record_shadow_casters(pass, &r.shadow_queue, shadow_view, spot.view_proj);
+				draw(pass, shadow_view, spot.view_proj);
 			});
 		}
 		shadow_view += 1;
@@ -490,11 +482,10 @@ fn record_shadow_maps(cmd: &mut dyn rhi::Command, r: &Renderers) {
 
 	for point in sm.point_shadow_sets.iter().take(sm.active_point_count).flatten() {
 		for face in &point.faces {
-			if face.needs_redraw(r.shadow_queue.view_signature(shadow_view, &face.view_proj)) {
+			if face.needs_redraw(queue.view_signature(shadow_view, &face.view_proj)) {
 				cmd.record_graphics(face.render_target.as_ref(), |pass| {
 					pass.set_viewport_and_scissor(POINT_SHADOW_MAP_SIZE, POINT_SHADOW_MAP_SIZE);
-					pass.bind_pipeline(sm.pipeline.as_ref());
-					record_shadow_casters(pass, &r.shadow_queue, shadow_view, face.view_proj);
+					draw(pass, shadow_view, face.view_proj);
 				});
 			}
 			shadow_view += 1;
@@ -557,7 +548,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 
 	g.add_pass("shadows", |p| {
 		p.write(shadow_maps);
-	}, |ctx, s| record_shadow_maps(ctx.cmd, s.r));
+	}, |ctx, s| record_shadow_maps(ctx.cmd, s.r, s.addresses));
 
 	let (inv_proj, near, far) = (i.inv_proj, i.near, i.far);
 	g.add_pass("light clusters", |p| {
@@ -565,7 +556,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 	}, move |ctx, s| {
 		if let Some(cm) = &mut s.r.cluster_manager {
 			cm.update_camera(ctx.cmd, inv_proj, near, far);
-			cm.cull_lights(ctx.cmd, s.scene_addr, s.slot);
+			cm.cull_lights(ctx.cmd, s.addresses.scene, s.slot);
 		}
 	});
 
@@ -586,7 +577,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 	}, move |ctx, s| {
 		if let Some(prepass) = &mut s.r.depth_prepass {
 			let msaa_depth = msaa.map(|(_, d)| ctx.res.texture(d));
-			prepass.record(ctx.res.gpu.pipeline_manager.as_ref(), ctx.cmd, ctx.res.device(), ctx.res.texture(depth), msaa_depth, &s.r.render_queue, s.view_proj);
+			prepass.record(ctx.res.gpu.pipeline_manager.as_ref(), ctx.cmd, ctx.res.device(), ctx.res.texture(depth), msaa_depth, &s.r.render_queue, s.view_proj, s.addresses);
 		}
 	});
 
@@ -610,7 +601,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		}, move |ctx, s| {
 			if let Some(m) = &s.r.ssao {
 				let textures = SsaoTextures { depth: ctx.res.texture(half_depth), raw: ctx.res.texture(raw), blur_h: ctx.res.texture(blur_h), ao: ctx.res.texture(ao) };
-				m.record(ctx.cmd, ctx.res.device(), textures, s.scene_addr, &ao_settings);
+				m.record(ctx.cmd, ctx.res.device(), textures, s.addresses.scene, &ao_settings);
 			}
 		});
 		(half_depth, ao)
@@ -630,7 +621,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 				let device = ctx.res.device();
 				let inputs = GiInputs { depth: ctx.res.texture(half_depth), light: ctx.res.texture(last_light), history: ctx.res.texture(last_traced) };
 				let traced = ctx.res.texture(traced);
-				m.record_trace(ctx.cmd, device, inputs, traced, s.scene_addr, frame, &settings);
+				m.record_trace(ctx.cmd, device, inputs, traced, s.addresses.scene, frame, &settings);
 				m.record_blur(ctx.cmd, device, traced, ctx.res.texture(half), ctx.res.texture(out), &settings);
 			}
 		});
@@ -672,7 +663,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		.build(ctx.res.device());
 		let r = &*s.r;
 		ctx.cmd.record_graphics(rt.as_ref(), |pass| {
-			RenderingSystem::record_scene_packets_with_sky(pass, rw, rh, &r.render_queue, s.scene_addr, s.material_addr, r.environment.as_ref(), sky);
+			RenderingSystem::record_scene_packets_with_sky(pass, rw, rh, &r.render_queue, s.addresses, r.environment.as_ref(), sky);
 		});
 	});
 
@@ -680,7 +671,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		p.modify(color).read(depth);
 	}, move |ctx, s| {
 		if let Some(pr) = &s.r.particle_renderer {
-			pr.record(ctx.cmd, ctx.res.device(), s.slot, ctx.res.texture(color), ctx.res.texture(depth).descriptor_id(), s.scene_addr);
+			pr.record(ctx.cmd, ctx.res.device(), s.slot, ctx.res.texture(color), ctx.res.texture(depth).descriptor_id(), s.addresses.scene);
 		}
 	});
 
@@ -701,7 +692,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		}, move |ctx, s| {
 			let Some(vm) = &s.r.velocity_manager else { return };
 			let rt = ctx.res.texture(velocity).render_target(ctx.res.device(), Some([0.0; 4]));
-			let pc = VelocityPushConstants { scene_addr: s.scene_addr, depth_tex_id: ctx.res.texture(depth).descriptor_id(), _pad: 0 };
+			let pc = VelocityPushConstants { scene_addr: s.addresses.scene, depth_tex_id: ctx.res.texture(depth).descriptor_id(), _pad: 0 };
 			fullscreen(ctx.cmd, rt.as_ref(), rw, rh, vm.pipeline.as_ref(), ShaderStage::Pixel, &pc);
 		});
 	}
@@ -838,7 +829,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 					rt = rt.depth(ctx.res.texture(depth).depth_attachment().load_op(LoadOp::Load).store_op(StoreOp::Store).build());
 				}
 				let rt = rt.build(ctx.res.device());
-				let (scene_addr, slot, grid) = (s.scene_addr, s.slot, s.r.debug_draw.draw_grid);
+				let (scene_addr, slot, grid) = (s.addresses.scene, s.slot, s.r.debug_draw.draw_grid);
 				ctx.cmd.record_graphics(rt.as_ref(), |pass| dr.record(pass, w, h, scene_addr, slot, grid));
 			});
 		}

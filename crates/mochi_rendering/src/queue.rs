@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use mochi_material::{BlendMode, MaterialInstance, MaterialStorage, PassKind};
 use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, TransferTime, UploadBufferBuilder};
-use crate::{Mesh, MeshRenderer};
+use crate::{FrameAddresses, Mesh, MeshRenderer, ObjectPushConstants};
 use mochi_ecs::{InactiveInHierarchy, WorldTransform, Scene, LocalTransform};
 use mochi_animation::Skeleton;
 pub use mochi_math::Frustum;
@@ -43,6 +43,17 @@ pub enum DrawClass {
 impl RenderPacket {
 	pub fn is_transparent(&self) -> bool {
 		matches!(self.material.blend_mode(), BlendMode::Transparent | BlendMode::Additive)
+	}
+
+	/// Whether the depth and shadow passes have to draw it with the vertex shader of its material.
+	pub fn moves_vertices(&self) -> bool {
+		self.material.template().moves_vertices()
+	}
+
+	/// Whether one draw can hold both packets, in a pass that uses materials only for the vertex shader or always.
+	fn batches_with(&self, other: &Self, material_sensitive: bool) -> bool {
+		let by_material = material_sensitive || self.moves_vertices() || other.moves_vertices();
+		Arc::ptr_eq(&self.mesh, &other.mesh) && (!by_material || self.material_id == other.material_id)
 	}
 
 	/// Draws with `first_instance = 0`: D3D12's `SV_InstanceID` ignores the base instance, so the batch offset
@@ -98,6 +109,7 @@ pub struct RenderQueue {
 	views: Vec<Vec<DrawBatch>>,
 	view_count: usize,
 	view_instances: Vec<GpuInstance>,
+	view_matrices: Vec<[f32; 16]>,
 }
 
 impl RenderQueue {
@@ -111,6 +123,7 @@ impl RenderQueue {
 			views: Vec::new(),
 			view_count: 0,
 			view_instances: Vec::new(),
+			view_matrices: Vec::new(),
 		}
 	}
 
@@ -119,6 +132,7 @@ impl RenderQueue {
 		self.batches.clear();
 		self.view_count = 0;
 		self.view_instances.clear();
+		self.view_matrices.clear();
 	}
 
 	pub fn instance_address(&self) -> u64 {
@@ -127,6 +141,25 @@ impl RenderQueue {
 
 	pub fn batch_instance_address(&self, batch: &DrawBatch) -> u64 {
 		self.instance_address + batch.first_instance as u64 * std::mem::size_of::<GpuInstance>() as u64
+	}
+
+	/// Where the matrix of `view` is, for the vertex shaders of materials. Valid after `upload_instances`.
+	pub fn view_address(&self, view: usize) -> u64 {
+		self.instance_address + ((self.packets.len() + self.view_instances.len() + view) * std::mem::size_of::<GpuInstance>()) as u64
+	}
+
+	/// The push constants of `batch` for the shaders of its material, drawing into the view at `view_addr`.
+	pub fn object_constants(&self, batch: &DrawBatch, frame: FrameAddresses, view_addr: u64) -> ObjectPushConstants {
+		let packet = self.batch_packet(batch);
+		ObjectPushConstants {
+			scene_addr: frame.scene,
+			vertex_addr: packet.vertex_buffer_addr,
+			material_addr: frame.materials,
+			instance_addr: self.batch_instance_address(batch),
+			material_id: packet.material_id,
+			flags: 0,
+			view_addr,
+		}
 	}
 
 	pub fn stats(&self) -> DrawStats {
@@ -168,7 +201,7 @@ impl RenderQueue {
 		let mut prev: Option<usize> = None;
 		for (i, p) in self.packets.iter().enumerate() {
 			// Skinned poses can leave the bind-pose AABB.
-			if p.joint_buffer_addr == 0 && !frustum.intersects_transformed_aabb(p.mesh.aabb(), &p.model_matrix) {
+			if p.joint_buffer_addr == 0 && !frustum.intersects_padded_aabb(p.mesh.aabb(), &p.model_matrix, p.material.bounds_padding()) {
 				continue;
 			}
 			let instance = base + self.view_instances.len() as u32;
@@ -178,7 +211,7 @@ impl RenderQueue {
 				_pad: 0,
 			});
 			match (prev, batches.last_mut()) {
-				(Some(pi), Some(last)) if Arc::ptr_eq(&self.packets[pi].mesh, &p.mesh) => last.count += 1,
+				(Some(pi), Some(last)) if self.packets[pi].batches_with(p, false) => last.count += 1,
 				_ => batches.push(DrawBatch {
 					packet: i as u32,
 					first_instance: instance,
@@ -189,11 +222,13 @@ impl RenderQueue {
 		}
 
 		self.views[self.view_count] = batches;
+		self.view_matrices.push(*view_proj);
 		self.view_count += 1;
 		self.view_count - 1
 	}
 
-	/// Hash of everything a depth-only view draws, or `None` when it contains skinned casters (pose not tracked).
+	/// Hash of everything a depth-only view draws, or `None` when it contains casters whose shape can change
+	/// without their transform: skinned ones, and those that a vertex shader moves.
 	pub fn view_signature(&self, view: usize, view_proj: &[f32; 16]) -> Option<u64> {
 		use std::hash::{Hash, Hasher};
 		let mut h = std::hash::DefaultHasher::new();
@@ -201,7 +236,7 @@ impl RenderQueue {
 		let base = self.packets.len();
 		for batch in self.view_batches(view) {
 			let packet = self.batch_packet(batch);
-			if packet.joint_buffer_addr != 0 {
+			if packet.joint_buffer_addr != 0 || packet.moves_vertices() {
 				return None;
 			}
 			(Arc::as_ptr(&packet.mesh) as usize, batch.count).hash(&mut h);
@@ -221,6 +256,7 @@ impl RenderQueue {
 			_pad: 0,
 		}));
 		self.instance_scratch.extend_from_slice(&self.view_instances);
+		self.instance_scratch.extend(self.view_matrices.iter().map(|m| GpuInstance { model: *m, joint_addr: 0, _pad: 0 }));
 		let slot = &mut self.instance_buffers[frame % INSTANCE_FRAMES];
 		if self.instance_scratch.is_empty() {
 			self.instance_address = slot.buffer.as_ref().map_or(0, |b| b.address());
@@ -314,7 +350,7 @@ impl RenderQueue {
 			// Frustum culling (skipped for skinned meshes whose pose can extend beyond bind-pose AABB)
 			if let Some(f) = frustum
 				&& skeleton.is_none()
-				&& !f.intersects_transformed_aabb(mesh.aabb(), &model_matrix)
+				&& !f.intersects_padded_aabb(mesh.aabb(), &model_matrix, material.bounds_padding())
 			{
 				continue;
 			}
@@ -326,6 +362,7 @@ impl RenderQueue {
 
 			let (pipeline_id, material_id) = match pass {
 				PassKind::ForwardLit => (material.template().id(), slot_id),
+				PassKind::DepthPrepass | PassKind::ShadowCaster if material.template().moves_vertices() => (material.template().id(), slot_id),
 				PassKind::DepthPrepass | PassKind::ShadowCaster => (0, 0),
 			};
 			let sort_key = Self::build_sort_key(
@@ -371,8 +408,7 @@ impl RenderQueue {
 			let head = &self.packets[i];
 			let mut end = i + 1;
 			while end < self.packets.len() {
-				let p = &self.packets[end];
-				if !Arc::ptr_eq(&p.mesh, &head.mesh) || (material_sensitive && p.material_id != head.material_id) {
+				if !head.batches_with(&self.packets[end], material_sensitive) {
 					break;
 				}
 				end += 1;
@@ -451,6 +487,11 @@ mod tests {
 		// Directly in front of camera at z = -5
 		let inside = LocalTransform(Transform::from_translation(Vec3::new(0.0, 0.0, -5.0))).to_array();
 		assert!(frustum.intersects_transformed_aabb(&unit_box, &inside));
+
+		// Just behind the camera; a vertex shader may move a part of it into sight
+		let near = LocalTransform(Transform::from_translation(Vec3::new(0.0, 0.0, 1.0))).to_array();
+		assert!(!frustum.intersects_padded_aabb(&unit_box, &near, 0.4));
+		assert!(frustum.intersects_padded_aabb(&unit_box, &near, 0.7));
 
 		// Behind camera at z = +5
 		let behind = LocalTransform(Transform::from_translation(Vec3::new(0.0, 0.0, 5.0))).to_array();
