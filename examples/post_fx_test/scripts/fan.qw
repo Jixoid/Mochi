@@ -3,24 +3,18 @@ use mochi::*;
 
 // Fast roll rotation: sharp edges for motion blur, temporal AA ghosting and frame generation.
 pub struct Fan {
-	pub speed: f32;
+	pub speed: f32 = 6.0;
 }
 
 ![C, export]
-pub fun mochi_size() -> usize { ret core::size_of::<Fan>(); }
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Fan {}); }
 
-![C, export]
-pub fun mochi_align() -> usize { ret core::align_of::<Fan>(); }
 
-![C, export]
-pub fun mochi_init(this: &mut Fan, entity: u64) {
-	this.^ = Fan{ speed: 6.0 };
-}
-
-![C, export]
-pub fun on_update(this: &mut Fan, entity: u64, dt: f32) {
-	if mochi_is_key_just_pressed(80) { // P - slow / fast
-		this.^.speed = if this.^.speed > 1.0 { 0.5 } else { 6.0 };
+impl Fan: Script {
+	fun update(&uniq self, me: Entity, dt: f32) {
+		if key_pressed(Key::P) { // P - slow / fast
+			self.speed = if self.speed > 1.0 { 0.5 } else { 6.0 };
+		}
+		me.rotate(0.0, 0.0, self.speed * dt);
 	}
-	mochi_rotate(entity, 0.0, 0.0, this.^.speed * dt);
 }

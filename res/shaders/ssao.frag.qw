@@ -13,7 +13,7 @@ use core::gpu::*;
 use lib::math::{fract, mix_f32, pow_f32, rm_mul_vec4, smoothstep, tau};
 use lib::scene_frame::SceneFrameData;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct SsaoPushConstants {
 	pub scene_address: BufPtr<SceneFrameData>;
 	pub depth_tex_id: u32;

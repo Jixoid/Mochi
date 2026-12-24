@@ -14,7 +14,7 @@ use lib::fog::{fog_enabled, fog_inscatter_with_sky, fog_sky_dir, fog_transmittan
 use lib::math::{mix_vec3, rm_mul_vec4};
 use lib::scene_frame::SceneFrameData;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct SkyboxPushConstants {
 	pub scene_address: BufPtr<SceneFrameData>;
 	pub env_cubemap_id: u32;

@@ -1,11 +1,11 @@
 use core::gpu::*;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 struct Params {
 	pub intensity: f32;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 struct Push {
 	pub scene_addr: u64;
 	pub params: BufPtr<Params>;

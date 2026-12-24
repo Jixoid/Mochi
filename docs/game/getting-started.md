@@ -167,40 +167,30 @@ shows every component the same way.
 
 ### Scripts
 
-A script is a QW file attached to an entity with a `Script` component. It holds a state struct and exports functions
-that the engine calls:
+A script is a QW file attached to an entity with a `Script` component. It holds a state struct, implements the
+`Script` trait for it, and gives the engine the first state in `mochi_script`:
 
 ```qw
 use mochi::*;
 
 
-pub struct Spin {
-	pub speed: f32;
+struct Spin {
+	speed: f32 = 50.0;
 }
 
 ![C, export]
-pub fun mochi_size() -> usize { ret core::size_of::<Spin>(); }
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Spin {}); }
 
-![C, export]
-pub fun mochi_align() -> usize { ret core::align_of::<Spin>(); }
 
-![C, export]
-pub fun mochi_init(this: &mut Spin, entity: u64) {
-	this.^ = Spin{ speed: 0.9 };
-}
-
-![C, export]
-pub fun on_update(this: &mut Spin, entity: u64, dt: f32) {
-	mochi_rotate(entity, 0.0, this.^.speed * dt, 0.0);
+impl Spin: Script {
+	fun update(&uniq self, me: Entity, dt: f32) { me.rotate(0.0, self.speed * dt, 0.0); }
 }
 ```
 
-`mochi_size`, `mochi_align` and `mochi_init` are required. The other hooks are optional: `on_start`, `on_update`,
-`on_fixed_update`, `on_destroy`, `on_collision_enter`/`on_collision_exit`, `on_trigger_enter`/`on_trigger_exit` and
-`mochi_fini`. The engine finds them by name in
-[`crates/mochi_script/src/qw.rs`](../../crates/mochi_script/src/qw.rs).
+`me` is the entity. Write only the methods you need: `start`, `update`, `fixed_update`, `destroy`, `collision_enter`,
+`collision_exit`, `trigger_enter` and `trigger_exit`. Each entity has a state of its own.
 
-Everything a script can call (`mochi_rotate`, input, physics, audio, HUD, ...) is declared in
+Everything a script can call (`Entity`, `Vec3`, input, physics, audio, HUD, ...) is declared in
 [`crates/mochi_script/src/mochi.qw`](../../crates/mochi_script/src/mochi.qw). The scripts in [`examples/`](../../examples)
 are the best place to see the API in use.
 

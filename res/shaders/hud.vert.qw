@@ -9,7 +9,7 @@
 
 use core::gpu::*;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct HudQuad {
 	pub rect: vec4;
 	pub color: vec4;
@@ -19,12 +19,13 @@ pub struct HudQuad {
 	pub _pad: u32;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct PushConstants {
 	pub data_address: BufPtr<[HudQuad]>;
 	pub screen_size: vec2;
 }
 
+![derive(Copy)]
 pub struct VsOut {
 	![builtin: position] pub pos: vec4;
 	![loc = 0] pub color: vec4;

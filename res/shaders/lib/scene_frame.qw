@@ -9,13 +9,13 @@
 
 use core::gpu::*;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct DirectionalLight {
 	pub direction: vec4;
 	pub color: vec4;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct SceneFrameData {
 	pub view: mat4;
 	pub proj: mat4;

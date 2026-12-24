@@ -93,31 +93,20 @@ impl InitInfo {
 
 
 /// State of this script, one instance per entity.
-pub struct Main {
-	pub elapsed: f32;
+struct Main {
+	elapsed: f32 = 0.0;
 }
 
 ![C, export]
-pub fun mochi_size() -> usize { ret core::size_of::<Main>(); }
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Main {}); }
 
-![C, export]
-pub fun mochi_align() -> usize { ret core::align_of::<Main>(); }
 
-![C, export]
-pub fun mochi_init(this: &mut Main, entity: u64) {
-	// Called when the instance is created: initialize the state
-	this.^ = Main{ elapsed: 0.0 };
-}
+impl Main: Script {
+	/// Called once before the first update.
+	fun start(&uniq self, me: Entity) {}
 
-![C, export]
-pub fun on_start(this: &mut Main, entity: u64) {
-	// Called once before the first update
-}
-
-![C, export]
-pub fun on_update(this: &mut Main, entity: u64, dt: f32) {
-	// Called every frame
-	this.elapsed += dt;
+	/// Called every frame.
+	fun update(&uniq self, me: Entity, dt: f32) { self.elapsed += dt; }
 }
 "#;
 

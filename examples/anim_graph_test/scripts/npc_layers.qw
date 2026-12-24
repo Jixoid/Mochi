@@ -3,35 +3,27 @@ use mochi::*;
 
 // Runs while the masked UpperBody (Shoot) layer and the additive HeadBob layer fade in and out.
 pub struct NpcLayers {
-	pub t: f32;
+	pub t: f32 = 0.0;
 }
 
 ![C, export]
-pub fun mochi_size() -> usize { ret core::size_of::<NpcLayers>(); }
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(NpcLayers {}); }
 
-![C, export]
-pub fun mochi_align() -> usize { ret core::align_of::<NpcLayers>(); }
 
-![C, export]
-pub fun mochi_init(this: &mut NpcLayers, entity: u64) {
-	this.^ = NpcLayers{ t: 0.0 };
-}
-
-![C, export]
-pub fun on_start(this: &mut NpcLayers, entity: u64) {
-	Entity::from_id(entity).anim_set_float("speed", 2.0);
-}
-
-![C, export]
-pub fun on_update(this: &mut NpcLayers, entity: u64, dt: f32) {
-	let me = Entity::from_id(entity);
-	this.^.t += dt;
-	let upper = me.anim_layer("UpperBody");
-	let bob = me.anim_layer("HeadBob");
-	if upper >= 0 {
-		me.anim_set_layer_weight(upper as u32, 0.5 + 0.5 * (this.^.t * 0.9).sin());
+impl NpcLayers: Script {
+	fun start(&uniq self, me: Entity) {
+		me.anim_set_float("speed", 2.0);
 	}
-	if bob >= 0 {
-		me.anim_set_layer_weight(bob as u32, 0.5 + 0.5 * (this.^.t * 0.5).cos());
+
+	fun update(&uniq self, me: Entity, dt: f32) {
+		self.t += dt;
+		let upper = me.anim_layer("UpperBody");
+		let bob = me.anim_layer("HeadBob");
+		if upper >= 0 {
+			me.anim_set_layer_weight(upper as u32, 0.5 + 0.5 * (self.t * 0.9).sin());
+		}
+		if bob >= 0 {
+			me.anim_set_layer_weight(bob as u32, 0.5 + 0.5 * (self.t * 0.5).cos());
+		}
 	}
 }

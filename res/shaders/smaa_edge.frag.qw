@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::smaa::smaa_color_edge_detection_ps;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct SmaaEdgePushConstants {
 	pub rt_metrics: vec4;
 	pub color_tex_id: u32;

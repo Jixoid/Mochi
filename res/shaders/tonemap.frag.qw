@@ -14,7 +14,7 @@ use lib::auto_exposure::ExposureState;
 use lib::math::{clamp_f32, fract, mix_f32, mix_vec3, pow_vec3, saturate3, smoothstep};
 
 /// Parameters of `res/post/tonemap.mpost.ron`.
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct TonemapParams {
 	/// 0 ACES, 1 AgX, 2 Reinhard, 3 Neutral, other: none (clamp).
 	pub tonemapper: i32;
@@ -26,7 +26,7 @@ pub struct TonemapParams {
 	pub vignette_smoothness: f32;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct TonemapPush {
 	pub scene_addr: u64;
 	pub params: BufPtr<TonemapParams>;

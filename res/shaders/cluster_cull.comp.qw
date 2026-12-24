@@ -14,13 +14,13 @@ use lib::lights::{ClusterRecord, PointLight, SpotLight};
 use lib::math::{rm_mul_mat3_vec3, rm_mul_vec4};
 use lib::scene_frame::SceneFrameData;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct ClusterAABB {
 	pub min_point: vec4;
 	pub max_point: vec4;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct CullPushConstants {
 	pub scene_address: BufPtr<SceneFrameData>;
 	pub aabb_buffer_address: BufPtr<[ClusterAABB]>;

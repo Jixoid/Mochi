@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::math::{face_uv_to_dir, mix_f32, mix_vec3, pi, pow_f32, smoothstep};
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct SkyBakePushConstants {
 	pub sun_dir_intensity: vec4;
 	pub sun_color_size: vec4;

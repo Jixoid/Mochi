@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::math::clamp_f32;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct FxaaPushConstants {
 	pub texture_id: u32;
 	pub texel_w: f32;

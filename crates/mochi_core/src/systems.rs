@@ -16,7 +16,7 @@ use mochi_ecs::{Scene, Schedule, Stage, environment_mut};
 use mochi_except::*;
 use mochi_input::Input;
 use mochi_physics::Physics;
-use mochi_rendering::{AmbientOcclusionSettings, ExposureSettings, FogSettings, PostParamValue, PostProcessSettings, RenderingSystem, SkySettings};
+use mochi_rendering::{AmbientLight, AmbientOcclusionSettings, ExposureSettings, FogSettings, PostParamValue, PostProcessSettings, RenderingSystem, SkySettings};
 use mochi_rhi as rhi;
 use mochi_script::api::{PostProcessRequest, SceneRequest};
 use mochi_script::{EngineCommand, ScriptSystem};
@@ -280,6 +280,7 @@ fn apply_post_process(scene: &mut Scene, request: PostProcessRequest) {
 			(fog.enabled, fog.density, fog.height_falloff, fog.base_height) = (enabled, density, height_falloff, base_height);
 		}
 		PostProcessRequest::FogColor(color) => environment_mut::<FogSettings>(world).color = color,
+		PostProcessRequest::AmbientLight([r, g, b]) => environment_mut::<AmbientLight>(world).0 = [r, g, b, 1.0],
 		PostProcessRequest::AutoExposure { enabled, min_ev, max_ev } => {
 			let exposure = environment_mut::<ExposureSettings>(world);
 			(exposure.auto, exposure.min_ev, exposure.max_ev) = (enabled, min_ev, max_ev);

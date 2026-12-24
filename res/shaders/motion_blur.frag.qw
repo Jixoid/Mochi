@@ -13,14 +13,14 @@ use core::gpu::*;
 use lib::math::smoothstep;
 
 /// Parameters of `res/post/motion_blur.mpost.ron`.
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct MotionBlurParams {
 	pub intensity: f32;
 	pub samples: i32;
 	pub max_radius: f32;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct MotionBlurPush {
 	pub scene_addr: u64;
 	pub params: BufPtr<MotionBlurParams>;

@@ -10,13 +10,13 @@
 
 use core::gpu::*;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct PointLight {
 	pub position: vec4;
 	pub color: vec4;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct SpotLight {
 	pub position_radius: vec4;
 	pub color_intensity: vec4;
@@ -25,7 +25,7 @@ pub struct SpotLight {
 	pub shadow_view_proj: mat4;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct ClusterRecord {
 	pub point_offset: u32;
 	pub point_count: u32;

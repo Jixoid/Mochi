@@ -13,7 +13,7 @@ use core::gpu::*;
 use lib::math::{clamp_f32, mix_vec4};
 use lib::smaa::smaa_reprojection_weight_scale;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct SmaaResolvePushConstants {
 	pub rt_metrics: vec4;
 	pub current_color_tex_id: u32;

@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::math::{clamp_f32, clip_aabb, hdr_inv_tonemap, hdr_tonemap, mix_f32, mix_vec3, rgb_to_ycocg, sample_catmull_rom, ycocg_to_rgb};
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct TaaPushConstants {
 	pub rt_metrics: vec4;
 	pub color_tex_id: u32;

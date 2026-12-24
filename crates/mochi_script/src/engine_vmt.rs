@@ -10,9 +10,9 @@
 use crate::api::*;
 
 
-// Scripts reach the engine through the `MochiEngine` iface in `mochi.qw` instead of importing symbols from the host:
+// Scripts reach the engine through the `Engine` trait in `mochi.qw` instead of importing symbols from the host:
 // a Windows DLL cannot leave imports unresolved, and the host module differs between the CLI, Studio, tests and exports.
-// The layout follows QW's VMT: `{ size, align, drop, methods... }`, each method taking the iface data pointer first.
+// The layout follows QW's VMT: `{ size, align, drop, methods... }`, each method taking the data pointer first; a `&str` or slice is a pointer and a length.
 macro_rules! engine_vmt {
 	($($method:ident => $func:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {
 		#[repr(C)]
@@ -41,7 +41,7 @@ macro_rules! engine_vmt {
 }
 
 
-/// What `mochi_bind` receives: the `&MochiEngine` fat pointer of `MochiHost` in `mochi.qw`.
+/// What `mochi_bind` receives: the `&dyn Engine` fat pointer of `Host` in `mochi.qw`.
 #[repr(C)]
 pub(crate) struct EngineHost {
 	data: *const u8,
@@ -223,6 +223,19 @@ engine_vmt! {
 	cc_is_grounded => mochi_cc_is_grounded(entity_id: u64) -> bool;
 	cc_get_ground_normal => mochi_cc_get_ground_normal(entity_id: u64, out_normal: *mut CVec3) -> bool;
 	look_at_xz => mochi_look_at_xz(entity_id: u64, target: *const CVec3);
+	get_property => mochi_get_property(entity_id: u64, name_ptr: *const u8, name_len: usize, out: *mut [f32; 4]) -> bool;
+	set_property => mochi_set_property(entity_id: u64, name_ptr: *const u8, name_len: usize, value: *const [f32; 4]) -> bool;
+	get_world_position => mochi_get_world_position(entity_id: u64, out_pos: *mut CVec3) -> bool;
+	look_at => mochi_look_at(entity_id: u64, target: *const CVec3);
+	set_active => mochi_set_active(entity_id: u64, active: bool);
+	is_active => mochi_is_active(entity_id: u64) -> bool;
+	get_parent => mochi_get_parent(entity_id: u64) -> u64;
+	set_parent => mochi_set_parent(entity_id: u64, parent_id: u64) -> bool;
+	get_child => mochi_get_child(entity_id: u64, index: u32) -> u64;
+	entity_exists => mochi_entity_exists(entity_id: u64) -> bool;
+	set_ambient_light => mochi_set_ambient_light(r: f32, g: f32, b: f32);
+	log => mochi_script_log(level: u32, text_ptr: *const u8, text_len: usize);
+	random => mochi_random() -> f32;
 }
 
 
@@ -231,13 +244,13 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn vmt_matches_mochi_qw_iface() {
+	fn vmt_matches_the_trait_in_mochi_qw() {
 		let src = include_str!("mochi.qw");
 		let body = src
-			.split("iface MochiEngine {")
+			.split("trait Engine {")
 			.nth(1)
 			.and_then(|s| s.split('}').next())
-			.expect("iface MochiEngine in mochi.qw");
+			.expect("trait Engine in mochi.qw");
 		let methods: Vec<&str> = body
 			.lines()
 			.filter_map(|l| l.trim().strip_prefix("fun "))

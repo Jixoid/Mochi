@@ -3,26 +3,20 @@ use mochi::*;
 
 // Continuous yaw rotation; P pauses every spinner (and the orbiting shadow light).
 pub struct Spin {
-	pub paused: bool;
+	pub paused: bool = false;
 }
 
 ![C, export]
-pub fun mochi_size() -> usize { ret core::size_of::<Spin>(); }
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Spin {}); }
 
-![C, export]
-pub fun mochi_align() -> usize { ret core::align_of::<Spin>(); }
 
-![C, export]
-pub fun mochi_init(this: &mut Spin, entity: u64) {
-	this.^ = Spin{ paused: false };
-}
-
-![C, export]
-pub fun on_update(this: &mut Spin, entity: u64, dt: f32) {
-	if mochi_is_key_just_pressed(80) {
-		this.^.paused = !this.^.paused;
-	}
-	if !this.^.paused {
-		mochi_rotate(entity, 0.0, 0.9 * dt, 0.0);
+impl Spin: Script {
+	fun update(&uniq self, me: Entity, dt: f32) {
+		if key_pressed(Key::P) {
+			self.paused = !self.paused;
+		}
+		if !self.paused {
+			me.rotate(0.0, 0.9 * dt, 0.0);
+		}
 	}
 }

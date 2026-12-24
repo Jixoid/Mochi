@@ -14,7 +14,7 @@ use lib::fog::{fog_enabled, fog_inscatter_with_sky, fog_sky_dir, fog_transmittan
 use lib::math::{clamp_f32, mix_vec3, smoothstep};
 use lib::scene_frame::SceneFrameData;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct ParticlePushConstants {
 	pub scene_address: BufPtr<SceneFrameData>;
 	pub data_address: u64;

@@ -14,14 +14,14 @@ use lib::math::{clamp_f32, rm_mul_vec4};
 use lib::scene_frame::SceneFrameData;
 
 /// Parameters of `res/post/depth_of_field.mpost.ron`.
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct DofParams {
 	pub focus_distance: f32;
 	pub aperture: f32;
 	pub max_blur: f32;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct DofPush {
 	pub scene_addr: BufPtr<SceneFrameData>;
 	pub params: BufPtr<DofParams>;

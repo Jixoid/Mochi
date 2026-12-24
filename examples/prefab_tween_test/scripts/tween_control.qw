@@ -4,127 +4,181 @@ use mochi::*;
 // Gallery: one cube per easing curve, a chained sequence, colour / light / fov / script-var tweens.
 // P: spawn crate prefab, O: spawn orb prefab, N: switch scene, K: pause colour tweens, Z hold: fov zoom.
 pub struct TweenControl {
-	pub gallery: bool;
-	pub chain_cube: u64;
-	pub chain_last: u64;
-	pub color_tween: u64;
-	pub light_tween: u64;
-	pub paused: bool;
-	pub seed: u32;
-	pub spawned: i32;
+	pub gallery: bool = false;
+	pub chain_cube: Entity = Entity::NULL;
+	pub chain_last: u64 = 0;
+	pub color_tween: u64 = 0;
+	pub light_tween: u64 = 0;
+	pub paused: bool = false;
+	pub seed: u32 = 12345;
+	pub spawned: i32 = 0;
 }
 
 ![C, export]
-pub fun mochi_size() -> usize { ret core::size_of::<TweenControl>(); }
-
-![C, export]
-pub fun mochi_align() -> usize { ret core::align_of::<TweenControl>(); }
-
-![C, export]
-pub fun mochi_init(this: &mut TweenControl, entity: u64) {
-	this.^ = TweenControl{
-		gallery: false,
-		chain_cube: 0_u64,
-		chain_last: 0_u64,
-		color_tween: 0_u64,
-		light_tween: 0_u64,
-		paused: false,
-		seed: 12345_u32,
-		spawned: 0,
-	};
-}
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(TweenControl {}); }
 
 fun ease_row(name: &str, ease: &str) {
 	let e = Entity::find(name);
 	if !e.is_valid() { ret; }
-	let opts = TWEEN_RELATIVE() | TWEEN_PING_PONG();
-	tween(e.id, "position", 8.0, 0.0, 0.0, 0.0, 2.0, ease, 0.5, 0_u32, opts, 0_u64);
+	let sway = TweenOptions { delay: 0.5, loops: 0, relative: true, ping_pong: true };
+	tween(e, "position", [8.0, 0.0, 0.0, 0.0], 2.0, ease, sway);
 }
 
-fun run_chain(this: &mut TweenControl) {
-	let id = this.^.chain_cube;
-	Entity::from_id(id).kill_tweens();
-	let a = tween(id, "position", 6.0, 2.5, 0.0, 0.0, 0.8, "OutBack", 0.0, 1_u32, 0_u32, 0_u64);
-	let b = tween(id, "rotation", 0.0, 90.0, 0.0, 0.0, 0.6, "InOutCubic", 0.0, 1_u32, TWEEN_RELATIVE(), a);
-	let c = tween(id, "scale", 1.6, 1.6, 1.6, 0.0, 0.7, "OutElastic", 0.0, 1_u32, 0_u32, b);
-	let d = tween(id, "scale", 1.0, 1.0, 1.0, 0.0, 0.4, "InQuad", 0.3, 1_u32, 0_u32, c);
-	this.^.chain_last = tween(id, "position", 6.0, 0.5, 0.0, 0.0, 0.7, "OutBounce", 0.0, 1_u32, 0_u32, d);
+fun run_chain(this: &uniq TweenControl) {
+	let cube = this.chain_cube;
+	cube.kill_tweens();
+	let a = cube.tween_position(Vec3::new(6.0, 2.5, 0.0), 0.8, "OutBack");
+	let b = tween(
+		cube,
+		"rotation",
+		[0.0, 90.0, 0.0, 0.0],
+		0.6,
+		"InOutCubic",
+		TweenOptions { relative: true, after: a },
+	);
+	let c = tween(cube, "scale", [1.6, 1.6, 1.6, 0.0], 0.7, "OutElastic", TweenOptions { after: b });
+	let d = tween(
+		cube,
+		"scale",
+		[1.0, 1.0, 1.0, 0.0],
+		0.4,
+		"InQuad",
+		TweenOptions { delay: 0.3, after: c },
+	);
+	this.chain_last = tween(
+		cube,
+		"position",
+		[6.0, 0.5, 0.0, 0.0],
+		0.7,
+		"OutBounce",
+		TweenOptions { after: d },
+	);
 }
 
-fun rand01(this: &mut TweenControl) -> f32 {
-	this.^.seed = this.^.seed * 1103515245_u32 + 12345_u32;
-	ret ((this.^.seed / 65536_u32) % 1000_u32) as f32 / 1000.0;
+fun rand01(this: &uniq TweenControl) -> f32 {
+	this.seed = this.seed * 1103515245_u32 + 12345_u32;
+	ret ((this.seed / 65536_u32) % 1000_u32) as f32 / 1000.0;
 }
 
-fun spawn(this: &mut TweenControl, path: &str, y: f32) {
+fun spawn(this: &uniq TweenControl, path: &str, y: f32) {
 	let x = rand01(this) * 10.0 - 5.0;
 	let z = rand01(this) * 8.0 - 4.0;
-	let r = unsafe { path.ptr().^.& };
-	mochi_spawn_prefab(r, 0_u64, x, y, z, 0.0, 0.0, 0.0, 1.0);
-	this.^.spawned += 1;
+	spawn_prefab(path, Vec3::new(x, y, z));
+	this.spawned += 1;
 }
 
-![C, export]
-pub fun on_start(this: &mut TweenControl, entity: u64) {
-	let cam = Entity::from_id(entity);
-	this.^.gallery = Entity::find("Ease_Linear").is_valid();
-	cam.set_f32("hp", 100.0);
-	tween(entity, "var:hp", 0.0, 0.0, 0.0, 0.0, 3.0, "InOutQuad", 0.0, 0_u32, TWEEN_PING_PONG(), 0_u64);
-	if !this.^.gallery { ret; }
+impl TweenControl: Script {
+	fun start(&uniq self, me: Entity) {
+		let cam = me;
+		self.gallery = Entity::find("Ease_Linear").is_valid();
+		cam.set_f32("hp", 100.0);
+		tween(
+			me,
+			"var:hp",
+			[0.0, 0.0, 0.0, 0.0],
+			3.0,
+			"InOutQuad",
+			TweenOptions { loops: 0, ping_pong: true },
+		);
+		if !self.gallery { ret; }
 
-	ease_row("Ease_Linear", "Linear");
-	ease_row("Ease_InOutSine", "InOutSine");
-	ease_row("Ease_OutQuad", "OutQuad");
-	ease_row("Ease_InOutCubic", "InOutCubic");
-	ease_row("Ease_OutExpo", "OutExpo");
-	ease_row("Ease_InOutCirc", "InOutCirc");
-	ease_row("Ease_OutBack", "OutBack");
-	ease_row("Ease_OutElastic", "OutElastic");
-	ease_row("Ease_OutBounce", "OutBounce");
-	ease_row("Ease_InOutBounce", "InOutBounce");
+		ease_row("Ease_Linear", "Linear");
+		ease_row("Ease_InOutSine", "InOutSine");
+		ease_row("Ease_OutQuad", "OutQuad");
+		ease_row("Ease_InOutCubic", "InOutCubic");
+		ease_row("Ease_OutExpo", "OutExpo");
+		ease_row("Ease_InOutCirc", "InOutCirc");
+		ease_row("Ease_OutBack", "OutBack");
+		ease_row("Ease_OutElastic", "OutElastic");
+		ease_row("Ease_OutBounce", "OutBounce");
+		ease_row("Ease_InOutBounce", "InOutBounce");
 
-	this.^.chain_cube = Entity::find("ChainCube").id;
-	run_chain(this);
-	let sphere = Entity::find("ColorSphere").id;
-	this.^.color_tween = tween(sphere, "base_color", 0.15, 0.35, 1.0, 1.0, 1.5, "InOutSine", 0.0, 0_u32, TWEEN_PING_PONG(), 0_u64);
-	tween(sphere, "emissive", 0.2, 0.5, 1.0, 2.0, 1.5, "InOutSine", 0.0, 0_u32, TWEEN_PING_PONG(), 0_u64);
-	this.^.light_tween = tween(Entity::find("TweenLight").id, "light_color", 0.2, 0.4, 1.0, 0.0, 2.0, "Linear", 0.0, 0_u32, TWEEN_PING_PONG(), 0_u64);
-}
+		self.chain_cube = Entity::find("ChainCube");
+		run_chain(self);
+		let sphere = Entity::find("ColorSphere");
+		self.color_tween = tween(
+			sphere,
+			"base_color",
+			[0.15, 0.35, 1.0, 1.0],
+			1.5,
+			"InOutSine",
+			TweenOptions { loops: 0, ping_pong: true },
+		);
+		tween(
+			sphere,
+			"emissive",
+			[0.2, 0.5, 1.0, 2.0],
+			1.5,
+			"InOutSine",
+			TweenOptions { loops: 0, ping_pong: true },
+		);
+		self.light_tween = tween(
+			Entity::find("TweenLight"),
+			"light_color",
+			[0.2, 0.4, 1.0, 0.0],
+			2.0,
+			"Linear",
+			TweenOptions { loops: 0, ping_pong: true },
+		);
+	}
 
-![C, export]
-pub fun on_update(this: &mut TweenControl, entity: u64, dt: f32) {
-	let cam = Entity::from_id(entity);
-	if this.^.gallery && this.^.chain_last != 0 && !tween_is_running(this.^.chain_last) {
-		run_chain(this);
-	}
-	if mochi_is_key_just_pressed(80) { spawn(this, "prefabs/crate.mprefab.ron", 6.0); } // P
-	if mochi_is_key_just_pressed(79) { spawn(this, "prefabs/orb.mprefab.ron", 1.2); } // O
-	if mochi_is_key_just_pressed(75) && this.^.gallery { // K
-		this.^.paused = !this.^.paused;
-		tween_pause(this.^.color_tween, this.^.paused);
-		tween_pause(this.^.light_tween, this.^.paused);
-	}
-	if mochi_is_key_just_pressed(90) { cam.tween_value("fov", 30.0, 0.35, "OutCubic"); } // Z
-	if mochi_is_key_just_released(90) { cam.tween_value("fov", 65.0, 0.5, "OutBack"); }
-	if mochi_is_key_just_pressed(78) { // N
-		let path = if this.^.gallery { "scenes/arena.mscene.ron" } else { "scenes/gallery.mscene.ron" };
-		let r = unsafe { path.ptr().^.& };
-		mochi_load_scene(r, 0_u64);
-	}
+	fun update(&uniq self, me: Entity, dt: f32) {
+		let cam = me;
+		if self.gallery && self.chain_last != 0 && !tween_is_running(self.chain_last) {
+			run_chain(self);
+		}
+		if key_pressed(Key::P) { spawn(self, "prefabs/crate.mprefab.ron", 6.0); }
+		if key_pressed(Key::O) { spawn(self, "prefabs/orb.mprefab.ron", 1.2); }
+		if key_pressed(Key::K) && self.gallery {
+			self.paused = !self.paused;
+			tween_pause(self.color_tween, self.paused);
+			tween_pause(self.light_tween, self.paused);
+		}
+		if key_pressed(Key::Z) { cam.tween_value("fov", 30.0, 0.35, "OutCubic"); }
+		if key_released(Key::Z) { cam.tween_value("fov", 65.0, 0.5, "OutBack"); }
+		if key_pressed(Key::N) {
+			let path = if self.gallery { "scenes/arena.mscene.ron" } else { "scenes/gallery.mscene.ron" };
+			load_scene(path);
+		}
 
-	hud_rect(12.0, 12.0, 700.0, 160.0, 0.0, 0.0, 0.0, 0.55);
-	if this.^.gallery {
-		hud_text_shadow(22.0, 22.0, 2.0, 1.0, 0.85, 0.3, 1.0, "TWEEN GALLERY");
-	} else {
-		hud_text_shadow(22.0, 22.0, 2.0, 1.0, 0.85, 0.3, 1.0, "SPAWN ARENA");
+		hud_rect(12.0, 12.0, 700.0, 160.0, Color::rgba(0.0, 0.0, 0.0, 0.55));
+		if self.gallery {
+			hud_text_shadow(22.0, 22.0, 2.0, Color::rgb(1.0, 0.85, 0.3), "TWEEN GALLERY");
+		} else {
+			hud_text_shadow(22.0, 22.0, 2.0, Color::rgb(1.0, 0.85, 0.3), "SPAWN ARENA");
+		}
+		hud_text(
+			22.0,
+			50.0,
+			1.4,
+			Color::rgb(0.9, 0.9, 0.9),
+			"P: crate prefab  O: orb prefab  N: switch scene",
+		);
+		hud_text(
+			22.0,
+			68.0,
+			1.4,
+			Color::rgb(0.9, 0.9, 0.9),
+			"K: pause colour/light tweens  Z hold: fov zoom",
+		);
+		hud_text(
+			22.0,
+			86.0,
+			1.4,
+			Color::rgb(0.7, 0.8, 1.0),
+			"Rows (near->far): Linear InOutSine OutQuad InOutCubic",
+		);
+		hud_text(
+			22.0,
+			104.0,
+			1.4,
+			Color::rgb(0.7, 0.8, 1.0),
+			"OutExpo InOutCirc OutBack OutElastic OutBounce InOutBounce",
+		);
+		hud_label_int(22.0, 126.0, 1.5, Color::WHITE, "Spawned prefabs: ", self.spawned);
+		let hp = cam.get_f32("hp", 0.0);
+		hud_text(22.0, 148.0, 1.4, Color::WHITE, "var:hp");
+		hud_rect(110.0, 148.0, 300.0, 14.0, Color::rgb(0.2, 0.2, 0.2));
+		hud_rect(110.0, 148.0, 3.0 * hp, 14.0, Color::rgb(0.3, 0.9, 0.4));
 	}
-	hud_text(22.0, 50.0, 1.4, 0.9, 0.9, 0.9, 1.0, "P: crate prefab  O: orb prefab  N: switch scene");
-	hud_text(22.0, 68.0, 1.4, 0.9, 0.9, 0.9, 1.0, "K: pause colour/light tweens  Z hold: fov zoom");
-	hud_text(22.0, 86.0, 1.4, 0.7, 0.8, 1.0, 1.0, "Rows (near->far): Linear InOutSine OutQuad InOutCubic");
-	hud_text(22.0, 104.0, 1.4, 0.7, 0.8, 1.0, 1.0, "OutExpo InOutCirc OutBack OutElastic OutBounce InOutBounce");
-	hud_label_int(22.0, 126.0, 1.5, 1.0, 1.0, 1.0, 1.0, "Spawned prefabs: ", this.^.spawned);
-	let hp = cam.get_f32("hp", 0.0);
-	hud_text(22.0, 148.0, 1.4, 1.0, 1.0, 1.0, 1.0, "var:hp");
-	hud_rect(110.0, 148.0, 300.0, 14.0, 0.2, 0.2, 0.2, 1.0);
-	hud_rect(110.0, 148.0, 3.0 * hp, 14.0, 0.3, 0.9, 0.4, 1.0);
 }

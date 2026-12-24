@@ -52,6 +52,7 @@ fun rotate_y(v: vec3, angle: f32) -> vec3 {
 	vec3::new(c * v.x + s * v.z, v.y, -s * v.x + c * v.z)
 }
 
+![derive(Copy)]
 struct ShadowParams {
 	uv: vec2;
 	depth: f32;

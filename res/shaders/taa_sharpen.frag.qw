@@ -9,7 +9,7 @@
 
 use core::gpu::*;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct TaaSharpenPushConstants {
 	pub rt_metrics: vec4;
 	pub texture_id: u32;

@@ -202,18 +202,18 @@ references between entities in files.
 
 ## Scripts
 
-A QW script compiles to a native shared library. The engine loads it with `libloading`, asks for the size and alignment
-of its state struct, allocates one state per entity, and calls the exported hooks (`on_start`, `on_update`,
-`on_fixed_update`, collision and trigger hooks, ...). See
+A QW script compiles to a native shared library. The engine loads it with `libloading` and calls its `mochi_script`
+export with a `Slot`. `Slot::fill` writes there the size and alignment of the state struct and one function for each
+method of the `Script` trait, and the first state where the engine made room for it: one for each entity. See
 [`crates/mochi_script/src/qw.rs`](../../crates/mochi_script/src/qw.rs).
 
-In the other direction, scripts call the engine through the `MochiEngine` iface in
+In the other direction, scripts call the engine through the `Engine` trait in
 [`mochi.qw`](../../crates/mochi_script/src/mochi.qw). After loading a script, the engine passes a static VMT for it
 to the script's `mochi_bind` export ([`engine_vmt.rs`](../../crates/mochi_script/src/engine_vmt.rs)); each VMT entry
 forwards to a function in [`api.rs`](../../crates/mochi_script/src/api.rs). The script library therefore imports no
 symbols from the host, which a Windows DLL could not do, and the same library works under the CLI, Studio, tests and
-exported games. The method order of the iface is the ABI: it must match `engine_vmt!`, which a unit test checks. While a hook runs, the scene, physics and input are reachable through a
-thread-local script context. Calls that affect engine systems outside the scene (post-processing, scene loading,
+exported games. The method order of the trait is the ABI: it must match `engine_vmt!`, which a unit test
+checks. While a hook runs, the scene, physics and input are reachable through a thread-local script context. Calls that affect engine systems outside the scene (post-processing, scene loading,
 prefab spawning, audio, AA mode, ...) become `EngineCommand`s in the script system's
 [`EngineLink`](../../crates/mochi_script/src/link.rs), and values scripts read back (time scale, cursor capture, AA mode,
 bus volumes, screen size) come from its `EngineStatus`. Each engine has its own link, so a game and the Studio viewport

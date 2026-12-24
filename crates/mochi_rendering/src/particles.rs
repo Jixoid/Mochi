@@ -16,7 +16,7 @@ use mochi_rhi::{
 	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, ShaderBuilder, ShaderStage, TransferTime, UploadBufferBuilder, VT,
 };
 use crate::{ParticleBlendMode, ParticleEmitter};
-use mochi_ecs::Scene;
+use mochi_ecs::{InactiveInHierarchy, Scene};
 
 use crate::HDR_COLOR_FORMAT;
 use crate::graph::GraphTexture;
@@ -126,7 +126,7 @@ impl ParticleRenderer {
 		self.additive.clear();
 		self.alpha.clear();
 
-		for (_entity, emitter) in scene.world().query::<&ParticleEmitter>().iter() {
+		for (_entity, emitter) in scene.world().query::<&ParticleEmitter>().without::<&InactiveInHierarchy>().iter() {
 			let s = &emitter.settings;
 			let texture_id = emitter.texture_id.unwrap_or(PARTICLE_NO_TEXTURE);
 			for p in emitter.particles() {

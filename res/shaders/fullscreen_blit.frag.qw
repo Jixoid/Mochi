@@ -9,7 +9,7 @@
 
 use core::gpu::*;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct FullscreenBlitPushConstants {
 	pub texture_id: u32;
 	pub _pad0: u32;

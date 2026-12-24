@@ -11,7 +11,7 @@ use crate::cluster::{CLUSTER_DIM_X, CLUSTER_DIM_Y, CLUSTER_DIM_Z, MAX_POINT_LIGH
 use crate::shadow::MAX_SHADOW_CASTING_SPOT_LIGHTS;
 use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, TransferTime, UploadBufferBuilder};
 use crate::{Camera, DirectionalLight, FogSettings, PointLight, SpotLight};
-use mochi_ecs::{WorldTransform, Scene, LocalTransform};
+use mochi_ecs::{InactiveInHierarchy, WorldTransform, Scene, LocalTransform};
 
 
 pub const MAX_DIRECTIONAL_LIGHTS: usize = 4;
@@ -270,7 +270,7 @@ impl SceneFrameBuffer {
 		// Query Directional Lights
 		let mut dir_lights = [DirectionalLightGpuData::default(); MAX_DIRECTIONAL_LIGHTS];
 		let mut dir_idx = 0;
-		for (_e, (t, light)) in scene.world().query::<(&LocalTransform, &DirectionalLight)>().iter() {
+		for (_e, (t, light)) in scene.world().query::<(&LocalTransform, &DirectionalLight)>().without::<&InactiveInHierarchy>().iter() {
 			if dir_idx >= MAX_DIRECTIONAL_LIGHTS {
 				break;
 			}
@@ -291,7 +291,7 @@ impl SceneFrameBuffer {
 		let mut pt_shadow_slot = 0usize;
 		for (_e, (t, g, light)) in scene
 			.world()
-			.query::<(&LocalTransform, Option<&WorldTransform>, &PointLight)>()
+			.query::<(&LocalTransform, Option<&WorldTransform>, &PointLight)>().without::<&InactiveInHierarchy>()
 			.iter()
 		{
 			let light_idx = self.point_lights_scratch.len() as u32;
@@ -342,7 +342,7 @@ impl SceneFrameBuffer {
 		let mut shadow_slot = 0;
 		for (_e, (t, g, light)) in scene
 			.world()
-			.query::<(&LocalTransform, Option<&WorldTransform>, &SpotLight)>()
+			.query::<(&LocalTransform, Option<&WorldTransform>, &SpotLight)>().without::<&InactiveInHierarchy>()
 			.iter()
 		{
 			let (pos, dir) = light_pose(t, g);

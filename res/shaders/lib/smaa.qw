@@ -25,6 +25,7 @@ fun round_vec2(v: vec2) -> vec2 {
 	vec2::new(round_f32(v.x), round_f32(v.y))
 }
 
+![derive(Copy)]
 pub struct SmaaEdgeOffsets {
 	pub o0: vec4;
 	pub o1: vec4;
@@ -41,6 +42,7 @@ pub fun smaa_edge_detection_vs(rt_metrics: vec4, texcoord: vec2) -> SmaaEdgeOffs
 	}
 }
 
+![derive(Copy)]
 pub struct SmaaBlendVsOut {
 	pub pixcoord: vec2;
 	pub o0: vec4;
@@ -135,6 +137,7 @@ fun decode_diag_bilinear_4(e_in: vec4) -> vec4 {
 	vec4::new(round_f32(r), round_f32(e_in.y), round_f32(b), round_f32(e_in.w))
 }
 
+![derive(Copy)]
 struct DiagSearchResult {
 	pub dist_end: vec2;
 	pub e: vec2;

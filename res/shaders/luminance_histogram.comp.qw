@@ -13,7 +13,7 @@ use core::gpu::*;
 use lib::auto_exposure::{ExposureState, ae_log_lum_range, ae_min_log_lum};
 use lib::math::clamp_f32;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct HistogramPushConstants {
 	pub state_address: BufPtr<ExposureState>;
 	pub hdr_tex_id: u32;

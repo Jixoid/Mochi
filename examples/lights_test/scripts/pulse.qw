@@ -3,22 +3,23 @@ use mochi::*;
 
 // One tween per light, no per-frame work: intensity breathes forever with a per-entity phase.
 pub struct Pulse {
-	pub id: u64;
+	pub id: u64 = 0;
 }
 
 ![C, export]
-pub fun mochi_size() -> usize { ret core::size_of::<Pulse>(); }
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Pulse {}); }
 
-![C, export]
-pub fun mochi_align() -> usize { ret core::align_of::<Pulse>(); }
 
-![C, export]
-pub fun mochi_init(this: &mut Pulse, entity: u64) {
-	this.^ = Pulse{ id: 0_u64 };
-}
-
-![C, export]
-pub fun on_start(this: &mut Pulse, entity: u64) {
-	let delay = ((entity % 17) as f32) * 0.11;
-	this.^.id = tween(entity, "light_intensity", 0.2, 0.0, 0.0, 0.0, 1.6, "InOutSine", delay, 0_u32, TWEEN_PING_PONG(), 0_u64);
+impl Pulse: Script {
+	fun start(&uniq self, me: Entity) {
+		let delay = ((me.id % 17) as f32) * 0.11;
+		self.id = tween(
+			me,
+			"light_intensity",
+			[0.2, 0.0, 0.0, 0.0],
+			1.6,
+			"InOutSine",
+			TweenOptions { delay: delay, loops: 0, ping_pong: true },
+		);
+	}
 }

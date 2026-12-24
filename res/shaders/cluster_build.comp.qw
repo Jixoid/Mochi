@@ -12,13 +12,13 @@ mod lib;
 use core::gpu::*;
 use lib::math::{pow_f32, rm_mul_vec4};
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct ClusterAABB {
 	pub min_point: vec4;
 	pub max_point: vec4;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct BuildPushConstants {
 	pub inv_proj: mat4;
 	pub aabb_buffer_address: BufPtr<[ClusterAABB]>;

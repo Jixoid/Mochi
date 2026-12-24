@@ -13,12 +13,13 @@ use core::gpu::*;
 use lib::math::{fract2, mix_vec3, rm_mul_vec4, smoothstep};
 use lib::scene_frame::SceneFrameData;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct PushConstants {
 	pub scene_address: BufPtr<SceneFrameData>;
 	pub data_address: u64;
 }
 
+![derive(Copy)]
 pub struct FsOut {
 	![loc = 0] pub color: vec4;
 	![builtin: frag_depth] pub depth: f32;

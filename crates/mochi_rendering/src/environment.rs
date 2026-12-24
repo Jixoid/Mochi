@@ -14,7 +14,7 @@ use mochi_rhi::{
 	ShaderBuilder, ShaderStage, StoreOp, VT, View2Builder, View2Type,
 };
 use crate::{DirectionalLight, SkyMode, SkySettings};
-use mochi_ecs::{Scene, LocalTransform};
+use mochi_ecs::{InactiveInHierarchy, Scene, LocalTransform};
 
 use crate::HDR_COLOR_FORMAT;
 
@@ -429,7 +429,7 @@ impl EnvironmentManager {
 		if sky.sync_with_directional_light
 			&& let Some((_e, (t, dl))) = scene
 				.world()
-				.query::<(&LocalTransform, &DirectionalLight)>()
+				.query::<(&LocalTransform, &DirectionalLight)>().without::<&InactiveInHierarchy>()
 				.iter()
 				.next()
 		{

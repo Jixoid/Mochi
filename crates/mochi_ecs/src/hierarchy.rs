@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use hecs::{Entity, World};
 use mochi_math::{Mat4x4, Transform};
 
-use crate::{LocalTransform, WorldTransform};
+use crate::{Component, LocalTransform, WorldTransform};
 
 
 /// The entity's parent. Maintained by [`set_parent`] and [`remove_parent`] together with [`Children`].
@@ -34,6 +34,17 @@ impl Children {
 		&self.0
 	}
 }
+
+
+/// Switches the entity off, with everything below it: it is not drawn, gives no light, sound or particles, has no body
+/// and its scripts do not run. See [`set_active`].
+#[derive(Component, Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Inactive;
+
+/// On every entity that is [`Inactive`] or is below one that is. Derived data, never saved: kept by [`set_active`] and
+/// [`propagate_transforms`]. Systems leave out the entities that have it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct InactiveInHierarchy;
 
 
 /// Reparents `child` under `parent`. Returns `false` (and changes nothing) if either entity is missing, they are the
@@ -82,8 +93,6 @@ pub fn despawn_recursive(world: &mut World, entity: Entity) {
 	}
 }
 
-/// Recomputes [`WorldTransform`] for every entity under a root that has a [`LocalTransform`]. Children without a
-/// local transform inherit their parent's placement.
 /// The entity's world pose composed from the local transforms up the hierarchy. Unlike [`WorldTransform`] it is
 /// current between propagations and keeps translation, rotation and scale apart.
 pub fn world_pose(world: &World, entity: Entity) -> Transform<f32> {
@@ -97,7 +106,58 @@ pub fn world_pose(world: &World, entity: Entity) -> Transform<f32> {
 	pose
 }
 
+/// Switches `entity` and everything below it on or off, at once; see [`Inactive`].
+pub fn set_active(world: &mut World, entity: Entity, active: bool) {
+	if active {
+		let _ = world.remove_one::<Inactive>(entity);
+	} else {
+		let _ = world.insert_one(entity, Inactive);
+	}
+	let above = world
+		.get::<&Parent>(entity)
+		.is_ok_and(|p| world.get::<&InactiveInHierarchy>(p.0).is_ok());
+	mark_inactive(world, vec![(entity, above)]);
+}
+
+/// Sets [`InactiveInHierarchy`] below the given entities; each comes with whether the ones above it are inactive.
+fn mark_inactive(world: &mut World, mut stack: Vec<(Entity, bool)>) {
+	let mut visited: HashSet<Entity> = HashSet::new();
+	while let Some((entity, above)) = stack.pop() {
+		if !visited.insert(entity) {
+			continue;
+		}
+		let inactive = above || world.get::<&Inactive>(entity).is_ok();
+		let marked = world.get::<&InactiveInHierarchy>(entity).is_ok();
+		if inactive && !marked {
+			let _ = world.insert_one(entity, InactiveInHierarchy);
+		} else if !inactive && marked {
+			let _ = world.remove_one::<InactiveInHierarchy>(entity);
+		}
+		if let Ok(children) = world.get::<&Children>(entity) {
+			stack.extend(children.0.iter().map(|&child| (child, inactive)));
+		}
+	}
+}
+
+/// Brings [`InactiveInHierarchy`] up to date with the [`Inactive`] components and the hierarchy of the whole world.
+fn propagate_inactive(world: &mut World) {
+	let any = world.query::<&Inactive>().iter().next().is_some() || world.query::<&InactiveInHierarchy>().iter().next().is_some();
+	if !any {
+		return;
+	}
+	let roots = world.iter().map(|e| e.entity()).filter(|&e| {
+		let parent = world.get::<&Parent>(e).ok().map(|p| p.0);
+		parent.is_none_or(|p| !world.contains(p))
+	});
+	let roots = roots.map(|e| (e, false)).collect();
+	mark_inactive(world, roots);
+}
+
+/// Recomputes [`WorldTransform`] for every entity under a root that has a [`LocalTransform`]; children without a
+/// local transform inherit their parent's placement. Does the same for [`InactiveInHierarchy`].
 pub fn propagate_transforms(world: &mut World) {
+	propagate_inactive(world);
+
 	let mut stack: Vec<(Entity, Mat4x4<f32>)> = world
 		.query::<(&LocalTransform, Option<&Parent>)>()
 		.iter()

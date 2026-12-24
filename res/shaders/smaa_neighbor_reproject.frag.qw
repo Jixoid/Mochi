@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::smaa::smaa_neighborhood_blending_reproject_ps;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct SmaaNeighborPushConstants {
 	pub rt_metrics: vec4;
 	pub color_tex_id: u32;

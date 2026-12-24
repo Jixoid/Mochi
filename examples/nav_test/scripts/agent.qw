@@ -3,76 +3,69 @@ use mochi::*;
 
 // Wanders between random navmesh points and follows the camera's crowd orders.
 pub struct Agent {
-	pub cam: u64;
-	pub seq: f32;
-	pub seed: u32;
-	pub wander: bool;
-	pub idle_timer: f32;
+	pub cam: Entity = Entity::NULL;
+	pub seq: f32 = 0.0;
+	pub seed: u32 = 0;
+	pub wander: bool = true;
+	pub idle_timer: f32 = 0.0;
 }
 
 ![C, export]
-pub fun mochi_size() -> usize { ret core::size_of::<Agent>(); }
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Agent {}); }
 
-![C, export]
-pub fun mochi_align() -> usize { ret core::align_of::<Agent>(); }
-
-![C, export]
-pub fun mochi_init(this: &mut Agent, entity: u64) {
-	this.^ = Agent{ cam: 0_u64, seq: 0.0, seed: (entity % 9973) as u32, wander: true, idle_timer: 0.0 };
+fun wander_to_random(this: &uniq Agent, me: Entity) {
+	this.seed = this.seed * 1103515245_u32 + 12345_u32;
+	if let Some(p) = nav_random_point(this.seed) { me.nav_move_to(p); }
 }
 
-fun wander_to_random(this: &mut Agent, me: Entity) {
-	this.^.seed = this.^.seed * 1103515245_u32 + 12345_u32;
-	var p = Vec3::zero();
-	if nav_random_point(this.^.seed, p.&mut) {
-		me.nav_move_to(p);
-	}
-}
-
-![C, export]
-pub fun on_start(this: &mut Agent, entity: u64) {
-	this.^.cam = Entity::find("MainCamera").id;
-	this.^.idle_timer = ((entity % 7) as f32) * 0.3;
-}
-
-![C, export]
-pub fun on_update(this: &mut Agent, entity: u64, dt: f32) {
-	let me = Entity::from_id(entity);
-	let cam = Entity::from_id(this.^.cam);
-
-	let seq = cam.get_f32("cmd_seq", 0.0);
-	if seq != this.^.seq {
-		this.^.seq = seq;
-		let cmd = cam.get_f32("cmd", 0.0);
-		if cmd == 1.0 {
-			// Spread the group around the target so agents don't fight over one point
-			let slot = (entity % 16) as f32;
-			let ox = ((entity % 4) as f32 - 1.5) * 0.9;
-			let oz = (slot / 4.0 - 1.5) * 0.9;
-			let target = Vec3{ x: cam.get_f32("tx", 0.0) + ox, y: cam.get_f32("ty", 0.0), z: cam.get_f32("tz", 0.0) + oz };
-			me.nav_move_to(target);
-			this.^.wander = false;
-		}
-		if cmd == 2.0 {
-			this.^.wander = true;
-			wander_to_random(this, me);
-		}
-		if cmd == 3.0 {
-			me.nav_stop();
-			this.^.wander = false;
-		}
+impl Agent: Script {
+	fun start(&uniq self, me: Entity) {
+		self.cam = Entity::find("MainCamera");
+		self.seed = (me.id % 9973) as u32;
+		self.idle_timer = ((me.id % 7) as f32) * 0.3;
 	}
 
-	if this.^.wander && !me.nav_is_moving() {
-		this.^.idle_timer -= dt;
-		if this.^.idle_timer <= 0.0 {
-			this.^.idle_timer = 1.5;
-			wander_to_random(this, me);
-		}
-	}
+	fun update(&uniq self, me: Entity, dt: f32) {
+		let cam = self.cam;
 
-	let v = me.nav_velocity();
-	let speed = (v.x * v.x + v.z * v.z).sqrt();
-	me.anim_set_float("speed", speed);
-	me.anim_set_bool("on_link", me.nav_on_link());
+		let seq = cam.get_f32("cmd_seq", 0.0);
+		if seq != self.seq {
+			self.seq = seq;
+			let cmd = cam.get_f32("cmd", 0.0);
+			if cmd == 1.0 {
+				// Spread the group around the target so agents don't fight over one point
+				let slot = (me.id % 16) as f32;
+				let ox = ((me.id % 4) as f32 - 1.5) * 0.9;
+				let oz = (slot / 4.0 - 1.5) * 0.9;
+				let target = Vec3 {
+					x: cam.get_f32("tx", 0.0) + ox,
+					y: cam.get_f32("ty", 0.0),
+					z: cam.get_f32("tz", 0.0) + oz,
+				};
+				me.nav_move_to(target);
+				self.wander = false;
+			}
+			if cmd == 2.0 {
+				self.wander = true;
+				wander_to_random(self, me);
+			}
+			if cmd == 3.0 {
+				me.nav_stop();
+				self.wander = false;
+			}
+		}
+
+		if self.wander && !me.nav_is_moving() {
+			self.idle_timer -= dt;
+			if self.idle_timer <= 0.0 {
+				self.idle_timer = 1.5;
+				wander_to_random(self, me);
+			}
+		}
+
+		let v = me.nav_velocity();
+		let speed = (v.x * v.x + v.z * v.z).sqrt();
+		me.anim_set_float("speed", speed);
+		me.anim_set_bool("on_link", me.nav_on_link());
+	}
 }

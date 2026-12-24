@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::math::clamp_f32;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct SsaoBlurPushConstants {
 	pub direction_texel: vec2;
 	pub ssao_tex_id: u32;

@@ -15,7 +15,7 @@ use mochi_except::*;
 use mochi_math::Vec3;
 use mochi_audio::{AudioListener, AudioRequest, AudioSource};
 use mochi_rendering::Camera;
-use mochi_ecs::{Entity, WorldTransform, Scene, LocalTransform};
+use mochi_ecs::{InactiveInHierarchy, Entity, WorldTransform, Scene, LocalTransform};
 use mochi_script::api::AudioBusRequest;
 use mochi_project::ProjectConfig;
 
@@ -201,7 +201,7 @@ impl AudioSync {
 		let mut live = HashMap::with_capacity(self.scene_voices.len());
 		let world = scene.world_mut();
 		for (entity, (source, global, local)) in world
-			.query::<(&mut AudioSource, Option<&WorldTransform>, Option<&LocalTransform>)>()
+			.query::<(&mut AudioSource, Option<&WorldTransform>, Option<&LocalTransform>)>().without::<&InactiveInHierarchy>()
 			.iter()
 		{
 			let position = world_position(global, local).unwrap_or(Vec3::ZERO);

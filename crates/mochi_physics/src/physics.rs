@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::{Deref, DerefMut};
 
-use mochi_ecs::{Entity, LocalTransform, Parent, World, world_pose};
+use mochi_ecs::{InactiveInHierarchy, Entity, LocalTransform, Parent, World, world_pose};
 use mochi_except::{mochi_verb, mochi_warn};
 use mochi_math::{Quat, Transform, Vec3};
 use mochi_phi::{
@@ -188,7 +188,12 @@ impl Physics {
 		let mut created = [0usize; 3];
 
 		let colliders = collect_colliders(world);
-		let mut wanted: HashMap<Entity, (RigidBody, bool)> = world.query::<&RigidBody>().iter().map(|(e, rb)| (e, (*rb, false))).collect();
+		let mut wanted: HashMap<Entity, (RigidBody, bool)> = world
+			.query::<&RigidBody>()
+			.without::<&InactiveInHierarchy>()
+			.iter()
+			.map(|(e, rb)| (e, (*rb, false)))
+			.collect();
 		for (entity, ..) in &colliders {
 			if owner_of(world, *entity).is_none() {
 				wanted.entry(*entity).or_insert((RigidBody::new(BodyKind::Static), true));
@@ -481,7 +486,13 @@ impl ColliderRequest {
 
 fn collect_colliders(world: &World) -> Vec<(Entity, ShapeSlot, ColliderRequest)> {
 	fn of<C: Collider>(world: &World, slot: ShapeSlot, out: &mut Vec<(Entity, ShapeSlot, ColliderRequest)>) {
-		out.extend(world.query::<&C>().iter().map(|(e, c)| (e, slot, ColliderRequest::of(c))));
+		out.extend(
+			world
+				.query::<&C>()
+				.without::<&InactiveInHierarchy>()
+				.iter()
+				.map(|(e, c)| (e, slot, ColliderRequest::of(c))),
+		);
 	}
 	let mut out = Vec::new();
 	of::<BoxCollider>(world, ShapeSlot::Box, &mut out);

@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::math::{acos_f32, atan2_f32, clamp_f32, face_uv_to_dir, pi, tau};
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct EquirectToCubePushConstants {
 	pub equirect_tex_id: u32;
 	pub face_index: u32;

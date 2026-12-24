@@ -11,7 +11,7 @@ pub fun ae_histogram_bins() -> usize { 256 }
 pub fun ae_min_log_lum() -> f32 { -10.0 }
 pub fun ae_log_lum_range() -> f32 { 22.0 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct ExposureState {
 	pub histogram: [u32; 256];
 	pub adapted_log_lum: f32;

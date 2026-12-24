@@ -9,6 +9,7 @@
 
 use core::gpu::*;
 
+![derive(Copy)]
 pub struct VsOut {
 	![builtin: position] pub pos: vec4;
 	![loc = 0] pub ndc: vec2;

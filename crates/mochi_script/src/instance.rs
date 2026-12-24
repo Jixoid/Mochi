@@ -43,7 +43,7 @@ impl ScriptInstance {
 			}
 		};
 
-		unsafe { module.call_init(data.as_ptr(), entity) };
+		unsafe { module.init(data.as_ptr()) };
 
 		Some(Self {
 			module,
@@ -86,7 +86,7 @@ impl ScriptInstance {
 impl Drop for ScriptInstance {
 	fn drop(&mut self) {
 		unsafe {
-			self.module.call_fini(self.data.as_ptr(), self.entity);
+			self.module.call_fini(self.data.as_ptr());
 			if self.module.layout.size() != 0 {
 				dealloc(self.data.as_ptr(), self.module.layout);
 			}

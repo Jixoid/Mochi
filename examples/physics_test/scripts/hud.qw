@@ -3,115 +3,164 @@ use mochi::*;
 
 // Physics panel: 1/2 switch scenes, R reloads, B throws a cloned body from the camera, T toggles slow motion.
 pub struct PhysicsHud {
-	pub fps: f32;
-	pub slow: bool;
-	pub thrown: i32;
-	pub heavy: bool;
-	pub template: u64;
+	pub fps: f32 = 60.0;
+	pub slow: bool = false;
+	pub thrown: i32 = 0;
+	pub heavy: bool = false;
+	pub template: Entity = Entity::NULL;
 }
 
 ![C, export]
-pub fun mochi_size() -> usize { ret core::size_of::<PhysicsHud>(); }
-
-![C, export]
-pub fun mochi_align() -> usize { ret core::align_of::<PhysicsHud>(); }
-
-![C, export]
-pub fun mochi_init(this: &mut PhysicsHud, entity: u64) {
-	this.^ = PhysicsHud{ fps: 60.0, slow: false, thrown: 0, heavy: false, template: 0_u64 };
-}
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(PhysicsHud {}); }
 
 fun aa_name(mode: i32) -> &str {
-	if mode == 0 { ret "Off"; }
-	ef mode == 1 { ret "MSAA 2x"; }
-	ef mode == 2 { ret "MSAA 4x"; }
-	ef mode == 3 { ret "MSAA 8x"; }
-	ef mode == 4 { ret "FXAA"; }
-	ef mode == 5 { ret "SMAA 1x"; }
-	ef mode == 6 { ret "SMAA T2x"; }
-	ef mode == 7 { ret "SMAA S2x"; }
-	ef mode == 8 { ret "SMAA 4x"; }
-	ef mode == 9 { ret "TAA"; }
-	ef mode == 10 { ret "FSR Native AA"; }
-	ef mode == 11 { ret "FSR Quality"; }
-	ef mode == 12 { ret "FSR Balanced"; }
-	ef mode == 13 { ret "FSR Performance"; }
+	if mode == 0 {
+		ret "Off";
+	} else if mode == 1 {
+		ret "MSAA 2x";
+	} else if mode == 2 {
+		ret "MSAA 4x";
+	} else if mode == 3 {
+		ret "MSAA 8x";
+	} else if mode == 4 {
+		ret "FXAA";
+	} else if mode == 5 {
+		ret "SMAA 1x";
+	} else if mode == 6 {
+		ret "SMAA T2x";
+	} else if mode == 7 {
+		ret "SMAA S2x";
+	} else if mode == 8 {
+		ret "SMAA 4x";
+	} else if mode == 9 {
+		ret "TAA";
+	} else if mode == 10 {
+		ret "FSR Native AA";
+	} else if mode == 11 {
+		ret "FSR Quality";
+	} else if mode == 12 {
+		ret "FSR Balanced";
+	} else if mode == 13 {
+		ret "FSR Performance";
+	}
 	ret "FSR Ultra Performance";
 }
 
 // Frame rate from the unscaled frame time, smoothed so the readout is legible.
 fun smooth_fps(prev: f32, dt: f32) -> f32 {
-	let scale = mochi_get_time_scale();
+	let scale = time_scale();
 	let real_dt = if scale > 0.001 { dt / scale } else { dt };
 	if real_dt <= 0.0 { ret prev; }
 	ret prev * 0.95 + (1.0 / real_dt) * 0.05;
 }
 
 fun render_status(x: f32, y: f32, fps: f32) {
-	hud_label_int(x, y, 1.4, 1.0, 1.0, 1.0, 1.0, "FPS: ", fps as i32);
-	hud_text(x + 130.0, y, 1.4, 0.6, 1.0, 0.6, 1.0, "AA:");
-	hud_text(x + 175.0, y, 1.4, 1.0, 1.0, 1.0, 1.0, aa_name(mochi_get_aa_mode()));
-	if mochi_is_frame_generation_enabled() {
-		hud_text(x + 400.0, y, 1.4, 0.4, 0.8, 1.0, 1.0, "Frame gen: ON");
+	hud_label_int(x, y, 1.4, Color::WHITE, "FPS: ", fps as i32);
+	hud_text(x + 130.0, y, 1.4, Color::rgb(0.6, 1.0, 0.6), "AA:");
+	hud_text(x + 175.0, y, 1.4, Color::WHITE, aa_name(aa_mode()));
+	if is_frame_generation_enabled() {
+		hud_text(x + 400.0, y, 1.4, Color::rgb(0.4, 0.8, 1.0), "Frame gen: ON");
 	} else {
-		hud_text(x + 400.0, y, 1.4, 0.6, 0.6, 0.6, 1.0, "Frame gen: off");
+		hud_text(x + 400.0, y, 1.4, Color::rgb(0.6, 0.6, 0.6), "Frame gen: off");
 	}
 }
 
 fun free_cam_help(y: f32) {
-	hud_text(22.0, y, 1.3, 0.75, 0.75, 0.75, 1.0, "Camera: click to capture, mouse look, WASD + Space/C fly, Shift fast, wheel speed");
-	hud_text(22.0, y + 16.0, 1.3, 0.75, 0.75, 0.75, 1.0, "M: cycle AA  G: frame generation  F: flashlight  Tab/Esc: release cursor");
+	hud_text(
+		22.0,
+		y,
+		1.3,
+		Color::rgb(0.75, 0.75, 0.75),
+		"Camera: click to capture, mouse look, WASD + Space/C fly, Shift fast, wheel speed",
+	);
+	hud_text(
+		22.0,
+		y + 16.0,
+		1.3,
+		Color::rgb(0.75, 0.75, 0.75),
+		"M: cycle AA  G: frame generation  F: flashlight  Tab/Esc: release cursor",
+	);
 }
 
 fun load(path: &str) {
-	mochi_set_time_scale(1.0);
-	let r = unsafe { path.ptr().^.& };
-	mochi_load_scene(r, 0_u64);
+	set_time_scale(1.0);
+	load_scene(path);
 }
 
-![C, export]
-pub fun on_start(this: &mut PhysicsHud, entity: u64) {
-	let sphere = Entity::find("Physics_GoldSphere");
-	this.^.heavy = !sphere.is_valid();
-	this.^.template = if this.^.heavy { Entity::find("MiniCube_1").id } else { sphere.id };
-}
-
-![C, export]
-pub fun on_update(this: &mut PhysicsHud, entity: u64, dt: f32) {
-	this.^.fps = smooth_fps(this.^.fps, dt);
-	if mochi_is_key_just_pressed(49) { load("scenes/physics_cubes.mscene.ron"); }
-	if mochi_is_key_just_pressed(50) { load("scenes/physics_heavy_cubes.mscene.ron"); }
-	if mochi_is_key_just_pressed(82) { // R
-		load(if this.^.heavy { "scenes/physics_heavy_cubes.mscene.ron" } else { "scenes/physics_cubes.mscene.ron" });
-	}
-	if mochi_is_key_just_pressed(84) { // T
-		this.^.slow = !this.^.slow;
-		mochi_set_time_scale(if this.^.slow { 0.2 } else { 1.0 });
-	}
-	if mochi_is_key_just_pressed(66) && this.^.template != 0 { // B
-		let cam = Entity::from_id(entity);
-		var fwd = Vec3::zero();
-		mochi_get_forward(entity, fwd.&mut);
-		let p = cam.pos();
-		let ball = Entity::from_id(this.^.template).clone_at(Vec3{ x: p.x + fwd.x * 2.0, y: p.y + fwd.y * 2.0, z: p.z + fwd.z * 2.0 });
-		let v = Vec3{ x: fwd.x * 22.0, y: fwd.y * 22.0 + 2.0, z: fwd.z * 22.0 };
-		mochi_set_velocity(ball.id, v.&);
-		this.^.thrown += 1;
+impl PhysicsHud: Script {
+	fun start(&uniq self, me: Entity) {
+		let sphere = Entity::find("Physics_GoldSphere");
+		self.heavy = !sphere.is_valid();
+		self.template = if self.heavy { Entity::find("MiniCube_1") } else { sphere };
 	}
 
-	hud_rect(12.0, 12.0, 900.0, 194.0, 0.0, 0.0, 0.0, 0.55);
-	hud_text_shadow(22.0, 22.0, 2.0, 1.0, 0.85, 0.3, 1.0, "PHYSICS TEST");
-	if this.^.heavy {
-		hud_text(22.0, 50.0, 1.4, 0.9, 0.9, 0.9, 1.0, "Heavy scene: about 1000 dynamic mini cubes piling up (broadphase / solver load)");
-	} else {
-		hud_text(22.0, 50.0, 1.4, 0.9, 0.9, 0.9, 1.0, "Cube scene: stacks, a tumbler and glTF bodies (helmet, duck, sphere)");
+	fun update(&uniq self, me: Entity, dt: f32) {
+		self.fps = smooth_fps(self.fps, dt);
+		if key_pressed(Key::Num1) { load("scenes/physics_cubes.mscene.ron"); }
+		if key_pressed(Key::Num2) { load("scenes/physics_heavy_cubes.mscene.ron"); }
+		if key_pressed(Key::R) {
+			load(if self.heavy {
+				"scenes/physics_heavy_cubes.mscene.ron"
+			} else {
+				"scenes/physics_cubes.mscene.ron"
+			});
+		}
+		if key_pressed(Key::T) {
+			self.slow = !self.slow;
+			set_time_scale(if self.slow { 0.2 } else { 1.0 });
+		}
+		if key_pressed(Key::B) && self.template.is_valid() {
+			let cam = me;
+			let fwd = me.forward();
+			let p = cam.pos();
+			let ball = self.template.clone_at(Vec3::new(
+				p.x + fwd.x * 2.0,
+				p.y + fwd.y * 2.0,
+				p.z + fwd.z * 2.0,
+			));
+			let v = Vec3::new(fwd.x * 22.0, fwd.y * 22.0 + 2.0, fwd.z * 22.0);
+			ball.set_vel(v);
+			self.thrown += 1;
+		}
+
+		hud_rect(12.0, 12.0, 900.0, 194.0, Color::rgba(0.0, 0.0, 0.0, 0.55));
+		hud_text_shadow(22.0, 22.0, 2.0, Color::rgb(1.0, 0.85, 0.3), "PHYSICS TEST");
+		if self.heavy {
+			hud_text(
+				22.0,
+				50.0,
+				1.4,
+				Color::rgb(0.9, 0.9, 0.9),
+				"Heavy scene: about 1000 dynamic mini cubes piling up (broadphase / solver load)",
+			);
+		} else {
+			hud_text(
+				22.0,
+				50.0,
+				1.4,
+				Color::rgb(0.9, 0.9, 0.9),
+				"Cube scene: stacks, a tumbler and glTF bodies (helmet, duck, sphere)",
+			);
+		}
+		hud_text(
+			22.0,
+			68.0,
+			1.4,
+			Color::rgb(0.9, 0.9, 0.9),
+			"Backend: pick with --backend-phi baryon | jolt | physx | dummy",
+		);
+		hud_text(
+			22.0,
+			86.0,
+			1.4,
+			Color::rgb(0.6, 1.0, 0.6),
+			"1/2: cube / heavy scene   R: reload   B: throw a body   T: slow motion",
+		);
+		hud_label_int(22.0, 110.0, 1.4, Color::WHITE, "Thrown: ", self.thrown);
+		if self.slow {
+			hud_text(200.0, 110.0, 1.4, Color::rgb(1.0, 0.6, 0.3), "SLOW MOTION x0.2");
+		}
+		render_status(22.0, 132.0, self.fps);
+		free_cam_help(158.0);
 	}
-	hud_text(22.0, 68.0, 1.4, 0.9, 0.9, 0.9, 1.0, "Backend: pick with --backend-phi baryon | jolt | physx | dummy");
-	hud_text(22.0, 86.0, 1.4, 0.6, 1.0, 0.6, 1.0, "1/2: cube / heavy scene   R: reload   B: throw a body   T: slow motion");
-	hud_label_int(22.0, 110.0, 1.4, 1.0, 1.0, 1.0, 1.0, "Thrown: ", this.^.thrown);
-	if this.^.slow {
-		hud_text(200.0, 110.0, 1.4, 1.0, 0.6, 0.3, 1.0, "SLOW MOTION x0.2");
-	}
-	render_status(22.0, 132.0, this.^.fps);
-	free_cam_help(158.0);
 }

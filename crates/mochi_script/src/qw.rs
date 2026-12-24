@@ -19,14 +19,56 @@ use mochi_except::*;
 
 static REVISION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-pub const SCRIPT_ABI_VERSION: u32 = 3;
+pub const SCRIPT_ABI_VERSION: u32 = 4;
 
 type AbiVersionFn = unsafe extern "C" fn() -> u32;
 type BindFn = unsafe extern "C" fn(usize);
-type LayoutFn = unsafe extern "C" fn() -> usize;
+type ScriptFn = unsafe extern "C" fn(*mut ScriptTable);
+type FiniFn = unsafe extern "C" fn(*mut u8);
 type HookFn = unsafe extern "C" fn(*mut u8, u64);
 type TickFn = unsafe extern "C" fn(*mut u8, u64, f32);
 type PairFn = unsafe extern "C" fn(*mut u8, u64, u64);
+
+
+/// `Slot` in `mochi.qw`: the script fills in the functions, and its first state where `state` points.
+#[repr(C)]
+#[derive(Copy, Clone)]
+struct ScriptTable {
+	state: *mut u8,
+	size: usize,
+	align: usize,
+	fini: Option<FiniFn>,
+	start: Option<HookFn>,
+	update: Option<TickFn>,
+	fixed_update: Option<TickFn>,
+	collision_enter: Option<PairFn>,
+	collision_exit: Option<PairFn>,
+	trigger_enter: Option<PairFn>,
+	trigger_exit: Option<PairFn>,
+	destroy: Option<HookFn>,
+}
+
+impl ScriptTable {
+	/// The table of a script that makes no state, or its first one at `state`.
+	unsafe fn of(script: ScriptFn, state: *mut u8) -> Self {
+		let mut table = Self {
+			state,
+			size: 0,
+			align: 0,
+			fini: None,
+			start: None,
+			update: None,
+			fixed_update: None,
+			collision_enter: None,
+			collision_exit: None,
+			trigger_enter: None,
+			trigger_exit: None,
+			destroy: None,
+		};
+		unsafe { script(&mut table) };
+		table
+	}
+}
 
 
 pub struct ScriptModule {
@@ -34,17 +76,13 @@ pub struct ScriptModule {
 	pub layout: Layout,
 	temp_so_path: Option<PathBuf>,
 	lib: Option<Library>,
-	init: HookFn,
-	fini: Option<HookFn>,
-	on_start: Option<HookFn>,
-	on_destroy: Option<HookFn>,
-	on_update: Option<TickFn>,
-	on_fixed_update: Option<TickFn>,
-	on_collision_enter: Option<PairFn>,
-	on_collision_exit: Option<PairFn>,
-	on_trigger_enter: Option<PairFn>,
-	on_trigger_exit: Option<PairFn>,
+	script: ScriptFn,
+	table: ScriptTable,
 }
+
+// SAFETY: the table holds functions of the library and no state.
+unsafe impl Send for ScriptModule {}
+unsafe impl Sync for ScriptModule {}
 
 impl Drop for ScriptModule {
 	fn drop(&mut self) {
@@ -69,7 +107,7 @@ impl ScriptModule {
 			}
 			None => {
 				return Err(format!(
-					"script '{name}' does not export `mochi_abi_version`; it was not linked against the Mochi engine unit (or uses the removed v1 ABI)"
+					"script '{name}' does not export `mochi_abi_version`; it was not linked against the Mochi engine unit"
 				));
 			}
 		}
@@ -78,51 +116,27 @@ impl ScriptModule {
 			unsafe { lib.get::<BindFn>(b"mochi_bind") }.map_err(|_| format!("script '{name}' is missing required export `mochi_bind`"))?;
 		unsafe { bind(&crate::engine_vmt::ENGINE_HOST as *const _ as usize) };
 
-		let required_layout = |sym: &[u8]| -> Result<usize, String> {
-			let f = unsafe { lib.get::<LayoutFn>(sym) }.map_err(|_| {
-				format!("script '{name}' is missing required export `{}`", String::from_utf8_lossy(sym))
-			})?;
-			Ok(unsafe { f() })
-		};
-		let size = required_layout(b"mochi_size")?;
-		let align = required_layout(b"mochi_align")?;
+		let script = unsafe { lib.get::<ScriptFn>(b"mochi_script") }
+			.map(|s| *s)
+			.map_err(|_| format!("script '{name}' is missing required export `mochi_script`"))?;
+		let table = unsafe { ScriptTable::of(script, std::ptr::null_mut()) };
+		if table.start.is_none() {
+			return Err(format!("`mochi_script` of script '{name}' does not call `slot.fill`"));
+		}
+		let (size, align) = (table.size, table.align);
 		let layout = Layout::from_size_align(size, align)
 			.map_err(|e| format!("script '{name}' reports an invalid layout (size {size}, align {align}): {e}"))?;
 
-		let init = unsafe { lib.get::<HookFn>(b"mochi_init") }
-			.map(|s| *s)
-			.map_err(|_| format!("script '{name}' is missing required export `mochi_init`"))?;
+		mochi_log!("Loaded QW script '{name}' (state {size} bytes, align {align})");
 
-		fn opt<T: Copy>(lib: &Library, sym: &[u8]) -> Option<T> {
-			unsafe { lib.get::<T>(sym).ok().map(|s| *s) }
-		}
-
-		let module = Self {
-			fini: opt(&lib, b"mochi_fini"),
-			on_start: opt(&lib, b"on_start"),
-			on_destroy: opt(&lib, b"on_destroy"),
-			on_update: opt(&lib, b"on_update"),
-			on_fixed_update: opt(&lib, b"on_fixed_update"),
-			on_collision_enter: opt(&lib, b"on_collision_enter"),
-			on_collision_exit: opt(&lib, b"on_collision_exit"),
-			on_trigger_enter: opt(&lib, b"on_trigger_enter"),
-			on_trigger_exit: opt(&lib, b"on_trigger_exit"),
-			init,
-			layout,
+		Ok(Self {
 			source_path,
+			layout,
 			temp_so_path,
 			lib: Some(lib),
-		};
-
-		mochi_log!(
-			"Loaded QW script '{name}' (state {} bytes, align {}; update: {}, fixed_update: {})",
-			module.layout.size(),
-			module.layout.align(),
-			module.on_update.is_some(),
-			module.on_fixed_update.is_some()
-		);
-
-		Ok(module)
+			script,
+			table,
+		})
 	}
 
 	pub fn load_compiled_file(so_path: &Path) -> Result<Self, String> {
@@ -170,50 +184,47 @@ impl ScriptModule {
 		Self::from_library(lib, source_path.to_path_buf(), None)
 	}
 
-	pub fn has_update(&self) -> bool {
-		self.on_update.is_some() || self.on_fixed_update.is_some()
+	/// Makes the first state of an instance at `this`.
+	pub(crate) unsafe fn init(&self, this: *mut u8) {
+		unsafe { ScriptTable::of(self.script, this) };
 	}
 
-	pub(crate) unsafe fn call_init(&self, this: *mut u8, entity: u64) {
-		unsafe { (self.init)(this, entity) }
-	}
-
-	pub(crate) unsafe fn call_fini(&self, this: *mut u8, entity: u64) {
-		if let Some(f) = self.fini {
-			unsafe { f(this, entity) }
+	pub(crate) unsafe fn call_fini(&self, this: *mut u8) {
+		if let Some(f) = self.table.fini {
+			unsafe { f(this) }
 		}
 	}
 
 	pub(crate) unsafe fn call_start(&self, this: *mut u8, entity: u64) {
-		if let Some(f) = self.on_start {
+		if let Some(f) = self.table.start {
 			unsafe { f(this, entity) }
 		}
 	}
 
 	pub(crate) unsafe fn call_destroy(&self, this: *mut u8, entity: u64) {
-		if let Some(f) = self.on_destroy {
+		if let Some(f) = self.table.destroy {
 			unsafe { f(this, entity) }
 		}
 	}
 
 	pub(crate) unsafe fn call_update(&self, this: *mut u8, entity: u64, dt: f32) {
-		if let Some(f) = self.on_update {
+		if let Some(f) = self.table.update {
 			unsafe { f(this, entity, dt) }
 		}
 	}
 
 	pub(crate) unsafe fn call_fixed_update(&self, this: *mut u8, entity: u64, dt: f32) {
-		if let Some(f) = self.on_fixed_update {
+		if let Some(f) = self.table.fixed_update {
 			unsafe { f(this, entity, dt) }
 		}
 	}
 
 	pub(crate) unsafe fn call_contact(&self, this: *mut u8, entity: u64, other: u64, kind: ContactKind) {
 		let f = match kind {
-			ContactKind::CollisionEnter => self.on_collision_enter,
-			ContactKind::CollisionExit => self.on_collision_exit,
-			ContactKind::TriggerEnter => self.on_trigger_enter,
-			ContactKind::TriggerExit => self.on_trigger_exit,
+			ContactKind::CollisionEnter => self.table.collision_enter,
+			ContactKind::CollisionExit => self.table.collision_exit,
+			ContactKind::TriggerEnter => self.table.trigger_enter,
+			ContactKind::TriggerExit => self.table.trigger_exit,
 		};
 		if let Some(f) = f {
 			unsafe { f(this, entity, other) }
@@ -234,7 +245,9 @@ static DEFAULT_MOCHI_QW: &str = include_str!("mochi.qw");
 /// Changes whenever compiled scripts stop fitting this engine: a new script ABI or a changed `mochi.qw`. Build tools
 /// store it next to compiled scripts and rebuild them all when it differs.
 pub fn engine_unit_stamp() -> String {
-	let hash = DEFAULT_MOCHI_QW.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+	let hash = DEFAULT_MOCHI_QW
+		.bytes()
+		.fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
 	format!("abi {SCRIPT_ABI_VERSION} mochi.qw {hash:016x}\n")
 }
 
@@ -287,9 +300,7 @@ pub fn ensure_engine_unit_for_target(target: Option<&str>) -> Result<PathBuf, St
 		if let Some(t) = target {
 			cmd.arg("--target").arg(t);
 		}
-		let output = cmd
-			.output()
-			.map_err(|e| format!("Failed to execute qw: {e}. Is qw in PATH?"))?;
+		let output = cmd.output().map_err(|e| format!("Failed to execute qw: {e}. Is qw in PATH?"))?;
 
 		if !output.status.success() {
 			let stderr = String::from_utf8_lossy(&output.stderr);
@@ -323,9 +334,7 @@ pub fn compile_qw_script_for_target(source_path: &Path, output_so_path: &Path, t
 	if let Some(t) = target {
 		cmd.arg("--target").arg(t);
 	}
-	let output = cmd
-		.output()
-		.map_err(|e| format!("Failed to execute qw: {e}. Is qw in PATH?"))?;
+	let output = cmd.output().map_err(|e| format!("Failed to execute qw: {e}. Is qw in PATH?"))?;
 
 	if !output.status.success() {
 		let stderr = String::from_utf8_lossy(&output.stderr);

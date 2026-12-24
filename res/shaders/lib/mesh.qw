@@ -19,7 +19,7 @@
 use core::gpu::*;
 use super::scene_frame::SceneFrameData;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct Vertex {
 	pub position: vec4;
 	pub normal: vec4;
@@ -31,14 +31,14 @@ pub struct Vertex {
 	pub weights: vec4;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct JointTransform {
 	pub row0: vec4;
 	pub row1: vec4;
 	pub row2: vec4;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct Instance {
 	pub model: mat4;
 	pub joint_address: BufPtr<[JointTransform]>;
@@ -46,7 +46,7 @@ pub struct Instance {
 }
 
 /// A material's values (`.mmaterial.ron`). A texture id is 0xFFFFFFFF when the material has none.
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct PbrMaterialData {
 	pub base_color: vec4;
 	pub emissive: vec4;
@@ -64,7 +64,7 @@ pub struct PbrMaterialData {
 	pub _pad2: u32;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct ObjectPushConstants {
 	pub scene_address: BufPtr<SceneFrameData>;
 	pub vertex_address: BufPtr<[Vertex]>;

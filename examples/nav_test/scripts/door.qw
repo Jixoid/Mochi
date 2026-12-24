@@ -3,31 +3,30 @@ use mochi::*;
 
 // Raises and lowers the door forever; its NavObstacle carves the navmesh while it is down.
 pub struct Door {
-	pub tween: u64;
+	pub tween: u64 = 0;
 }
 
 ![C, export]
-pub fun mochi_size() -> usize { ret core::size_of::<Door>(); }
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Door {}); }
 
-![C, export]
-pub fun mochi_align() -> usize { ret core::align_of::<Door>(); }
 
-![C, export]
-pub fun mochi_init(this: &mut Door, entity: u64) {
-	this.^ = Door{ tween: 0_u64 };
-}
+impl Door: Script {
+	fun start(&uniq self, me: Entity) {
+		self.tween = tween(
+			me,
+			"position",
+			[0.0, 2.6, 0.0, 0.0],
+			1.2,
+			"InOutSine",
+			TweenOptions { delay: 4.0, loops: 0, relative: true, ping_pong: true },
+		);
+	}
 
-![C, export]
-pub fun on_start(this: &mut Door, entity: u64) {
-	let opts = TWEEN_RELATIVE() | TWEEN_PING_PONG();
-	this.^.tween = tween(entity, "position", 0.0, 2.6, 0.0, 0.0, 1.2, "InOutSine", 4.0, 0_u32, opts, 0_u64);
-}
-
-![C, export]
-pub fun on_update(this: &mut Door, entity: u64, dt: f32) {
-	if mochi_is_key_just_pressed(79) { // O - freeze / resume the door
-		let paused = Entity::from_id(entity).get_f32("paused", 0.0) > 0.5;
-		tween_pause(this.^.tween, !paused);
-		Entity::from_id(entity).set_f32("paused", if paused { 0.0 } else { 1.0 });
+	fun update(&uniq self, me: Entity, dt: f32) {
+		if key_pressed(Key::O) { // O - freeze / resume the door
+			let paused = me.get_f32("paused", 0.0) > 0.5;
+			tween_pause(self.tween, !paused);
+			me.set_f32("paused", if paused { 0.0 } else { 1.0 });
+		}
 	}
 }

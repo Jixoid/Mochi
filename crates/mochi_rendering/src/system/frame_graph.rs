@@ -346,7 +346,7 @@ impl RenderingSystem {
 		let (device, alloc) = (gpu.device.as_ref(), gpu.allocator.as_ref());
 
 		for (light_idx, (_e, (t, light))) in
-			scene.world().query::<(&LocalTransform, &DirectionalLight)>().iter().take(MAX_DIRECTIONAL_LIGHTS).enumerate()
+			scene.world().query::<(&LocalTransform, &DirectionalLight)>().without::<&mochi_ecs::InactiveInHierarchy>().iter().take(MAX_DIRECTIONAL_LIGHTS).enumerate()
 		{
 			if light.cast_shadows {
 				let dir = t.rotation * light.direction;
@@ -358,7 +358,7 @@ impl RenderingSystem {
 		}
 
 		let mut spot_slot = 0;
-		for (_e, (t, g, light)) in scene.world().query::<(&LocalTransform, Option<&WorldTransform>, &SpotLight)>().iter() {
+		for (_e, (t, g, light)) in scene.world().query::<(&LocalTransform, Option<&WorldTransform>, &SpotLight)>().without::<&mochi_ecs::InactiveInHierarchy>().iter() {
 			if light.cast_shadows && spot_slot < MAX_SHADOW_CASTING_SPOT_LIGHTS {
 				let (pos, dir) = crate::frame::light_pose(t, g);
 				sm.ensure_spot_shadow_set(device, alloc, spot_slot).ok();
@@ -371,7 +371,7 @@ impl RenderingSystem {
 		sm.active_spot_count = spot_slot;
 
 		let mut pt_slot = 0;
-		for (_e, (t, g, light)) in scene.world().query::<(&LocalTransform, Option<&WorldTransform>, &PointLight)>().iter() {
+		for (_e, (t, g, light)) in scene.world().query::<(&LocalTransform, Option<&WorldTransform>, &PointLight)>().without::<&mochi_ecs::InactiveInHierarchy>().iter() {
 			if light.cast_shadows && pt_slot < MAX_SHADOW_CASTING_POINT_LIGHTS {
 				let (pos, _) = crate::frame::light_pose(t, g);
 				sm.ensure_point_shadow_set(device, alloc, pt_slot).ok();

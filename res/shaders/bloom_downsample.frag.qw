@@ -13,7 +13,7 @@ use core::gpu::*;
 use lib::math::{clamp_f32, luminance};
 
 /// Parameters of `res/post/bloom.mpost.ron`, shared by its passes.
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct BloomParams {
 	pub threshold: f32;
 	pub soft_knee: f32;
@@ -21,7 +21,7 @@ pub struct BloomParams {
 	pub radius: f32;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct BloomPush {
 	pub scene_addr: u64;
 	pub params: BufPtr<BloomParams>;

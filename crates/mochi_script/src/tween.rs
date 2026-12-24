@@ -346,7 +346,7 @@ fn interpolate(property: &TweenProperty, a: TweenValue, b: TweenValue, k: f32) -
 	std::array::from_fn(|i| a[i] + (b[i] - a[i]) * k)
 }
 
-fn read(world: &World, e: Entity, property: &TweenProperty) -> Option<TweenValue> {
+pub(crate) fn read(world: &World, e: Entity, property: &TweenProperty) -> Option<TweenValue> {
 	let material = || world.get::<&MeshRenderer>(e).ok().map(|m| m.material.properties());
 	Some(match property {
 		TweenProperty::Position => vec3_value(world.get::<&LocalTransform>(e).ok()?.translation),
@@ -396,7 +396,7 @@ fn light_intensity(world: &World, e: Entity) -> Option<f32> {
 }
 
 /// Applies `v`; false if the entity or the component carrying the property is gone.
-fn write(world: &mut World, e: Entity, property: &TweenProperty, v: TweenValue) -> bool {
+pub(crate) fn write(world: &mut World, e: Entity, property: &TweenProperty, v: TweenValue) -> bool {
 	let v3 = Vec3::new(v[0], v[1], v[2]);
 	match property {
 		TweenProperty::Position | TweenProperty::Rotation | TweenProperty::Scale => {

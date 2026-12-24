@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::smaa::smaa_blending_weight_calculation_vs;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct SmaaBlendPushConstants {
 	pub rt_metrics: vec4;
 	pub subsample_indices: vec4;
@@ -22,6 +22,7 @@ pub struct SmaaBlendPushConstants {
 	pub _pad: u32;
 }
 
+![derive(Copy)]
 pub struct VsOut {
 	![builtin: position] pub pos: vec4;
 	![loc = 0] pub uv: vec2;

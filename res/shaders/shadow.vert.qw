@@ -13,14 +13,14 @@ use core::gpu::*;
 use lib::mesh::{Instance, JointTransform, Vertex};
 use lib::math::rm_mul_vec4;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct PackedPos {
 	pub x: f32;
 	pub y: f32;
 	pub z: f32;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct ShadowPushConstants {
 	pub view_proj: mat4;
 	pub vertex_addr: BufPtr<[Vertex]>;
@@ -28,6 +28,7 @@ pub struct ShadowPushConstants {
 	pub position_addr: BufPtr<[PackedPos]>;
 }
 
+![derive(Copy)]
 pub struct VsOut {
 	![builtin: position, invariant] pub pos: vec4;
 }

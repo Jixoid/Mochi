@@ -22,7 +22,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use mochi_input::Input;
 use mochi_phi::PhysicsEvent;
-use mochi_ecs::{Parent, Scene};
+use mochi_ecs::{InactiveInHierarchy, Parent, Scene};
 use mochi_physics::Physics;
 use hecs::Entity;
 use mochi_except::*;
@@ -191,9 +191,15 @@ impl ScriptSystem {
 	fn collect_script_entities(scene: &Scene) -> Vec<(Entity, Vec<ScriptSlot>)> {
 		scene
 			.world()
-			.query::<&ScriptComponent>()
+			.query::<(&ScriptComponent, Option<&InactiveInHierarchy>)>()
 			.iter()
-			.map(|(e, sc)| (e, sc.slots.clone()))
+			.map(|(e, (sc, inactive))| {
+				let mut slots = sc.slots.clone();
+				if inactive.is_some() {
+					slots.iter_mut().for_each(|slot| slot.is_active = false);
+				}
+				(e, slots)
+			})
 			.collect()
 	}
 
@@ -387,14 +393,10 @@ impl ScriptSystem {
 		let Ok(comp) = scene.world().get::<&ScriptComponent>(entity) else {
 			return false;
 		};
-		comp.slots.iter().any(|slot| {
-			slot.is_active
-				&& self
-					.modules
-					.get(&slot.path)
-					.and_then(|m| m.module.as_ref())
-					.is_some_and(|m| m.has_update())
-		})
+		comp
+			.slots
+			.iter()
+			.any(|slot| slot.is_active && self.modules.get(&slot.path).is_some_and(|m| m.module.is_some()))
 	}
 
 	pub fn compiled_script_key(script_path: &str) -> String {
@@ -442,6 +444,11 @@ fn collect_subtree(world: &hecs::World, root: Entity, out: &mut Vec<Entity>) {
 	let mut stack = vec![root];
 	while let Some(e) = stack.pop() {
 		out.push(e);
-		stack.extend(world.query::<&Parent>().iter().filter_map(|(child, p)| (p.get() == e).then_some(child)));
+		stack.extend(
+			world
+				.query::<&Parent>()
+				.iter()
+				.filter_map(|(child, p)| (p.get() == e).then_some(child)),
+		);
 	}
 }

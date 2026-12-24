@@ -30,7 +30,10 @@ pub use mochi_reflect_derive::Component;
 
 pub use component::{Component, ComponentError, ComponentInfo, ComponentRegistry};
 pub use environment::{Environment, environment, environment_mut};
-pub use hierarchy::{Children, Parent, despawn_recursive, propagate_transforms, remove_parent, set_parent, world_pose};
+pub use hierarchy::{
+	Children, Inactive, InactiveInHierarchy, Parent, despawn_recursive, propagate_transforms, remove_parent, set_active, set_parent,
+	world_pose,
+};
 pub use id::EntityId;
 pub use meta::{Name, Tag};
 pub use scene::{Resources, Scene};
@@ -43,5 +46,6 @@ pub fn register(registry: &mut ComponentRegistry) {
 	registry.register::<Name>();
 	registry.register::<Environment>();
 	registry.register::<Tag>();
+	registry.register::<Inactive>();
 	registry.register::<LocalTransform>();
 }

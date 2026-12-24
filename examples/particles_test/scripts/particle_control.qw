@@ -3,131 +3,175 @@ use mochi::*;
 
 // B: spark burst, T: toggle fire + smoke, R: restart smoke, Up/Down: smoke rate, L: slow motion.
 pub struct ParticleControl {
-	pub fire: u64;
-	pub sparks: u64;
-	pub smoke: u64;
-	pub steam: u64;
-	pub smoke_rate: f32;
-	pub slow: bool;
-	pub fps: f32;
+	pub fire: Entity = Entity::NULL;
+	pub sparks: Entity = Entity::NULL;
+	pub smoke: Entity = Entity::NULL;
+	pub steam: Entity = Entity::NULL;
+	pub smoke_rate: f32 = 12.0;
+	pub slow: bool = false;
+	pub fps: f32 = 60.0;
 }
 
 ![C, export]
-pub fun mochi_size() -> usize { ret core::size_of::<ParticleControl>(); }
-
-![C, export]
-pub fun mochi_align() -> usize { ret core::align_of::<ParticleControl>(); }
-
-![C, export]
-pub fun mochi_init(this: &mut ParticleControl, entity: u64) {
-	this.^ = ParticleControl{ fire: 0_u64, sparks: 0_u64, smoke: 0_u64, steam: 0_u64, smoke_rate: 12.0, slow: false, fps: 60.0 };
-}
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(ParticleControl {}); }
 
 fun aa_name(mode: i32) -> &str {
-	if mode == 0 { ret "Off"; }
-	ef mode == 1 { ret "MSAA 2x"; }
-	ef mode == 2 { ret "MSAA 4x"; }
-	ef mode == 3 { ret "MSAA 8x"; }
-	ef mode == 4 { ret "FXAA"; }
-	ef mode == 5 { ret "SMAA 1x"; }
-	ef mode == 6 { ret "SMAA T2x"; }
-	ef mode == 7 { ret "SMAA S2x"; }
-	ef mode == 8 { ret "SMAA 4x"; }
-	ef mode == 9 { ret "TAA"; }
-	ef mode == 10 { ret "FSR Native AA"; }
-	ef mode == 11 { ret "FSR Quality"; }
-	ef mode == 12 { ret "FSR Balanced"; }
-	ef mode == 13 { ret "FSR Performance"; }
+	if mode == 0 {
+		ret "Off";
+	} else if mode == 1 {
+		ret "MSAA 2x";
+	} else if mode == 2 {
+		ret "MSAA 4x";
+	} else if mode == 3 {
+		ret "MSAA 8x";
+	} else if mode == 4 {
+		ret "FXAA";
+	} else if mode == 5 {
+		ret "SMAA 1x";
+	} else if mode == 6 {
+		ret "SMAA T2x";
+	} else if mode == 7 {
+		ret "SMAA S2x";
+	} else if mode == 8 {
+		ret "SMAA 4x";
+	} else if mode == 9 {
+		ret "TAA";
+	} else if mode == 10 {
+		ret "FSR Native AA";
+	} else if mode == 11 {
+		ret "FSR Quality";
+	} else if mode == 12 {
+		ret "FSR Balanced";
+	} else if mode == 13 {
+		ret "FSR Performance";
+	}
 	ret "FSR Ultra Performance";
 }
 
 // Frame rate from the unscaled frame time, smoothed so the readout is legible.
 fun smooth_fps(prev: f32, dt: f32) -> f32 {
-	let scale = mochi_get_time_scale();
+	let scale = time_scale();
 	let real_dt = if scale > 0.001 { dt / scale } else { dt };
 	if real_dt <= 0.0 { ret prev; }
 	ret prev * 0.95 + (1.0 / real_dt) * 0.05;
 }
 
 fun render_status(x: f32, y: f32, fps: f32) {
-	hud_label_int(x, y, 1.4, 1.0, 1.0, 1.0, 1.0, "FPS: ", fps as i32);
-	hud_text(x + 130.0, y, 1.4, 0.6, 1.0, 0.6, 1.0, "AA:");
-	hud_text(x + 175.0, y, 1.4, 1.0, 1.0, 1.0, 1.0, aa_name(mochi_get_aa_mode()));
-	if mochi_is_frame_generation_enabled() {
-		hud_text(x + 400.0, y, 1.4, 0.4, 0.8, 1.0, 1.0, "Frame gen: ON");
+	hud_label_int(x, y, 1.4, Color::WHITE, "FPS: ", fps as i32);
+	hud_text(x + 130.0, y, 1.4, Color::rgb(0.6, 1.0, 0.6), "AA:");
+	hud_text(x + 175.0, y, 1.4, Color::WHITE, aa_name(aa_mode()));
+	if is_frame_generation_enabled() {
+		hud_text(x + 400.0, y, 1.4, Color::rgb(0.4, 0.8, 1.0), "Frame gen: ON");
 	} else {
-		hud_text(x + 400.0, y, 1.4, 0.6, 0.6, 0.6, 1.0, "Frame gen: off");
+		hud_text(x + 400.0, y, 1.4, Color::rgb(0.6, 0.6, 0.6), "Frame gen: off");
 	}
 }
 
 fun free_cam_help(y: f32) {
-	hud_text(22.0, y, 1.3, 0.75, 0.75, 0.75, 1.0, "Camera: click to capture, mouse look, WASD + Space/C fly, Shift fast, wheel speed");
-	hud_text(22.0, y + 16.0, 1.3, 0.75, 0.75, 0.75, 1.0, "M: cycle AA  G: frame generation  F: flashlight  Tab/Esc: release cursor");
+	hud_text(
+		22.0,
+		y,
+		1.3,
+		Color::rgb(0.75, 0.75, 0.75),
+		"Camera: click to capture, mouse look, WASD + Space/C fly, Shift fast, wheel speed",
+	);
+	hud_text(
+		22.0,
+		y + 16.0,
+		1.3,
+		Color::rgb(0.75, 0.75, 0.75),
+		"M: cycle AA  G: frame generation  F: flashlight  Tab/Esc: release cursor",
+	);
 }
 
-![C, export]
-pub fun on_start(this: &mut ParticleControl, entity: u64) {
-	this.^.fire = Entity::find("Fire").id;
-	this.^.sparks = Entity::find("Sparks").id;
-	this.^.smoke = Entity::find("Smoke").id;
-	this.^.steam = Entity::find("CrateSteam").id;
-}
-
-![C, export]
-pub fun on_update(this: &mut ParticleControl, entity: u64, dt: f32) {
-	this.^.fps = smooth_fps(this.^.fps, dt);
-	if mochi_is_key_just_pressed(66) { // B
-		mochi_particle_burst(this.^.sparks, 80_u32);
+impl ParticleControl: Script {
+	fun start(&uniq self, me: Entity) {
+		self.fire = Entity::find("Fire");
+		self.sparks = Entity::find("Sparks");
+		self.smoke = Entity::find("Smoke");
+		self.steam = Entity::find("CrateSteam");
 	}
-	// T, not F: F is the free camera's flashlight
-	if mochi_is_key_just_pressed(84) {
-		let fire = Entity::from_id(this.^.fire);
-		if fire.particle_is_playing() {
-			fire.particle_stop(false);
-			mochi_particle_stop(this.^.smoke, false);
-			mochi_set_point_light_intensity(this.^.fire, 0.0);
-		} else {
-			fire.particle_play();
-			mochi_particle_play(this.^.smoke);
-			mochi_set_point_light_intensity(this.^.fire, 6.0);
+
+	fun update(&uniq self, me: Entity, dt: f32) {
+		self.fps = smooth_fps(self.fps, dt);
+		if key_pressed(Key::B) {
+			self.sparks.particle_burst(80_u32);
 		}
-	}
-	if mochi_is_key_just_pressed(82) { // R
-		mochi_particle_restart(this.^.smoke);
-	}
-	if mochi_is_key_just_pressed(38) {
-		this.^.smoke_rate = (this.^.smoke_rate * 1.5).min(200.0);
-		mochi_particle_set_rate(this.^.smoke, this.^.smoke_rate);
-	}
-	if mochi_is_key_just_pressed(40) {
-		this.^.smoke_rate = (this.^.smoke_rate / 1.5).max(1.0);
-		mochi_particle_set_rate(this.^.smoke, this.^.smoke_rate);
-	}
-	if mochi_is_key_just_pressed(76) { // L
-		this.^.slow = !this.^.slow;
-		mochi_set_time_scale(if this.^.slow { 0.2 } else { 1.0 });
-	}
+		// T, not F: F is the free camera's flashlight
+		if key_pressed(Key::T) {
+			let fire = self.fire;
+			if fire.particle_is_playing() {
+				fire.particle_stop(false);
+				self.smoke.particle_stop(false);
+				self.fire.set_light_intensity(0.0);
+			} else {
+				fire.particle_play();
+				self.smoke.particle_play();
+				self.fire.set_light_intensity(6.0);
+			}
+		}
+		if key_pressed(Key::R) {
+			self.smoke.particle_restart();
+		}
+		if key_pressed(Key::Up) {
+			self.smoke_rate = (self.smoke_rate * 1.5).min(200.0);
+			self.smoke.particle_set_rate(self.smoke_rate);
+		}
+		if key_pressed(Key::Down) {
+			self.smoke_rate = (self.smoke_rate / 1.5).max(1.0);
+			self.smoke.particle_set_rate(self.smoke_rate);
+		}
+		if key_pressed(Key::L) {
+			self.slow = !self.slow;
+			set_time_scale(if self.slow { 0.2 } else { 1.0 });
+		}
 
-	let fire_n = mochi_particle_count(this.^.fire) as i32;
-	let sparks_n = mochi_particle_count(this.^.sparks) as i32;
-	let smoke_n = mochi_particle_count(this.^.smoke) as i32;
-	let steam_n = mochi_particle_count(this.^.steam) as i32;
+		let fire_n = self.fire.particle_count() as i32;
+		let sparks_n = self.sparks.particle_count() as i32;
+		let smoke_n = self.smoke.particle_count() as i32;
+		let steam_n = self.steam.particle_count() as i32;
 
-	hud_rect(12.0, 12.0, 900.0, 212.0, 0.0, 0.0, 0.0, 0.55);
-	hud_text_shadow(22.0, 22.0, 2.0, 1.0, 0.85, 0.3, 1.0, "HDR PARTICLES TEST");
-	hud_text(22.0, 50.0, 1.4, 0.9, 0.9, 0.9, 1.0, "Additive HDR fire and sparks (bloom), alpha-blended smoke and crate steam");
-	hud_text(22.0, 68.0, 1.4, 0.6, 1.0, 0.6, 1.0, "B: spark burst  T: fire on/off  R: restart smoke  Up/Down: smoke rate");
-	hud_label_int(22.0, 92.0, 1.4, 1.0, 0.7, 0.3, 1.0, "Fire: ", fire_n);
-	hud_label_int(160.0, 92.0, 1.4, 1.0, 0.9, 0.4, 1.0, "Sparks: ", sparks_n);
-	hud_label_int(320.0, 92.0, 1.4, 0.8, 0.8, 0.8, 1.0, "Smoke: ", smoke_n);
-	hud_label_int(480.0, 92.0, 1.4, 0.7, 0.8, 1.0, 1.0, "Steam: ", steam_n);
-	hud_label_int(22.0, 112.0, 1.4, 1.0, 1.0, 1.0, 1.0, "Total particles: ", fire_n + sparks_n + smoke_n + steam_n);
-	hud_label_int(300.0, 112.0, 1.4, 1.0, 1.0, 1.0, 1.0, "Smoke rate /s: ", this.^.smoke_rate as i32);
-	if this.^.slow {
-		hud_text(22.0, 132.0, 1.4, 1.0, 0.6, 0.3, 1.0, "SLOW MOTION x0.2   (L: back to normal)");
-	} else {
-		hud_text(22.0, 132.0, 1.4, 0.6, 1.0, 0.6, 1.0, "L: slow motion");
+		hud_rect(12.0, 12.0, 900.0, 212.0, Color::rgba(0.0, 0.0, 0.0, 0.55));
+		hud_text_shadow(22.0, 22.0, 2.0, Color::rgb(1.0, 0.85, 0.3), "HDR PARTICLES TEST");
+		hud_text(
+			22.0,
+			50.0,
+			1.4,
+			Color::rgb(0.9, 0.9, 0.9),
+			"Additive HDR fire and sparks (bloom), alpha-blended smoke and crate steam",
+		);
+		hud_text(
+			22.0,
+			68.0,
+			1.4,
+			Color::rgb(0.6, 1.0, 0.6),
+			"B: spark burst  T: fire on/off  R: restart smoke  Up/Down: smoke rate",
+		);
+		hud_label_int(22.0, 92.0, 1.4, Color::rgb(1.0, 0.7, 0.3), "Fire: ", fire_n);
+		hud_label_int(160.0, 92.0, 1.4, Color::rgb(1.0, 0.9, 0.4), "Sparks: ", sparks_n);
+		hud_label_int(320.0, 92.0, 1.4, Color::rgb(0.8, 0.8, 0.8), "Smoke: ", smoke_n);
+		hud_label_int(480.0, 92.0, 1.4, Color::rgb(0.7, 0.8, 1.0), "Steam: ", steam_n);
+		hud_label_int(
+			22.0,
+			112.0,
+			1.4,
+			Color::WHITE,
+			"Total particles: ",
+			fire_n + sparks_n + smoke_n + steam_n,
+		);
+		hud_label_int(300.0, 112.0, 1.4, Color::WHITE, "Smoke rate /s: ", self.smoke_rate as i32);
+		if self.slow {
+			hud_text(
+				22.0,
+				132.0,
+				1.4,
+				Color::rgb(1.0, 0.6, 0.3),
+				"SLOW MOTION x0.2   (L: back to normal)",
+			);
+		} else {
+			hud_text(22.0, 132.0, 1.4, Color::rgb(0.6, 1.0, 0.6), "L: slow motion");
+		}
+		render_status(22.0, 154.0, self.fps);
+		free_cam_help(180.0);
 	}
-	render_status(22.0, 154.0, this.^.fps);
-	free_cam_help(180.0);
 }

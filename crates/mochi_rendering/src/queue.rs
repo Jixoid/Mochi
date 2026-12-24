@@ -11,7 +11,7 @@ use std::sync::Arc;
 use mochi_material::{BlendMode, MaterialInstance, MaterialStorage, PassKind};
 use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, TransferTime, UploadBufferBuilder};
 use crate::{Mesh, MeshRenderer};
-use mochi_ecs::{WorldTransform, Scene, LocalTransform};
+use mochi_ecs::{InactiveInHierarchy, WorldTransform, Scene, LocalTransform};
 use mochi_animation::Skeleton;
 pub use mochi_math::Frustum;
 use mochi_math::Vec3;
@@ -271,7 +271,7 @@ impl RenderQueue {
 				Option<&WorldTransform>,
 				&MeshRenderer,
 				Option<&Skeleton>,
-			)>()
+			)>().without::<&InactiveInHierarchy>()
 			.iter()
 		{
 			if !renderer.is_visible {

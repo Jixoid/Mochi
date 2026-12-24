@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::math::min_ivec2;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct DepthDownsamplePushConstants {
 	pub src_depth_tex_id: u32;
 }

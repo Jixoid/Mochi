@@ -3,95 +3,125 @@ use mochi::*;
 
 // Skinning panel: P pauses both skinned models, Up/Down change animation speed, R restarts the clips.
 pub struct SkinningHud {
-	pub fps: f32;
-	pub speed: f32;
-	pub paused: bool;
-	pub cesium: u64;
-	pub figure: u64;
+	pub fps: f32 = 60.0;
+	pub speed: f32 = 1.0;
+	pub paused: bool = false;
+	pub cesium: Entity = Entity::NULL;
+	pub figure: Entity = Entity::NULL;
 }
 
 ![C, export]
-pub fun mochi_size() -> usize { ret core::size_of::<SkinningHud>(); }
-
-![C, export]
-pub fun mochi_align() -> usize { ret core::align_of::<SkinningHud>(); }
-
-![C, export]
-pub fun mochi_init(this: &mut SkinningHud, entity: u64) {
-	this.^ = SkinningHud{ fps: 60.0, speed: 1.0, paused: false, cesium: 0_u64, figure: 0_u64 };
-}
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(SkinningHud {}); }
 
 fun aa_name(mode: i32) -> &str {
-	if mode == 0 { ret "Off"; }
-	ef mode == 1 { ret "MSAA 2x"; }
-	ef mode == 2 { ret "MSAA 4x"; }
-	ef mode == 3 { ret "MSAA 8x"; }
-	ef mode == 4 { ret "FXAA"; }
-	ef mode == 5 { ret "SMAA 1x"; }
-	ef mode == 6 { ret "SMAA T2x"; }
-	ef mode == 7 { ret "SMAA S2x"; }
-	ef mode == 8 { ret "SMAA 4x"; }
-	ef mode == 9 { ret "TAA"; }
-	ef mode == 10 { ret "FSR Native AA"; }
-	ef mode == 11 { ret "FSR Quality"; }
-	ef mode == 12 { ret "FSR Balanced"; }
-	ef mode == 13 { ret "FSR Performance"; }
+	if mode == 0 {
+		ret "Off";
+	} else if mode == 1 {
+		ret "MSAA 2x";
+	} else if mode == 2 {
+		ret "MSAA 4x";
+	} else if mode == 3 {
+		ret "MSAA 8x";
+	} else if mode == 4 {
+		ret "FXAA";
+	} else if mode == 5 {
+		ret "SMAA 1x";
+	} else if mode == 6 {
+		ret "SMAA T2x";
+	} else if mode == 7 {
+		ret "SMAA S2x";
+	} else if mode == 8 {
+		ret "SMAA 4x";
+	} else if mode == 9 {
+		ret "TAA";
+	} else if mode == 10 {
+		ret "FSR Native AA";
+	} else if mode == 11 {
+		ret "FSR Quality";
+	} else if mode == 12 {
+		ret "FSR Balanced";
+	} else if mode == 13 {
+		ret "FSR Performance";
+	}
 	ret "FSR Ultra Performance";
 }
 
 // Frame rate from the unscaled frame time, smoothed so the readout is legible.
 fun smooth_fps(prev: f32, dt: f32) -> f32 {
-	let scale = mochi_get_time_scale();
+	let scale = time_scale();
 	let real_dt = if scale > 0.001 { dt / scale } else { dt };
 	if real_dt <= 0.0 { ret prev; }
 	ret prev * 0.95 + (1.0 / real_dt) * 0.05;
 }
 
 fun render_status(x: f32, y: f32, fps: f32) {
-	hud_label_int(x, y, 1.4, 1.0, 1.0, 1.0, 1.0, "FPS: ", fps as i32);
-	hud_text(x + 130.0, y, 1.4, 0.6, 1.0, 0.6, 1.0, "AA:");
-	hud_text(x + 175.0, y, 1.4, 1.0, 1.0, 1.0, 1.0, aa_name(mochi_get_aa_mode()));
-	if mochi_is_frame_generation_enabled() {
-		hud_text(x + 400.0, y, 1.4, 0.4, 0.8, 1.0, 1.0, "Frame gen: ON");
+	hud_label_int(x, y, 1.4, Color::WHITE, "FPS: ", fps as i32);
+	hud_text(x + 130.0, y, 1.4, Color::rgb(0.6, 1.0, 0.6), "AA:");
+	hud_text(x + 175.0, y, 1.4, Color::WHITE, aa_name(aa_mode()));
+	if is_frame_generation_enabled() {
+		hud_text(x + 400.0, y, 1.4, Color::rgb(0.4, 0.8, 1.0), "Frame gen: ON");
 	} else {
-		hud_text(x + 400.0, y, 1.4, 0.6, 0.6, 0.6, 1.0, "Frame gen: off");
+		hud_text(x + 400.0, y, 1.4, Color::rgb(0.6, 0.6, 0.6), "Frame gen: off");
 	}
 }
 
 fun free_cam_help(y: f32) {
-	hud_text(22.0, y, 1.3, 0.75, 0.75, 0.75, 1.0, "Camera: click to capture, mouse look, WASD + Space/C fly, Shift fast, wheel speed");
-	hud_text(22.0, y + 16.0, 1.3, 0.75, 0.75, 0.75, 1.0, "M: cycle AA  G: frame generation  F: flashlight  Tab/Esc: release cursor");
+	hud_text(
+		22.0,
+		y,
+		1.3,
+		Color::rgb(0.75, 0.75, 0.75),
+		"Camera: click to capture, mouse look, WASD + Space/C fly, Shift fast, wheel speed",
+	);
+	hud_text(
+		22.0,
+		y + 16.0,
+		1.3,
+		Color::rgb(0.75, 0.75, 0.75),
+		"M: cycle AA  G: frame generation  F: flashlight  Tab/Esc: release cursor",
+	);
 }
 
-fun apply(this: &mut SkinningHud) {
-	let s = if this.^.paused { 0.0 } else { this.^.speed };
-	let clip = unsafe { "anim_0".ptr().^.& };
-	mochi_play_anim(this.^.cesium, clip, 6_u64, true, s);
-	mochi_play_anim(this.^.figure, clip, 6_u64, true, s);
+fun apply(this: &uniq SkinningHud) {
+	let s = if this.paused { 0.0 } else { this.speed };
+	this.cesium.play_anim("anim_0", true, s);
+	this.figure.play_anim("anim_0", true, s);
 }
 
-![C, export]
-pub fun on_start(this: &mut SkinningHud, entity: u64) {
-	this.^.cesium = Entity::find("CesiumMan").id;
-	this.^.figure = Entity::find("RiggedFigure").id;
-}
-
-![C, export]
-pub fun on_update(this: &mut SkinningHud, entity: u64, dt: f32) {
-	this.^.fps = smooth_fps(this.^.fps, dt);
-	if mochi_is_key_just_pressed(80) { this.^.paused = !this.^.paused; apply(this); } // P
-	if mochi_is_key_just_pressed(38) { this.^.speed = (this.^.speed + 0.25).min(3.0); apply(this); }
-	if mochi_is_key_just_pressed(40) { this.^.speed = (this.^.speed - 0.25).max(0.25); apply(this); }
-	if mochi_is_key_just_pressed(82) { apply(this); } // R: play() restarts from the first frame
-
-	hud_rect(12.0, 12.0, 900.0, 176.0, 0.0, 0.0, 0.0, 0.55);
-	hud_text_shadow(22.0, 22.0, 2.0, 1.0, 0.85, 0.3, 1.0, "GPU SKINNING TEST");
-	hud_text(22.0, 50.0, 1.4, 0.9, 0.9, 0.9, 1.0, "Cesium Man and Rigged Figure: glTF skins evaluated on the GPU");
-	hud_text(22.0, 68.0, 1.4, 0.6, 1.0, 0.6, 1.0, "P: pause   Up/Down: animation speed   R: restart clips");
-	hud_label_int(22.0, 92.0, 1.4, 1.0, 1.0, 1.0, 1.0, "Speed x100: ", (this.^.speed * 100.0) as i32);
-	if this.^.paused {
-		hud_text(260.0, 92.0, 1.4, 1.0, 0.6, 0.3, 1.0, "PAUSED");
+impl SkinningHud: Script {
+	fun start(&uniq self, me: Entity) {
+		self.cesium = Entity::find("CesiumMan");
+		self.figure = Entity::find("RiggedFigure");
 	}
-	render_status(22.0, 114.0, this.^.fps);
-	free_cam_help(138.0);
+
+	fun update(&uniq self, me: Entity, dt: f32) {
+		self.fps = smooth_fps(self.fps, dt);
+		if key_pressed(Key::P) { self.paused = !self.paused; apply(self); }
+		if key_pressed(Key::Up) { self.speed = (self.speed + 0.25).min(3.0); apply(self); }
+		if key_pressed(Key::Down) { self.speed = (self.speed - 0.25).max(0.25); apply(self); }
+		if key_pressed(Key::R) { apply(self); } // R: play() restarts from the first frame
+
+		hud_rect(12.0, 12.0, 900.0, 176.0, Color::rgba(0.0, 0.0, 0.0, 0.55));
+		hud_text_shadow(22.0, 22.0, 2.0, Color::rgb(1.0, 0.85, 0.3), "GPU SKINNING TEST");
+		hud_text(
+			22.0,
+			50.0,
+			1.4,
+			Color::rgb(0.9, 0.9, 0.9),
+			"Cesium Man and Rigged Figure: glTF skins evaluated on the GPU",
+		);
+		hud_text(
+			22.0,
+			68.0,
+			1.4,
+			Color::rgb(0.6, 1.0, 0.6),
+			"P: pause   Up/Down: animation speed   R: restart clips",
+		);
+		hud_label_int(22.0, 92.0, 1.4, Color::WHITE, "Speed x100: ", (self.speed * 100.0) as i32);
+		if self.paused {
+			hud_text(260.0, 92.0, 1.4, Color::rgb(1.0, 0.6, 0.3), "PAUSED");
+		}
+		render_status(22.0, 114.0, self.fps);
+		free_cam_help(138.0);
+	}
 }

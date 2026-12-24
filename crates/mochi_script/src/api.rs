@@ -10,9 +10,8 @@
 
 
 use std::cell::RefCell;
-use std::ffi::CStr;
 use std::ptr::NonNull;
-use mochi_except::mochi_warn;
+use mochi_except::*;
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, Ray};
 use mochi_animation::{AnimationPlayer, AnimatorState, InverseKinematics, LookAtIkConstraint, TwoBoneIkConstraint, Skeleton};
@@ -483,6 +482,7 @@ pub enum PostProcessRequest {
 		base_height: f32,
 	},
 	FogColor([f32; 3]),
+	AmbientLight([f32; 3]),
 	AutoExposure {
 		enabled: bool,
 		min_ev: f32,
@@ -495,7 +495,7 @@ fn push_post_process(request: PostProcessRequest) {
 }
 
 pub extern "C" fn mochi_set_effect_enabled(effect_ptr: *const u8, effect_len: usize, enabled: bool) {
-	if let Some(effect) = decode_c_str(effect_ptr, effect_len) {
+	if let Some(effect) = decode_str(effect_ptr, effect_len) {
 		push_post_process(PostProcessRequest::EffectEnabled { effect, enabled });
 	}
 }
@@ -511,8 +511,12 @@ pub extern "C" fn mochi_set_effect_param(
 	z: f32,
 	w: f32,
 ) {
-	if let (Some(effect), Some(name)) = (decode_c_str(effect_ptr, effect_len), decode_c_str(name_ptr, name_len)) {
-		push_post_process(PostProcessRequest::EffectParam { effect, name, value: [x, y, z, w] });
+	if let (Some(effect), Some(name)) = (decode_str(effect_ptr, effect_len), decode_str(name_ptr, name_len)) {
+		push_post_process(PostProcessRequest::EffectParam {
+			effect,
+			name,
+			value: [x, y, z, w],
+		});
 	}
 }
 
@@ -578,18 +582,8 @@ pub enum SceneRequest {
 	LoadScene(String),
 }
 
-pub extern "C" fn mochi_spawn_prefab(
-	path_ptr: *const u8,
-	path_len: usize,
-	px: f32,
-	py: f32,
-	pz: f32,
-	rx: f32,
-	ry: f32,
-	rz: f32,
-	rw: f32,
-) {
-	if let Some(path) = decode_c_str(path_ptr, path_len) {
+pub extern "C" fn mochi_spawn_prefab(path_ptr: *const u8, path_len: usize, px: f32, py: f32, pz: f32, rx: f32, ry: f32, rz: f32, rw: f32) {
+	if let Some(path) = decode_str(path_ptr, path_len) {
 		push_command(EngineCommand::Scene(SceneRequest::SpawnPrefab {
 			path,
 			position: [px, py, pz],
@@ -599,7 +593,7 @@ pub extern "C" fn mochi_spawn_prefab(
 }
 
 pub extern "C" fn mochi_load_scene(path_ptr: *const u8, path_len: usize) {
-	if let Some(path) = decode_c_str(path_ptr, path_len) {
+	if let Some(path) = decode_str(path_ptr, path_len) {
 		push_command(EngineCommand::Scene(SceneRequest::LoadScene(path)));
 	}
 }
@@ -613,7 +607,9 @@ pub extern "C" fn mochi_is_cursor_captured() -> bool {
 }
 
 pub extern "C" fn mochi_toggle_cursor_capture() {
-	with_link((), |link| link.commands.push(EngineCommand::CaptureCursor(!link.status.cursor_captured)));
+	with_link((), |link| {
+		link.commands.push(EngineCommand::CaptureCursor(!link.status.cursor_captured))
+	});
 }
 
 pub extern "C" fn mochi_quit() {
@@ -1254,21 +1250,17 @@ pub struct SoundPlayRequest {
 	pub looping: bool,
 }
 
-fn decode_c_str(ptr: *const u8, len: usize) -> Option<String> {
+/// The text of a `&str` of QW.
+fn decode_str(ptr: *const u8, len: usize) -> Option<String> {
 	if ptr.is_null() {
 		return None;
 	}
-	if len > 0 {
-		let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
-		std::str::from_utf8(bytes).ok().map(str::to_string)
-	} else {
-		let cstr = unsafe { CStr::from_ptr(ptr.cast()) };
-		cstr.to_str().ok().map(str::to_string)
-	}
+	let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+	std::str::from_utf8(bytes).ok().map(str::to_string)
 }
 
 pub extern "C" fn mochi_find_entity_by_name(name_ptr: *const u8, name_len: usize) -> u64 {
-	let Some(target) = decode_c_str(name_ptr, name_len) else {
+	let Some(target) = decode_str(name_ptr, name_len) else {
 		return 0;
 	};
 	CURRENT_CONTEXT.with(|ctx| {
@@ -1511,9 +1503,8 @@ pub extern "C" fn mochi_despawn_entity(entity_id: u64) -> bool {
 
 /// The entity, its direct children, and the submesh parts of those children: everything that animates as one model.
 fn anim_targets(world: &hecs::World, entity: hecs::Entity) -> Vec<hecs::Entity> {
-	let children_of = |parent: hecs::Entity| -> Vec<hecs::Entity> {
-		world.get::<&Children>(parent).map(|c| c.as_slice().to_vec()).unwrap_or_default()
-	};
+	let children_of =
+		|parent: hecs::Entity| -> Vec<hecs::Entity> { world.get::<&Children>(parent).map(|c| c.as_slice().to_vec()).unwrap_or_default() };
 	let mut targets = vec![entity];
 	for child in children_of(entity) {
 		targets.push(child);
@@ -1545,7 +1536,7 @@ fn with_anim_players(entity_id: u64, mut f: impl FnMut(&mut AnimationPlayer) -> 
 }
 
 pub extern "C" fn mochi_play_anim(entity_id: u64, clip_ptr: *const u8, clip_len: usize, looping: bool, speed: f32) -> bool {
-	let Some(clip) = decode_c_str(clip_ptr, clip_len) else {
+	let Some(clip) = decode_str(clip_ptr, clip_len) else {
 		return false;
 	};
 	with_anim_players(entity_id, |anim| anim.play(&clip, looping, speed))
@@ -1559,7 +1550,7 @@ pub extern "C" fn mochi_anim_cross_fade(
 	looping: bool,
 	speed: f32,
 ) -> bool {
-	let Some(clip) = decode_c_str(clip_ptr, clip_len) else {
+	let Some(clip) = decode_str(clip_ptr, clip_len) else {
 		return false;
 	};
 	let duration = if duration.is_finite() { duration.max(0.0) } else { 0.0 };
@@ -1574,7 +1565,7 @@ pub extern "C" fn mochi_anim_add_event(
 	name_ptr: *const u8,
 	name_len: usize,
 ) -> bool {
-	let (Some(clip), Some(name)) = (decode_c_str(clip_ptr, clip_len), decode_c_str(name_ptr, name_len)) else {
+	let (Some(clip), Some(name)) = (decode_str(clip_ptr, clip_len), decode_str(name_ptr, name_len)) else {
 		return false;
 	};
 	if !time.is_finite() {
@@ -1584,7 +1575,7 @@ pub extern "C" fn mochi_anim_add_event(
 }
 
 pub extern "C" fn mochi_anim_event_fired(entity_id: u64, name_ptr: *const u8, name_len: usize) -> bool {
-	let Some(name) = decode_c_str(name_ptr, name_len) else {
+	let Some(name) = decode_str(name_ptr, name_len) else {
 		return false;
 	};
 	with_anim_players(entity_id, |anim| anim.event_fired(&name)) || with_animators(entity_id, |a| a.event_fired(&name))
@@ -1613,21 +1604,21 @@ fn with_animators(entity_id: u64, mut f: impl FnMut(&mut AnimatorState) -> bool)
 
 /// Sets a Float parameter on the entity's animators (and its children's). False if none has it.
 pub extern "C" fn mochi_anim_set_float(entity_id: u64, name_ptr: *const u8, name_len: usize, value: f32) -> bool {
-	let Some(name) = decode_c_str(name_ptr, name_len) else {
+	let Some(name) = decode_str(name_ptr, name_len) else {
 		return false;
 	};
 	with_animators(entity_id, |a| a.set_float(&name, value))
 }
 
 pub extern "C" fn mochi_anim_set_int(entity_id: u64, name_ptr: *const u8, name_len: usize, value: i32) -> bool {
-	let Some(name) = decode_c_str(name_ptr, name_len) else {
+	let Some(name) = decode_str(name_ptr, name_len) else {
 		return false;
 	};
 	with_animators(entity_id, |a| a.set_int(&name, value))
 }
 
 pub extern "C" fn mochi_anim_set_bool(entity_id: u64, name_ptr: *const u8, name_len: usize, value: bool) -> bool {
-	let Some(name) = decode_c_str(name_ptr, name_len) else {
+	let Some(name) = decode_str(name_ptr, name_len) else {
 		return false;
 	};
 	with_animators(entity_id, |a| a.set_bool(&name, value))
@@ -1635,7 +1626,7 @@ pub extern "C" fn mochi_anim_set_bool(entity_id: u64, name_ptr: *const u8, name_
 
 /// Arms a Trigger parameter; it stays armed until a transition uses it.
 pub extern "C" fn mochi_anim_trigger(entity_id: u64, name_ptr: *const u8, name_len: usize) -> bool {
-	let Some(name) = decode_c_str(name_ptr, name_len) else {
+	let Some(name) = decode_str(name_ptr, name_len) else {
 		return false;
 	};
 	with_animators(entity_id, |a| a.set_trigger(&name))
@@ -1643,7 +1634,7 @@ pub extern "C" fn mochi_anim_trigger(entity_id: u64, name_ptr: *const u8, name_l
 
 /// Any parameter as a number (bools/triggers as 0 or 1), or `fallback`.
 pub extern "C" fn mochi_anim_get_param(entity_id: u64, name_ptr: *const u8, name_len: usize, fallback: f32) -> f32 {
-	let Some(name) = decode_c_str(name_ptr, name_len) else {
+	let Some(name) = decode_str(name_ptr, name_len) else {
 		return fallback;
 	};
 	let mut out = None;
@@ -1657,7 +1648,7 @@ pub extern "C" fn mochi_anim_get_param(entity_id: u64, name_ptr: *const u8, name
 }
 
 pub extern "C" fn mochi_anim_in_state(entity_id: u64, layer: u32, state_ptr: *const u8, state_len: usize) -> bool {
-	let Some(state) = decode_c_str(state_ptr, state_len) else {
+	let Some(state) = decode_str(state_ptr, state_len) else {
 		return false;
 	};
 	with_animators(entity_id, |a| a.is_in_state(layer as usize, &state))
@@ -1673,7 +1664,7 @@ pub extern "C" fn mochi_anim_set_layer_weight(entity_id: u64, layer: u32, weight
 
 /// Index of a named layer, or -1.
 pub extern "C" fn mochi_anim_layer_index(entity_id: u64, name_ptr: *const u8, name_len: usize) -> i32 {
-	let Some(name) = decode_c_str(name_ptr, name_len) else {
+	let Some(name) = decode_str(name_ptr, name_len) else {
 		return -1;
 	};
 	let mut out = -1;
@@ -1734,15 +1725,7 @@ fn with_ik_target_entities(entity_id: u64, mut f: impl FnMut(&mut InverseKinemat
 	})
 }
 
-pub extern "C" fn mochi_ik_set_look_at(
-	entity_id: u64,
-	bone_idx: u32,
-	tx: f32,
-	ty: f32,
-	tz: f32,
-	max_angle_deg: f32,
-	weight: f32,
-) -> bool {
+pub extern "C" fn mochi_ik_set_look_at(entity_id: u64, bone_idx: u32, tx: f32, ty: f32, tz: f32, max_angle_deg: f32, weight: f32) -> bool {
 	let constraint = LookAtIkConstraint {
 		bone_index: bone_idx as usize,
 		target_model_pos: mochi_math::Vec3::new(tx, ty, tz),
@@ -1902,7 +1885,7 @@ pub extern "C" fn mochi_set_tag(entity_id: u64, tag_ptr: *const u8, tag_len: usi
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return;
 	};
-	let Some(tag) = decode_c_str(tag_ptr, tag_len) else {
+	let Some(tag) = decode_str(tag_ptr, tag_len) else {
 		return;
 	};
 	CURRENT_CONTEXT.with(|ctx| {
@@ -1919,7 +1902,7 @@ pub extern "C" fn mochi_has_tag(entity_id: u64, tag_ptr: *const u8, tag_len: usi
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
 	};
-	let Some(target) = decode_c_str(tag_ptr, tag_len) else {
+	let Some(target) = decode_str(tag_ptr, tag_len) else {
 		return false;
 	};
 	CURRENT_CONTEXT.with(|ctx| {
@@ -1936,7 +1919,7 @@ pub extern "C" fn mochi_set_f32(entity_id: u64, key_ptr: *const u8, key_len: usi
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return;
 	};
-	let Some(key) = decode_c_str(key_ptr, key_len) else {
+	let Some(key) = decode_str(key_ptr, key_len) else {
 		return;
 	};
 	CURRENT_CONTEXT.with(|ctx| {
@@ -1964,7 +1947,7 @@ pub extern "C" fn mochi_get_f32(entity_id: u64, key_ptr: *const u8, key_len: usi
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return default_val;
 	};
-	let Some(key) = decode_c_str(key_ptr, key_len) else {
+	let Some(key) = decode_str(key_ptr, key_len) else {
 		return default_val;
 	};
 	CURRENT_CONTEXT.with(|ctx| {
@@ -1985,7 +1968,7 @@ pub extern "C" fn mochi_has_f32(entity_id: u64, key_ptr: *const u8, key_len: usi
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;
 	};
-	let Some(key) = decode_c_str(key_ptr, key_len) else {
+	let Some(key) = decode_str(key_ptr, key_len) else {
 		return false;
 	};
 	CURRENT_CONTEXT.with(|ctx| {
@@ -1999,7 +1982,7 @@ pub extern "C" fn mochi_has_f32(entity_id: u64, key_ptr: *const u8, key_len: usi
 }
 
 pub extern "C" fn mochi_play_sound(path_ptr: *const u8, path_len: usize, volume: f32) {
-	let Some(path) = decode_c_str(path_ptr, path_len) else {
+	let Some(path) = decode_str(path_ptr, path_len) else {
 		return;
 	};
 	if path.is_empty() {
@@ -2016,7 +1999,7 @@ pub extern "C" fn mochi_play_sound(path_ptr: *const u8, path_len: usize, volume:
 }
 
 pub extern "C" fn mochi_play_sound_3d(path_ptr: *const u8, path_len: usize, pos: *const CVec3, volume: f32) {
-	let Some(path) = decode_c_str(path_ptr, path_len) else {
+	let Some(path) = decode_str(path_ptr, path_len) else {
 		return;
 	};
 	if path.is_empty() || pos.is_null() {
@@ -2035,7 +2018,7 @@ pub extern "C" fn mochi_play_sound_3d(path_ptr: *const u8, path_len: usize, pos:
 
 
 pub extern "C" fn mochi_play_sound_bus(path_ptr: *const u8, path_len: usize, bus_ptr: *const u8, bus_len: usize, volume: f32) {
-	let (Some(path), Some(bus)) = (decode_c_str(path_ptr, path_len), decode_c_str(bus_ptr, bus_len)) else {
+	let (Some(path), Some(bus)) = (decode_str(path_ptr, path_len), decode_str(bus_ptr, bus_len)) else {
 		return;
 	};
 	if path.is_empty() {
@@ -2054,13 +2037,15 @@ pub extern "C" fn mochi_play_sound_bus(path_ptr: *const u8, path_len: usize, bus
 
 /// Streams a (typically long) file on `bus`. An empty bus name means `Music`.
 pub extern "C" fn mochi_play_music(path_ptr: *const u8, path_len: usize, bus_ptr: *const u8, bus_len: usize, volume: f32, looping: bool) {
-	let Some(path) = decode_c_str(path_ptr, path_len) else {
+	let Some(path) = decode_str(path_ptr, path_len) else {
 		return;
 	};
 	if path.is_empty() {
 		return;
 	}
-	let bus = decode_c_str(bus_ptr, bus_len).filter(|b| !b.is_empty()).unwrap_or_else(|| "Music".into());
+	let bus = decode_str(bus_ptr, bus_len)
+		.filter(|b| !b.is_empty())
+		.unwrap_or_else(|| "Music".into());
 	push_command(EngineCommand::PlaySound(SoundPlayRequest {
 		path,
 		volume: volume.clamp(0.0, 4.0),
@@ -2137,7 +2122,7 @@ pub extern "C" fn mochi_audio_set_looping(entity_id: u64, looping: bool) {
 
 /// Changes the clip; takes effect on the next play.
 pub extern "C" fn mochi_audio_set_clip(entity_id: u64, path_ptr: *const u8, path_len: usize) {
-	let Some(path) = decode_c_str(path_ptr, path_len) else {
+	let Some(path) = decode_str(path_ptr, path_len) else {
 		return;
 	};
 	with_audio_source(entity_id, (), |a| a.clip = path);
@@ -2148,8 +2133,17 @@ pub enum AudioBusRequest {
 	SetVolumeDb(String, f32),
 	SetMute(String, bool),
 	SetSolo(String, bool),
-	SetEffectParam { bus: String, index: usize, param: String, value: f32 },
-	SetEffectEnabled { bus: String, index: usize, enabled: bool },
+	SetEffectParam {
+		bus: String,
+		index: usize,
+		param: String,
+		value: f32,
+	},
+	SetEffectEnabled {
+		bus: String,
+		index: usize,
+		enabled: bool,
+	},
 }
 
 fn push_bus_request(req: AudioBusRequest) {
@@ -2157,7 +2151,7 @@ fn push_bus_request(req: AudioBusRequest) {
 }
 
 pub extern "C" fn mochi_bus_set_volume_db(bus_ptr: *const u8, bus_len: usize, volume_db: f32) {
-	if let Some(bus) = decode_c_str(bus_ptr, bus_len) {
+	if let Some(bus) = decode_str(bus_ptr, bus_len) {
 		with_link((), |link| {
 			if let Some(entry) = link.status.bus_volumes.iter_mut().find(|(n, _)| *n == bus) {
 				entry.1 = volume_db.clamp(-80.0, 24.0);
@@ -2169,20 +2163,27 @@ pub extern "C" fn mochi_bus_set_volume_db(bus_ptr: *const u8, bus_len: usize, vo
 
 /// Current bus volume in dB, or `fallback` for unknown buses.
 pub extern "C" fn mochi_bus_get_volume_db(bus_ptr: *const u8, bus_len: usize, fallback: f32) -> f32 {
-	let Some(bus) = decode_c_str(bus_ptr, bus_len) else {
+	let Some(bus) = decode_str(bus_ptr, bus_len) else {
 		return fallback;
 	};
-	with_link(fallback, |link| link.status.bus_volumes.iter().find(|(n, _)| *n == bus).map_or(fallback, |(_, db)| *db))
+	with_link(fallback, |link| {
+		link
+			.status
+			.bus_volumes
+			.iter()
+			.find(|(n, _)| *n == bus)
+			.map_or(fallback, |(_, db)| *db)
+	})
 }
 
 pub extern "C" fn mochi_bus_set_mute(bus_ptr: *const u8, bus_len: usize, mute: bool) {
-	if let Some(bus) = decode_c_str(bus_ptr, bus_len) {
+	if let Some(bus) = decode_str(bus_ptr, bus_len) {
 		push_bus_request(AudioBusRequest::SetMute(bus, mute));
 	}
 }
 
 pub extern "C" fn mochi_bus_set_solo(bus_ptr: *const u8, bus_len: usize, solo: bool) {
-	if let Some(bus) = decode_c_str(bus_ptr, bus_len) {
+	if let Some(bus) = decode_str(bus_ptr, bus_len) {
 		push_bus_request(AudioBusRequest::SetSolo(bus, solo));
 	}
 }
@@ -2196,7 +2197,7 @@ pub extern "C" fn mochi_bus_set_effect_param(
 	param_len: usize,
 	value: f32,
 ) {
-	if let (Some(bus), Some(param)) = (decode_c_str(bus_ptr, bus_len), decode_c_str(param_ptr, param_len)) {
+	if let (Some(bus), Some(param)) = (decode_str(bus_ptr, bus_len), decode_str(param_ptr, param_len)) {
 		push_bus_request(AudioBusRequest::SetEffectParam {
 			bus,
 			index: index as usize,
@@ -2207,7 +2208,7 @@ pub extern "C" fn mochi_bus_set_effect_param(
 }
 
 pub extern "C" fn mochi_bus_set_effect_enabled(bus_ptr: *const u8, bus_len: usize, index: u32, enabled: bool) {
-	if let Some(bus) = decode_c_str(bus_ptr, bus_len) {
+	if let Some(bus) = decode_str(bus_ptr, bus_len) {
 		push_bus_request(AudioBusRequest::SetEffectEnabled {
 			bus,
 			index: index as usize,
@@ -2275,18 +2276,17 @@ pub extern "C" fn mochi_tween(
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return 0;
 	};
-	let Some(prop) = decode_c_str(prop_ptr, prop_len) else {
+	let Some(prop) = decode_str(prop_ptr, prop_len) else {
 		return 0;
 	};
-	let ease = decode_c_str(ease_ptr, ease_len).unwrap_or_default();
+	let ease = decode_str(ease_ptr, ease_len).unwrap_or_default();
 	let Some(property) = tween_property(&prop) else {
 		mochi_warn!("mochi_tween: unknown property '{prop}'");
 		return 0;
 	};
 	let mut value = [x, y, z, w];
 	if property == crate::TweenProperty::Rotation {
-		let q = mochi_math::Euler::from_deg(mochi_math::Deg::new(x), mochi_math::Deg::new(y), mochi_math::Deg::new(z)).to_quat();
-		value = crate::quat_value(q);
+		value = crate::quat_value(euler_deg(x, y, z));
 	}
 	let ease = if ease.is_empty() {
 		mochi_math::Ease::Linear
@@ -2511,14 +2511,14 @@ pub extern "C" fn mochi_hud_rect_outline(x: f32, y: f32, w: f32, h: f32, thickne
 }
 
 pub extern "C" fn mochi_hud_text(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text_ptr: *const u8, text_len: usize) {
-	let Some(text) = decode_c_str(text_ptr, text_len) else {
+	let Some(text) = decode_str(text_ptr, text_len) else {
 		return;
 	};
 	with_link((), |link| link.hud.text(x, y, scale, [r, g, b, a], &text));
 }
 
 pub extern "C" fn mochi_hud_text_shadow(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text_ptr: *const u8, text_len: usize) {
-	let Some(text) = decode_c_str(text_ptr, text_len) else {
+	let Some(text) = decode_str(text_ptr, text_len) else {
 		return;
 	};
 	with_link((), |link| link.hud.text_shadow(x, y, scale, [r, g, b, a], &text));
@@ -2541,7 +2541,182 @@ pub extern "C" fn mochi_hud_label_int(
 	label_len: usize,
 	val: i32,
 ) {
-	let label = decode_c_str(label_ptr, label_len).unwrap_or_default();
+	let label = decode_str(label_ptr, label_len).unwrap_or_default();
 	let s = format!("{label}{val}");
 	with_link((), |link| link.hud.text_shadow(x, y, scale, [r, g, b, a], &s));
+}
+
+
+/// The vector or number a property holds, by the names of `mochi_tween`; rotations are euler degrees.
+pub extern "C" fn mochi_get_property(entity_id: u64, name_ptr: *const u8, name_len: usize, out: *mut [f32; 4]) -> bool {
+	let Some(value) = with_property(entity_id, name_ptr, name_len, |world, entity, property| {
+		let value = crate::tween::read(world, entity, property)?;
+		Some(match property {
+			crate::TweenProperty::Rotation => {
+				let [x, y, z, w] = value;
+				let e = mochi_math::Euler::from(mochi_math::Quat::new(x, y, z, w));
+				[e.pitch.to_degrees().deg, e.yaw.to_degrees().deg, e.roll.to_degrees().deg, 0.0]
+			}
+			_ => value,
+		})
+	}) else {
+		return false;
+	};
+	if !out.is_null() {
+		unsafe { *out = value };
+	}
+	true
+}
+
+pub extern "C" fn mochi_set_property(entity_id: u64, name_ptr: *const u8, name_len: usize, value: *const [f32; 4]) -> bool {
+	if value.is_null() {
+		return false;
+	}
+	let value = unsafe { *value };
+	with_property(entity_id, name_ptr, name_len, |world, entity, property| {
+		let value = match property {
+			crate::TweenProperty::Rotation => crate::quat_value(euler_deg(value[0], value[1], value[2])),
+			_ => value,
+		};
+		crate::tween::write(world, entity, property, value).then_some(())
+	})
+	.is_some()
+}
+
+fn euler_deg(pitch: f32, yaw: f32, roll: f32) -> mochi_math::Quat<f32> {
+	use mochi_math::Deg;
+	mochi_math::Euler::from_deg(Deg::new(pitch), Deg::new(yaw), Deg::new(roll)).to_quat()
+}
+
+fn with_property<R>(
+	entity_id: u64,
+	name_ptr: *const u8,
+	name_len: usize,
+	f: impl FnOnce(&mut hecs::World, hecs::Entity, &crate::TweenProperty) -> Option<R>,
+) -> Option<R> {
+	let entity = hecs::Entity::from_bits(entity_id)?;
+	let name = decode_str(name_ptr, name_len)?;
+	let Some(property) = tween_property(&name) else {
+		mochi_warn!("a script used an unknown property '{name}'");
+		return None;
+	};
+	with_world(None, |world| f(world, entity, &property))
+}
+
+fn with_world<R>(default: R, f: impl FnOnce(&mut hecs::World) -> R) -> R {
+	CURRENT_CONTEXT.with(|ctx| match ctx.borrow().as_ref() {
+		Some(ctx) => f(unsafe { &mut *ctx.world.as_ptr() }),
+		None => default,
+	})
+}
+
+pub extern "C" fn mochi_get_world_position(entity_id: u64, out_pos: *mut CVec3) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	with_world(false, |world| {
+		if !world.contains(entity) {
+			return false;
+		}
+		write_cvec(out_pos, mochi_ecs::world_pose(world, entity).translation);
+		true
+	})
+}
+
+/// Turns the entity's forward (-Z) to `target`, given in the space of its parent.
+pub extern "C" fn mochi_look_at(entity_id: u64, target: *const CVec3) {
+	let Some(target) = read_cvec(target) else {
+		return;
+	};
+	with_transform_mut(entity_id, |t| {
+		let d = target - t.translation;
+		let flat = (d.x * d.x + d.z * d.z).sqrt();
+		if flat < 1e-4 && d.y.abs() < 1e-4 {
+			return;
+		}
+		let yaw = if flat < 1e-4 { 0.0 } else { (-d.x).atan2(-d.z) };
+		t.rotation = euler_deg(d.y.atan2(flat).to_degrees(), yaw.to_degrees(), 0.0);
+	});
+}
+
+pub extern "C" fn mochi_set_active(entity_id: u64, active: bool) {
+	if let Some(entity) = hecs::Entity::from_bits(entity_id) {
+		with_world((), |world| mochi_ecs::set_active(world, entity, active));
+	}
+}
+
+pub extern "C" fn mochi_is_active(entity_id: u64) -> bool {
+	hecs::Entity::from_bits(entity_id).is_some_and(|entity| {
+		with_world(false, |world| {
+			world.contains(entity) && world.get::<&mochi_ecs::InactiveInHierarchy>(entity).is_err()
+		})
+	})
+}
+
+pub extern "C" fn mochi_get_parent(entity_id: u64) -> u64 {
+	hecs::Entity::from_bits(entity_id).map_or(0, |entity| {
+		with_world(0, |world| world.get::<&Parent>(entity).map_or(0, |p| p.get().to_bits().get()))
+	})
+}
+
+/// Moves the entity below `parent_id`, or to the root with 0.
+pub extern "C" fn mochi_set_parent(entity_id: u64, parent_id: u64) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	with_world(false, |world| match hecs::Entity::from_bits(parent_id) {
+		Some(parent) => mochi_ecs::set_parent(world, entity, parent),
+		None => {
+			mochi_ecs::remove_parent(world, entity);
+			world.contains(entity)
+		}
+	})
+}
+
+pub extern "C" fn mochi_get_child(entity_id: u64, index: u32) -> u64 {
+	hecs::Entity::from_bits(entity_id).map_or(0, |entity| {
+		with_world(0, |world| {
+			let children = world.get::<&Children>(entity).ok();
+			children
+				.and_then(|c| c.as_slice().get(index as usize).copied())
+				.map_or(0, |e| e.to_bits().get())
+		})
+	})
+}
+
+pub extern "C" fn mochi_entity_exists(entity_id: u64) -> bool {
+	hecs::Entity::from_bits(entity_id).is_some_and(|entity| with_world(false, |world| world.contains(entity)))
+}
+
+pub extern "C" fn mochi_set_ambient_light(r: f32, g: f32, b: f32) {
+	push_post_process(PostProcessRequest::AmbientLight([r.max(0.0), g.max(0.0), b.max(0.0)]));
+}
+
+/// `level`: 0 = info, 1 = warning, 2 = error.
+pub extern "C" fn mochi_script_log(level: u32, text_ptr: *const u8, text_len: usize) {
+	let text = decode_str(text_ptr, text_len).unwrap_or_default();
+	match level {
+		0 => mochi_log!("{text}"),
+		1 => mochi_warn!("{text}"),
+		_ => mochi_error!("{text}"),
+	}
+}
+
+/// A number in 0..1 that differs from one run to the next.
+pub extern "C" fn mochi_random() -> f32 {
+	thread_local! {
+		static STATE: std::cell::Cell<u64> = std::cell::Cell::new({
+			use std::hash::BuildHasher;
+			std::hash::RandomState::new().hash_one(0_u8)
+		});
+	}
+	STATE.with(|state| {
+		let next = state.get().wrapping_add(0x9e37_79b9_7f4a_7c15);
+		state.set(next);
+		let mut z = next;
+		z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+		z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+		z ^= z >> 31;
+		(z >> 40) as f32 / (1_u64 << 24) as f32
+	})
 }

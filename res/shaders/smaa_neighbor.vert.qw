@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::smaa::smaa_neighborhood_blending_vs;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct SmaaNeighborPushConstants {
 	pub rt_metrics: vec4;
 	pub color_tex_id: u32;
@@ -21,6 +21,7 @@ pub struct SmaaNeighborPushConstants {
 	pub _pad: u32;
 }
 
+![derive(Copy)]
 pub struct VsOut {
 	![builtin: position] pub pos: vec4;
 	![loc = 0] pub uv: vec2;

@@ -53,8 +53,8 @@ Scripts switch effects and set parameters by path or file name
 ([`mochi.qw`](../../crates/mochi_script/src/mochi.qw)):
 
 ```qw
-mochi_set_effect_enabled("bloom", false);
-mochi_set_effect_param("tonemap", "vignette_intensity", 0.45);
+set_effect_enabled("bloom", false);
+set_effect_param("tonemap", "vignette_intensity", 0.45);
 ```
 
 ## The effect file

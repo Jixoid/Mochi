@@ -14,6 +14,7 @@ use lib::mesh::{Instance, JointTransform, ObjectPushConstants, Vertex};
 use lib::math::{rm_mul_mat3_vec3, rm_mul_vec4};
 use lib::scene_frame::SceneFrameData;
 
+![derive(Copy)]
 pub struct VsOut {
 	![builtin: position, invariant] pub pos: vec4;
 	![loc = 0] pub world_pos: vec3;

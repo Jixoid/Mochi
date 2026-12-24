@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::math::{clamp_f32, face_uv_to_dir, hammersley, importance_sample_ggx};
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct IblPrefilterPushConstants {
 	pub env_cubemap_id: u32;
 	pub face_index: u32;

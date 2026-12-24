@@ -3,172 +3,174 @@ use mochi::*;
 
 // WASD move (Shift run), Space jump, E attack, F hold = shoot layer, H additive head bob, K die / revive
 pub struct Player {
-	pub camera: u64;
-	pub velocity_y: f32;
-	pub speed: f32;
-	pub shoot_weight: f32;
-	pub bob_on: bool;
-	pub dead: bool;
-	pub footsteps: i32;
-	pub step_flash: f32;
-	pub hits: i32;
-	pub cam_yaw: f32;
-	pub cam_pitch: f32;
+	pub camera: Entity = Entity::NULL;
+	pub velocity_y: f32 = 0.0;
+	pub speed: f32 = 0.0;
+	pub shoot_weight: f32 = 0.0;
+	pub bob_on: bool = false;
+	pub dead: bool = false;
+	pub footsteps: i32 = 0;
+	pub step_flash: f32 = 0.0;
+	pub hits: i32 = 0;
+	pub cam_yaw: f32 = 0.0;
+	pub cam_pitch: f32 = -0.3;
 }
 
 ![C, export]
-pub fun mochi_size() -> usize { ret core::size_of::<Player>(); }
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Player {}); }
 
-![C, export]
-pub fun mochi_align() -> usize { ret core::align_of::<Player>(); }
 
-![C, export]
-pub fun mochi_init(this: &mut Player, entity: u64) {
-	this.^ = Player{
-		camera: 0_u64,
-		velocity_y: 0.0,
-		speed: 0.0,
-		shoot_weight: 0.0,
-		bob_on: false,
-		dead: false,
-		footsteps: 0,
-		step_flash: 0.0,
-		hits: 0,
-		cam_yaw: 0.0,
-		cam_pitch: -0.3,
-	};
+impl Player: Script {
+	fun start(&uniq self, me: Entity) {
+		self.camera = Entity::find("MainCamera");
+		set_aa_mode(9);
+		capture_cursor(true);
+		self.camera.camera_look(-0.3, 0.0);
+	}
+
+	fun update(&uniq self, me: Entity, dt: f32) {
+		if key_pressed(Key::Escape) {
+			if is_cursor_captured() {
+				capture_cursor(false);
+			} else {
+				quit();
+			}
+		}
+		if !is_cursor_captured() && mouse_down(Mouse::Left) {
+			capture_cursor(true);
+		}
+
+		let cam = self.camera;
+		if is_cursor_captured() {
+			let (mdx, mdy) = mouse_delta();
+			if mdx != 0.0 || mdy != 0.0 {
+				cam.camera_look(-mdy * 0.002, -mdx * 0.002);
+			}
+		}
+
+		let fwd = cam.forward();
+		let flat = Vec3::new(fwd.x, 0.0, fwd.z).normalized();
+		let right = Vec3::new(-flat.z, 0.0, flat.x);
+
+		var mx = 0.0;
+		var mz = 0.0;
+		if !self.dead {
+			if key_down(Key::W) { mx += flat.x; mz += flat.z; }
+			if key_down(Key::S) { mx -= flat.x; mz -= flat.z; }
+			if key_down(Key::D) { mx += right.x; mz += right.z; }
+			if key_down(Key::A) { mx -= right.x; mz -= right.z; }
+		}
+		let dir = Vec3::new(mx, 0.0, mz).normalized();
+		var target_speed = 0.0;
+		if dir.len() > 0.01 {
+			target_speed = 2.0;
+			if key_down(Key::Shift) { target_speed = 5.5; }
+		}
+		// Smooth the speed so the Blend1D sweeps through Idle -> Walk -> Run
+		self.speed += (target_speed - self.speed) * (dt * 6.0).min(1.0);
+
+		let grounded = me.cc_is_grounded();
+		if grounded && self.velocity_y < 0.0 {
+			self.velocity_y = -1.0;
+		}
+		if grounded && !self.dead && key_pressed(Key::Space) {
+			self.velocity_y = 6.5;
+			me.anim_trigger("jump");
+		}
+		self.velocity_y -= 18.0 * dt;
+		me.cc_move(Vec3::new(dir.x * self.speed * dt, self.velocity_y * dt, dir.z * self.speed * dt));
+		let pos = me.pos();
+		if dir.len() > 0.01 {
+			let target = Vec3::new(pos.x + dir.x, pos.y, pos.z + dir.z);
+			me.look_at_xz(target);
+		}
+
+		if !self.dead && key_pressed(Key::E) {
+			me.anim_trigger("attack");
+		}
+		if key_pressed(Key::K) {
+			self.dead = !self.dead;
+			me.anim_set_bool("dead", self.dead);
+		}
+		if key_pressed(Key::H) {
+			self.bob_on = !self.bob_on;
+			me.anim_set_layer_weight(2_u32, if self.bob_on { 1.0 } else { 0.0 });
+		}
+		// F: fade the masked Shoot layer in and out
+		let shoot_target = if key_down(Key::F) { 1.0 } else { 0.0 };
+		self.shoot_weight += (shoot_target - self.shoot_weight) * (dt * 8.0).min(1.0);
+		me.anim_set_layer_weight(1_u32, self.shoot_weight);
+
+		me.anim_set_float("speed", self.speed);
+		me.anim_set_bool("grounded", me.cc_is_grounded());
+
+		if me.anim_event_fired("footstep") {
+			self.footsteps += 1;
+			self.step_flash = 0.15;
+			if self.footsteps % 2 == 0 {
+				play_sound_bus("audio/footstep_1.wav", "SFX", 0.6);
+			} else {
+				play_sound_bus("audio/footstep_2.wav", "SFX", 0.6);
+			}
+		}
+		if me.anim_event_fired("attack_hit") {
+			self.hits += 1;
+		}
+		if self.step_flash > 0.0 {
+			self.step_flash -= dt;
+		}
+
+		let cam_pos = Vec3::new(pos.x - fwd.x * 6.0, pos.y + 1.2 - fwd.y * 6.0, pos.z - fwd.z * 6.0);
+		cam.set_pos(cam_pos);
+
+		hud_rect(12.0, 12.0, 600.0, 196.0, Color::rgba(0.0, 0.0, 0.0, 0.55));
+		hud_text_shadow(22.0, 22.0, 2.0, Color::rgb(1.0, 0.85, 0.3), "ANIMATION GRAPH TEST");
+		hud_text(
+			22.0,
+			50.0,
+			1.4,
+			Color::rgb(0.9, 0.9, 0.9),
+			"WASD move  Shift run  Space jump  E attack",
+		);
+		hud_text(
+			22.0,
+			68.0,
+			1.4,
+			Color::rgb(0.9, 0.9, 0.9),
+			"F hold: shoot layer  H: additive bob  K: die/revive",
+		);
+		hud_text(22.0, 96.0, 1.5, Color::rgb(0.6, 1.0, 0.6), "State:");
+		hud_text(120.0, 96.0, 1.5, Color::WHITE, state_name(me));
+		if me.anim_is_transitioning(0_u32) {
+			hud_text(330.0, 96.0, 1.5, Color::rgb(1.0, 0.7, 0.2), "(blending)");
+		}
+		hud_label_int(22.0, 118.0, 1.5, Color::WHITE, "speed x100: ", (self.speed * 100.0) as i32);
+		hud_label_int(
+			22.0,
+			140.0,
+			1.5,
+			Color::WHITE,
+			"shoot layer %: ",
+			(self.shoot_weight * 100.0) as i32,
+		);
+		hud_label_int(22.0, 162.0, 1.5, Color::WHITE, "attack_hit events: ", self.hits);
+		if self.step_flash > 0.0 {
+			hud_label_int(
+				22.0,
+				184.0,
+				1.5,
+				Color::rgb(0.4, 1.0, 0.4),
+				"footstep events: ",
+				self.footsteps,
+			);
+		} else {
+			hud_label_int(22.0, 184.0, 1.5, Color::WHITE, "footstep events: ", self.footsteps);
+		}
+	}
 }
-
-![C, export]
-pub fun on_start(this: &mut Player, entity: u64) {
-	this.^.camera = Entity::find("MainCamera").id;
-	mochi_set_aa_mode(9);
-	mochi_set_cursor_captured(true);
-	mochi_camera_look(this.^.camera, -0.3, 0.0);
-}
-
 fun state_name(me: Entity) -> &str {
 	if me.anim_in_state(0_u32, "Death") { ret "Death"; }
 	if me.anim_in_state(0_u32, "Jump") { ret "Jump"; }
 	if me.anim_in_state(0_u32, "Attack") { ret "Attack"; }
 	ret "Locomotion";
-}
-
-![C, export]
-pub fun on_update(this: &mut Player, entity: u64, dt: f32) {
-	let me = Entity::from_id(entity);
-	if mochi_is_key_just_pressed(27) {
-		if mochi_is_cursor_captured() {
-			mochi_set_cursor_captured(false);
-		} else {
-			mochi_quit();
-		}
-	}
-	if !mochi_is_cursor_captured() && mochi_is_mouse_button_down(0) {
-		mochi_set_cursor_captured(true);
-	}
-
-	let cam = this.^.camera;
-	if mochi_is_cursor_captured() {
-		var mdx = 0.0;
-		var mdy = 0.0;
-		mochi_get_mouse_delta(mdx.&mut, mdy.&mut);
-		if mdx != 0.0 || mdy != 0.0 {
-			mochi_camera_look(cam, -mdy * 0.002, -mdx * 0.002);
-		}
-	}
-
-	var fwd = Vec3::zero();
-	mochi_get_forward(cam, fwd.&mut);
-	let flat = Vec3{ x: fwd.x, y: 0.0, z: fwd.z }.normalized();
-	let right = Vec3{ x: -flat.z, y: 0.0, z: flat.x };
-
-	var mx = 0.0;
-	var mz = 0.0;
-	if !this.^.dead {
-		if mochi_is_key_down(87) { mx += flat.x; mz += flat.z; }
-		if mochi_is_key_down(83) { mx -= flat.x; mz -= flat.z; }
-		if mochi_is_key_down(68) { mx += right.x; mz += right.z; }
-		if mochi_is_key_down(65) { mx -= right.x; mz -= right.z; }
-	}
-	let dir = Vec3{ x: mx, y: 0.0, z: mz }.normalized();
-	var target_speed = 0.0;
-	if dir.len() > 0.01 {
-		target_speed = 2.0;
-		if mochi_is_key_down(16) { target_speed = 5.5; }
-	}
-	// Smooth the speed so the Blend1D sweeps through Idle -> Walk -> Run
-	this.^.speed += (target_speed - this.^.speed) * (dt * 6.0).min(1.0);
-
-	let grounded = mochi_cc_is_grounded(entity);
-	if grounded && this.^.velocity_y < 0.0 {
-		this.^.velocity_y = -1.0;
-	}
-	if grounded && !this.^.dead && mochi_is_key_just_pressed(32) {
-		this.^.velocity_y = 6.5;
-		me.anim_trigger("jump");
-	}
-	this.^.velocity_y -= 18.0 * dt;
-	mochi_cc_move(entity, dir.x * this.^.speed * dt, this.^.velocity_y * dt, dir.z * this.^.speed * dt);
-	let pos = me.pos();
-	if dir.len() > 0.01 {
-		let target = Vec3{ x: pos.x + dir.x, y: pos.y, z: pos.z + dir.z };
-		mochi_look_at_xz(entity, target.&);
-	}
-
-	if !this.^.dead && mochi_is_key_just_pressed(69) { // E
-		me.anim_trigger("attack");
-	}
-	if mochi_is_key_just_pressed(75) { // K
-		this.^.dead = !this.^.dead;
-		me.anim_set_bool("dead", this.^.dead);
-	}
-	if mochi_is_key_just_pressed(72) { // H
-		this.^.bob_on = !this.^.bob_on;
-		me.anim_set_layer_weight(2_u32, if this.^.bob_on { 1.0 } else { 0.0 });
-	}
-	// F: fade the masked Shoot layer in and out
-	let shoot_target = if mochi_is_key_down(70) { 1.0 } else { 0.0 };
-	this.^.shoot_weight += (shoot_target - this.^.shoot_weight) * (dt * 8.0).min(1.0);
-	me.anim_set_layer_weight(1_u32, this.^.shoot_weight);
-
-	me.anim_set_float("speed", this.^.speed);
-	me.anim_set_bool("grounded", mochi_cc_is_grounded(entity));
-
-	if me.anim_event_fired("footstep") {
-		this.^.footsteps += 1;
-		this.^.step_flash = 0.15;
-		if this.^.footsteps % 2 == 0 {
-			play_sound_bus("audio/footstep_1.wav", "SFX", 0.6);
-		} else {
-			play_sound_bus("audio/footstep_2.wav", "SFX", 0.6);
-		}
-	}
-	if me.anim_event_fired("attack_hit") {
-		this.^.hits += 1;
-	}
-	if this.^.step_flash > 0.0 {
-		this.^.step_flash -= dt;
-	}
-
-	let cam_pos = Vec3{ x: pos.x - fwd.x * 6.0, y: pos.y + 1.2 - fwd.y * 6.0, z: pos.z - fwd.z * 6.0 };
-	mochi_set_position(cam, cam_pos.&);
-
-	hud_rect(12.0, 12.0, 600.0, 196.0, 0.0, 0.0, 0.0, 0.55);
-	hud_text_shadow(22.0, 22.0, 2.0, 1.0, 0.85, 0.3, 1.0, "ANIMATION GRAPH TEST");
-	hud_text(22.0, 50.0, 1.4, 0.9, 0.9, 0.9, 1.0, "WASD move  Shift run  Space jump  E attack");
-	hud_text(22.0, 68.0, 1.4, 0.9, 0.9, 0.9, 1.0, "F hold: shoot layer  H: additive bob  K: die/revive");
-	hud_text(22.0, 96.0, 1.5, 0.6, 1.0, 0.6, 1.0, "State:");
-	hud_text(120.0, 96.0, 1.5, 1.0, 1.0, 1.0, 1.0, state_name(me));
-	if me.anim_is_transitioning(0_u32) {
-		hud_text(330.0, 96.0, 1.5, 1.0, 0.7, 0.2, 1.0, "(blending)");
-	}
-	hud_label_int(22.0, 118.0, 1.5, 1.0, 1.0, 1.0, 1.0, "speed x100: ", (this.^.speed * 100.0) as i32);
-	hud_label_int(22.0, 140.0, 1.5, 1.0, 1.0, 1.0, 1.0, "shoot layer %: ", (this.^.shoot_weight * 100.0) as i32);
-	hud_label_int(22.0, 162.0, 1.5, 1.0, 1.0, 1.0, 1.0, "attack_hit events: ", this.^.hits);
-	if this.^.step_flash > 0.0 {
-		hud_label_int(22.0, 184.0, 1.5, 0.4, 1.0, 0.4, 1.0, "footstep events: ", this.^.footsteps);
-	} else {
-		hud_label_int(22.0, 184.0, 1.5, 1.0, 1.0, 1.0, 1.0, "footstep events: ", this.^.footsteps);
-	}
 }

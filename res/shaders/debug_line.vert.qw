@@ -13,18 +13,19 @@ use core::gpu::*;
 use lib::math::rm_mul_vec4;
 use lib::scene_frame::SceneFrameData;
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct DebugVertex {
 	pub position: vec4;
 	pub color: vec4;
 }
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct PushConstants {
 	pub scene_address: BufPtr<SceneFrameData>;
 	pub data_address: BufPtr<[DebugVertex]>;
 }
 
+![derive(Copy)]
 pub struct VsOut {
 	![builtin: position] pub pos: vec4;
 	![loc = 0] pub color: vec4;

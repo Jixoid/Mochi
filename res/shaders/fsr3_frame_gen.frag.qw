@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::math::{clamp_f32, clip_aabb, mix_f32, mix_vec3, rgb_to_ycocg, sample_catmull_rom, smoothstep, ycocg_to_rgb};
 
-![layout: scalar]
+![layout: scalar, derive(Copy)]
 pub struct Fsr3FrameGenPushConstants {
 	pub display_metrics: vec4;
 	pub prev_color_tex_id: u32;
