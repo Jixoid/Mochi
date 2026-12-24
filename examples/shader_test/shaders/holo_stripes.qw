@@ -1,0 +1,44 @@
+mod mochi;
+
+use core::gpu::*;
+use mochi::mesh::ObjectPushConstants;
+
+![fragment]
+pub fun paint(
+	![loc = 0] in_world_pos: vec3,
+	![loc = 1] in_normal: vec3,
+	![loc = 2] in_color: vec4,
+	![loc = 3] in_uv: vec2,
+	![loc = 4] in_tangent: vec4,
+	![push_constant] pc: ObjectPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let scene_ptr = pc.scene_address;
+	let scene = scene_ptr.^;
+	let mat_buf = pc.material_address;
+	let mat = mat_buf[pc.material_id as usize];
+
+	let n = in_normal.normalize();
+	let v = (scene.camera_position.:xyz - in_world_pos).normalize();
+	let f_base = 1.0 - n.dot(v).clamp(0.0, 1.0);
+	let fresnel = f_base * f_base * f_base;
+
+	let stripe_wave = 0.5 + 0.5 * (in_world_pos.y * 18.0).sin();
+	let stripe = if stripe_wave > 0.55 { 1.0 } else { 0.35 };
+
+	let ambient_contrib = scene.ambient_color.:xyz * 0.25;
+	let dir_contrib = if scene.dir_light_count > 0 {
+		let l = (-scene.dir_lights[0].direction.:xyz).normalize();
+		let ndotl = n.dot(l).clamp(0.0, 1.0);
+		scene.dir_lights[0].color.:xyz * ndotl
+	} else {
+		vec3::splat(0.0)
+	};
+	let light_accum = ambient_contrib + dir_contrib;
+
+	let base = mat.base_color.:xyz * in_color.:xyz * light_accum * stripe;
+	let holo_glow = vec3::new(0.15, 0.9, 1.0) * (fresnel * 1.4 + stripe * 0.25);
+	let final_col = base + holo_glow + mat.emissive.:xyz;
+	ret vec4::new(final_col.x, final_col.y, final_col.z, mat.base_color.w);
+}

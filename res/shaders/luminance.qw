@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+mod lib;
+
+use core::gpu::*;
+use lib::auto_exposure::{ExposureState, ae_log_lum_range, ae_min_log_lum};
+use lib::math::clamp_f32;
+
+![layout: scalar, derive(Copy)]
+pub struct HistogramPushConstants {
+	pub state_address: BufPtr<ExposureState>;
+	pub hdr_tex_id: u32;
+	pub _pad0: u32;
+	pub sample_size: uvec2;
+	pub inv_sample_size: vec2;
+}
+
+![workgroup] var s_histogram: [u32; 256];
+
+![compute(16, 16)]
+pub fun histogram(
+	![builtin: local_invocation_index] local_index: u32,
+	![builtin: global_invocation_id] gid: uvec3,
+	![push_constant] pc: HistogramPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) {
+	s_histogram[local_index as usize] = 0;
+	barrier();
+
+	if gid.x < pc.sample_size.x && gid.y < pc.sample_size.y {
+		let uv = vec2::new((gid.x as f32) + 0.5, (gid.y as f32) + 0.5) * pc.inv_sample_size;
+		let s = u_textures[pc.hdr_tex_id.nonuniform() as usize].sample_lod(u_samplers[0], uv, 0.0);
+		let color = vec3::new(s.x, s.y, s.z).max(vec3::splat(0.0));
+		let lum = color.dot(vec3::new(0.2126, 0.7152, 0.0722));
+
+		var bin: u32 = 0;
+		if lum > 0.00001 {
+			let t = clamp_f32((lum.log2() - ae_min_log_lum()) / ae_log_lum_range(), 0.0, 1.0);
+			bin = (t * 254.0 + 1.0) as u32;
+		}
+		s_histogram[bin as usize].atomic_add(1);
+	}
+	barrier();
+
+	let count = s_histogram[local_index as usize];
+	if count > 0 {
+		var state_ptr = pc.state_address;
+		state_ptr.^.histogram[local_index as usize].atomic_add(count);
+	}
+}
+
+![layout: scalar, derive(Copy)]
+pub struct AveragePushConstants {
+	pub state_address: BufPtr<ExposureState>;
+	pub mode: u32;
+	pub pixel_count: u32;
+	pub min_log_lum: f32;
+	pub max_log_lum: f32;
+	pub speed_up: f32;
+	pub speed_down: f32;
+	pub delta_time: f32;
+	pub _pad0: f32;
+	pub _pad1: f32;
+	pub _pad2: f32;
+}
+
+![workgroup] var s_weights: [f32; 256];
+
+![compute(256)]
+pub fun average(
+	![builtin: local_invocation_index] i: u32,
+	![push_constant] pc: AveragePushConstants,
+) {
+	var state_ptr = pc.state_address;
+	let count = state_ptr.^.histogram[i as usize].atomic_exchange(0);
+
+	if pc.mode == 1 {
+		if i == 0 {
+			state_ptr.^.initialized = 0;
+			state_ptr.^.adapted_log_lum = 0.0;
+			state_ptr.^.exposure = 1.0;
+		}
+		ret;
+	}
+
+	s_weights[i as usize] = (count as f32) * (i as f32);
+	barrier();
+
+	var stride: u32 = 128;
+	while stride > 0 {
+		if i < stride {
+			s_weights[i as usize] = s_weights[i as usize] + s_weights[(i + stride) as usize];
+		}
+		barrier();
+		stride = stride >> 1;
+	}
+
+	if i == 0 {
+		let lit_pixels = ((pc.pixel_count as f32) - (count as f32)).max(1.0);
+		let avg_bin = s_weights[0] / lit_pixels;
+		var target_log_lum = if lit_pixels > 1.0 {
+			(avg_bin - 1.0) / 254.0 * ae_log_lum_range() + ae_min_log_lum()
+		} else {
+			pc.min_log_lum
+		};
+		target_log_lum = clamp_f32(target_log_lum, pc.min_log_lum, pc.max_log_lum.max(pc.min_log_lum));
+
+		var adapted = target_log_lum;
+		if state_ptr.^.initialized != 0 && pc.delta_time > 0.0 {
+			let prev = state_ptr.^.adapted_log_lum;
+			let speed = if target_log_lum > prev { pc.speed_up } else { pc.speed_down };
+			adapted = prev + (target_log_lum - prev) * (1.0 - (-pc.delta_time * speed.max(0.0)).exp());
+		}
+
+		state_ptr.^.adapted_log_lum = adapted;
+		state_ptr.^.exposure = 0.18 / adapted.exp2();
+		state_ptr.^.initialized = 1;
+	}
+}

@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
-	PushConstantSlot, ShaderBuilder, ShaderStage, VT, View2Builder,
+	PushConstantSlot, ShaderStage, VT, View2Builder,
 };
 
 
@@ -74,11 +74,9 @@ impl FsrFrameGenManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator, swapchain_color_format: Format) -> Self {
 		let _ = alloc;
 		// Frame Generation Pipeline
-		let fg_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let fg_vert = FULLSCREEN_VERT.build(pipemng)
 			.expect("Failed to create frame_gen vertex shader");
-		let fg_frag = ShaderBuilder::new(ShaderStage::Pixel, FSR3_FRAME_GEN_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let fg_frag = FSR3_FRAME_GEN_FRAG.build(pipemng)
 			.expect("Failed to create frame_gen fragment shader");
 		let frame_gen_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
@@ -97,11 +95,9 @@ impl FsrFrameGenManager {
 			.expect("Failed to create frame_gen pipeline");
 
 		// Real Frame Blit Pipeline
-		let blit_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let blit_vert = FULLSCREEN_VERT.build(pipemng)
 			.expect("Failed to create blit vertex shader");
-		let blit_frag = ShaderBuilder::new(ShaderStage::Pixel, FULLSCREEN_BLIT_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let blit_frag = FULLSCREEN_BLIT_FRAG.build(pipemng)
 			.expect("Failed to create blit fragment shader");
 		let blit_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
@@ -189,22 +185,18 @@ impl FsrFrameGenManager {
 		self.targets = None;
 		self.has_history = false;
 
-		let fg_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let fg_vert = FULLSCREEN_VERT.build(pipemng)
 			.expect("Failed to create frame_gen vertex shader");
-		let fg_frag = ShaderBuilder::new(ShaderStage::Pixel, FSR3_FRAME_GEN_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let fg_frag = FSR3_FRAME_GEN_FRAG.build(pipemng)
 			.expect("Failed to create frame_gen fragment shader");
 		self.frame_gen_pipeline = PipelineGraphicsBuilder::new(self.frame_gen_layout.as_ref(), vec![fg_vert.as_ref(), fg_frag.as_ref()])
 			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
 			.build(pipemng)
 			.expect("Failed to recreate frame_gen pipeline");
 
-		let blit_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let blit_vert = FULLSCREEN_VERT.build(pipemng)
 			.expect("Failed to create blit vertex shader");
-		let blit_frag = ShaderBuilder::new(ShaderStage::Pixel, FULLSCREEN_BLIT_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let blit_frag = FULLSCREEN_BLIT_FRAG.build(pipemng)
 			.expect("Failed to create blit fragment shader");
 		self.blit_pipeline = PipelineGraphicsBuilder::new(self.blit_layout.as_ref(), vec![blit_vert.as_ref(), blit_frag.as_ref()])
 			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])

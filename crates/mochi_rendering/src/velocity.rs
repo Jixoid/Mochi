@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
-	ShaderBuilder, ShaderStage, VT,
+	ShaderStage, VT,
 };
 
 
@@ -34,12 +34,9 @@ pub struct VelocityManager {
 
 impl VelocityManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Self {
-		let fmt = pipemng.shader_format();
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(fmt), "main")
-			.build(pipemng)
+		let vert = FULLSCREEN_VERT.build(pipemng)
 			.expect("Failed to create velocity vertex shader");
-		let frag = ShaderBuilder::new(ShaderStage::Pixel, VELOCITY_FRAG.for_format(fmt), "main")
-			.build(pipemng)
+		let frag = VELOCITY_FRAG.build(pipemng)
 			.expect("Failed to create velocity fragment shader");
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,

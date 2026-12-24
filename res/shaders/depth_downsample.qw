@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+mod lib;
+
+use core::gpu::*;
+use lib::math::min_ivec2;
+
+![layout: scalar, derive(Copy)]
+pub struct DepthDownsamplePushConstants {
+	pub src_depth_tex_id: u32;
+}
+
+![fragment]
+pub fun downsample(
+	![loc = 0] _uv: vec2,
+	![builtin: frag_coord] fc: vec4,
+	![push_constant] pc: DepthDownsamplePushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+) -> ![builtin: frag_depth] f32 {
+	let tex = u_textures[pc.src_depth_tex_id.nonuniform() as usize];
+	let size_u = tex.size(0);
+	let max_c = ivec2::new((size_u.x as i32) - 1, (size_u.y as i32) - 1);
+	let src = min_ivec2(ivec2::new((fc.x as i32) * 2, (fc.y as i32) * 2), max_c);
+	tex.fetch(src, 0).x
+}

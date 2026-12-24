@@ -103,7 +103,7 @@ pub enum MipLoop {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct PostPass {
-	/// Fragment shader (`.frag.qw` or a post-process `.mshader.ron`).
+	/// Fragment shader (QW code or a post-process `.mshader.ron`).
 	pub shader: String,
 	/// Textures the shader samples, in the order of its `inputs` push constant.
 	#[serde(default)]
@@ -289,26 +289,26 @@ mod tests {
 		let ok = effect(
 			vec![tex("half", false), tex("accum", true)],
 			vec![
-				pass("a.frag.qw", &["color"], "half"),
-				pass("b.frag.qw", &["half", "accum"], "accum"),
-				pass("c.frag.qw", &["color", "accum", "depth"], "color"),
+				pass("shaders/a.qw", &["color"], "half"),
+				pass("shaders/b.qw", &["half", "accum"], "accum"),
+				pass("shaders/c.qw", &["color", "accum", "depth"], "color"),
 			],
 		);
 		assert_eq!(ok.validate(), Ok(()));
 		let cooked = ok.cooked();
-		assert_eq!(cooked.passes[0].shader, "a.frag.qw.mshader");
+		assert_eq!(cooked.passes[0].shader, "shaders/a.qw.mshader");
 		assert_eq!(cooked.source(), ok);
 		assert_eq!(cooked.validate(), Ok(()));
 		assert_eq!(PostEffect::from_bytes(&cooked.to_bytes()).unwrap(), cooked);
 
 		let bad = [
 			effect(vec![], vec![]),
-			effect(vec![tex("half", false)], vec![pass("a.frag.qw", &["half"], "color")]),
-			effect(vec![tex("half", false)], vec![pass("a.frag.qw", &["color"], "half")]),
-			effect(vec![], vec![pass("a.frag.qw", &["nope"], "color")]),
+			effect(vec![tex("half", false)], vec![pass("shaders/a.qw", &["half"], "color")]),
+			effect(vec![tex("half", false)], vec![pass("shaders/a.qw", &["color"], "half")]),
+			effect(vec![], vec![pass("shaders/a.qw", &["nope"], "color")]),
 			effect(vec![], vec![pass("a.png", &["color"], "color")]),
-			effect(vec![tex("color", false)], vec![pass("a.frag.qw", &[], "color")]),
-			effect(vec![tex("h", true)], vec![pass("a.frag.qw", &[], "h"), pass("b.frag.qw", &["h"], "h"), pass("c.frag.qw", &[], "color")]),
+			effect(vec![tex("color", false)], vec![pass("shaders/a.qw", &[], "color")]),
+			effect(vec![tex("h", true)], vec![pass("shaders/a.qw", &[], "h"), pass("shaders/b.qw", &["h"], "h"), pass("shaders/c.qw", &[], "color")]),
 		];
 		for e in bad {
 			assert!(e.validate().is_err(), "{e:?}");
@@ -318,29 +318,29 @@ mod tests {
 	#[test]
 	fn chains_and_exports() {
 		let chain = PostTexture { name: "chain".to_string(), scale: 0.5, mips: 6, ..Default::default() };
-		let looped = |mips, blend| PostPass { mips: Some(mips), blend, ..pass("b.frag.qw", &["chain"], "chain") };
+		let looped = |mips, blend| PostPass { mips: Some(mips), blend, ..pass("shaders/b.qw", &["chain"], "chain") };
 		let mut bloom = effect(
 			vec![chain.clone()],
 			vec![
-				pass("a.frag.qw", &["color"], "chain"),
+				pass("shaders/a.qw", &["color"], "chain"),
 				looped(MipLoop::Down, Blend::Replace),
 				looped(MipLoop::Up, Blend::Add),
-				pass("c.frag.qw", &["color", "chain"], "color"),
+				pass("shaders/c.qw", &["color", "chain"], "color"),
 			],
 		);
 		bloom.exports = vec!["chain".to_string()];
 		assert_eq!(bloom.validate(), Ok(()));
 
-		let mut tonemap = effect(vec![], vec![pass("t.frag.qw", &["color", "bloom"], "color")]);
+		let mut tonemap = effect(vec![], vec![pass("shaders/t.qw", &["color", "bloom"], "color")]);
 		assert!(tonemap.validate().is_err());
 		tonemap.imports = vec!["bloom".to_string()];
 		assert_eq!(tonemap.validate(), Ok(()));
 
-		let early_loop = effect(vec![chain.clone()], vec![looped(MipLoop::Down, Blend::Replace), pass("c.frag.qw", &[], "color")]);
+		let early_loop = effect(vec![chain.clone()], vec![looped(MipLoop::Down, Blend::Replace), pass("shaders/c.qw", &[], "color")]);
 		assert!(early_loop.validate().is_err());
-		let add_color = effect(vec![], vec![PostPass { blend: Blend::Add, ..pass("c.frag.qw", &[], "color") }]);
+		let add_color = effect(vec![], vec![PostPass { blend: Blend::Add, ..pass("shaders/c.qw", &[], "color") }]);
 		assert!(add_color.validate().is_err());
-		let mut bad_export = effect(vec![], vec![pass("c.frag.qw", &[], "color")]);
+		let mut bad_export = effect(vec![], vec![pass("shaders/c.qw", &[], "color")]);
 		bad_export.exports = vec!["nope".to_string()];
 		assert!(bad_export.validate().is_err());
 	}

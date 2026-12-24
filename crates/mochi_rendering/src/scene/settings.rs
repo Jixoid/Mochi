@@ -8,6 +8,7 @@
 
 
 use mochi_ecs::Component;
+use mochi_files::mshader::EntryPoint;
 use mochi_reflect::Reflect;
 
 
@@ -18,11 +19,11 @@ pub struct PostEffectCode {
 	pub passes: Vec<PassCode>,
 }
 
-/// A pass's compiled shader; either may be empty.
+/// A pass's compiled shader, for each format there is code for.
 #[derive(Debug)]
 pub struct PassCode {
-	pub spirv: std::sync::Arc<Vec<u8>>,
-	pub dxil: std::sync::Arc<Vec<u8>>,
+	pub spirv: Option<EntryPoint>,
+	pub dxil: Option<EntryPoint>,
 }
 
 /// Shared [`PostEffectCode`]; compares by identity.

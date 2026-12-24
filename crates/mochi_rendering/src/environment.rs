@@ -11,7 +11,7 @@ use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, ColorAttachmentBuilder, CompareOp, DepthStateBuilder, Format, Image2Builder, LoadOp, PipelineGraphics,
 	PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder,
-	ShaderBuilder, ShaderStage, StoreOp, VT, View2Builder, View2Type,
+	ShaderStage, StoreOp, VT, View2Builder, View2Type,
 };
 use crate::{DirectionalLight, SkyMode, SkySettings};
 use mochi_ecs::{InactiveInHierarchy, Scene, LocalTransform};
@@ -232,13 +232,11 @@ impl EnvironmentManager {
 			})
 			.collect();
 
-		let fs_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let fs_vert = FULLSCREEN_VERT.build(pipemng)
 			.expect("Failed to create environment fullscreen vert shader");
 
 		// Pipelines
-		let brdf_frag = ShaderBuilder::new(ShaderStage::Pixel, BRDF_LUT_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let brdf_frag = BRDF_LUT_FRAG.build(pipemng)
 			.expect("Failed to create BRDF LUT frag shader");
 		let brdf_layout = PipelineLayoutBuilder::new(vec![])
 			.build(pipemng)
@@ -248,8 +246,7 @@ impl EnvironmentManager {
 			.build(pipemng)
 			.expect("Failed to create BRDF LUT pipeline");
 
-		let sky_proc_frag = ShaderBuilder::new(ShaderStage::Pixel, SKY_PROCEDURAL_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let sky_proc_frag = SKY_PROCEDURAL_FRAG.build(pipemng)
 			.expect("Failed to create sky procedural frag shader");
 		let sky_proc_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
@@ -262,8 +259,7 @@ impl EnvironmentManager {
 			.build(pipemng)
 			.expect("Failed to create sky procedural pipeline");
 
-		let equirect_frag = ShaderBuilder::new(ShaderStage::Pixel, EQUIRECT_TO_CUBE_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let equirect_frag = EQUIRECT_TO_CUBE_FRAG.build(pipemng)
 			.expect("Failed to create equirect-to-cube frag shader");
 		let equirect_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
@@ -281,8 +277,7 @@ impl EnvironmentManager {
 			.build(pipemng)
 			.expect("Failed to create equirect-to-cube pipeline");
 
-		let irr_frag = ShaderBuilder::new(ShaderStage::Pixel, IBL_IRRADIANCE_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let irr_frag = IBL_IRRADIANCE_FRAG.build(pipemng)
 			.expect("Failed to create IBL irradiance frag shader");
 		let irradiance_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
@@ -300,8 +295,7 @@ impl EnvironmentManager {
 			.build(pipemng)
 			.expect("Failed to create IBL irradiance pipeline");
 
-		let pre_frag = ShaderBuilder::new(ShaderStage::Pixel, IBL_PREFILTER_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let pre_frag = IBL_PREFILTER_FRAG.build(pipemng)
 			.expect("Failed to create IBL prefilter frag shader");
 		let prefilter_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
@@ -372,11 +366,9 @@ impl EnvironmentManager {
 		depth_format: Format,
 		samples: rhi::MsaaSamples,
 	) -> Arc<dyn PipelineGraphics> {
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, SKYBOX_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let vert = SKYBOX_VERT.build(pipemng)
 			.expect("Failed to create skybox vert shader");
-		let frag = ShaderBuilder::new(ShaderStage::Pixel, SKYBOX_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let frag = SKYBOX_FRAG.build(pipemng)
 			.expect("Failed to create skybox frag shader");
 		let mut builder = PipelineGraphicsBuilder::new(layout, vec![vert.as_ref(), frag.as_ref()])
 			.color_targets(&[rhi::ColorTargetState::new(HDR_COLOR_FORMAT, BlendState::DISABLED)])

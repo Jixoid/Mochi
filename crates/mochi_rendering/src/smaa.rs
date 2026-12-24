@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, Format, Image2Builder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
-	PushConstantSlot, ShaderBuilder, ShaderStage, TransferTime, UploadImage2Builder, VT, View2Builder,
+	PushConstantSlot, ShaderStage, TransferTime, UploadImage2Builder, VT, View2Builder,
 };
 use mochi_except::*;
 
@@ -138,11 +138,9 @@ impl SmaaManager {
 		let search_descriptor_id = device.write_texture_descriptor(search_view.as_ref());
 
 		// Create Pass 1 Pipeline (Edge Detection)
-		let edge_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_EDGE_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let edge_vert = SMAA_EDGE_VERT.build(pipemng)
 			.expect("Failed to create SMAA edge vert shader");
-		let edge_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_EDGE_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let edge_frag = SMAA_EDGE_FRAG.build(pipemng)
 			.expect("Failed to create SMAA edge frag shader");
 		let edge_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Vertex | ShaderStage::Pixel,
@@ -164,11 +162,9 @@ impl SmaaManager {
 			.expect("Failed to create SMAA edge pipeline");
 
 		// Create Pass 2 Pipeline (Blending Weights)
-		let blend_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_BLEND_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let blend_vert = SMAA_BLEND_VERT.build(pipemng)
 			.expect("Failed to create SMAA blend vert shader");
-		let blend_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_BLEND_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let blend_frag = SMAA_BLEND_FRAG.build(pipemng)
 			.expect("Failed to create SMAA blend frag shader");
 		let blend_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Vertex | ShaderStage::Pixel,
@@ -190,11 +186,9 @@ impl SmaaManager {
 			.expect("Failed to create SMAA blend pipeline");
 
 		// Create Pass 3 Pipeline (Neighborhood Blending - Non-reprojected)
-		let neighbor_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_NEIGHBOR_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let neighbor_vert = SMAA_NEIGHBOR_VERT.build(pipemng)
 			.expect("Failed to create SMAA neighbor vert shader");
-		let neighbor_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let neighbor_frag = SMAA_NEIGHBOR_FRAG.build(pipemng)
 			.expect("Failed to create SMAA neighbor frag shader");
 		let neighbor_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Vertex | ShaderStage::Pixel,
@@ -216,8 +210,7 @@ impl SmaaManager {
 			.expect("Failed to create SMAA neighbor pipeline");
 
 		// Create Pass 3 Pipeline (Neighborhood Blending - Reprojected with Velocity)
-		let neighbor_reproject_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_REPROJECT_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let neighbor_reproject_frag = SMAA_NEIGHBOR_REPROJECT_FRAG.build(pipemng)
 			.expect("Failed to create SMAA neighbor reproject frag shader");
 		let neighbor_reproject_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Vertex | ShaderStage::Pixel,
@@ -242,11 +235,9 @@ impl SmaaManager {
 		.expect("Failed to create SMAA neighbor reproject pipeline");
 
 		// Create Pass 4 Pipeline (Temporal Resolve)
-		let resolve_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_RESOLVE_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let resolve_vert = SMAA_RESOLVE_VERT.build(pipemng)
 			.expect("Failed to create SMAA resolve vert shader");
-		let resolve_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_RESOLVE_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let resolve_frag = SMAA_RESOLVE_FRAG.build(pipemng)
 			.expect("Failed to create SMAA resolve frag shader");
 		let resolve_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
@@ -297,11 +288,9 @@ impl SmaaManager {
 
 		self.swapchain_color_format = swapchain_color_format;
 
-		let neighbor_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_NEIGHBOR_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let neighbor_vert = SMAA_NEIGHBOR_VERT.build(pipemng)
 			.expect("Failed to create SMAA neighbor vert shader");
-		let neighbor_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let neighbor_frag = SMAA_NEIGHBOR_FRAG.build(pipemng)
 			.expect("Failed to create SMAA neighbor frag shader");
 		self.neighbor_pipeline =
 			PipelineGraphicsBuilder::new(self.neighbor_layout.as_ref(), vec![neighbor_vert.as_ref(), neighbor_frag.as_ref()])
@@ -312,8 +301,7 @@ impl SmaaManager {
 				.build(pipemng)
 				.expect("Failed to recreate SMAA neighbor pipeline");
 
-		let neighbor_reproject_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_NEIGHBOR_REPROJECT_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let neighbor_reproject_frag = SMAA_NEIGHBOR_REPROJECT_FRAG.build(pipemng)
 			.expect("Failed to create SMAA neighbor reproject frag shader");
 		self.neighbor_reproject_pipeline = PipelineGraphicsBuilder::new(
 			self.neighbor_reproject_layout.as_ref(),
@@ -326,11 +314,9 @@ impl SmaaManager {
 		.build(pipemng)
 		.expect("Failed to recreate SMAA neighbor reproject pipeline");
 
-		let resolve_vert = ShaderBuilder::new(ShaderStage::Vertex, SMAA_RESOLVE_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let resolve_vert = SMAA_RESOLVE_VERT.build(pipemng)
 			.expect("Failed to create SMAA resolve vert shader");
-		let resolve_frag = ShaderBuilder::new(ShaderStage::Pixel, SMAA_RESOLVE_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let resolve_frag = SMAA_RESOLVE_FRAG.build(pipemng)
 			.expect("Failed to create SMAA resolve frag shader");
 		self.resolve_pipeline = PipelineGraphicsBuilder::new(self.resolve_layout.as_ref(), vec![resolve_vert.as_ref(), resolve_frag.as_ref()])
 			.polygon_mode(rhi::PolygonMode::Fill)

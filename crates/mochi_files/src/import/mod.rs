@@ -25,7 +25,7 @@ use crate::mmesh::{
 	AnimationChannelInput, AnimationInterpolation, AnimationPath, MeshWriter, NodeDesc, Position, SubmeshInput, VertexAttr, VertexSkin,
 	VertexUv1,
 };
-use crate::mshader::{ShaderFile, ShaderStage, write_shader};
+use crate::mshader::ShaderFile;
 use crate::mtexture::{TextureFormat, write_texture};
 use crate::primitive::encode_oct_snorm16;
 
@@ -35,6 +35,7 @@ mod rename;
 mod shader;
 mod texture;
 
+pub use shader::has_entry_point;
 pub use rename::{MoveReport, move_asset, rename_references};
 
 
@@ -71,8 +72,6 @@ pub struct ImportSettings {
 	pub generate_tangents: bool,
 	/// Images and model textures.
 	pub generate_mipmaps: bool,
-	/// QW shader code: the entry point.
-	pub entry: String,
 }
 
 impl Default for ImportSettings {
@@ -83,7 +82,6 @@ impl Default for ImportSettings {
 			exclude_meshes: Vec::new(),
 			generate_tangents: true,
 			generate_mipmaps: true,
-			entry: "main".to_string(),
 		}
 	}
 }
@@ -199,7 +197,7 @@ pub fn cook(project_dir: &Path, source: &str, compression: TextureCompression) -
 	let single = |bytes| Ok(vec![CookedFile { path: cooked_path(source), bytes }]);
 	match AssetKind::of(source) {
 		Some(AssetKind::Texture) => single(texture::cook_image(&path, settings.generate_mipmaps, compression)?),
-		Some(AssetKind::Shader) => single(shader::cook_shader(&path, source, &settings)?),
+		Some(AssetKind::Shader) => single(shader::cook_shader(&path, source)?),
 		Some(AssetKind::Material) => single(read_material(&root, source)?.cooked().to_bytes()),
 		Some(AssetKind::PostEffect) => single(read_post_effect(&root, source)?.cooked().to_bytes()),
 		_ => gltf::cook_gltf(&root, &path, source, &settings, compression),
@@ -236,7 +234,7 @@ pub fn is_cooked_current(project_dir: &Path, target_dir: &Path, source: &str, co
 				compression.matches_cooked_file(&out) && material.ok().is_none_or(|bytes| Material::from_bytes(&bytes).is_ok())
 			}
 			Some(AssetKind::Shader) => {
-				let sources = cooked_bytes().and_then(|bytes| ShaderFile::load(&bytes).ok().map(|shader| shader.sources));
+				let sources = cooked_bytes().and_then(|bytes| ShaderFile::load(&bytes).ok()).map(|shader| shader.sources);
 				sources == Some(shader::source_hash(&project_dir.join(source)))
 			}
 			Some(AssetKind::Material) => cooked_bytes().is_some_and(|bytes| Material::from_bytes(&bytes).is_ok()),
@@ -273,7 +271,7 @@ pub fn read_post_effect(project_dir: &Path, source: &str) -> Result<PostEffect, 
 	effect.validate().map_err(|e| ImportError::PostEffect(format!("{source}: {e}")))?;
 	// Engine shaders are built into the engine.
 	for shader in effect.files().into_iter().filter(|s| !s.starts_with("engine://")) {
-		resolve_in_project(&root, &root, shader)?;
+		resolve_in_project(&root, &root, split_label(shader).0)?;
 	}
 	Ok(effect)
 }

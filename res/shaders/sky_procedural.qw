@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+mod lib;
+
+use core::gpu::*;
+use lib::math::{face_uv_to_dir, mix_f32, mix_vec3, pi, pow_f32, smoothstep};
+
+![layout: scalar, derive(Copy)]
+pub struct SkyBakePushConstants {
+	pub sun_dir_intensity: vec4;
+	pub sun_color_size: vec4;
+	pub ground_rayleigh: vec4;
+	pub mie_scale: f32;
+	pub sky_intensity: f32;
+	pub face_index: u32;
+	pub _pad: u32;
+}
+
+![fragment]
+pub fun sky(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: SkyBakePushConstants,
+) -> ![loc = 0] vec4 {
+	let dir = face_uv_to_dir(pc.face_index, uv);
+	let sun_dir = vec3::new(pc.sun_dir_intensity.x, pc.sun_dir_intensity.y, pc.sun_dir_intensity.z).normalize();
+	let sun_intensity = pc.sun_dir_intensity.w;
+	let sun_color = vec3::new(pc.sun_color_size.x, pc.sun_color_size.y, pc.sun_color_size.z);
+	let sun_cos_radius = pc.sun_color_size.w;
+
+	let y = dir.y;
+	let sun_y = sun_dir.y;
+	let cos_theta = dir.dot(sun_dir);
+	let rayleigh_scale = pc.ground_rayleigh.w.max(0.05);
+
+	let day_factor = smoothstep(-0.18, 0.25, sun_y);
+	let sunset_factor = (-sun_y.abs() * 5.5).exp() * smoothstep(-0.22, 0.08, sun_y);
+
+	let zenith_day = vec3::new(0.08, 0.26, 0.72) * rayleigh_scale;
+	let horizon_day = vec3::new(0.42, 0.62, 0.85) * (0.65 + 0.35 * rayleigh_scale);
+	let sunset_horizon = vec3::new(1.15, 0.42, 0.16);
+	let night_zenith = vec3::new(0.004, 0.007, 0.018);
+	let night_horizon = vec3::new(0.012, 0.018, 0.032);
+
+	let zenith = mix_vec3(night_zenith, zenith_day, day_factor);
+	var horizon = mix_vec3(night_horizon, horizon_day, day_factor);
+	horizon = mix_vec3(horizon, sunset_horizon, sunset_factor * 0.65);
+
+	let elev = y.max(0.0);
+	let horizon_t = pow_f32(1.0 - elev, 3.2);
+	var sky = mix_vec3(zenith, horizon, horizon_t);
+
+	let rayleigh_phase = 0.75 * (1.0 + cos_theta * cos_theta);
+	sky = sky * mix_f32(0.85, 1.15, (rayleigh_phase - 0.75) / 0.75);
+
+	let g = 0.78;
+	let g2 = g * g;
+	let mie_denom = (1.0 + g2 - 2.0 * g * cos_theta).max(0.02);
+	let mie_phase = (1.0 - g2) / (4.0 * pi() * pow_f32(mie_denom, 1.5));
+	let mie_tint = mix_vec3(sun_color, vec3::new(1.0, 0.62, 0.32), sunset_factor * 0.75);
+	let mie_energy = mie_phase * 0.12 * pc.mie_scale.max(0.0) * (0.2 + 0.8 * day_factor);
+	sky = sky + mie_tint * mie_energy * (0.4 + 0.6 * horizon_t);
+
+	if y < 0.0 {
+		let ground_t = smoothstep(0.0, -0.25, y);
+		let ground_albedo = vec3::new(pc.ground_rayleigh.x, pc.ground_rayleigh.y, pc.ground_rayleigh.z);
+		let ground_lit = ground_albedo * (0.15 + 0.85 * sun_y.max(0.0)) * sun_color + horizon * 0.15;
+		sky = mix_vec3(horizon, ground_lit, ground_t);
+	} else {
+		let disc = smoothstep(sun_cos_radius - 0.0008, sun_cos_radius + 0.0004, cos_theta);
+		let limb = smoothstep(0.0, 0.04, y);
+		sky = sky + sun_color * sun_intensity * disc * limb * day_factor;
+	}
+
+	let final_sky = (sky * pc.sky_intensity).max(vec3::splat(0.0));
+	vec4::new(final_sky.x, final_sky.y, final_sky.z, 1.0)
+}

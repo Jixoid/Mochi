@@ -221,6 +221,7 @@ pub fn cooked_files(registry: &ComponentRegistry, doc: &Document, read: impl Fn(
 			_ => pending.extend(Material::from_bytes(&bytes).iter().flat_map(|m| m.files().into_iter().map(str::to_string))),
 		}
 		pending.retain(|p| !p.is_empty() && !p.starts_with("engine://"));
+		pending.iter_mut().for_each(|p| p.truncate(split_label(p).0.len()));
 	}
 	out.into_iter().collect()
 }

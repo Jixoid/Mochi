@@ -201,14 +201,14 @@ fn cooked_shaders_are_stale_when_a_module_changes() {
 	write("lib/tint.qw", "pub fun tint() -> f32 { 0.5 }\n");
 	write("other.qw", "pub fun other() {}\n");
 	write(
-		"flat.frag.qw",
+		"flat.qw",
 		"mod lib;\nuse core::gpu::*;\nuse lib::tint::tint;\n![fragment]\npub fun main() -> ![loc = 0] vec4 { vec4::splat(tint()) }\n",
 	);
-	for f in cook(tmp.path(), "shaders/flat.frag.qw", TextureCompression::None).unwrap() {
+	for f in cook(tmp.path(), "shaders/flat.qw", TextureCompression::None).unwrap() {
 		fs::create_dir_all(target.join(&f.path).parent().unwrap()).unwrap();
 		fs::write(target.join(&f.path), f.bytes).unwrap();
 	}
-	let current = || import::is_cooked_current(tmp.path(), &target, "shaders/flat.frag.qw", TextureCompression::None);
+	let current = || import::is_cooked_current(tmp.path(), &target, "shaders/flat.qw", TextureCompression::None);
 	assert!(current());
 	write("other.qw", "pub fun other() -> f32 { 1.0 }\n");
 	assert!(current(), "the shader does not import it");
@@ -257,12 +257,31 @@ fn hdr_cooks_to_rgba16f_texture() {
 }
 
 #[test]
-fn shader_stage_comes_from_the_file_name() {
-	assert_eq!(ShaderStage::of_path("shaders/holo.frag.qw"), Some(ShaderStage::Fragment));
-	assert_eq!(ShaderStage::of_path("shaders/wave.vert.qw"), Some(ShaderStage::Vertex));
-	assert_eq!(ShaderStage::of_path("shaders/cull.comp.qw"), Some(ShaderStage::Compute));
-	assert_eq!(ShaderStage::of_path("scripts/player.qw"), None);
+fn a_shader_file_cooks_with_all_its_entry_points() {
 	assert!(!import::is_cookable("scripts/player.qw"));
+	if !qw_available() {
+		return;
+	}
+	let tmp = TempDir::new("mochi_shader_entries");
+	fs::create_dir_all(tmp.path().join("shaders")).unwrap();
+	let write = |name: &str, text: &str| fs::write(tmp.path().join("shaders").join(name), text).unwrap();
+	write(
+		"cloth.qw",
+		"use core::gpu::*;\n![vertex]\npub fun wave(![builtin: vertex_index] vid: u32) -> ![builtin: position] vec4 { vec4::splat(vid as f32) }\n\
+		![fragment]\npub fun paint() -> ![loc = 0] vec4 { vec4::splat(1.0) }\n![fragment]\npub fun paint_dark() -> ![loc = 0] vec4 { vec4::splat(0.1) }\n",
+	);
+	write("noise.qw", "pub fun noise() -> f32 { 0.5 }\n");
+	assert!(import::has_entry_point(&tmp.path().join("shaders/cloth.qw")));
+	assert!(!import::has_entry_point(&tmp.path().join("shaders/noise.qw")));
+	assert!(matches!(cook(tmp.path(), "shaders/noise.qw", TextureCompression::None), Err(ImportError::Shader(e)) if e.contains("has no `![vertex]`")));
+
+	let shader = ShaderFile::load(&single(cook(tmp.path(), "shaders/cloth.qw", TextureCompression::None).unwrap())).unwrap();
+	let formats = if shader.dxil.is_empty() { vec![&shader.spirv] } else { vec![&shader.spirv, &shader.dxil] };
+	for code in formats {
+		let mut entries: Vec<_> = code.entries().iter().map(|e| (e.name.as_str(), e.stage)).collect();
+		entries.sort_by_key(|(name, _)| *name);
+		assert_eq!(entries, [("paint", ShaderStage::Fragment), ("paint_dark", ShaderStage::Fragment), ("wave", ShaderStage::Vertex)]);
+	}
 }
 
 #[test]
@@ -346,9 +365,8 @@ fn shader_graph_generates_valid_qw_and_cooks_to_spirv() {
 
 	let bytes = single(cook(tmp.path(), "shaders/invert_mix.mshader.ron", TextureCompression::None).unwrap());
 	let shader = ShaderFile::load(&bytes).unwrap();
-	assert_eq!(shader.stage, ShaderStage::Fragment);
-	assert!(shader.spirv.len() >= 20 && shader.spirv.len() % 4 == 0);
-	validate_spirv(tmp.path(), shader.spirv);
+	let entry = shader.spirv.select(ShaderStage::Fragment, None).unwrap().unwrap();
+	validate_spirv(tmp.path(), &entry.code);
 }
 
 #[test]
@@ -426,8 +444,7 @@ fn object_surface_shader_graph_generates_valid_qw_and_cooks_to_spirv() {
 
 	let bytes = single(cook(tmp.path(), "shaders/rim.mshader.ron", TextureCompression::None).unwrap());
 	let shader = ShaderFile::load(&bytes).unwrap();
-	assert!(shader.spirv.len() >= 20 && shader.spirv.len() % 4 == 0);
-	validate_spirv(tmp.path(), shader.spirv);
+	validate_spirv(tmp.path(), &shader.spirv.entries()[0].code);
 }
 
 #[test]
@@ -435,7 +452,7 @@ fn material_cooks_with_cooked_file_references() {
 	let tmp = TempDir::new("mochi_material_cook");
 	write_png(&tmp.path().join("textures/gold.png"), 4, 4);
 	fs::create_dir_all(tmp.path().join("shaders")).unwrap();
-	fs::write(tmp.path().join("shaders/glint.frag.qw"), "").unwrap();
+	fs::write(tmp.path().join("shaders/glint.qw"), "").unwrap();
 	fs::create_dir_all(tmp.path().join("materials")).unwrap();
 	fs::write(
 		tmp.path().join("materials/gold.mmaterial.ron"),
@@ -443,7 +460,7 @@ fn material_cooks_with_cooked_file_references() {
 			base_color: (1.0, 0.8, 0.2, 1.0),
 			metallic: 0.95,
 			base_color_texture: Some("textures/gold.png"),
-			shader: Some("shaders/glint.frag.qw"),
+			shader: Some("shaders/glint.qw"),
 		)"#,
 	)
 	.unwrap();
@@ -454,10 +471,10 @@ fn material_cooks_with_cooked_file_references() {
 	assert!((material.metallic - 0.95).abs() < 1e-6);
 	assert_eq!(material.roughness, 1.0, "unset fields keep their default");
 	assert_eq!(material.base_color_texture.as_deref(), Some("textures/gold.png.mtexture"));
-	assert_eq!(material.shader.as_deref(), Some("shaders/glint.frag.qw.mshader"));
-	assert_eq!(import::dependencies(tmp.path(), "materials/gold.mmaterial.ron"), ["textures/gold.png", "shaders/glint.frag.qw"]);
+	assert_eq!(material.shader.as_deref(), Some("shaders/glint.qw.mshader"));
+	assert_eq!(import::dependencies(tmp.path(), "materials/gold.mmaterial.ron"), ["textures/gold.png", "shaders/glint.qw"]);
 
-	fs::write(tmp.path().join("materials/bad.mmaterial.ron"), r#"(normal_texture: Some("shaders/glint.frag.qw"))"#).unwrap();
+	fs::write(tmp.path().join("materials/bad.mmaterial.ron"), r#"(normal_texture: Some("shaders/glint.qw"))"#).unwrap();
 	assert!(matches!(cook(tmp.path(), "materials/bad.mmaterial.ron", TextureCompression::None), Err(ImportError::Material(_))));
 }
 

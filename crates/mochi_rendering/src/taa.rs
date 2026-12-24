@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
-	PushConstantSlot, ShaderBuilder, ShaderStage, VT,
+	PushConstantSlot, ShaderStage, VT,
 };
 
 
@@ -63,11 +63,9 @@ impl TaaManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator, swapchain_color_format: Format) -> Self {
 		let _ = alloc;
 		// Pipeline: TAA Resolve
-		let resolve_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let resolve_vert = FULLSCREEN_VERT.build(pipemng)
 			.expect("Failed to create TAA resolve vert shader");
-		let resolve_frag = ShaderBuilder::new(ShaderStage::Pixel, TAA_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let resolve_frag = TAA_FRAG.build(pipemng)
 			.expect("Failed to create TAA resolve frag shader");
 		let resolve_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
@@ -81,11 +79,9 @@ impl TaaManager {
 			.expect("Failed to create TAA resolve pipeline");
 
 		// Pipeline: TAA Sharpen (RCAS)
-		let sharpen_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let sharpen_vert = FULLSCREEN_VERT.build(pipemng)
 			.expect("Failed to create TAA sharpen vert shader");
-		let sharpen_frag = ShaderBuilder::new(ShaderStage::Pixel, TAA_SHARPEN_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let sharpen_frag = TAA_SHARPEN_FRAG.build(pipemng)
 			.expect("Failed to create TAA sharpen frag shader");
 		let sharpen_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
@@ -121,11 +117,9 @@ impl TaaManager {
 
 		self.swapchain_color_format = swapchain_color_format;
 
-		let sharpen_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let sharpen_vert = FULLSCREEN_VERT.build(pipemng)
 			.expect("Failed to create TAA sharpen vert shader");
-		let sharpen_frag = ShaderBuilder::new(ShaderStage::Pixel, TAA_SHARPEN_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let sharpen_frag = TAA_SHARPEN_FRAG.build(pipemng)
 			.expect("Failed to create TAA sharpen frag shader");
 		self.sharpen_pipeline = PipelineGraphicsBuilder::new(self.sharpen_layout.as_ref(), vec![sharpen_vert.as_ref(), sharpen_frag.as_ref()])
 			.color_targets(&[rhi::ColorTargetState::new(swapchain_color_format, BlendState::DISABLED)])
@@ -193,7 +187,7 @@ mod tests {
 		let clip0 = vp0 * Vec4::new(world_pt.x, world_pt.y, world_pt.z, 1.0);
 		let ndc0 = Vec3::new(clip0.x / clip0.w, clip0.y / clip0.w, clip0.z / clip0.w);
 
-		// Now simulate velocity.frag:
+		// Now simulate velocity.qw:
 		// in_uv corresponds to ndc1:
 		let in_uv_x = ndc1.x * 0.5 + 0.5;
 		let in_uv_y = 0.5 - ndc1.y * 0.5;

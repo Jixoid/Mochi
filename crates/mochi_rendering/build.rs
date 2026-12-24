@@ -36,7 +36,7 @@ fn main() {
 	for (rel, abs) in &sources {
 		writeln!(out, "\t({rel:?}, include_str!({:?})),", abs.display().to_string()).unwrap();
 	}
-	out.push_str("];\n\n/// The engine shaders, by name (`pbr.frag` is `pbr.frag.qw`).\npub(crate) const PROGRAMS: &[&str] = &[\n");
+	out.push_str("];\n\n/// The engine shader files, by name (`pbr` is `pbr.qw`).\npub(crate) const PROGRAMS: &[&str] = &[\n");
 	for name in &programs {
 		writeln!(out, "\t{name:?},").unwrap();
 	}
@@ -63,22 +63,27 @@ fn main() {
 		let embed_dir = out_dir.join("embedded_shaders");
 		fs::create_dir_all(&embed_dir).unwrap();
 		out.push_str("/// Bytecode compiled at build time (`embed_shaders`).\npub(crate) const EMBEDDED: Option<&[EmbeddedShader]> = Some(&[\n");
-		let jobs: Vec<(&String, &str, &str)> =
-			programs.iter().flat_map(|name| [(name, "spirv-unknown-vulkan", "spv"), (name, "dxil-unknown-directx", "dxil")]).collect();
+		let jobs: Vec<(&String, &str)> = programs.iter().flat_map(|name| [(name, "spirv-unknown-vulkan"), (name, "dxil-unknown-directx")]).collect();
 		let next = std::sync::atomic::AtomicUsize::new(0);
 		std::thread::scope(|scope| {
 			for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
 				scope.spawn(|| {
-					while let Some(&(name, target, ext)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-						compile(&shader_dir.join(format!("{name}.qw")), target, &embed_dir.join(format!("{name}.{ext}")));
+					while let Some(&(name, target)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+						compile(&shader_dir.join(format!("{name}.qw")), target, &embed_dir.join(name));
 					}
 				});
 			}
 		});
 		for name in &programs {
-			let spirv = embed_dir.join(format!("{name}.spv"));
-			let dxil = embed_dir.join(format!("{name}.dxil"));
-			writeln!(out, "\t({name:?}, include_bytes!({:?}), include_bytes!({:?})),", spirv.display().to_string(), dxil.display().to_string()).unwrap();
+			let dir = embed_dir.join(name);
+			let mut dxil: Vec<PathBuf> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "dxil")).collect();
+			dxil.sort();
+			write!(out, "\t({name:?}, include_bytes!({:?}), &[", dir.join("out.spv").display().to_string()).unwrap();
+			for path in dxil {
+				let entry = path.file_stem().unwrap().to_string_lossy().trim_start_matches("out.").to_string();
+				write!(out, "({entry:?}, include_bytes!({:?})), ", path.display().to_string()).unwrap();
+			}
+			out.push_str("]),\n");
 		}
 		out.push_str("]);\n");
 	} else {
@@ -99,14 +104,11 @@ fn collect_sources(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
 	}
 }
 
-fn compile(src: &Path, target: &str, out: &Path) {
-	let work = out.with_extension(format!("{target}.d"));
+fn compile(src: &Path, target: &str, out_dir: &Path) {
 	let output = Command::new("qw")
 		.envs(library_env())
 		.args(["compile", "--target", target, "--outdir"])
-		.arg(&work)
-		.arg("-o")
-		.arg(out)
+		.arg(out_dir)
 		.arg("--path")
 		.arg(src)
 		.output()

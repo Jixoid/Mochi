@@ -13,10 +13,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use mochi_files::mshader::ShaderCode;
 use mochi_files::qw::{self, QwShaderTarget, WorkDir};
 use mochi_rhi::ShaderFormat;
 
-use crate::shaders::{ShaderLibrary, programs, sources};
+use crate::shaders::{ShaderLibrary, from_file, programs, sources, to_file};
 
 
 /// How far [`ShaderCache::prepare`] got: `done` of `total` shaders, `current` being the last one finished.
@@ -28,7 +29,7 @@ pub struct ShaderProgress<'a> {
 	pub compiled: bool,
 }
 
-/// Compiled engine shaders on disk, one folder per format: `<dir>/<format>/<name>-<source hash>.<ext>`.
+/// Compiled engine shaders on disk, one folder per format: `<dir>/<format>/<name>-<source hash>.mshader`.
 ///
 /// A file is valid while its sources (the shader and every shared `lib/` module) hash the same. The QW version is
 /// kept in `<format>/compiler`; a different compiler clears the folder. Without QW the cached files are still used.
@@ -59,9 +60,9 @@ impl ShaderCache {
 				sync_compiler_stamp(&dir, version)?;
 			}
 			for &name in programs() {
-				let path = dir.join(format!("{name}-{:016x}.{}", program_hash(name, lib_hash), target.extension()));
-				match fs::read(&path) {
-					Ok(code) if !code.is_empty() => library.insert(name, format, code),
+				let path = dir.join(format!("{name}-{:016x}.mshader", program_hash(name, lib_hash)));
+				match fs::read(&path).ok().and_then(|bytes| from_file(&bytes, format).ok()) {
+					Some(code) if !code.is_empty() => library.insert(name, format, code),
 					_ => jobs.push((name, format, path)),
 				}
 			}
@@ -126,9 +127,9 @@ pub(crate) fn qw_target(format: ShaderFormat) -> QwShaderTarget {
 	}
 }
 
-fn compile_into(source: &Path, format: ShaderFormat, path: &Path) -> Result<Vec<u8>, String> {
+fn compile_into(source: &Path, format: ShaderFormat, path: &Path) -> Result<ShaderCode, String> {
 	let code = qw::compile_shader(source, qw_target(format))?;
-	write_atomic(path, &code)?;
+	write_atomic(path, &to_file(&code, format))?;
 	if let (Some(dir), Some(stem)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) {
 		let prefix = stem.rsplit_once('-').map_or(stem, |(p, _)| p);
 		for entry in fs::read_dir(dir).into_iter().flatten().flatten() {

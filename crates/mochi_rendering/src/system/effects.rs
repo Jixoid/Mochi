@@ -13,6 +13,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use mochi_except::mochi_warn;
+use mochi_files::mshader::EntryPoint;
 use mochi_files::mpost::{Blend, INPUT_COLOR, INPUT_DEPTH, INPUT_VELOCITY, MAX_PASS_INPUTS, MipLoop, PostStage, TextureFormat};
 use mochi_rhi::{
 	self as rhi, AllocationCreate, AllocationLocation, BlendFactor, BlendOp, BlendState, BufferBuilder, BufferUsage, ColorWriteMask,
@@ -113,9 +114,9 @@ impl PostEffectRenderer {
 		Self { layout, pipelines: HashMap::new(), failed: HashSet::new(), params: Vec::new() }
 	}
 
-	fn pipeline(&mut self, pipemng: &dyn rhi::PipelineManager, code: &[u8], format: Format, blend: Blend, who: &str) -> Option<Arc<dyn PipelineGraphics>> {
+	fn pipeline(&mut self, pipemng: &dyn rhi::PipelineManager, code: &EntryPoint, format: Format, blend: Blend, who: &str) -> Option<Arc<dyn PipelineGraphics>> {
 		let mut h = std::hash::DefaultHasher::new();
-		code.hash(&mut h);
+		(&code.name, &code.code).hash(&mut h);
 		let key = (h.finish(), format, blend);
 		if let Some(p) = self.pipelines.get(&key) {
 			return Some(Arc::clone(p));
@@ -128,8 +129,8 @@ impl PostEffectRenderer {
 			Blend::Add => ADDITIVE,
 		};
 		let built = (|| {
-			let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main").build(pipemng)?;
-			let frag = ShaderBuilder::new(ShaderStage::Pixel, code, "main").build(pipemng)?;
+			let vert = FULLSCREEN_VERT.build(pipemng)?;
+			let frag = ShaderBuilder::new(ShaderStage::Pixel, &code.code, &code.name).build(pipemng)?;
 			PipelineGraphicsBuilder::new(self.layout.as_ref(), vec![vert.as_ref(), frag.as_ref()])
 				.color_targets(&[rhi::ColorTargetState::new(format, state)])
 				.build(pipemng)
@@ -192,7 +193,7 @@ impl PostEffectRenderer {
 					rhi::ShaderFormat::Dxil => &pass_code.dxil,
 				};
 				let format = texture_format(code.effect.texture(&pass.output).map_or(TextureFormat::Stage, |t| t.format), stage, ldr_format);
-				match (!bytecode.is_empty()).then(|| self.pipeline(pipemng, bytecode, format, pass.blend, &name)).flatten() {
+				match bytecode.as_ref().and_then(|code| self.pipeline(pipemng, code, format, pass.blend, &name)) {
 					Some(p) => pipelines.push(p),
 					None => break,
 				}

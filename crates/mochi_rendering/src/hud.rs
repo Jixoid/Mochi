@@ -11,7 +11,7 @@ use std::sync::Arc;
 use mochi_except::*;
 use mochi_rhi::{
 	self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, Format, PipelineGraphics, PipelineGraphicsBuilder,
-	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, ShaderBuilder, TransferTime, UploadBufferBuilder, VT,
+	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, TransferTime, UploadBufferBuilder, VT,
 };
 
 
@@ -178,12 +178,9 @@ impl HudRenderer {
 		if color_format == Format::Undefined {
 			return None;
 		}
-		let fmt = pipemng.shader_format();
-		let vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, HUD_VERT.for_format(fmt), "main")
-			.build(pipemng)
+		let vert = HUD_VERT.build(pipemng)
 			.expect("Failed to create HUD vert shader");
-		let frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, HUD_FRAG.for_format(fmt), "main")
-			.build(pipemng)
+		let frag = HUD_FRAG.build(pipemng)
 			.expect("Failed to create HUD frag shader");
 
 		match PipelineGraphicsBuilder::new(layout, vec![vert.as_ref(), frag.as_ref()])

@@ -15,7 +15,7 @@ use crate::queue::RenderQueue;
 use mochi_rhi::{
 	self as rhi, DepthAttachmentBuilder, Format, Image2Builder, ImageUsage, LoadOp, PipelineGraphics, PipelineGraphicsBuilder,
 	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder,
-	ShaderBuilder, ShaderStage, StoreOp, View2Builder, VT,
+	ShaderStage, StoreOp, View2Builder, VT,
 };
 use crate::Camera;
 use mochi_ecs::LocalTransform;
@@ -144,8 +144,7 @@ impl ShadowManager {
 
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Result<Self, String> {
 		let _ = alloc;
-		let shadow_vert = ShaderBuilder::new(ShaderStage::Vertex, SHADOW_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let shadow_vert = SHADOW_VERT.build(pipemng)
 			.map_err(|e| format!("Failed to create shadow shader: {e}"))?;
 
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {

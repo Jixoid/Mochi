@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime};
 
-use mochi_files::mshader::ShaderStage;
+use mochi_files::asset_path::AssetKind;
 use nimbus::core::TaskQueue;
 
 use super::console::push_console_log;
@@ -62,6 +62,7 @@ impl HotReloadWatcher {
 		&self.root
 	}
 
+	/// The kind of the project file `path` (relative to the project).
 	pub fn classify(path: &Path) -> Option<HotReloadKind> {
 		let name = path.file_name()?.to_str()?.to_ascii_lowercase();
 		if name.ends_with(".mprefab.ron") {
@@ -70,7 +71,7 @@ impl HotReloadWatcher {
 		let cooked_source = [".mmaterial.ron", ".mmesh.ron", ".mtexture.ron", ".mshader.ron", ".mpost.ron", ".meta.ron"];
 		let asset_ext = ["png", "jpg", "jpeg", "webp", "ktx2", "hdr", "exr", "glb", "gltf", "bin"];
 		let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase());
-		let is_shader_code = ext.as_deref() == Some("qw") && path.ancestors().skip(1).take(2).any(holds_shaders);
+		let is_shader_code = AssetKind::of(&path.to_string_lossy()) == Some(AssetKind::Shader);
 		(is_shader_code || cooked_source.iter().any(|s| name.ends_with(s)) || ext.is_some_and(|e| asset_ext.contains(&e.as_str()))).then_some(HotReloadKind::Asset)
 	}
 
@@ -89,12 +90,11 @@ impl HotReloadWatcher {
 				}
 				if path.is_dir() {
 					stack.push(path);
-				} else if let Some(kind) = Self::classify(&path)
+				} else if let Ok(rel) = path.strip_prefix(&self.root)
+					&& let Some(kind) = Self::classify(rel)
 					&& let Ok(mtime) = entry.metadata().and_then(|m| m.modified())
 				{
-					if self.mtimes.get(&path) != Some(&mtime)
-						&& let Ok(rel) = path.strip_prefix(&self.root)
-					{
+					if self.mtimes.get(&path) != Some(&mtime) {
 						events.push(HotReloadEvent {
 							path: rel.to_string_lossy().replace('\\', "/"),
 							kind,
@@ -109,11 +109,6 @@ impl HotReloadWatcher {
 	}
 }
 
-
-/// Whether `dir` has shader files; the other `.qw` files in it and its folders are modules of theirs.
-fn holds_shaders(dir: &Path) -> bool {
-	fs::read_dir(dir).is_ok_and(|entries| entries.flatten().any(|e| ShaderStage::of_path(&e.file_name().to_string_lossy()).is_some()))
-}
 
 /// Watches the open project on a background thread until the editor closes. Prefab changes respawn the scene's
 /// instances of the prefab; asset changes reload the viewport, which cooks what changed. Play mode is left alone.
@@ -181,6 +176,9 @@ mod tests {
 		assert!(watcher.poll().is_empty());
 
 		fs::write(dir.join("prefabs/crate.mprefab.ron"), "(entities: [])").unwrap();
+		fs::create_dir_all(dir.join("shaders/noise")).unwrap();
+		fs::write(dir.join("shaders/noise/value.qw"), "").unwrap();
+		fs::write(dir.join("player.qw"), "a script").unwrap();
 		fs::write(dir.join("notes.txt"), "ignored").unwrap();
 		fs::write(dir.join("wood.png"), [0u8]).unwrap();
 		let mut events = watcher.poll();
@@ -189,6 +187,7 @@ mod tests {
 			events,
 			vec![
 				HotReloadEvent { path: "prefabs/crate.mprefab.ron".into(), kind: HotReloadKind::Prefab },
+				HotReloadEvent { path: "shaders/noise/value.qw".into(), kind: HotReloadKind::Asset },
 				HotReloadEvent { path: "wood.png".into(), kind: HotReloadKind::Asset },
 			]
 		);

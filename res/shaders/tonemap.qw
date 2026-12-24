@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+mod lib;
+
+use core::gpu::*;
+use lib::auto_exposure::ExposureState;
+use lib::math::{clamp_f32, fract, mix_f32, mix_vec3, pow_vec3, saturate3, smoothstep};
+
+/// Parameters of `res/post/tonemap.mpost.ron`.
+![layout: scalar, derive(Copy)]
+pub struct TonemapParams {
+	/// 0 ACES, 1 AgX, 2 Reinhard, 3 Neutral, other: none (clamp).
+	pub tonemapper: i32;
+	pub contrast: f32;
+	pub saturation: f32;
+	pub temperature: f32;
+	pub tint: f32;
+	pub vignette_intensity: f32;
+	pub vignette_smoothness: f32;
+}
+
+![layout: scalar, derive(Copy)]
+pub struct TonemapPush {
+	pub scene_addr: u64;
+	pub params: BufPtr<TonemapParams>;
+	pub exposure_addr: BufPtr<ExposureState>;
+	pub inputs: [u32; 8];
+	pub width: u32;
+	pub height: u32;
+	pub src_width: u32;
+	pub src_height: u32;
+	pub time: f32;
+	pub delta_time: f32;
+	pub frame: u32;
+	pub valid: u32;
+	pub mip: u32;
+	pub exposure: f32;
+	pub auto_exposure: u32;
+	pub _pad: u32;
+}
+
+fun tonemap_aces(x: vec3) -> vec3 {
+	let a: f32 = 2.51;
+	let b: f32 = 0.03;
+	let c: f32 = 2.43;
+	let d: f32 = 0.59;
+	let e: f32 = 0.14;
+	let num = x * (x * a + vec3::splat(b));
+	let den = x * (x * c + vec3::splat(d)) + vec3::splat(e);
+	saturate3(num / den)
+}
+
+fun agx_default_contrast_approx(x: vec3) -> vec3 {
+	let x2 = x * x;
+	let x4 = x2 * x2;
+	x4 * x2 * 15.5
+		- x4 * x * 40.14
+		+ x4 * 31.96
+		- x2 * x * 6.868
+		+ x2 * 0.4298
+		+ x * 0.1191
+		- vec3::splat(0.00232)
+}
+
+fun tonemap_agx(val_in: vec3) -> vec3 {
+	let m0 = vec3::new(0.842479062253094, 0.0784335999999992, 0.0792237451477643);
+	let m1 = vec3::new(0.0423282422610123, 0.878468636469772, 0.0791661274605434);
+	let m2 = vec3::new(0.0423756549057051, 0.0784336, 0.879142973793104);
+
+	let inv0 = vec3::new(1.19687900512017, -0.0980208811401368, -0.0990297440797205);
+	let inv1 = vec3::new(-0.0528968517574562, 1.15190312990417, -0.0989611768448433);
+	let inv2 = vec3::new(-0.0529716355144438, -0.0980434501171241, 1.15107367264116);
+
+	let min_ev: f32 = -12.47393;
+	let max_ev: f32 = 4.026069;
+
+	let v0 = val_in.max(vec3::splat(0.0));
+	var val = m0 * v0.x + m1 * v0.y + m2 * v0.z;
+	let lv = vec3::new(
+		val.x.max(0.000001).log2(),
+		val.y.max(0.000001).log2(),
+		val.z.max(0.000001).log2(),
+	);
+	val = lv.clamp(vec3::splat(min_ev), vec3::splat(max_ev));
+	val = (val - vec3::splat(min_ev)) / (max_ev - min_ev);
+	val = agx_default_contrast_approx(val);
+	val = inv0 * val.x + inv1 * val.y + inv2 * val.z;
+	pow_vec3(saturate3(val), 2.2)
+}
+
+fun tonemap_reinhard(x: vec3) -> vec3 {
+	x / (vec3::splat(1.0) + x)
+}
+
+fun tonemap_neutral(color_in: vec3) -> vec3 {
+	let start_compression: f32 = 0.76;
+	let desaturation: f32 = 0.15;
+
+	let x = color_in.x.min(color_in.y.min(color_in.z));
+	let offset = if x < 0.08 { x - 6.25 * x * x } else { 0.04 };
+	var color = color_in - vec3::splat(offset);
+
+	let peak = color.x.max(color.y.max(color.z));
+	if peak < start_compression {
+		ret color.max(vec3::splat(0.0));
+	}
+
+	let d = 1.0 - start_compression;
+	let new_peak = 1.0 - d * d / (peak + d - start_compression);
+	color = color * (new_peak / peak);
+
+	let g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
+	saturate3(mix_vec3(color, vec3::splat(new_peak), g))
+}
+
+fun apply_white_balance(color: vec3, temperature: f32, tint: f32) -> vec3 {
+	let balance = vec3::new(
+		1.0 + temperature * 0.15 + tint * 0.05,
+		1.0 - tint * 0.10,
+		1.0 - temperature * 0.15 + tint * 0.05,
+	).max(vec3::splat(0.1));
+	(color * balance).max(vec3::splat(0.0))
+}
+
+fun apply_color_grading(color_in: vec3, contrast: f32, saturation: f32) -> vec3 {
+	let mid_grey: f32 = 0.18;
+	var color = ((color_in - vec3::splat(mid_grey)) * contrast + vec3::splat(mid_grey)).max(vec3::splat(0.0));
+	let luma = color.dot(vec3::new(0.2126, 0.7152, 0.0722));
+	color = mix_vec3(vec3::splat(luma), color, saturation);
+	color.max(vec3::splat(0.0))
+}
+
+fun linear_to_srgb_ch(c_in: f32) -> f32 {
+	let c = clamp_f32(c_in, 0.0, 1.0);
+	if c < 0.0031308 {
+		c * 12.92
+	} else {
+		1.055 * (c.log2() * (1.0 / 2.4)).exp2() - 0.055
+	}
+}
+
+fun linear_to_srgb(c: vec3) -> vec3 {
+	vec3::new(linear_to_srgb_ch(c.x), linear_to_srgb_ch(c.y), linear_to_srgb_ch(c.z))
+}
+
+fun interleaved_gradient_noise(pixel: vec2) -> f32 {
+	fract(52.9829189 * fract(pixel.dot(vec2::new(0.06711056, 0.00583715))))
+}
+
+![fragment]
+pub fun tonemap(
+	![builtin: frag_coord] fc: vec4,
+	![loc = 0] uv: vec2,
+	![push_constant] pc: TonemapPush,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let params = pc.params;
+	let prm = params.^;
+	let contrast = prm.contrast.max(0.0);
+	let saturation = prm.saturation.max(0.0);
+	let vignette_intensity = clamp_f32(prm.vignette_intensity, 0.0, 1.0);
+	let smp = u_samplers[0];
+	let hdr_s = u_textures[pc.inputs[0].nonuniform() as usize].sample(smp, uv);
+	var color = vec3::new(hdr_s.x, hdr_s.y, hdr_s.z).max(vec3::splat(0.0));
+
+	// Imported from the bloom effect, already scaled by its intensity.
+	if (pc.valid & 2) != 0 {
+		let bs = u_textures[pc.inputs[1].nonuniform() as usize].sample(smp, uv);
+		color = color + vec3::new(bs.x, bs.y, bs.z).max(vec3::splat(0.0));
+	}
+
+	var exposure = pc.exposure.max(0.0);
+	if pc.auto_exposure != 0 {
+		let state_ptr = pc.exposure_addr;
+		exposure = exposure * state_ptr.^.exposure;
+	}
+	color = color * exposure;
+
+	if prm.temperature.abs() > 0.0001 || prm.tint.abs() > 0.0001 {
+		color = apply_white_balance(color, prm.temperature, prm.tint);
+	}
+	if (contrast - 1.0).abs() > 0.0001 || (saturation - 1.0).abs() > 0.0001 {
+		color = apply_color_grading(color, contrast, saturation);
+	}
+
+	if prm.tonemapper == 0 {
+		color = tonemap_aces(color);
+	} else {
+		if prm.tonemapper == 1 {
+			color = tonemap_agx(color);
+		} else {
+			if prm.tonemapper == 2 {
+				color = tonemap_reinhard(color);
+			} else {
+				if prm.tonemapper == 3 {
+					color = tonemap_neutral(color);
+				} else {
+					color = saturate3(color);
+				}
+			}
+		}
+	}
+
+	if vignette_intensity > 0.0001 {
+		let centered = (uv - vec2::splat(0.5)) * 2.0;
+		let dist = centered.length();
+		let smooth_edge = clamp_f32(prm.vignette_smoothness, 0.01, 1.0);
+		let vig = smoothstep(1.0 + smooth_edge, 1.0 - smooth_edge, dist * (0.5 + vignette_intensity * 0.75));
+		color = color * mix_f32(1.0, vig, vignette_intensity);
+	}
+
+	color = linear_to_srgb(color);
+	let dither = (interleaved_gradient_noise(vec2::new(fc.x, fc.y)) - 0.5) / 255.0;
+	color = saturate3(color + vec3::splat(dither));
+
+	vec4::new(color.x, color.y, color.z, 1.0)
+}

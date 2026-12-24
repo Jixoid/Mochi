@@ -74,7 +74,7 @@ impl PackInfo {
 		// Derlenmiş sahne ve referans verdiği tüm binary asset + script'ler
 		pack_compiled_scene(&mut mpak, &target_dir, &cooked_scene_rel);
 		if let Some(shader) = &config.rendering.default_surface_shader {
-			let cooked = mochi_files::asset_path::cooked_path(shader);
+			let cooked = mochi_files::asset_path::cooked_path(mochi_files::asset_path::split_label(shader).0);
 			if !target_dir.join(&cooked).is_file() {
 				exit_panic!("default surface shader `{shader}` is not compiled (`{cooked}`)");
 			}

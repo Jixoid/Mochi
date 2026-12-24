@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use mochi_rhi::{
 	self as rhi, DepthStateBuilder, Format, LoadOp, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder,
-	PushConstantSlot, RenderTargetBuilder, Shader, ShaderBuilder, ShaderStage, StoreOp, VT,
+	PushConstantSlot, RenderTargetBuilder, Shader, ShaderStage, StoreOp, VT,
 };
 
 use crate::graph::GraphTexture;
@@ -30,8 +30,7 @@ pub struct DepthPrepass {
 
 impl DepthPrepass {
 	pub fn new(pipemng: &dyn rhi::PipelineManager) -> Self {
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, SHADOW_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let vert = SHADOW_VERT.build(pipemng)
 			.expect("Failed to create depth prepass vert shader");
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Vertex,

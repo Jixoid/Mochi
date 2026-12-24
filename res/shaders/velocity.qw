@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+mod lib;
+
+use core::gpu::*;
+use lib::math::rm_mul_vec4;
+use lib::scene_frame::SceneFrameData;
+
+![layout: scalar, derive(Copy)]
+pub struct VelocityPushConstants {
+	pub scene_addr: BufPtr<SceneFrameData>;
+	pub depth_tex_id: u32;
+	pub _pad: u32;
+}
+
+![fragment]
+pub fun velocity(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: VelocityPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec2 {
+	let depth = u_textures[pc.depth_tex_id.nonuniform() as usize].sample(u_samplers[1], uv).x;
+
+	let scene_ptr = pc.scene_addr;
+	let scene = scene_ptr.^;
+
+	let ndc_xy = vec2::new(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+	let clip_pos = vec4::new(ndc_xy.x, ndc_xy.y, depth, 1.0);
+	let world_h = rm_mul_vec4(scene.inv_view_proj, clip_pos);
+	let world_pos = world_h / world_h.w;
+
+	let prev_clip = rm_mul_vec4(scene.prev_view_proj, world_pos);
+	let prev_ndc = vec2::new(prev_clip.x, prev_clip.y) / prev_clip.w;
+
+	let curr_unjittered_ndc = ndc_xy - vec2::new(scene.jitter.x, scene.jitter.y);
+	let prev_unjittered_ndc = prev_ndc - vec2::new(scene.jitter.z, scene.jitter.w);
+	vec2::new(
+		(curr_unjittered_ndc.x - prev_unjittered_ndc.x) * 0.5,
+		-(curr_unjittered_ndc.y - prev_unjittered_ndc.y) * 0.5,
+	)
+}

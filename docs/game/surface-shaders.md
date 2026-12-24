@@ -2,20 +2,32 @@
 
 > **Stability:** Evolving
 
-A material is drawn by the engine's PBR shader ([`pbr.frag.qw`](../../res/shaders/pbr.frag.qw)) unless it names its
+A material is drawn by the engine's PBR shader ([`pbr.qw`](../../res/shaders/pbr.qw)) unless it names its
 own fragment shader in `shader`:
 
 ```ron
 (
     base_color: (0.2, 0.8, 1.0, 1.0),
-    shader: Some("shaders/holo_stripes.frag.qw"),
+    shader: Some("shaders/holo_stripes.qw"),
 )
 ```
 
-The shader is a `.frag.qw` file or an `Object Surface` graph from Studio's shader builder (`.mshader.ron`). It runs
+The shader is a `![fragment]` function in a `.qw` file of a `shaders/` folder, or an `Object Surface` graph from Studio's shader builder (`.mshader.ron`). It runs
 after the engine's PBR vertex shader, and its output is linear HDR color with alpha.
 [`examples/shader_test`](../../examples/shader_test) has one of each, and one that uses the engine's lighting with
 parameters.
+
+## Shader files
+
+A `.qw` file in a folder named `shaders`, or in a folder below it, is shader code; every other `.qw` file is a script.
+A shader file may hold several entry points with any names. Their attribute (`![vertex]`, `![fragment]`,
+`![compute]`) gives the stage. A file without entry points is a module for the others.
+
+A reference names the entry point after a `#` when the file has more than one of a stage:
+
+```ron
+shader: Some("shaders/cloth.qw#silk"),
+```
 
 ## The engine shader library
 
@@ -54,7 +66,7 @@ use mochi::mesh::ObjectPushConstants;
 use mochi::pbr::{Fragment, material_surface, shade};
 
 ![fragment]
-pub fun main(
+pub fun wet(
 	![builtin: frag_coord] coord: vec4,
 	![loc = 0] world_pos: vec3,
 	![loc = 1] normal: vec3,
@@ -82,7 +94,7 @@ Studio's material editor:
 
 ```ron
 (
-    shader: Some("shaders/pulse.frag.qw"),
+    shader: Some("shaders/pulse.qw"),
     params: [
         (name: "line_color", value: Color((0.2, 1.6, 2.4, 1.0))),
         (name: "speed", value: Float(0.4), range: Some((0.0, 4.0))),
@@ -118,13 +130,13 @@ Objects that use the same material file share its values.
 To change every material, copy the engine's PBR shader into the project and make it the default:
 
 ```bash
-mochi eject pbr.frag          # writes shaders/pbr.frag.qw
+mochi eject pbr          # writes shaders/pbr.qw
 ```
 
 ```ron
 // mochi.ron
 rendering: RenderingConfig(
-    default_surface_shader: Some("shaders/pbr.frag.qw"),
+    default_surface_shader: Some("shaders/pbr.qw"),
 ),
 ```
 

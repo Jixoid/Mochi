@@ -75,7 +75,7 @@ built with `--no-default-features`.
 
 ## Engine shaders
 
-Built-in shaders live in [`res/shaders/`](../../res/shaders) as QW sources only (`<name>.<stage>.qw`, shared code in
+Built-in shaders live in [`res/shaders/`](../../res/shaders) as QW sources only (one file per feature with named entry points, shared code in
 `lib/`); no compiled shader is committed. The `mochi_rendering` build script embeds the sources, and the engine compiles
 them when it starts ([`shader_cache.rs`](../../crates/mochi_rendering/src/shader_cache.rs)):
 

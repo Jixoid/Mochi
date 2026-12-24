@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, PipelineCompute, PipelineComputeBuilder, PipelineLayout,
-	PipelineLayoutBuilder, PushConstantSlot, ShaderBuilder, ShaderStage, VT,
+	PipelineLayoutBuilder, PushConstantSlot, ShaderStage, VT,
 };
 
 
@@ -106,9 +106,7 @@ impl ClusterManager {
 		let spot_index_list_buffer_0 = alloc_buf(spot_index_size);
 		let spot_index_list_buffer_1 = alloc_buf(spot_index_size);
 
-		let fmt = pipemng.shader_format();
-		let build_shader = ShaderBuilder::new(ShaderStage::Compute, CLUSTER_BUILD_COMP.for_format(fmt), "main")
-			.build(pipemng)
+		let build_shader = CLUSTER_BUILD_COMP.build(pipemng)
 			.map_err(|e| format!("Failed to create cluster build shader: {e}"))?;
 
 		let build_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
@@ -127,8 +125,7 @@ impl ClusterManager {
 			.build(pipemng)
 			.map_err(|e| format!("Failed to create cluster build pipeline: {e}"))?;
 
-		let cull_shader = ShaderBuilder::new(ShaderStage::Compute, CLUSTER_CULL_COMP.for_format(fmt), "main")
-			.build(pipemng)
+		let cull_shader = CLUSTER_CULL_COMP.build(pipemng)
 			.map_err(|e| format!("Failed to create cluster cull shader: {e}"))?;
 
 		let cull_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {

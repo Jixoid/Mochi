@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
 
+use crate::mshader::ShaderCode;
+
 
 /// A shader bytecode target of the QW compiler.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -77,15 +79,12 @@ pub fn version() -> Result<String, String> {
 	Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-/// Compiles the QW shader at `source` and returns its bytecode.
-pub fn compile_shader(source: &Path, target: QwShaderTarget) -> Result<Vec<u8>, String> {
+/// Compiles the QW shader at `source` and returns its entry points.
+pub fn compile_shader(source: &Path, target: QwShaderTarget) -> Result<ShaderCode, String> {
 	let work = WorkDir::new()?;
-	let out = work.0.join(format!("out.{}", target.extension()));
 	let output = command()
 		.args(["compile", "--target", target.triple(), "--outdir"])
-		.arg(work.0.join("build"))
-		.arg("-o")
-		.arg(&out)
+		.arg(&work.0)
 		.arg("--path")
 		.arg(source)
 		.output()
@@ -93,9 +92,24 @@ pub fn compile_shader(source: &Path, target: QwShaderTarget) -> Result<Vec<u8>, 
 	if !output.status.success() {
 		return Err(format!("QW could not compile '{}' for {}: {}", source.display(), target.triple(), output_text(&output)));
 	}
-	let code = fs::read(&out).map_err(|e| format!("QW wrote no output for '{}': {e}", source.display()))?;
-	if target == QwShaderTarget::Spirv && (code.len() < 20 || !code.len().is_multiple_of(4)) {
-		return Err(format!("QW produced invalid SPIR-V for '{}' ({} bytes)", source.display(), code.len()));
+	let failed = |e: String| format!("QW output for '{}': {e}", source.display());
+	let code = match target {
+		QwShaderTarget::Spirv => ShaderCode::from_spirv(fs::read(work.0.join("out.spv")).map_err(|e| failed(e.to_string()))?),
+		QwShaderTarget::Dxil => {
+			let mut containers = Vec::new();
+			for file in fs::read_dir(&work.0).map_err(|e| failed(e.to_string()))?.flatten() {
+				let name = file.file_name().to_string_lossy().into_owned();
+				if let Some(entry) = name.strip_prefix("out.").and_then(|n| n.strip_suffix(".dxil")) {
+					containers.push((entry.to_string(), fs::read(file.path()).map_err(|e| failed(e.to_string()))?));
+				}
+			}
+			containers.sort();
+			ShaderCode::from_dxil(containers)
+		}
+	}
+	.map_err(failed)?;
+	if code.is_empty() {
+		return Err(format!("'{}' has no `![vertex]`, `![fragment]` or `![compute]` function", source.display()));
 	}
 	Ok(code)
 }

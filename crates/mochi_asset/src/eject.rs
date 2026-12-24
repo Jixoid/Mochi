@@ -10,6 +10,7 @@
 use std::fs;
 use std::path::Path;
 
+use mochi_files::asset_path::split_label;
 use mochi_files::mpost::PostEffect;
 use mochi_rendering::shaders;
 
@@ -23,7 +24,7 @@ pub struct EjectReport {
 }
 
 /// Copies an engine file into the project to change it: a post effect (`engine://post/bloom.mpost.ron`) into `post/`
-/// with its pass shaders, or a shader (`engine://shaders/pbr.frag.qw`) into `shaders/`. Copied shaders import the
+/// with its pass shaders in `shaders/`, or a shader (`engine://shaders/pbr.qw`) into `shaders/`. Copied shaders import the
 /// engine shader library as `mochi` instead of `lib`.
 pub fn eject(project_dir: &Path, path: &str) -> Result<EjectReport, String> {
 	if shaders::engine_effect(path).is_some() {
@@ -46,9 +47,10 @@ fn eject_effect(project_dir: &Path, effect: &str) -> Result<EjectReport, String>
 		let Some(shader) = pass.shader.strip_prefix(shaders::ENGINE_SHADERS) else {
 			continue;
 		};
-		let source = source(shader).ok_or_else(|| format!("engine shader '{}' has no source", pass.shader))?;
-		let shader_dest = format!("post/{shader}");
-		copied = copied.replace(&pass.shader, &shader_dest);
+		let (file, _) = split_label(shader);
+		let source = source(file).ok_or_else(|| format!("engine shader '{}' has no source", pass.shader))?;
+		copied = copied.replace(&pass.shader, &format!("shaders/{shader}"));
+		let shader_dest = format!("shaders/{file}");
 		if !files.iter().any(|(p, _)| *p == shader_dest) {
 			files.push((shader_dest, use_engine_module(source)));
 		}

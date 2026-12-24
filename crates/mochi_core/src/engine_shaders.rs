@@ -32,14 +32,14 @@ pub fn prepare_engine_shaders(formats: &[ShaderFormat], progress: &(dyn Fn(Shade
 	Ok(())
 }
 
-/// The engine shaders for `formats` as pak entries (`engine://shaders/<name>.<ext>`), for packed games.
+/// The engine shaders for `formats` as pak entries (`engine://shaders/<name>.<format>.mshader`), for packed games.
 pub fn engine_shader_pak_entries(formats: &[ShaderFormat]) -> Result<Vec<(String, Vec<u8>)>, String> {
 	let library = engine_shader_cache()?.prepare(formats, &|_| {})?;
 	let mut entries = Vec::new();
 	for &format in formats {
 		for &name in shaders::programs() {
 			let code = library.get(name, format).ok_or_else(|| format!("engine shader `{name}` has no {format:?} code"))?;
-			entries.push((shaders::pak_path(name, format), code.to_vec()));
+			entries.push((shaders::pak_path(name, format), shaders::to_file(code, format)));
 		}
 	}
 	Ok(entries)
@@ -57,7 +57,7 @@ pub(crate) fn ensure_engine_shaders(assets: &AssetManager, format: ShaderFormat)
 		for &name in shaders::programs() {
 			let path = shaders::pak_path(name, format);
 			let code = source.read(&path).map_err(|e| format!("the game's pak has no engine shader '{path}': {e}"))?;
-			library.insert(name, format, code);
+			library.insert(name, format, shaders::from_file(&code, format).map_err(|e| format!("'{path}' in the game's pak: {e}"))?);
 		}
 		shaders::install(library);
 		return Ok(());

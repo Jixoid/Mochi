@@ -12,9 +12,9 @@
 		(name: "bloom", scale: 0.5, mips: 6),
 	],
 	passes: [
-		(shader: "engine://shaders/bloom_downsample.frag.qw", inputs: ["color"], output: "bloom"),
-		(shader: "engine://shaders/bloom_downsample.frag.qw", inputs: ["bloom"], output: "bloom", mips: Some(Down)),
-		(shader: "engine://shaders/bloom_upsample.frag.qw", inputs: ["bloom"], output: "bloom", blend: Add, mips: Some(Up)),
+		(shader: "engine://shaders/bloom.qw#downsample", inputs: ["color"], output: "bloom"),
+		(shader: "engine://shaders/bloom.qw#downsample", inputs: ["bloom"], output: "bloom", mips: Some(Down)),
+		(shader: "engine://shaders/bloom.qw#upsample", inputs: ["bloom"], output: "bloom", blend: Add, mips: Some(Up)),
 	],
 	exports: ["bloom"],
 )

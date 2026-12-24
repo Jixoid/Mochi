@@ -11,7 +11,7 @@ use mochi_files::AssetFileError;
 use mochi_files::mmaterial::Material;
 use mochi_files::mmesh::{MeshFile, MeshWriter, Position, SubmeshInput, VertexAttr};
 use mochi_files::mpak::{MPakReader, MPakWriter};
-use mochi_files::mshader::{ShaderFile, ShaderStage, write_shader};
+use mochi_files::mshader::{EntryPoint, ShaderCode, ShaderFile, ShaderStage};
 use mochi_files::mtexture::{TextureFile, TextureFormat, write_texture};
 use mochi_files::document::{Document, DocumentError, DocumentKind};
 
@@ -60,7 +60,10 @@ fn cooked_files_reject_bad_magic_version_truncation_and_oob_meta_without_panicki
 	mesh.add_slot("Default", "materials/a.mmaterial");
 	let mesh = mesh.save();
 	let material = Material::default().to_bytes();
-	let shader = write_shader(ShaderStage::Fragment, "main", 0, &[0u8; 20], &[]);
+	let shader = {
+		let entry = EntryPoint { name: "main".into(), stage: ShaderStage::Fragment, code: vec![0u8; 20].into() };
+		ShaderFile { spirv: ShaderCode::new(vec![entry]), ..Default::default() }.to_bytes()
+	};
 
 	type Loader = fn(&[u8]) -> Result<(), AssetFileError>;
 	let loaders: [(&[u8], Loader); 4] = [

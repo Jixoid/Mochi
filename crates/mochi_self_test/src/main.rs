@@ -222,6 +222,8 @@ fn detect_qw_env() -> Vec<(&'static str, String)> {
 
 /// The engine ships no compiled shaders: it compiles `res/shaders` at startup. This stage makes sure every shader still
 /// compiles for both targets with the QW in `PATH`, and that the output looks like SPIR-V / DXIL.
+const SPIRV: &str = "spirv-unknown-vulkan";
+
 fn check_shaders(qw_envs: &[(&'static str, String)]) -> Result<(), ()> {
 	let shader_dir = Path::new("res/shaders");
 	let mut sources: Vec<PathBuf> = fs::read_dir(shader_dir)
@@ -246,15 +248,15 @@ fn check_shaders(qw_envs: &[(&'static str, String)]) -> Result<(), ()> {
 	fs::create_dir_all(&out_dir).map_err(|e| eprintln!("failed to create {}: {e}", out_dir.display()))?;
 	let has_spirv_val = Command::new("spirv-val").arg("--version").output().is_ok_and(|o| o.status.success());
 
-	let jobs: Vec<(&PathBuf, &str)> = sources.iter().flat_map(|src| [(src, "spv"), (src, "dxil")]).collect();
+	let jobs: Vec<(&PathBuf, &str)> = sources.iter().flat_map(|src| [(src, SPIRV), (src, "dxil-unknown-directx")]).collect();
 	let next = std::sync::atomic::AtomicUsize::new(0);
 	let errors = std::sync::Mutex::new(Vec::new());
 	let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
 	std::thread::scope(|scope| {
 		for _ in 0..workers {
 			scope.spawn(|| {
-				while let Some(&(src, ext)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-					if let Err(e) = compile_shader(src, ext, &out_dir, qw_envs, has_spirv_val) {
+				while let Some(&(src, target)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+					if let Err(e) = compile_shader(src, target, &out_dir, qw_envs, has_spirv_val) {
 						errors.lock().unwrap_or_else(|e| e.into_inner()).push(e);
 					}
 				}
@@ -275,14 +277,10 @@ fn check_shaders(qw_envs: &[(&'static str, String)]) -> Result<(), ()> {
 	}
 }
 
-fn compile_shader(src: &Path, ext: &str, out_dir: &Path, qw_envs: &[(&'static str, String)], spirv_val: bool) -> Result<(), String> {
-	let stem = src.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
-	let target = if ext == "spv" { "spirv-unknown-vulkan" } else { "dxil-unknown-directx" };
-	let out = out_dir.join(format!("{stem}.{ext}"));
+fn compile_shader(src: &Path, target: &str, out_dir: &Path, qw_envs: &[(&'static str, String)], spirv_val: bool) -> Result<(), String> {
+	let out = out_dir.join(target).join(src.file_stem().unwrap_or_default());
 	let output = Command::new("qw")
 		.args(["compile", "--target", target, "--outdir"])
-		.arg(out_dir.join(format!("{stem}.{ext}.d")))
-		.arg("-o")
 		.arg(&out)
 		.arg("--path")
 		.arg(src)
@@ -297,22 +295,34 @@ fn compile_shader(src: &Path, ext: &str, out_dir: &Path, qw_envs: &[(&'static st
 			String::from_utf8_lossy(&output.stdout)
 		));
 	}
-	let bytes = fs::read(&out).map_err(|e| format!("{}: no {ext} output: {e}", src.display()))?;
-	if ext == "spv" {
+	if target == SPIRV {
+		let module = out.join("out.spv");
+		let bytes = fs::read(&module).map_err(|e| format!("{}: no SPIR-V output: {e}", src.display()))?;
 		let magic = bytes.get(..4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
 		if bytes.len() < 20 || !bytes.len().is_multiple_of(4) || magic != Some(0x0723_0203) {
 			return Err(format!("{}: invalid SPIR-V output", src.display()));
 		}
 		if spirv_val {
-			let val = Command::new("spirv-val").arg(&out).output().map_err(|e| format!("could not run spirv-val: {e}"))?;
+			let val = Command::new("spirv-val")
+				.args(["--target-env", "vulkan1.3", "--scalar-block-layout"])
+				.arg(&module)
+				.output()
+				.map_err(|e| format!("could not run spirv-val: {e}"))?;
 			if !val.status.success() {
 				return Err(format!("spirv-val failed for {}:\n{}", src.display(), String::from_utf8_lossy(&val.stderr)));
 			}
 		}
-	} else if bytes.len() < 32 || &bytes[0..4] != b"DXBC" {
-		return Err(format!("{}: invalid DXIL container", src.display()));
+		return Ok(());
 	}
-	Ok(())
+	let files = fs::read_dir(&out).map_err(|e| format!("{}: no DXIL output: {e}", src.display()))?;
+	let containers: Vec<PathBuf> = files.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "dxil")).collect();
+	if containers.is_empty() {
+		return Err(format!("{}: no DXIL output", src.display()));
+	}
+	match containers.iter().find(|p| !fs::read(p).is_ok_and(|bytes| bytes.len() >= 32 && bytes.starts_with(b"DXBC"))) {
+		Some(path) => Err(format!("{}: invalid DXIL container '{}'", src.display(), path.display())),
+		None => Ok(()),
+	}
 }
 
 

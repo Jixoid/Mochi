@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+use core::gpu::*;
+
+![layout: scalar, derive(Copy)]
+pub struct HudQuad {
+	pub rect: vec4;
+	pub color: vec4;
+	pub glyph_lo: u32;
+	pub glyph_hi: u32;
+	pub kind: u32;
+	pub _pad: u32;
+}
+
+![layout: scalar, derive(Copy)]
+pub struct PushConstants {
+	pub data_address: BufPtr<[HudQuad]>;
+	pub screen_size: vec2;
+}
+
+![derive(Copy)]
+pub struct VsOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub color: vec4;
+	![loc = 1] pub uv: vec2;
+	![loc = 2, flat] pub glyph: uvec3;
+}
+
+![vertex]
+pub fun place(
+	![builtin: vertex_index] vid: u32,
+	![builtin: instance_index] iid: u32,
+	![push_constant] pc: PushConstants,
+) -> VsOut {
+	let corners = [
+		vec2::new(0.0, 0.0),
+		vec2::new(1.0, 0.0),
+		vec2::new(1.0, 1.0),
+		vec2::new(0.0, 0.0),
+		vec2::new(1.0, 1.0),
+		vec2::new(0.0, 1.0),
+	];
+
+	let uv = corners[vid as usize];
+	let qbuf = pc.data_address;
+	let q = qbuf[iid as usize];
+
+	let px = vec2::new(q.rect.x, q.rect.y) + uv * vec2::new(q.rect.z, q.rect.w);
+	let screen = pc.screen_size.max(vec2::splat(1.0));
+	let ndc = (px / screen) * 2.0 - vec2::splat(1.0);
+
+	VsOut {
+		pos: vec4::new(ndc.x, -ndc.y, 0.0, 1.0),
+		color: q.color,
+		uv: uv,
+		glyph: uvec3::new(q.glyph_lo, q.glyph_hi, q.kind),
+	}
+}
+
+![fragment]
+pub fun paint(
+	![loc = 0] color: vec4,
+	![loc = 1] uv: vec2,
+	![loc = 2, flat] glyph: uvec3,
+) -> ![loc = 0] vec4 {
+	if glyph.z == 1 {
+		let col = (uv.x * 8.0) as u32;
+		let col_clamped = if col < 7 { col } else { 7 };
+		let row = (uv.y * 8.0) as u32;
+		let row_clamped = if row < 7 { row } else { 7 };
+		let word = if row_clamped < 4 { glyph.x } else { glyph.y };
+		let shift = (row_clamped & 3) * 8 + col_clamped;
+		if ((word >> shift) & 1) == 0 {
+			discard();
+		}
+	}
+	color
+}

@@ -7,6 +7,6 @@
 		(name: "max_blur", value: Float(8.0), range: Some((0.0, 32.0))),
 	],
 	passes: [
-		(shader: "engine://shaders/dof.frag.qw", inputs: ["color", "depth"]),
+		(shader: "engine://shaders/dof.qw", inputs: ["color", "depth"]),
 	],
 )

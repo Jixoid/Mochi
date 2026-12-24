@@ -12,7 +12,7 @@ use mochi_except::*;
 use mochi_math::{Mat4x4, Quat, Vec3};
 use mochi_rhi::{
 	self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, Format, PipelineGraphics, PipelineGraphicsBuilder,
-	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, ShaderBuilder, TransferTime, UploadBufferBuilder, VT,
+	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, TransferTime, UploadBufferBuilder, VT,
 };
 
 
@@ -361,12 +361,9 @@ impl DebugDrawRenderer {
 			return (None, None, None);
 		}
 
-		let fmt = pipemng.shader_format();
-		let line_vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, DEBUG_LINE_VERT.for_format(fmt), "main")
-			.build(pipemng)
+		let line_vert = DEBUG_LINE_VERT.build(pipemng)
 			.expect("Failed to create debug line vert shader");
-		let line_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_LINE_FRAG.for_format(fmt), "main")
-			.build(pipemng)
+		let line_frag = DEBUG_LINE_FRAG.build(pipemng)
 			.expect("Failed to create debug line frag shader");
 		let mut line_builder = PipelineGraphicsBuilder::new(vert_layout, vec![line_vert.as_ref(), line_frag.as_ref()])
 			.topology(rhi::PrimitiveTopology::LineList)
@@ -383,11 +380,9 @@ impl DebugDrawRenderer {
 			}
 		};
 
-		let bb_vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, DEBUG_BILLBOARD_VERT.for_format(fmt), "main")
-			.build(pipemng)
+		let bb_vert = DEBUG_BILLBOARD_VERT.build(pipemng)
 			.expect("Failed to create debug billboard vert shader");
-		let bb_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_BILLBOARD_FRAG.for_format(fmt), "main")
-			.build(pipemng)
+		let bb_frag = DEBUG_BILLBOARD_FRAG.build(pipemng)
 			.expect("Failed to create debug billboard frag shader");
 		let mut bb_builder = PipelineGraphicsBuilder::new(vert_layout, vec![bb_vert.as_ref(), bb_frag.as_ref()])
 			.topology(rhi::PrimitiveTopology::TriangleList)
@@ -404,11 +399,9 @@ impl DebugDrawRenderer {
 			}
 		};
 
-		let grid_vert = ShaderBuilder::new(rhi::ShaderStage::Vertex, DEBUG_GRID_VERT.for_format(fmt), "main")
-			.build(pipemng)
+		let grid_vert = DEBUG_GRID_VERT.build(pipemng)
 			.expect("Failed to create debug grid vert shader");
-		let grid_frag = ShaderBuilder::new(rhi::ShaderStage::Pixel, DEBUG_GRID_FRAG.for_format(fmt), "main")
-			.build(pipemng)
+		let grid_frag = DEBUG_GRID_FRAG.build(pipemng)
 			.expect("Failed to create debug grid frag shader");
 		let mut grid_builder = PipelineGraphicsBuilder::new(frag_layout, vec![grid_vert.as_ref(), grid_frag.as_ref()])
 			.topology(rhi::PrimitiveTopology::TriangleList)

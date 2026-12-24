@@ -12,12 +12,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mochi_except::*;
-use mochi_files::asset_path::{cooked_path, navmesh_path_for_scene};
+use mochi_files::asset_path::{cooked_path, navmesh_path_for_scene, split_label};
 use mochi_files::document::{Document, DocumentKind, EntityDocument};
 use mochi_files::mmaterial::{AlphaMode, Material};
 use mochi_files::mpost::PostEffect;
 use mochi_files::mmesh::{AnimationInterpolation, AnimationPath, IndexFormat, MeshFile, Position, SubmeshDesc, VertexAttr, VertexSkin, VertexUv1};
-use mochi_files::mshader::ShaderFile;
+use mochi_files::mshader::{ShaderCode, ShaderFile, ShaderStage};
 use mochi_files::mtexture::{TextureFile, TextureFormat};
 use mochi_files::prefab::{MAX_PREFAB_DEPTH, expand_instance, unknown_targets};
 use mochi_files::primitive::{MeshSource, decode_oct_snorm16};
@@ -52,21 +52,6 @@ pub struct LoadedSubmesh {
 }
 
 
-#[derive(Clone)]
-pub struct LoadedShaderCode {
-	pub spirv: Arc<Vec<u8>>,
-	pub dxil: Arc<Vec<u8>>,
-}
-
-impl LoadedShaderCode {
-	pub fn for_format(&self, format: rhi::ShaderFormat) -> &[u8] {
-		match format {
-			rhi::ShaderFormat::Spirv => &self.spirv,
-			rhi::ShaderFormat::Dxil => &self.dxil,
-		}
-	}
-}
-
 pub struct AssetManager {
 	source: Box<dyn AssetSource>,
 	/// By cooked path; shapes by their description.
@@ -76,7 +61,7 @@ pub struct AssetManager {
 	default_surface_shader: Option<String>,
 	/// GPU texture per (cooked path, sRGB view).
 	textures: HashMap<(String, bool), u32>,
-	shaders: std::sync::RwLock<HashMap<String, LoadedShaderCode>>,
+	shaders: std::sync::RwLock<HashMap<String, Arc<ShaderFile>>>,
 	/// By cooked path.
 	post_effects: HashMap<String, mochi_rendering::LoadedPostEffect>,
 	anim_graphs: HashMap<String, Arc<AnimGraph>>,
@@ -161,22 +146,17 @@ impl AssetManager {
 		Ok(graph)
 	}
 
-	/// Loads (and caches) shader code from a `.mshader` (a project path or its cooked path).
-	pub fn load_shader_code(&self, path: &str) -> Result<LoadedShaderCode, AssetError> {
-		let path = cooked_path(path);
+	/// Loads (and caches) a `.mshader` (a project path or its cooked path; an entry point after a `#` is ignored).
+	pub fn load_shader(&self, path: &str) -> Result<Arc<ShaderFile>, AssetError> {
+		let path = cooked_path(split_label(path).0);
 		if let Ok(cache) = self.shaders.read()
 			&& let Some(code) = cache.get(&path)
 		{
-			return Ok(code.clone());
+			return Ok(Arc::clone(code));
 		}
-		let bytes = self.source.read(&path)?;
-		let file = ShaderFile::load(&bytes)?;
-		let code = LoadedShaderCode {
-			spirv: Arc::new(file.spirv.to_vec()),
-			dxil: Arc::new(file.dxil.to_vec()),
-		};
+		let code = Arc::new(ShaderFile::load(&self.source.read(&path)?)?);
 		if let Ok(mut cache) = self.shaders.write() {
-			cache.insert(path, code.clone());
+			cache.insert(path, Arc::clone(&code));
 		}
 		Ok(code)
 	}
@@ -200,16 +180,21 @@ impl AssetManager {
 
 	/// A pass shader: an engine shader (`engine://shaders/...`) or a cooked project shader.
 	fn load_pass_code(&self, path: &str) -> Result<mochi_rendering::PassCode, AssetError> {
-		if let Some(name) = shaders::engine_shader_name(path) {
-			let code = |format| Arc::new(shaders::code(name, format).map(<[u8]>::to_vec).unwrap_or_default());
-			let (spirv, dxil) = (code(rhi::ShaderFormat::Spirv), code(rhi::ShaderFormat::Dxil));
-			if spirv.is_empty() && dxil.is_empty() {
-				return Err(AssetError::Runtime(format!("engine shader '{path}' is not installed")));
-			}
-			return Ok(mochi_rendering::PassCode { spirv, dxil });
+		let entry = |code: &ShaderCode| {
+			let entry = if code.is_empty() { Ok(None) } else { code.select(ShaderStage::Fragment, split_label(path).1) };
+			entry.map(|e| e.cloned()).map_err(|e| AssetError::Runtime(format!("shader '{path}': {e}")))
+		};
+		let pass = if let Some(name) = shaders::engine_shader_name(path) {
+			let code = |format| shaders::code(name, format).map_or(Ok(None), entry);
+			mochi_rendering::PassCode { spirv: code(rhi::ShaderFormat::Spirv)?, dxil: code(rhi::ShaderFormat::Dxil)? }
+		} else {
+			let file = self.load_shader(path)?;
+			mochi_rendering::PassCode { spirv: entry(&file.spirv)?, dxil: entry(&file.dxil)? }
+		};
+		if pass.spirv.is_none() && pass.dxil.is_none() {
+			return Err(AssetError::Runtime(format!("shader '{path}' has no fragment entry point")));
 		}
-		let code = self.load_shader_code(path)?;
-		Ok(mochi_rendering::PassCode { spirv: code.spirv, dxil: code.dxil })
+		Ok(pass)
 	}
 
 	/// Points the effect slots at their loaded code (after a reload: the new code).
@@ -234,7 +219,7 @@ impl AssetManager {
 		}
 		self.meshes.remove(path);
 		self.materials.remove(path);
-		self.post_effects.retain(|p, e| p != path && !e.0.effect.passes.iter().any(|pass| pass.shader == path));
+		self.post_effects.retain(|p, e| p != path && !e.0.effect.passes.iter().any(|pass| split_label(&pass.shader).0 == path));
 		self.prefabs.remove(path);
 		// Materials hold the pipelines of their shaders.
 		if self.shaders.write().is_ok_and(|mut cache| cache.remove(path).is_some()) {
@@ -398,15 +383,20 @@ impl AssetManager {
 	/// The template of a surface shader; `None` (with a warning) when it cannot be used.
 	fn surface_template(&self, shader: &str, transparent: bool, rendering: &mut RenderingSystem) -> Option<Arc<MaterialTemplate>> {
 		let format = rendering.gpu().device.shader_format();
-		match self.load_shader_code(shader) {
-			Ok(code) if code.for_format(format).is_empty() => mochi_warn!("Shader '{shader}' has no bytecode for {format:?}"),
-			Ok(code) => match rendering.get_or_create_custom_material_template(code.for_format(format), transparent) {
-				Ok(custom) => return Some(custom),
-				Err(err) => mochi_warn!("Failed to build shader '{shader}': {err}"),
-			},
-			Err(err) => mochi_warn!("Failed to load shader '{shader}': {err}"),
+		let file = self.load_shader(shader).inspect_err(|err| mochi_warn!("Failed to load shader '{shader}': {err}")).ok()?;
+		let code = match format {
+			rhi::ShaderFormat::Spirv => &file.spirv,
+			rhi::ShaderFormat::Dxil => &file.dxil,
+		};
+		if code.is_empty() {
+			mochi_warn!("Shader '{shader}' has no bytecode for {format:?}");
+			return None;
 		}
-		None
+		let template = code
+			.select(ShaderStage::Fragment, split_label(shader).1)
+			.and_then(|frag| frag.ok_or_else(|| "it has no `![fragment]` function".to_string()))
+			.and_then(|frag| rendering.get_or_create_custom_material_template(frag, transparent));
+		template.inspect_err(|err| mochi_warn!("Failed to build shader '{shader}': {err}")).ok()
 	}
 
 	/// Loads a `.mmesh` (a project path or its cooked path) onto the GPU.

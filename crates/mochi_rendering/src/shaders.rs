@@ -10,46 +10,54 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use mochi_except::mochi_panic;
-use mochi_rhi::ShaderFormat;
+use mochi_files::asset_path::split_label;
+use mochi_files::mshader::{EntryPoint, ShaderCode, ShaderFile};
+use mochi_rhi::{self as rhi, ShaderFormat, ShaderStage};
 
 
 pub use crate::shader_cache::{ShaderCache, ShaderProgress};
 
 
-/// `(name, SPIR-V, DXIL)` compiled at build time.
-type EmbeddedShader = (&'static str, &'static [u8], &'static [u8]);
+/// `(name, SPIR-V, DXIL by entry point)` compiled at build time.
+type EmbeddedShader = (&'static str, &'static [u8], &'static [(&'static str, &'static [u8])]);
 
 include!(concat!(env!("OUT_DIR"), "/engine_shaders.rs"));
 
 
-/// One engine shader. Its bytecode comes from the [`ShaderLibrary`] installed with [`install`] at startup.
+/// An entry point of an engine shader file. Its bytecode comes from the [`ShaderLibrary`] installed with [`install`] at
+/// startup.
 #[derive(Copy, Clone, Debug)]
 pub struct BuiltinShader {
-	name: &'static str,
+	file: &'static str,
+	entry: &'static str,
+	stage: ShaderStage,
 }
 
 impl BuiltinShader {
-	pub const fn named(name: &'static str) -> Self {
-		Self { name }
+	pub const fn new(file: &'static str, entry: &'static str, stage: ShaderStage) -> Self {
+		Self { file, entry, stage }
 	}
 
-	pub fn name(&self) -> &'static str {
-		self.name
-	}
-
-	/// The shader's bytecode. Using a shader before [`install`] is a startup bug and panics.
-	pub fn for_format(&self, format: ShaderFormat) -> &'static [u8] {
-		let library = library().unwrap_or_else(|| mochi_panic!("Engine shader `{}` was used before the engine shaders were installed", self.name));
+	/// The entry point's bytecode. Using a shader before [`install`] is a startup bug and panics.
+	pub fn entry_point(&self, format: ShaderFormat) -> &'static EntryPoint {
+		let Self { file, entry, .. } = self;
+		let library = library().unwrap_or_else(|| mochi_panic!("Engine shader `{file}#{entry}` was used before the engine shaders were installed"));
 		library
-			.get(self.name, format)
-			.unwrap_or_else(|| mochi_panic!("Engine shader `{}` has no {format:?} code", self.name))
+			.get(file, format)
+			.and_then(|code| code.get(entry))
+			.unwrap_or_else(|| mochi_panic!("Engine shader `{file}#{entry}` has no {format:?} code"))
+	}
+
+	pub fn build(&self, pipemng: &dyn rhi::PipelineManager) -> Result<Box<dyn rhi::Shader>, rhi::RhiError> {
+		let entry = self.entry_point(pipemng.shader_format());
+		rhi::ShaderBuilder::new(self.stage, &entry.code, &entry.name).build(pipemng)
 	}
 }
 
-/// Compiled engine shaders, by name and format.
+/// Compiled engine shader files, by name and format.
 #[derive(Clone, Debug, Default)]
 pub struct ShaderLibrary {
-	code: HashMap<(String, ShaderFormat), Vec<u8>>,
+	code: HashMap<(String, ShaderFormat), ShaderCode>,
 }
 
 impl ShaderLibrary {
@@ -57,18 +65,37 @@ impl ShaderLibrary {
 		Self::default()
 	}
 
-	pub fn insert(&mut self, name: &str, format: ShaderFormat, code: Vec<u8>) {
+	pub fn insert(&mut self, name: &str, format: ShaderFormat, code: ShaderCode) {
 		self.code.insert((name.to_string(), format), code);
 	}
 
-	pub fn get(&self, name: &str, format: ShaderFormat) -> Option<&[u8]> {
-		self.code.get(&(name.to_string(), format)).map(Vec::as_slice).filter(|c| !c.is_empty())
+	pub fn get(&self, name: &str, format: ShaderFormat) -> Option<&ShaderCode> {
+		self.code.get(&(name.to_string(), format)).filter(|c| !c.is_empty())
 	}
 
 	/// The engine shaders this library has no `format` code for.
 	pub fn missing(&self, format: ShaderFormat) -> Vec<&'static str> {
 		PROGRAMS.iter().copied().filter(|name| self.get(name, format).is_none()).collect()
 	}
+}
+
+/// `code` as a file that holds one format, for the shader cache and packed games.
+pub fn to_file(code: &ShaderCode, format: ShaderFormat) -> Vec<u8> {
+	let mut file = ShaderFile::default();
+	match format {
+		ShaderFormat::Spirv => file.spirv = code.clone(),
+		ShaderFormat::Dxil => file.dxil = code.clone(),
+	}
+	file.to_bytes()
+}
+
+/// The `format` code in the bytes of a shader file.
+pub fn from_file(bytes: &[u8], format: ShaderFormat) -> Result<ShaderCode, String> {
+	let file = ShaderFile::load(bytes).map_err(|e| e.to_string())?;
+	Ok(match format {
+		ShaderFormat::Spirv => file.spirv,
+		ShaderFormat::Dxil => file.dxil,
+	})
 }
 
 static LIBRARY: OnceLock<ShaderLibrary> = OnceLock::new();
@@ -88,8 +115,10 @@ fn library() -> Option<&'static ShaderLibrary> {
 		return Some(LIBRARY.get_or_init(|| {
 			let mut library = ShaderLibrary::new();
 			for (name, spirv, dxil) in embedded {
-				library.insert(name, ShaderFormat::Spirv, spirv.to_vec());
-				library.insert(name, ShaderFormat::Dxil, dxil.to_vec());
+				let dxil = dxil.iter().map(|(entry, code)| (entry.to_string(), code.to_vec())).collect();
+				for (format, code) in [(ShaderFormat::Spirv, ShaderCode::from_spirv(spirv.to_vec())), (ShaderFormat::Dxil, ShaderCode::from_dxil(dxil))] {
+					library.insert(name, format, code.unwrap_or_else(|e| mochi_panic!("Embedded engine shader `{name}`: {e}")));
+				}
 			}
 			library
 		}));
@@ -97,8 +126,8 @@ fn library() -> Option<&'static ShaderLibrary> {
 	LIBRARY.get()
 }
 
-/// The code of engine shader `name` for `format`, when installed.
-pub fn code(name: &str, format: ShaderFormat) -> Option<&'static [u8]> {
+/// The code of engine shader file `name` for `format`, when installed.
+pub fn code(name: &str, format: ShaderFormat) -> Option<&'static ShaderCode> {
 	library()?.get(name, format)
 }
 
@@ -118,14 +147,14 @@ pub fn engine_effects() -> &'static [(&'static str, &'static str)] {
 	POST_EFFECTS
 }
 
-/// The engine shader an `engine://shaders/` path names: `engine://shaders/tonemap.frag.qw` -> `tonemap.frag`.
+/// The engine shader file an `engine://shaders/` path names: `engine://shaders/bloom.qw#upsample` -> `bloom`.
 pub fn engine_shader_name(path: &str) -> Option<&str> {
-	let file = path.strip_prefix(ENGINE_SHADERS)?;
+	let file = split_label(path.strip_prefix(ENGINE_SHADERS)?).0;
 	let name = file.strip_suffix(".qw").or_else(|| file.strip_suffix(".qw.mshader")).unwrap_or(file);
 	PROGRAMS.contains(&name).then_some(name)
 }
 
-/// The names of the engine shaders (`pbr.frag`, `tonemap.frag`, ...).
+/// The names of the engine shader files (`pbr`, `tonemap`, ...).
 pub fn programs() -> &'static [&'static str] {
 	PROGRAMS
 }
@@ -137,73 +166,67 @@ pub fn sources() -> &'static [(&'static str, &'static str)] {
 
 /// Where a packed game keeps the `format` code of engine shader `name`.
 pub fn pak_path(name: &str, format: ShaderFormat) -> String {
-	let ext = match format {
-		ShaderFormat::Spirv => "spv",
+	let format = match format {
+		ShaderFormat::Spirv => "spirv",
 		ShaderFormat::Dxil => "dxil",
 	};
-	format!("engine://shaders/{name}.{ext}")
-}
-
-macro_rules! builtin_shader {
-	($name:literal) => {
-		BuiltinShader::named($name)
-	};
+	format!("engine://shaders/{name}.{format}.mshader")
 }
 
 
-pub const FULLSCREEN_VERT: BuiltinShader = builtin_shader!("fullscreen.vert");
-pub const FULLSCREEN_BLIT_FRAG: BuiltinShader = builtin_shader!("fullscreen_blit.frag");
+pub const FULLSCREEN_VERT: BuiltinShader = BuiltinShader::new("fullscreen", "cover", ShaderStage::Vertex);
+pub const FULLSCREEN_BLIT_FRAG: BuiltinShader = BuiltinShader::new("fullscreen", "blit", ShaderStage::Pixel);
 
-pub const HUD_VERT: BuiltinShader = builtin_shader!("hud.vert");
-pub const HUD_FRAG: BuiltinShader = builtin_shader!("hud.frag");
+pub const HUD_VERT: BuiltinShader = BuiltinShader::new("hud", "place", ShaderStage::Vertex);
+pub const HUD_FRAG: BuiltinShader = BuiltinShader::new("hud", "paint", ShaderStage::Pixel);
 
-pub const DEBUG_LINE_VERT: BuiltinShader = builtin_shader!("debug_line.vert");
-pub const DEBUG_LINE_FRAG: BuiltinShader = builtin_shader!("debug_line.frag");
-pub const DEBUG_BILLBOARD_VERT: BuiltinShader = builtin_shader!("debug_billboard.vert");
-pub const DEBUG_BILLBOARD_FRAG: BuiltinShader = builtin_shader!("debug_billboard.frag");
-pub const DEBUG_GRID_VERT: BuiltinShader = builtin_shader!("debug_grid.vert");
-pub const DEBUG_GRID_FRAG: BuiltinShader = builtin_shader!("debug_grid.frag");
+pub const DEBUG_LINE_VERT: BuiltinShader = BuiltinShader::new("debug_line", "place", ShaderStage::Vertex);
+pub const DEBUG_LINE_FRAG: BuiltinShader = BuiltinShader::new("debug_line", "paint", ShaderStage::Pixel);
+pub const DEBUG_BILLBOARD_VERT: BuiltinShader = BuiltinShader::new("debug_billboard", "place", ShaderStage::Vertex);
+pub const DEBUG_BILLBOARD_FRAG: BuiltinShader = BuiltinShader::new("debug_billboard", "paint", ShaderStage::Pixel);
+pub const DEBUG_GRID_VERT: BuiltinShader = BuiltinShader::new("debug_grid", "place", ShaderStage::Vertex);
+pub const DEBUG_GRID_FRAG: BuiltinShader = BuiltinShader::new("debug_grid", "paint", ShaderStage::Pixel);
 
-pub const DEPTH_DOWNSAMPLE_FRAG: BuiltinShader = builtin_shader!("depth_downsample.frag");
-pub const VELOCITY_FRAG: BuiltinShader = builtin_shader!("velocity.frag");
+pub const DEPTH_DOWNSAMPLE_FRAG: BuiltinShader = BuiltinShader::new("depth_downsample", "downsample", ShaderStage::Pixel);
+pub const VELOCITY_FRAG: BuiltinShader = BuiltinShader::new("velocity", "velocity", ShaderStage::Pixel);
 
-pub const SKYBOX_VERT: BuiltinShader = builtin_shader!("skybox.vert");
-pub const SKYBOX_FRAG: BuiltinShader = builtin_shader!("skybox.frag");
-pub const SKY_PROCEDURAL_FRAG: BuiltinShader = builtin_shader!("sky_procedural.frag");
-pub const EQUIRECT_TO_CUBE_FRAG: BuiltinShader = builtin_shader!("equirect_to_cube.frag");
-pub const BRDF_LUT_FRAG: BuiltinShader = builtin_shader!("brdf_lut.frag");
-pub const IBL_IRRADIANCE_FRAG: BuiltinShader = builtin_shader!("ibl_irradiance.frag");
-pub const IBL_PREFILTER_FRAG: BuiltinShader = builtin_shader!("ibl_prefilter.frag");
+pub const SKYBOX_VERT: BuiltinShader = BuiltinShader::new("skybox", "place", ShaderStage::Vertex);
+pub const SKYBOX_FRAG: BuiltinShader = BuiltinShader::new("skybox", "paint", ShaderStage::Pixel);
+pub const SKY_PROCEDURAL_FRAG: BuiltinShader = BuiltinShader::new("sky_procedural", "sky", ShaderStage::Pixel);
+pub const EQUIRECT_TO_CUBE_FRAG: BuiltinShader = BuiltinShader::new("ibl", "equirect_to_cube", ShaderStage::Pixel);
+pub const BRDF_LUT_FRAG: BuiltinShader = BuiltinShader::new("ibl", "brdf_lut", ShaderStage::Pixel);
+pub const IBL_IRRADIANCE_FRAG: BuiltinShader = BuiltinShader::new("ibl", "irradiance", ShaderStage::Pixel);
+pub const IBL_PREFILTER_FRAG: BuiltinShader = BuiltinShader::new("ibl", "prefilter", ShaderStage::Pixel);
 
-pub const PARTICLE_VERT: BuiltinShader = builtin_shader!("particle.vert");
-pub const PARTICLE_FRAG: BuiltinShader = builtin_shader!("particle.frag");
+pub const PARTICLE_VERT: BuiltinShader = BuiltinShader::new("particle", "place", ShaderStage::Vertex);
+pub const PARTICLE_FRAG: BuiltinShader = BuiltinShader::new("particle", "paint", ShaderStage::Pixel);
 
-pub const LUMINANCE_HISTOGRAM_COMP: BuiltinShader = builtin_shader!("luminance_histogram.comp");
-pub const LUMINANCE_AVG_COMP: BuiltinShader = builtin_shader!("luminance_avg.comp");
-pub const CLUSTER_BUILD_COMP: BuiltinShader = builtin_shader!("cluster_build.comp");
-pub const CLUSTER_CULL_COMP: BuiltinShader = builtin_shader!("cluster_cull.comp");
+pub const LUMINANCE_HISTOGRAM_COMP: BuiltinShader = BuiltinShader::new("luminance", "histogram", ShaderStage::Compute);
+pub const LUMINANCE_AVG_COMP: BuiltinShader = BuiltinShader::new("luminance", "average", ShaderStage::Compute);
+pub const CLUSTER_BUILD_COMP: BuiltinShader = BuiltinShader::new("cluster", "build", ShaderStage::Compute);
+pub const CLUSTER_CULL_COMP: BuiltinShader = BuiltinShader::new("cluster", "cull", ShaderStage::Compute);
 
-pub const SHADOW_VERT: BuiltinShader = builtin_shader!("shadow.vert");
-pub const PBR_VERT: BuiltinShader = builtin_shader!("pbr.vert");
-pub const PBR_FRAG: BuiltinShader = builtin_shader!("pbr.frag");
+pub const SHADOW_VERT: BuiltinShader = BuiltinShader::new("mesh", "depth", ShaderStage::Vertex);
+pub const PBR_VERT: BuiltinShader = BuiltinShader::new("mesh", "surface", ShaderStage::Vertex);
+pub const PBR_FRAG: BuiltinShader = BuiltinShader::new("pbr", "pbr", ShaderStage::Pixel);
 
-pub const GI_FRAG: BuiltinShader = builtin_shader!("gi.frag");
-pub const GI_BLUR_FRAG: BuiltinShader = builtin_shader!("gi_blur.frag");
-pub const SSAO_FRAG: BuiltinShader = builtin_shader!("ssao.frag");
-pub const SSAO_BLUR_FRAG: BuiltinShader = builtin_shader!("ssao_blur.frag");
+pub const GI_FRAG: BuiltinShader = BuiltinShader::new("gi", "gather", ShaderStage::Pixel);
+pub const GI_BLUR_FRAG: BuiltinShader = BuiltinShader::new("gi", "blur", ShaderStage::Pixel);
+pub const SSAO_FRAG: BuiltinShader = BuiltinShader::new("ssao", "occlusion", ShaderStage::Pixel);
+pub const SSAO_BLUR_FRAG: BuiltinShader = BuiltinShader::new("ssao", "blur", ShaderStage::Pixel);
 
-pub const FXAA_FRAG: BuiltinShader = builtin_shader!("fxaa.frag");
-pub const TAA_FRAG: BuiltinShader = builtin_shader!("taa.frag");
-pub const TAA_SHARPEN_FRAG: BuiltinShader = builtin_shader!("taa_sharpen.frag");
-pub const FSR3_UPSCALE_FRAG: BuiltinShader = builtin_shader!("fsr3_upscale.frag");
-pub const FSR3_FRAME_GEN_FRAG: BuiltinShader = builtin_shader!("fsr3_frame_gen.frag");
+pub const FXAA_FRAG: BuiltinShader = BuiltinShader::new("fxaa", "fxaa", ShaderStage::Pixel);
+pub const TAA_FRAG: BuiltinShader = BuiltinShader::new("taa", "resolve", ShaderStage::Pixel);
+pub const TAA_SHARPEN_FRAG: BuiltinShader = BuiltinShader::new("taa", "sharpen", ShaderStage::Pixel);
+pub const FSR3_UPSCALE_FRAG: BuiltinShader = BuiltinShader::new("fsr3", "upscale", ShaderStage::Pixel);
+pub const FSR3_FRAME_GEN_FRAG: BuiltinShader = BuiltinShader::new("fsr3", "generate_frame", ShaderStage::Pixel);
 
-pub const SMAA_EDGE_VERT: BuiltinShader = builtin_shader!("smaa_edge.vert");
-pub const SMAA_EDGE_FRAG: BuiltinShader = builtin_shader!("smaa_edge.frag");
-pub const SMAA_BLEND_VERT: BuiltinShader = builtin_shader!("smaa_blend.vert");
-pub const SMAA_BLEND_FRAG: BuiltinShader = builtin_shader!("smaa_blend.frag");
-pub const SMAA_NEIGHBOR_VERT: BuiltinShader = builtin_shader!("smaa_neighbor.vert");
-pub const SMAA_NEIGHBOR_FRAG: BuiltinShader = builtin_shader!("smaa_neighbor.frag");
-pub const SMAA_NEIGHBOR_REPROJECT_FRAG: BuiltinShader = builtin_shader!("smaa_neighbor_reproject.frag");
-pub const SMAA_RESOLVE_VERT: BuiltinShader = builtin_shader!("smaa_resolve.vert");
-pub const SMAA_RESOLVE_FRAG: BuiltinShader = builtin_shader!("smaa_resolve.frag");
+pub const SMAA_EDGE_VERT: BuiltinShader = BuiltinShader::new("smaa", "edge_place", ShaderStage::Vertex);
+pub const SMAA_EDGE_FRAG: BuiltinShader = BuiltinShader::new("smaa", "edge", ShaderStage::Pixel);
+pub const SMAA_BLEND_VERT: BuiltinShader = BuiltinShader::new("smaa", "blend_place", ShaderStage::Vertex);
+pub const SMAA_BLEND_FRAG: BuiltinShader = BuiltinShader::new("smaa", "blend", ShaderStage::Pixel);
+pub const SMAA_NEIGHBOR_VERT: BuiltinShader = BuiltinShader::new("smaa", "neighbor_place", ShaderStage::Vertex);
+pub const SMAA_NEIGHBOR_FRAG: BuiltinShader = BuiltinShader::new("smaa", "neighbor", ShaderStage::Pixel);
+pub const SMAA_NEIGHBOR_REPROJECT_FRAG: BuiltinShader = BuiltinShader::new("smaa", "neighbor_reproject", ShaderStage::Pixel);
+pub const SMAA_RESOLVE_VERT: BuiltinShader = BuiltinShader::new("smaa", "resolve_place", ShaderStage::Vertex);
+pub const SMAA_RESOLVE_FRAG: BuiltinShader = BuiltinShader::new("smaa", "resolve", ShaderStage::Pixel);

@@ -5,6 +5,6 @@
 		(name: "intensity", value: Float(0.012), range: Some((0.0, 0.05))),
 	],
 	passes: [
-		(shader: "shaders/chromatic_hdr.frag.qw", inputs: ["color"]),
+		(shader: "shaders/chromatic_hdr.qw", inputs: ["color"]),
 	],
 )

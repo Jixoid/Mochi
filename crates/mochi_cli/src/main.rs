@@ -136,7 +136,7 @@ pub enum MainCommands {
 	},
 
 	/// Copy an engine post effect (`bloom`, `engine://post/bloom.mpost.ron`) into `post/`, or an engine shader
-	/// (`pbr.frag`, `engine://shaders/pbr.frag.qw`) into `shaders/`, to change it
+	/// (`pbr`, `engine://shaders/pbr.qw`) into `shaders/`, to change it
 	Eject(EjectArgs),
 
 	/// Unpack or inspect a `.mpak` archive
@@ -285,7 +285,7 @@ pub struct ExportArgs {
 
 #[derive(clap::Args, Debug)]
 pub struct EjectArgs {
-	/// Engine path, effect name (`bloom`) or shader name (`pbr.frag`)
+	/// Engine path, effect name (`bloom`) or shader name (`pbr`)
 	effect: String,
 
 	/// Project directory

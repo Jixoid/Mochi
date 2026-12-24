@@ -69,8 +69,8 @@ set_effect_param("tonemap", "vignette_intensity", 0.45);
         (name: "half", scale: 0.5),
     ],
     passes: [
-        (shader: "shaders/glow_down.frag.qw", inputs: ["color"], output: "half"),
-        (shader: "shaders/glow_add.frag.qw", inputs: ["color", "half"]),
+        (shader: "shaders/glow.qw#shrink", inputs: ["color"], output: "half"),
+        (shader: "shaders/glow.qw#add", inputs: ["color", "half"]),
     ],
 )
 ```
@@ -103,8 +103,9 @@ The full schema and its checks are in [`crates/mochi_files/src/mpost.rs`](../../
 
 ## Writing a pass shader
 
-A pass is a fragment shader, either a `.frag.qw` file or a post-process shader graph (`.mshader.ron`). Every pass gets
-the same push constants:
+A pass is a fragment shader: a `![fragment]` function in a `.qw` file of a `shaders/` folder, or a post-process shader
+graph (`.mshader.ron`). The functions may have any name, and one file can hold all passes of an effect; the reference
+names the function after a `#` when the file has more than one. Every pass gets the same push constants:
 
 ```qw
 ![layout: scalar]
@@ -137,9 +138,9 @@ struct Push {
 Read the parameters through a local copy of the pointer, `let params = pc.params; params.^.intensity`: QW currently
 emits invalid SPIR-V for `pc.params.^.intensity`. Sample an input with
 `u_textures[pc.inputs[0] as usize].sample(u_samplers[0], uv)`. Pass shaders can use the engine's shaders
-(`engine://shaders/tonemap.frag.qw`). Sampler 0 is linear and sampler 1
+(`engine://shaders/tonemap.qw`, `engine://shaders/bloom.qw#upsample`). Sampler 0 is linear and sampler 1
 is nearest. In a shader graph, `Screen Color`, `Scene Depth` and `Velocity` read inputs 0, 1 and 2, and `Param N` reads
 the N-th float parameter. List the inputs in that order in the effect file.
 
-[`examples/shader_test/shaders/chromatic_hdr.frag.qw`](../../examples/shader_test/shaders/chromatic_hdr.frag.qw) is a
+[`examples/shader_test/shaders/chromatic_hdr.qw`](../../examples/shader_test/shaders/chromatic_hdr.qw) is a
 complete example.

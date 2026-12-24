@@ -192,8 +192,9 @@ references between entities in files.
   live in an optional sidecar `<file>.meta.ron`
   ([`ImportSettings`](../../crates/mochi_files/src/import/mod.rs)). A glTF file also produces sub-assets, addressed with
   a label: `models/x.glb#material0` and `#image3` cook to `models/x.glb.material0.mmaterial` and so on.
-- Shader stages come from the file name (`<name>.frag.qw`, `.vert.qw`, `.comp.qw`); QW code and `.mshader.ron` node
-  graphs are compiled to SPIR-V and DXIL ([`crates/mochi_files/src/import/shader.rs`](../../crates/mochi_files/src/import/shader.rs)).
+- A `.qw` file in a `shaders/` folder is shader code. Its entry points have any names, and their attributes give the
+  stages; a reference picks one with a label (`shaders/cloth.qw#silk`). QW code and `.mshader.ron` node graphs are
+  compiled to SPIR-V and DXIL ([`crates/mochi_files/src/import/shader.rs`](../../crates/mochi_files/src/import/shader.rs)).
   Other `.qw` files are scripts.
 - Textures are cooked without a colorspace; the loader picks an sRGB or linear view by use (base color and emissive
   are sRGB, normal, ORM and HDRI are linear).

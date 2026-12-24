@@ -13,7 +13,7 @@ use mochi_except::*;
 use mochi_math::Vec3;
 use mochi_rhi::{
 	self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, Format, PipelineGraphics, PipelineGraphicsBuilder,
-	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, ShaderBuilder, ShaderStage, TransferTime, UploadBufferBuilder, VT,
+	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, ShaderStage, TransferTime, UploadBufferBuilder, VT,
 };
 use crate::{ParticleBlendMode, ParticleEmitter};
 use mochi_ecs::{InactiveInHierarchy, Scene};
@@ -87,12 +87,9 @@ impl ParticleRenderer {
 		.build(pipemng)
 		.expect("Failed to create particle pipeline layout");
 
-		let fmt = pipemng.shader_format();
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, PARTICLE_VERT.for_format(fmt), "main")
-			.build(pipemng)
+		let vert = PARTICLE_VERT.build(pipemng)
 			.expect("Failed to create particle vert shader");
-		let frag = ShaderBuilder::new(ShaderStage::Pixel, PARTICLE_FRAG.for_format(fmt), "main")
-			.build(pipemng)
+		let frag = PARTICLE_FRAG.build(pipemng)
 			.expect("Failed to create particle frag shader");
 
 		let build = |blend: rhi::BlendState| {

@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
-	ShaderBuilder, ShaderStage, VT,
+	ShaderStage, VT,
 };
 use crate::{GlobalIlluminationSettings, HDR_COLOR_FORMAT};
 use crate::graph::GraphTexture;
@@ -58,9 +58,8 @@ struct Stage {
 
 impl Stage {
 	fn new<P>(pipemng: &dyn rhi::PipelineManager, frag: BuiltinShader) -> Self {
-		let fmt = pipemng.shader_format();
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(fmt), "main").build(pipemng).expect("fullscreen shader");
-		let frag = ShaderBuilder::new(ShaderStage::Pixel, frag.for_format(fmt), "main").build(pipemng).expect("GI shader");
+		let vert = FULLSCREEN_VERT.build(pipemng).expect("fullscreen shader");
+		let frag = frag.build(pipemng).expect("GI shader");
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
 			types: vec![VT::new(std::mem::size_of::<P>() as u64, 4, Format::Undefined, 1)],

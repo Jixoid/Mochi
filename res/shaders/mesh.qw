@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+mod lib;
+
+use core::gpu::*;
+use lib::mesh::{Instance, JointTransform, ObjectPushConstants, Vertex};
+use lib::math::{rm_mul_mat3_vec3, rm_mul_vec4};
+use lib::scene_frame::SceneFrameData;
+
+![derive(Copy)]
+pub struct SurfaceOut {
+	![builtin: position, invariant] pub pos: vec4;
+	![loc = 0] pub world_pos: vec3;
+	![loc = 1] pub normal: vec3;
+	![loc = 2] pub color: vec4;
+	![loc = 3] pub uv: vec2;
+	![loc = 4] pub tangent: vec4;
+}
+
+![vertex]
+pub fun surface(
+	![builtin: vertex_index] vid: u32,
+	![builtin: instance_index] iid: u32,
+	![push_constant] pc: ObjectPushConstants,
+) -> SurfaceOut {
+	let vbuf = pc.vertex_address;
+	let scene_ptr = pc.scene_address;
+	let scene = scene_ptr.^;
+	let ibuf = pc.instance_address;
+	let inst = ibuf[iid as usize];
+	let v = vbuf[vid as usize];
+
+	var local_pos = vec3::new(v.position.x, v.position.y, v.position.z);
+	var local_normal = vec3::new(v.normal.x, v.normal.y, v.normal.z);
+	var local_tangent = vec3::new(v.tangent.x, v.tangent.y, v.tangent.z);
+
+	if inst.joint_address.addr() != 0 && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001 {
+		let jbuf = inst.joint_address;
+		let j0 = jbuf[v.joints.x as usize];
+		let j1 = jbuf[v.joints.y as usize];
+		let j2 = jbuf[v.joints.z as usize];
+		let j3 = jbuf[v.joints.w as usize];
+
+		let r0 = j0.row0 * v.weights.x + j1.row0 * v.weights.y + j2.row0 * v.weights.z + j3.row0 * v.weights.w;
+		let r1 = j0.row1 * v.weights.x + j1.row1 * v.weights.y + j2.row1 * v.weights.z + j3.row1 * v.weights.w;
+		let r2 = j0.row2 * v.weights.x + j1.row2 * v.weights.y + j2.row2 * v.weights.z + j3.row2 * v.weights.w;
+
+		let pos_h = vec4::new(local_pos.x, local_pos.y, local_pos.z, 1.0);
+		local_pos = vec3::new(r0.dot(pos_h), r1.dot(pos_h), r2.dot(pos_h));
+
+		let r0_3 = vec3::new(r0.x, r0.y, r0.z);
+		let r1_3 = vec3::new(r1.x, r1.y, r1.z);
+		let r2_3 = vec3::new(r2.x, r2.y, r2.z);
+		local_normal = vec3::new(r0_3.dot(local_normal), r1_3.dot(local_normal), r2_3.dot(local_normal)).normalize();
+		local_tangent = vec3::new(r0_3.dot(local_tangent), r1_3.dot(local_tangent), r2_3.dot(local_tangent)).normalize();
+	}
+
+	let model = inst.model;
+	let world_pos = rm_mul_vec4(model, vec4::new(local_pos.x, local_pos.y, local_pos.z, 1.0));
+	let out_n = rm_mul_mat3_vec3(model, local_normal).normalize();
+	let out_t = rm_mul_mat3_vec3(model, local_tangent).normalize();
+
+	SurfaceOut {
+		pos: rm_mul_vec4(scene.view_proj, world_pos),
+		world_pos: vec3::new(world_pos.x, world_pos.y, world_pos.z),
+		normal: out_n,
+		color: v.color,
+		uv: v.uv0,
+		tangent: vec4::new(out_t.x, out_t.y, out_t.z, v.tangent.w),
+	}
+}
+
+![layout: scalar, derive(Copy)]
+pub struct PackedPos {
+	pub x: f32;
+	pub y: f32;
+	pub z: f32;
+}
+
+![layout: scalar, derive(Copy)]
+pub struct ShadowPushConstants {
+	pub view_proj: mat4;
+	pub vertex_addr: BufPtr<[Vertex]>;
+	pub instance_addr: BufPtr<[Instance]>;
+	pub position_addr: BufPtr<[PackedPos]>;
+}
+
+![derive(Copy)]
+pub struct DepthOut {
+	![builtin: position, invariant] pub pos: vec4;
+}
+
+![vertex]
+pub fun depth(
+	![builtin: vertex_index] vid: u32,
+	![builtin: instance_index] iid: u32,
+	![push_constant] pc: ShadowPushConstants,
+) -> DepthOut {
+	let ibuf = pc.instance_addr;
+	let inst = ibuf[iid as usize];
+	let pbuf = pc.position_addr;
+	let p = pbuf[vid as usize];
+	var local_pos = vec3::new(p.x, p.y, p.z);
+
+	if inst.joint_address.addr() != 0 {
+		let vbuf = pc.vertex_addr;
+		let v = vbuf[vid as usize];
+		if (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001 {
+			let jbuf = inst.joint_address;
+			let j0 = jbuf[v.joints.x as usize];
+			let j1 = jbuf[v.joints.y as usize];
+			let j2 = jbuf[v.joints.z as usize];
+			let j3 = jbuf[v.joints.w as usize];
+
+			let r0 = j0.row0 * v.weights.x + j1.row0 * v.weights.y + j2.row0 * v.weights.z + j3.row0 * v.weights.w;
+			let r1 = j0.row1 * v.weights.x + j1.row1 * v.weights.y + j2.row1 * v.weights.z + j3.row1 * v.weights.w;
+			let r2 = j0.row2 * v.weights.x + j1.row2 * v.weights.y + j2.row2 * v.weights.z + j3.row2 * v.weights.w;
+
+			let pos_h = vec4::new(local_pos.x, local_pos.y, local_pos.z, 1.0);
+			local_pos = vec3::new(r0.dot(pos_h), r1.dot(pos_h), r2.dot(pos_h));
+		}
+	}
+
+	let world_pos = rm_mul_vec4(inst.model, vec4::new(local_pos.x, local_pos.y, local_pos.z, 1.0));
+	DepthOut {
+		pos: rm_mul_vec4(pc.view_proj, world_pos),
+	}
+}

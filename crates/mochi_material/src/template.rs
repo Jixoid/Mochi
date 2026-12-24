@@ -10,6 +10,7 @@
 use std::sync::atomic::{AtomicU16, AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
 use crate::types::{BlendMode, PassKind};
+use mochi_files::mshader::EntryPoint;
 use mochi_rhi::{
 	self as rhi, BlendState, ColorTargetState, DepthStateBuilder, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout,
 	PipelineLayoutBuilder, PolygonMode, PrimitiveTopology, PushConstantSlot, Shader, ShaderBuilder, ShaderStage, VT,
@@ -37,8 +38,8 @@ impl MaterialTemplate {
 	#[allow(clippy::too_many_arguments)]
 	pub fn new_forward(
 		pipe_mng: &dyn rhi::PipelineManager,
-		vert_spv: &[u8],
-		frag_spv: &[u8],
+		vert: &EntryPoint,
+		frag: &EntryPoint,
 		blend_mode: BlendMode,
 		color_format: Format,
 		depth_format: Format,
@@ -47,8 +48,8 @@ impl MaterialTemplate {
 	) -> Arc<Self> {
 		Self::try_new_forward(
 			pipe_mng,
-			vert_spv,
-			frag_spv,
+			vert,
+			frag,
 			blend_mode,
 			color_format,
 			depth_format,
@@ -61,8 +62,8 @@ impl MaterialTemplate {
 	#[allow(clippy::too_many_arguments)]
 	pub fn try_new_forward(
 		pipe_mng: &dyn rhi::PipelineManager,
-		vert_spv: &[u8],
-		frag_spv: &[u8],
+		vert: &EntryPoint,
+		frag: &EntryPoint,
 		blend_mode: BlendMode,
 		color_format: Format,
 		depth_format: Format,
@@ -71,10 +72,10 @@ impl MaterialTemplate {
 	) -> Result<Arc<Self>, String> {
 		let id = NEXT_TEMPLATE_ID.fetch_add(1, Ordering::Relaxed);
 
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, vert_spv, "main")
+		let vert = ShaderBuilder::new(ShaderStage::Vertex, &vert.code, &vert.name)
 			.build(pipe_mng)
 			.map_err(|e| format!("Failed to create vertex shader: {e}"))?;
-		let frag = ShaderBuilder::new(ShaderStage::Pixel, frag_spv, "main")
+		let frag = ShaderBuilder::new(ShaderStage::Pixel, &frag.code, &frag.name)
 			.build(pipe_mng)
 			.map_err(|e| format!("Failed to create fragment shader: {e}"))?;
 
@@ -113,7 +114,7 @@ impl MaterialTemplate {
 	}
 
 	/// Opaque geometry is already in the depth buffer from the depth prepass, so the opaque pipeline only tests depth:
-	/// with writes off, early-Z keeps working even though pbr.frag may `discard`. Alpha-masked surfaces are not in the
+	/// with writes off, early-Z keeps working even though pbr.qw may `discard`. Alpha-masked surfaces are not in the
 	/// prepass and need a second pipeline that writes depth.
 	#[allow(clippy::too_many_arguments)]
 	fn build_forward_pipelines(

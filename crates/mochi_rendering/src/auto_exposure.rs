@@ -10,12 +10,12 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, AccessFlags, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, MemoryBarrier, PipelineCompute,
-	PipelineComputeBuilder, PipelineLayout, PipelineLayoutBuilder, PipelineStage, PushConstantSlot, ShaderBuilder, ShaderStage, VT,
+	PipelineComputeBuilder, PipelineLayout, PipelineLayoutBuilder, PipelineStage, PushConstantSlot, ShaderStage, VT,
 };
 use crate::ExposureSettings;
 
 
-use crate::shaders::{LUMINANCE_AVG_COMP, LUMINANCE_HISTOGRAM_COMP};
+use crate::shaders::{BuiltinShader, LUMINANCE_AVG_COMP, LUMINANCE_HISTOGRAM_COMP};
 
 pub const HISTOGRAM_BINS: u32 = 256;
 const HISTOGRAM_DOWNSCALE: u32 = 2;
@@ -73,14 +73,10 @@ impl AutoExposure {
 			.location(AllocationLocation::PreferDevice)
 			.build(alloc);
 
-		let fmt = pipemng.shader_format();
-		let (histogram_pipeline, histogram_layout) = Self::build_pipeline::<HistogramPushConstants>(
-			pipemng,
-			LUMINANCE_HISTOGRAM_COMP.for_format(fmt),
-			"luminance histogram",
-		)?;
+		let (histogram_pipeline, histogram_layout) =
+			Self::build_pipeline::<HistogramPushConstants>(pipemng, LUMINANCE_HISTOGRAM_COMP, "luminance histogram")?;
 		let (avg_pipeline, avg_layout) =
-			Self::build_pipeline::<AveragePushConstants>(pipemng, LUMINANCE_AVG_COMP.for_format(fmt), "luminance average")?;
+			Self::build_pipeline::<AveragePushConstants>(pipemng, LUMINANCE_AVG_COMP, "luminance average")?;
 
 		Ok(Self {
 			state_buffer,
@@ -92,10 +88,8 @@ impl AutoExposure {
 		})
 	}
 
-	fn build_pipeline<P>(pipemng: &dyn rhi::PipelineManager, spv: &[u8], name: &str) -> Result<ComputePipeline, String> {
-		let shader = ShaderBuilder::new(ShaderStage::Compute, spv, "main")
-			.build(pipemng)
-			.map_err(|e| format!("Failed to create {name} shader: {e}"))?;
+	fn build_pipeline<P>(pipemng: &dyn rhi::PipelineManager, shader: BuiltinShader, name: &str) -> Result<ComputePipeline, String> {
+		let shader = shader.build(pipemng).map_err(|e| format!("Failed to create {name} shader: {e}"))?;
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Compute,
 			types: vec![VT::new(std::mem::size_of::<P>() as u64, 4, rhi::Format::Undefined, 1)],

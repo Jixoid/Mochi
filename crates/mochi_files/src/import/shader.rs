@@ -11,15 +11,24 @@ use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use super::*;
+use crate::mshader::{ShaderCode, ShaderFile};
 use crate::qw::{self, QwShaderTarget, WorkDir};
 
 
-/// Cooks a shader graph (`.mshader.ron`) or QW shader code (`<name>.<stage>.qw`).
-pub(super) fn cook_shader(path: &Path, source: &str, settings: &ImportSettings) -> Result<Vec<u8>, ImportError> {
+/// Whether the QW file at `path` declares an entry point of its own; the others in a `shaders` folder are modules.
+pub fn has_entry_point(path: &Path) -> bool {
+	let stage = |line: &str| {
+		let attributes = line.trim_start().strip_prefix("![");
+		attributes.is_some_and(|a| a.split([',', '(', ']', ' ']).any(|word| ["vertex", "fragment", "compute"].contains(&word)))
+	};
+	fs::read_to_string(path).is_ok_and(|text| text.lines().any(stage))
+}
+
+/// Cooks a shader graph (`.mshader.ron`) or QW shader code.
+pub(super) fn cook_shader(path: &Path, source: &str) -> Result<Vec<u8>, ImportError> {
 	let sources = source_hash(path);
-	if let Some(stage) = ShaderStage::of_path(source) {
-		let (spirv, dxil) = compile_qw(path)?;
-		return Ok(write_shader(stage, &settings.entry, sources, &spirv, &dxil));
+	if source.ends_with(".qw") {
+		return Ok(compile_qw(path, sources)?.to_bytes());
 	}
 
 	let src = fs::read_to_string(path)?;
@@ -31,8 +40,7 @@ pub(super) fn cook_shader(path: &Path, source: &str, settings: &ImportSettings) 
 	let dir = WorkDir::new().map_err(ImportError::Shader)?;
 	let qw_path = dir.0.join("shader.qw");
 	fs::write(&qw_path, qw)?;
-	let (spirv, dxil) = compile_qw(&qw_path)?;
-	Ok(write_shader(ShaderStage::Fragment, "main", sources, &spirv, &dxil))
+	Ok(compile_qw(&qw_path, sources)?.to_bytes())
 }
 
 /// A hash of the code that a shader is compiled from: its file, the modules it reaches, and the engine library if it
@@ -42,7 +50,7 @@ pub(super) fn source_hash(path: &Path) -> u64 {
 	let mut pending = vec![path.to_path_buf()];
 	let mut seen = HashSet::new();
 	// The code of a shader graph uses the library.
-	let mut engine = ShaderStage::of_path(&path.to_string_lossy()).is_none();
+	let mut engine = path.extension().is_none_or(|e| e != "qw");
 	while let Some(path) = pending.pop() {
 		if !seen.insert(path.clone()) {
 			continue;
@@ -73,13 +81,13 @@ fn module_name(line: &str) -> Option<&str> {
 }
 
 /// Compiles QW shader code to SPIR-V, and to DXIL when `dxc` is installed.
-fn compile_qw(path: &Path) -> Result<(Vec<u8>, Vec<u8>), ImportError> {
+fn compile_qw(path: &Path, sources: u64) -> Result<ShaderFile, ImportError> {
 	let staged = stage_engine_library(path)?;
 	let path = staged.as_ref().map_or(path.to_path_buf(), |(_, p)| p.clone());
 	let spirv = qw::compile_shader(&path, QwShaderTarget::Spirv).map_err(ImportError::Shader)?;
 	let has_dxc = Command::new("dxc").arg("--version").output().is_ok_and(|o| o.status.success());
-	let dxil = if has_dxc { qw::compile_shader(&path, QwShaderTarget::Dxil).map_err(ImportError::Shader)? } else { Vec::new() };
-	Ok((spirv, dxil))
+	let dxil = if has_dxc { qw::compile_shader(&path, QwShaderTarget::Dxil).map_err(ImportError::Shader)? } else { ShaderCode::default() };
+	Ok(ShaderFile { sources, spirv, dxil })
 }
 
 /// A shader that declares `mod mochi;` is compiled from a work folder holding its own folder's QW files and the

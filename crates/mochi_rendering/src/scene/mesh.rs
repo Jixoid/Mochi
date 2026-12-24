@@ -385,7 +385,7 @@ mod tests {
 		// Transform joint 1 with translation [2.0, 0.0, 0.0]
 		skel.joint_matrices[1].rows[0].w = 2.0;
 
-		// Skinning math simulation matching pbr.vert / shadow.vert
+		// Skinning math simulation matching mesh.qw
 		let weights = [0.5_f32, 0.5, 0.0, 0.0];
 		let joints = [0usize, 1, 0, 0];
 

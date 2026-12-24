@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
-	ShaderBuilder, ShaderStage, VT,
+	ShaderStage, VT,
 };
 use mochi_except::mochi_warn;
 use crate::ExposureSettings;
@@ -65,11 +65,9 @@ impl PostProcessManager {
 		layout: &dyn PipelineLayout,
 		output_color_format: Format,
 	) -> Arc<dyn PipelineGraphics> {
-		let vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let vert = FULLSCREEN_VERT.build(pipemng)
 			.expect("Failed to create post-process blit vert shader");
-		let frag = ShaderBuilder::new(ShaderStage::Pixel, FULLSCREEN_BLIT_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let frag = FULLSCREEN_BLIT_FRAG.build(pipemng)
 			.expect("Failed to create post-process blit frag shader");
 		PipelineGraphicsBuilder::new(layout, vec![vert.as_ref(), frag.as_ref()])
 			.color_targets(&[rhi::ColorTargetState::new(output_color_format, BlendState::DISABLED)])

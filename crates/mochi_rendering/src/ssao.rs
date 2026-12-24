@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use mochi_rhi::{
 	self as rhi, BlendState, CompareOp, DepthStateBuilder, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout,
-	PipelineLayoutBuilder, PushConstantSlot, ShaderBuilder, ShaderStage, VT,
+	PipelineLayoutBuilder, PushConstantSlot, ShaderStage, VT,
 };
 use crate::AmbientOcclusionSettings;
 use crate::graph::GraphTexture;
@@ -74,14 +74,11 @@ pub struct SsaoManager {
 impl SsaoManager {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Self {
 		let _ = alloc;
-		let fmt = pipemng.shader_format();
-		let fs_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(fmt), "main")
-			.build(pipemng)
+		let fs_vert = FULLSCREEN_VERT.build(pipemng)
 			.expect("Failed to create SSAO fullscreen vert shader");
 
 		// Half-resolution copy of the depth prepass
-		let downsample_frag = ShaderBuilder::new(ShaderStage::Pixel, DEPTH_DOWNSAMPLE_FRAG.for_format(fmt), "main")
-			.build(pipemng)
+		let downsample_frag = DEPTH_DOWNSAMPLE_FRAG.build(pipemng)
 			.expect("Failed to create depth downsample frag shader");
 		let downsample_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
@@ -100,8 +97,7 @@ impl SsaoManager {
 			.expect("Failed to create depth downsample pipeline");
 
 		// SSAO Evaluation pipeline (R8_UNORM)
-		let ssao_frag = ShaderBuilder::new(ShaderStage::Pixel, SSAO_FRAG.for_format(fmt), "main")
-			.build(pipemng)
+		let ssao_frag = SSAO_FRAG.build(pipemng)
 			.expect("Failed to create SSAO frag shader");
 		let ssao_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
@@ -115,8 +111,7 @@ impl SsaoManager {
 			.expect("Failed to create SSAO pipeline");
 
 		// Separable Bilateral Blur pipeline (R8_UNORM)
-		let blur_frag = ShaderBuilder::new(ShaderStage::Pixel, SSAO_BLUR_FRAG.for_format(fmt), "main")
-			.build(pipemng)
+		let blur_frag = SSAO_BLUR_FRAG.build(pipemng)
 			.expect("Failed to create SSAO blur frag shader");
 		let blur_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,

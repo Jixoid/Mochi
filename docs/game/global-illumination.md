@@ -31,5 +31,5 @@ mixed with the last frames, blurred along surfaces and added by `shade` of the
 materials do not.
 
 Only what is on the screen gives light. A lamp's pool of light that leaves the picture takes its indirect light with
-it, and the light follows a change (a lamp that is switched off) over about half a second. The shaders are
-[`gi.frag.qw`](../../res/shaders/gi.frag.qw) and [`gi_blur.frag.qw`](../../res/shaders/gi_blur.frag.qw).
+it, and the light follows a change (a lamp that is switched off) over about half a second. The shaders are in
+[`gi.qw`](../../res/shaders/gi.qw).

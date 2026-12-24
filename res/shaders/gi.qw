@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+mod lib;
+
+use core::gpu::*;
+use lib::math::{fract, luminance, mix_vec3, rm_mul_vec4, tau};
+use lib::scene_frame::SceneFrameData;
+use lib::screen::{interleaved_gradient_noise, linear_depth, reconstruct_normal, reconstruct_world_pos};
+
+let RAYS: i32 = 2;
+let STEPS: i32 = 14;
+
+/// How bright one ray may be, so that a small bright spot does not flicker over the image.
+let MAX_LIGHT: f32 = 12.0;
+
+/// The part of this frame in the result while the last frames are usable.
+let BLEND: f32 = 0.05;
+
+/// The distance of the sky; half floats end at 65504.
+let SKY: f32 = 65000.0;
+
+![layout: scalar, derive(Copy)]
+pub struct GiPushConstants {
+	pub scene_address: BufPtr<SceneFrameData>;
+	pub depth_tex_id: u32;
+	/// The lit image of the last frame.
+	pub light_tex_id: u32;
+	/// The result of the last frame.
+	pub history_tex_id: u32;
+	pub has_light: u32;
+	pub has_history: u32;
+	pub frame: u32;
+	pub texel_size: vec2;
+	pub radius: f32;
+	pub _pad: f32;
+}
+
+fun to_uv(clip: vec4) -> vec2 {
+	vec2::new(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5)
+}
+
+fun on_screen(uv: vec2) -> bool { uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 }
+
+/// The light that comes to `pos` from direction `dir`, black if the ray meets nothing on the screen.
+fun trace(
+	pc: GiPushConstants,
+	pos: vec3,
+	dir: vec3,
+	jitter: f32,
+	depth_tex: Texture2D,
+	light_tex: Texture2D,
+	samplers: &[Sampler],
+) -> vec3 {
+	let scene = pc.scene_address.^;
+	let from = rm_mul_vec4(scene.view_proj, vec4::new(pos.x, pos.y, pos.z, 1.0));
+	let end = pos + dir * pc.radius;
+	var to = rm_mul_vec4(scene.view_proj, vec4::new(end.x, end.y, end.z, 1.0));
+	if to.w < scene.z_near {
+		to = from + (to - from) * ((from.w - scene.z_near) / (from.w - to.w).max(0.00001));
+	}
+
+	var last: f32 = 0.0;
+	for i in 0..STEPS {
+		let at = ((i as f32) + jitter) / (STEPS as f32);
+		let s = at * at;
+		let clip = from + (to - from) * s;
+		let uv = to_uv(clip);
+		if !on_screen(uv) { break; }
+		let depth = depth_tex.sample_lod(samplers[1], uv, 0.0).x;
+		let behind = clip.w - linear_depth(pc.scene_address, depth);
+		// A surface is as thick as the step that found it, but not thinner than a hand.
+		let thickness = 0.1 + pc.radius * (s - last) + clip.w * 0.02;
+		if depth < 0.99999 && behind > clip.w * 0.004 + 0.005 && behind < thickness {
+			let hit = reconstruct_world_pos(pc.scene_address, uv, depth);
+			let before = rm_mul_vec4(scene.prev_view_proj, vec4::new(hit.x, hit.y, hit.z, 1.0));
+			let before_uv = to_uv(before);
+			if before.w <= 0.0 || !on_screen(before_uv) { break; }
+			let light = light_tex.sample_lod(samplers[0], before_uv, 0.0).: xyz.max(vec3::splat(0.0));
+			ret light * (MAX_LIGHT / luminance(light).max(MAX_LIGHT));
+		}
+		last = s;
+	}
+	vec3::splat(0.0)
+}
+
+/// The light that surfaces on the screen throw at each pixel. The alpha is the distance of the pixel.
+![fragment]
+pub fun gather(
+	![builtin: frag_coord] fc: vec4,
+	![loc = 0] uv: vec2,
+	![push_constant] pc: GiPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let depth_tex = u_textures[pc.depth_tex_id.nonuniform() as usize];
+	let depth = depth_tex.sample_lod(u_samplers[1], uv, 0.0).x;
+	if depth >= 0.99999 { ret vec4::new(0.0, 0.0, 0.0, SKY); }
+
+	let scene = pc.scene_address.^;
+	let pos = reconstruct_world_pos(pc.scene_address, uv, depth);
+	let distance = linear_depth(pc.scene_address, depth);
+	var n = reconstruct_normal(
+		pc.scene_address,
+		uv,
+		pos,
+		depth,
+		depth_tex,
+		u_samplers[1],
+		pc.texel_size,
+	);
+	if n.dot(scene.camera_position.: xyz - pos) < 0.0 { n = -n; }
+	let up = if n.y.abs() < 0.999 { vec3::new(0.0, 1.0, 0.0) } else { vec3::new(1.0, 0.0, 0.0) };
+	let t = up.cross(n).normalize();
+	let b = n.cross(t);
+
+	var light = vec3::splat(0.0);
+	if pc.has_light != 0 {
+		let light_tex = u_textures[pc.light_tex_id.nonuniform() as usize];
+		let start = pos + n * (0.01 + distance * 0.003);
+		let noise = interleaved_gradient_noise(vec2::new(fc.x, fc.y));
+		let noise2 = interleaved_gradient_noise(vec2::new(fc.y + 37.0, fc.x + 113.0));
+		for ray in 0..RAYS {
+			// Each frame and ray goes on in low-discrepancy sequences.
+			let k = ((pc.frame % 1024) as i32 * RAYS + ray) as f32;
+			let angle = fract(noise + k * 0.754877666) * tau();
+			let u = fract(noise2 + k * 0.569840291);
+			let r = u.sqrt();
+			let dir = t * (angle.cos() * r) + b * (angle.sin() * r) + n * (1.0 - u).max(0.0).sqrt();
+			let jitter = fract(noise + noise2 + k * 0.618033989).max(0.05);
+			light += trace(pc, start, dir, jitter, depth_tex, light_tex, u_samplers);
+		}
+		light /= RAYS as f32;
+	}
+
+	if pc.has_history != 0 {
+		let before = rm_mul_vec4(scene.prev_view_proj, vec4::new(pos.x, pos.y, pos.z, 1.0));
+		let before_uv = to_uv(before);
+		if before.w > 0.0 && on_screen(before_uv) {
+			let history = u_textures[pc.history_tex_id.nonuniform() as usize].sample_lod(
+				u_samplers[0],
+				before_uv,
+				0.0,
+			);
+			if (history.w - before.w).abs() < before.w * 0.05 {
+				light = mix_vec3(history.: xyz, light, BLEND);
+			}
+		}
+	}
+	vec4::new(light.x, light.y, light.z, distance)
+}
+
+![layout: scalar, derive(Copy)]
+pub struct GiBlurPushConstants {
+	/// One pixel along the axis.
+	pub direction_texel: vec2;
+	pub gi_tex_id: u32;
+	pub intensity: f32;
+}
+
+/// Blurs along one axis over pixels of about the same distance, which is the alpha.
+![fragment]
+pub fun blur(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: GiBlurPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let gi_tex = u_textures[pc.gi_tex_id.nonuniform() as usize];
+	let center = gi_tex.sample_lod(u_samplers[1], uv, 0.0);
+	var sum = center.: xyz;
+	var weights: f32 = 1.0;
+	for i in 1..6 {
+		let far = i as f32;
+		let gauss = (-(far * far) / 12.0).exp();
+		for side in 0..2 {
+			let sign = if side == 0 { 1.0 } else { -1.0 };
+			// Between two pixels, so that one sample reads both.
+			let it = gi_tex.sample_lod(
+				u_samplers[0],
+				uv + pc.direction_texel * ((far * 2.0 - 0.5) * sign),
+				0.0,
+			);
+			let w = gauss * (-(it.w - center.w).abs() / (center.w * 0.02 * far).max(0.0001)).exp();
+			sum += it.: xyz * w;
+			weights += w;
+		}
+	}
+	let color = sum * (pc.intensity / weights);
+	vec4::new(color.x, color.y, color.z, center.w)
+}

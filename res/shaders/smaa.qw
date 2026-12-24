@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+mod lib;
+
+use core::gpu::*;
+use lib::smaa::{
+	smaa_edge_detection_vs, smaa_color_edge_detection_ps, smaa_blending_weight_calculation_vs, smaa_blending_weight_calculation_ps,
+	smaa_neighborhood_blending_vs, smaa_neighborhood_blending_ps, smaa_neighborhood_blending_reproject_ps,
+	smaa_reprojection_weight_scale,
+};
+use lib::math::{clamp_f32, mix_vec4};
+
+![layout: scalar, derive(Copy)]
+pub struct SmaaEdgePushConstants {
+	pub rt_metrics: vec4;
+	pub color_tex_id: u32;
+	pub _pad0: u32;
+	pub _pad1: u32;
+	pub _pad2: u32;
+}
+
+![derive(Copy)]
+pub struct EdgeOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub uv: vec2;
+	![loc = 1] pub offset0: vec4;
+	![loc = 2] pub offset1: vec4;
+	![loc = 3] pub offset2: vec4;
+}
+
+![vertex]
+pub fun edge_place(
+	![builtin: vertex_index] vid: u32,
+	![push_constant] pc: SmaaEdgePushConstants,
+) -> EdgeOut {
+	let uvs = [
+		vec2::new(0.0, 0.0),
+		vec2::new(0.0, 2.0),
+		vec2::new(2.0, 0.0),
+	];
+	let positions = [
+		vec2::new(-1.0,  1.0),
+		vec2::new(-1.0, -3.0),
+		vec2::new( 3.0,  1.0),
+	];
+	let i = vid as usize;
+	let p = positions[i];
+	let uv = uvs[i];
+	let offs = smaa_edge_detection_vs(pc.rt_metrics, uv);
+	EdgeOut {
+		pos: vec4::new(p.x, p.y, 0.0, 1.0),
+		uv: uv,
+		offset0: offs.o0,
+		offset1: offs.o1,
+		offset2: offs.o2,
+	}
+}
+
+![fragment]
+pub fun edge(
+	![loc = 0] uv: vec2,
+	![loc = 1] offset0: vec4,
+	![loc = 2] offset1: vec4,
+	![loc = 3] offset2: vec4,
+	![push_constant] pc: SmaaEdgePushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec2 {
+	smaa_color_edge_detection_ps(
+		uv,
+		offset0,
+		offset1,
+		offset2,
+		u_textures[pc.color_tex_id.nonuniform() as usize],
+		u_samplers[1],
+	)
+}
+
+![layout: scalar, derive(Copy)]
+pub struct SmaaBlendPushConstants {
+	pub rt_metrics: vec4;
+	pub subsample_indices: vec4;
+	pub edges_tex_id: u32;
+	pub area_tex_id: u32;
+	pub search_tex_id: u32;
+	pub _pad: u32;
+}
+
+![derive(Copy)]
+pub struct BlendOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub uv: vec2;
+	![loc = 1] pub pixcoord: vec2;
+	![loc = 2] pub offset0: vec4;
+	![loc = 3] pub offset1: vec4;
+	![loc = 4] pub offset2: vec4;
+}
+
+![vertex]
+pub fun blend_place(
+	![builtin: vertex_index] vid: u32,
+	![push_constant] pc: SmaaBlendPushConstants,
+) -> BlendOut {
+	let uvs = [
+		vec2::new(0.0, 0.0),
+		vec2::new(0.0, 2.0),
+		vec2::new(2.0, 0.0),
+	];
+	let positions = [
+		vec2::new(-1.0,  1.0),
+		vec2::new(-1.0, -3.0),
+		vec2::new( 3.0,  1.0),
+	];
+	let i = vid as usize;
+	let p = positions[i];
+	let uv = uvs[i];
+	let b = smaa_blending_weight_calculation_vs(pc.rt_metrics, uv);
+	BlendOut {
+		pos: vec4::new(p.x, p.y, 0.0, 1.0),
+		uv: uv,
+		pixcoord: b.pixcoord,
+		offset0: b.o0,
+		offset1: b.o1,
+		offset2: b.o2,
+	}
+}
+
+![fragment]
+pub fun blend(
+	![loc = 0] uv: vec2,
+	![loc = 1] pixcoord: vec2,
+	![loc = 2] offset0: vec4,
+	![loc = 3] offset1: vec4,
+	![loc = 4] offset2: vec4,
+	![push_constant] pc: SmaaBlendPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	smaa_blending_weight_calculation_ps(
+		pc.rt_metrics,
+		uv,
+		pixcoord,
+		offset0,
+		offset1,
+		offset2,
+		u_textures[pc.edges_tex_id.nonuniform() as usize],
+		u_textures[pc.area_tex_id.nonuniform() as usize],
+		u_textures[pc.search_tex_id.nonuniform() as usize],
+		u_samplers[0],
+		pc.subsample_indices,
+	)
+}
+
+![layout: scalar, derive(Copy)]
+pub struct SmaaNeighborPushConstants {
+	pub rt_metrics: vec4;
+	pub color_tex_id: u32;
+	pub blend_tex_id: u32;
+	pub velocity_tex_id: u32;
+	pub _pad: u32;
+}
+
+![derive(Copy)]
+pub struct NeighborOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub uv: vec2;
+	![loc = 1] pub offset: vec4;
+}
+
+![vertex]
+pub fun neighbor_place(
+	![builtin: vertex_index] vid: u32,
+	![push_constant] pc: SmaaNeighborPushConstants,
+) -> NeighborOut {
+	let uvs = [
+		vec2::new(0.0, 0.0),
+		vec2::new(0.0, 2.0),
+		vec2::new(2.0, 0.0),
+	];
+	let positions = [
+		vec2::new(-1.0,  1.0),
+		vec2::new(-1.0, -3.0),
+		vec2::new( 3.0,  1.0),
+	];
+	let i = vid as usize;
+	let p = positions[i];
+	let uv = uvs[i];
+	NeighborOut {
+		pos: vec4::new(p.x, p.y, 0.0, 1.0),
+		uv: uv,
+		offset: smaa_neighborhood_blending_vs(pc.rt_metrics, uv),
+	}
+}
+
+![fragment]
+pub fun neighbor(
+	![loc = 0] uv: vec2,
+	![loc = 1] offset: vec4,
+	![push_constant] pc: SmaaNeighborPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	smaa_neighborhood_blending_ps(
+		pc.rt_metrics,
+		uv,
+		offset,
+		u_textures[pc.color_tex_id.nonuniform() as usize],
+		u_textures[pc.blend_tex_id.nonuniform() as usize],
+		u_samplers[0],
+	)
+}
+
+![fragment]
+pub fun neighbor_reproject(
+	![loc = 0] uv: vec2,
+	![loc = 1] offset: vec4,
+	![push_constant] pc: SmaaNeighborPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	smaa_neighborhood_blending_reproject_ps(
+		pc.rt_metrics,
+		uv,
+		offset,
+		u_textures[pc.color_tex_id.nonuniform() as usize],
+		u_textures[pc.blend_tex_id.nonuniform() as usize],
+		u_textures[pc.velocity_tex_id.nonuniform() as usize],
+		u_samplers[0],
+	)
+}
+
+![derive(Copy)]
+pub struct ResolveOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub uv: vec2;
+}
+
+![vertex]
+pub fun resolve_place(![builtin: vertex_index] vid: u32) -> ResolveOut {
+	let uvs = [
+		vec2::new(0.0, 0.0),
+		vec2::new(0.0, 2.0),
+		vec2::new(2.0, 0.0),
+	];
+	let positions = [
+		vec2::new(-1.0,  1.0),
+		vec2::new(-1.0, -3.0),
+		vec2::new( 3.0,  1.0),
+	];
+	let i = vid as usize;
+	let p = positions[i];
+	ResolveOut {
+		pos: vec4::new(p.x, p.y, 0.0, 1.0),
+		uv: uvs[i],
+	}
+}
+
+![layout: scalar, derive(Copy)]
+pub struct SmaaResolvePushConstants {
+	pub rt_metrics: vec4;
+	pub current_color_tex_id: u32;
+	pub previous_color_tex_id: u32;
+	pub velocity_tex_id: u32;
+	pub has_history: u32;
+}
+
+![fragment]
+pub fun resolve(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: SmaaResolvePushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let smp_lin = u_samplers[0];
+	let smp_pt = u_samplers[1];
+	let current = u_textures[pc.current_color_tex_id.nonuniform() as usize].sample_lod(smp_lin, uv, 0.0);
+
+	if pc.has_history == 0 {
+		ret vec4::new(current.x, current.y, current.z, 1.0);
+	}
+
+	let vs = u_textures[pc.velocity_tex_id.nonuniform() as usize].sample_lod(smp_pt, uv, 0.0);
+	let velocity = vec2::new(-vs.x, -vs.y);
+	let prev_coord = uv + velocity;
+
+	if prev_coord.x < 0.0 || prev_coord.x > 1.0 || prev_coord.y < 0.0 || prev_coord.y > 1.0 {
+		ret vec4::new(current.x, current.y, current.z, 1.0);
+	}
+
+	let previous = u_textures[pc.previous_color_tex_id.nonuniform() as usize].sample_lod(smp_lin, prev_coord, 0.0);
+
+	let delta = (current.w * current.w - previous.w * previous.w).abs() / 5.0;
+	let weight = 0.5 * clamp_f32(1.0 - delta.sqrt() * smaa_reprojection_weight_scale(), 0.0, 1.0);
+
+	let resolved = mix_vec4(current, previous, weight);
+	vec4::new(resolved.x, resolved.y, resolved.z, 1.0)
+}

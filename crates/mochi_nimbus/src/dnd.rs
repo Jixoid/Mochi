@@ -47,9 +47,6 @@ impl AssetKind {
 			(".mmaterial.ron", Self::Material),
 			(".mshader.ron", Self::Shader),
 			(".mpost.ron", Self::PostEffect),
-			(".vert.qw", Self::Shader),
-			(".frag.qw", Self::Shader),
-			(".comp.qw", Self::Shader),
 		];
 		if let Some((_, kind)) = suffixes.iter().find(|(suffix, _)| name.ends_with(suffix)) {
 			return *kind;
@@ -65,6 +62,7 @@ impl AssetKind {
 		{
 			"glb" | "gltf" => Self::Model,
 			"png" | "jpg" | "jpeg" | "tga" | "bmp" | "hdr" => Self::Texture,
+			"qw" if path.as_ref().parent().is_some_and(|dir| dir.iter().any(|folder| folder == "shaders")) => Self::Shader,
 			"qw" => Self::Script,
 			"wav" | "ogg" | "flac" | "mp3" => Self::Audio,
 			_ => Self::Other,
@@ -134,7 +132,7 @@ mod tests {
 		assert_eq!(AssetKind::from_path("scenes/main.mscene.ron"), AssetKind::Scene);
 		assert_eq!(AssetKind::from_path("materials/brick.mmaterial.ron"), AssetKind::Material);
 		assert_eq!(AssetKind::from_path("prefabs/door.mprefab.ron"), AssetKind::Prefab);
-		assert_eq!(AssetKind::from_path("shaders/rim.frag.qw"), AssetKind::Shader);
+		assert_eq!(AssetKind::from_path("shaders/rim.qw"), AssetKind::Shader);
 		assert_eq!(AssetKind::from_path("models/hero.glb"), AssetKind::Model);
 		assert_eq!(AssetKind::from_path("textures/albedo.png"), AssetKind::Texture);
 		assert_eq!(AssetKind::from_path("scripts/player.qw"), AssetKind::Script);

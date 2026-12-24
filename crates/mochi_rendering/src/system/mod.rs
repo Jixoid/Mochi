@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
+use mochi_files::mshader::EntryPoint;
 use mochi_material::{BlendMode, MaterialInstance, MaterialStorage, MaterialTemplate, PassKind, TextureManager};
 use crate::AntiAliasingMode;
 use crate::ClusterManager;
@@ -27,7 +28,7 @@ use crate::{TaaManager, TaaPushConstants, TaaSharpenPushConstants};
 use crate::{VelocityManager, VelocityPushConstants};
 use mochi_rhi::{
 	self as rhi, BlendState, ColorAttachmentBuilder, Format, LoadOp, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout,
-	PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, ShaderBuilder, ShaderStage, StoreOp, VT,
+	PipelineLayoutBuilder, PushConstantSlot, RenderTargetBuilder, ShaderStage, StoreOp, VT,
 };
 use crate::{Camera, DirectionalLight, PointLight, SpotLight};
 use mochi_ecs::{WorldTransform, Scene, LocalTransform};
@@ -254,8 +255,8 @@ impl RenderingSystem {
 
 		let template = MaterialTemplate::new_forward(
 			pipemng,
-			PBR_VERT.for_format(pipemng.shader_format()),
-			PBR_FRAG.for_format(pipemng.shader_format()),
+			PBR_VERT.entry_point(pipemng.shader_format()),
+			PBR_FRAG.entry_point(pipemng.shader_format()),
 			BlendMode::Opaque,
 			HDR_COLOR_FORMAT,
 			depth_format,
@@ -265,8 +266,8 @@ impl RenderingSystem {
 
 		let transparent_template = MaterialTemplate::new_forward(
 			pipemng,
-			PBR_VERT.for_format(pipemng.shader_format()),
-			PBR_FRAG.for_format(pipemng.shader_format()),
+			PBR_VERT.entry_point(pipemng.shader_format()),
+			PBR_FRAG.entry_point(pipemng.shader_format()),
 			BlendMode::Transparent,
 			HDR_COLOR_FORMAT,
 			depth_format,
@@ -280,11 +281,9 @@ impl RenderingSystem {
 		self.material_storage.register(Arc::clone(&transparent_mat));
 		self.material_storage.update_gpu(alloc, uploader);
 
-		let fxaa_vert = ShaderBuilder::new(ShaderStage::Vertex, FULLSCREEN_VERT.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let fxaa_vert = FULLSCREEN_VERT.build(pipemng)
 			.expect("Failed to create FXAA vertex shader");
-		let fxaa_frag = ShaderBuilder::new(ShaderStage::Pixel, FXAA_FRAG.for_format(pipemng.shader_format()), "main")
-			.build(pipemng)
+		let fxaa_frag = FXAA_FRAG.build(pipemng)
 			.expect("Failed to create FXAA fragment shader");
 		let fxaa_layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
 			stage: ShaderStage::Pixel,
@@ -524,11 +523,11 @@ impl RenderingSystem {
 
 	pub fn get_or_create_custom_material_template(
 		&mut self,
-		frag_spv: &[u8],
+		frag: &EntryPoint,
 		is_transparent: bool,
 	) -> Result<Arc<MaterialTemplate>, String> {
 		let mut h = std::hash::DefaultHasher::new();
-		frag_spv.hash(&mut h);
+		(&frag.name, &frag.code).hash(&mut h);
 		let key = (h.finish(), is_transparent);
 		if let Some(tpl) = self.custom_object_templates.get(&key) {
 			return Ok(Arc::clone(tpl));
@@ -542,8 +541,8 @@ impl RenderingSystem {
 		};
 		let tpl = MaterialTemplate::try_new_forward(
 			pipemng,
-			PBR_VERT.for_format(pipemng.shader_format()),
-			frag_spv,
+			PBR_VERT.entry_point(pipemng.shader_format()),
+			frag,
 			blend,
 			HDR_COLOR_FORMAT,
 			self.pipeline_depth_format,
@@ -573,7 +572,7 @@ mod tests {
 		assert_eq!(
 			std::mem::size_of::<ObjectPushConstants>(),
 			48,
-			"ObjectPushConstants must be 48 bytes (40 B shader block padded to 16) to match pbr.vert and pbr.frag"
+			"ObjectPushConstants must be 48 bytes (40 B shader block padded to 16) to match mesh.qw and pbr.qw"
 		);
 
 		let dummy = ObjectPushConstants {

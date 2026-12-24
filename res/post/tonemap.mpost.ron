@@ -14,6 +14,6 @@
 	],
 	imports: ["bloom"],
 	passes: [
-		(shader: "engine://shaders/tonemap.frag.qw", inputs: ["color", "bloom"]),
+		(shader: "engine://shaders/tonemap.qw", inputs: ["color", "bloom"]),
 	],
 )

@@ -277,9 +277,9 @@ mod tests {
 		assert_eq!(p.rel, "assets/models/hero.glb");
 		assert_eq!(p.to_uri(), "res://assets/models/hero.glb");
 
-		let e = VfsPath::parse("engine://shaders/pbr.frag").unwrap();
+		let e = VfsPath::parse("engine://shaders/pbr.qw").unwrap();
 		assert_eq!(e.mount, VfsMount::Engine);
-		assert_eq!(e.to_uri(), "engine://shaders/pbr.frag");
+		assert_eq!(e.to_uri(), "engine://shaders/pbr.qw");
 
 		assert!(VfsPath::parse("res://../../etc/passwd").is_err());
 		assert!(VfsPath::parse("/etc/passwd").is_err());
