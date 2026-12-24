@@ -665,7 +665,11 @@ fn build_project_settings_form(
 		tree.set_anchor(id, Some(Anchor::TopFill));
 	}
 
-	// --- Section 4: Audio Buses ---
+	// --- Section 4: Input ---
+	add_section_header(tree, body, "Input Actions");
+	super::input_actions::build_input_actions_section(tree, body, &draft, tasks);
+
+	// --- Section 5: Audio Buses ---
 	add_section_header(tree, body, "Audio Buses");
 	super::audio_buses::build_audio_bus_section(tree, body, &draft, tasks);
 }

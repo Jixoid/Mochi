@@ -15,6 +15,7 @@ pub mod export;
 pub mod hdri_import;
 pub mod hierarchy;
 pub mod hot_reload;
+mod input_actions;
 pub mod inspector;
 pub mod material_editor;
 pub mod move_asset;

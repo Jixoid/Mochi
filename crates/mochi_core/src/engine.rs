@@ -304,7 +304,8 @@ impl Engine {
 		);
 		let rendering = RenderingSystem::new(gpu)?;
 		let script = ScriptSystem::new();
-		let input = Input::new();
+		let mut input = Input::new();
+		input.set_actions(config.input.clone());
 		let profile_enabled = cfg!(feature = "dev_hooks")
 			&& std::env::var("MOCHI_PROFILE").is_ok_and(|v| matches!(v.as_str(), "1" | "true" | "TRUE" | "yes" | "on"));
 
@@ -434,7 +435,7 @@ impl Engine {
 			assets: &mut self.assets,
 			rendering: &mut self.rendering,
 			audio: self.audio.as_mut(),
-			input: &self.input,
+			input: &mut self.input,
 			config: &self.config,
 			device: self.device.as_ref(),
 			alloc: self.alloca.as_ref(),

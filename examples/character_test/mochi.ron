@@ -10,4 +10,16 @@ ProjectConfig(
 	scene: SceneConfig(
 		start_scene: "scenes/main.mscene.ron",
 	),
+	input: {
+		"forward": ["W", "Up", "Pad LeftStick Up"],
+		"back": ["S", "Down", "Pad LeftStick Down"],
+		"left": ["A", "Left", "Pad LeftStick Left"],
+		"right": ["D", "Right", "Pad LeftStick Right"],
+		"run": ["Shift", "Pad L3"],
+		"jump": ["Space", "Pad South"],
+		"look_up": ["Pad RightStick Up"],
+		"look_down": ["Pad RightStick Down"],
+		"look_left": ["Pad RightStick Left"],
+		"look_right": ["Pad RightStick Right"],
+	},
 )

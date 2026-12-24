@@ -15,6 +15,7 @@ instead of copying it.
 |---|---|
 | [Getting started](game/getting-started.md) | Install the tools, create a project, run it |
 | [Examples](game/examples.md) | The sample projects in `examples/` and what each one demonstrates |
+| [Input](game/input.md) | Actions driven by keys, mouse buttons and gamepads |
 | [Post effects](game/post-effects.md) | The post-process effect list, `.mpost.ron` files and pass shaders |
 | [Surface shaders](game/surface-shaders.md) | Material shaders, the engine shader library, replacing the PBR shader |
 | [AI agents in Studio (MCP)](game/mcp.md) | Letting MCP clients such as Claude Code read and edit scenes |

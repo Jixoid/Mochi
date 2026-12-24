@@ -70,6 +70,10 @@ pub struct ProjectConfig {
 	#[serde(default)]
 	pub audio: mochi_audio::BusLayout,
 
+	/// The actions scripts ask for by name, and the keys, buttons and sticks that drive them.
+	#[serde(default)]
+	pub input: mochi_input::ActionMap,
+
 	#[serde(skip, default = "default_root_dir")]
 	pub root_dir: PathBuf,
 
@@ -90,6 +94,7 @@ impl Default for ProjectConfig {
 			window: WindowConfig::default(),
 			rendering: RenderingConfig::default(),
 			audio: mochi_audio::BusLayout::default(),
+			input: mochi_input::ActionMap::default(),
 			scene: SceneConfig::default(),
 			root_dir: default_root_dir(),
 

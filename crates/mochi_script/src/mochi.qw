@@ -503,6 +503,12 @@ trait Engine {
 	fun set_ambient_light(&self, r: f32, g: f32, b: f32);
 	fun log(&self, level: u32, text: &str);
 	fun random(&self) -> f32;
+	fun action_strength(&self, name: &str) -> f32;
+	fun is_action_down(&self, name: &str) -> bool;
+	fun is_action_just_pressed(&self, name: &str) -> bool;
+	fun is_action_just_released(&self, name: &str) -> bool;
+	fun bind_action(&self, name: &str, binding: &str) -> bool;
+	fun clear_action(&self, name: &str);
 }
 
 struct Host { api: &dyn Engine; }
@@ -516,6 +522,31 @@ fun engine() -> &.static dyn Engine { unsafe { (HOST as ^Host).^.api } }
 
 
 // Input
+
+/// Whether an action of `input` in `mochi.ron` is down, by any of its keys, buttons and sticks.
+pub fun action_down(name: &str) -> bool { engine().is_action_down(name) }
+/// Whether the action went down in this frame.
+pub fun action_pressed(name: &str) -> bool { engine().is_action_just_pressed(name) }
+pub fun action_released(name: &str) -> bool { engine().is_action_just_released(name) }
+/// How far the action is pressed, from 0 to 1; keys and buttons give only these two.
+pub fun action_strength(name: &str) -> f32 { engine().action_strength(name) }
+
+/// From -1 with `less` to 1 with `more`, 0 with both or none.
+pub fun action_axis(less, more: &str) -> f32 { action_strength(more) - action_strength(less) }
+
+/// Two axes as `(x, y)`, no longer than 1: walking diagonally is not faster.
+pub fun action_vector(left, right, down, up: &str) -> (f32, f32) {
+	let x = action_axis(left, right);
+	let y = action_axis(down, up);
+	let len = (x * x + y * y).sqrt().max(1.0);
+	(x / len, y / len)
+}
+
+/// Lets one more input drive the action from the next frame on, such as `"Space"`, `"Mouse Left"`
+/// or `"Pad South"`. False if there is no such input.
+pub fun bind_action(name: &str, binding: &str) -> bool { engine().bind_action(name, binding) }
+/// Takes every input away from the action.
+pub fun clear_action(name: &str) { engine().clear_action(name); }
 
 /// The keys, by where they are on a US keyboard.
 pub enum Key: i32 {

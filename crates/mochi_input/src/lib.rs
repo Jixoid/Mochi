@@ -7,6 +7,13 @@
 // Copyright Kadir Aydın
 
 
+mod action;
+#[cfg(not(target_os = "android"))]
+mod gamepad;
+
+pub use action::{ActionMap, Binding, PadInput};
+#[cfg(not(target_os = "android"))]
+pub use gamepad::Gamepads;
 pub use winit;
 use std::collections::HashSet;
 use winit::event::{ElementState, KeyEvent, MouseButton, Touch, TouchPhase, WindowEvent};
@@ -49,6 +56,14 @@ pub struct Input {
 	touch_move_axis: (f32, f32),
 	touch_look_delta: (f32, f32),
 	virtual_touch_keys: HashSet<u32>,
+
+	/// How far each `PadInput` is pressed, from 0 to 1.
+	pad: [f32; PadInput::COUNT],
+	pad_just_pressed: [bool; PadInput::COUNT],
+
+	actions: ActionMap,
+	/// The actions that were down in the last frame.
+	actions_were_down: HashSet<String>,
 }
 
 impl Input {
@@ -108,6 +123,86 @@ impl Input {
 		self.mouse_wheel_delta
 	}
 
+	pub fn set_actions(&mut self, actions: ActionMap) {
+		self.actions = actions;
+	}
+
+	pub fn has_action(&self, name: &str) -> bool {
+		self.actions.0.contains_key(name)
+	}
+
+	/// Adds `binding` to an action, which is created if there is none.
+	pub fn bind_action(&mut self, name: &str, binding: Binding) {
+		let bindings = self.actions.0.entry(name.to_owned()).or_default();
+		if !bindings.contains(&binding) {
+			bindings.push(binding);
+		}
+	}
+
+	/// Leaves an action without anything that drives it.
+	pub fn clear_action(&mut self, name: &str) {
+		if let Some(bindings) = self.actions.0.get_mut(name) {
+			bindings.clear();
+		}
+	}
+
+	/// How far an action is pressed, from 0 to 1: the strongest of its bindings.
+	pub fn action_strength(&self, name: &str) -> f32 {
+		self.bindings(name).map(|b| self.strength(b)).fold(0.0, f32::max)
+	}
+
+	pub fn is_action_down(&self, name: &str) -> bool {
+		self.action_strength(name) >= action::PRESS_POINT
+	}
+
+	/// Whether an action went down in this frame. Another binding of an action that is already down does not count.
+	pub fn is_action_just_pressed(&self, name: &str) -> bool {
+		!self.actions_were_down.contains(name) && (self.is_action_down(name) || self.bindings(name).any(|b| self.just_pressed(b)))
+	}
+
+	/// Whether an action went up in this frame, also when it went down in the same one.
+	pub fn is_action_just_released(&self, name: &str) -> bool {
+		!self.is_action_down(name) && (self.actions_were_down.contains(name) || self.bindings(name).any(|b| self.just_pressed(b)))
+	}
+
+	fn bindings(&self, name: &str) -> impl Iterator<Item = Binding> + '_ {
+		self.actions.0.get(name).into_iter().flatten().copied()
+	}
+
+	fn strength(&self, binding: Binding) -> f32 {
+		let digital = |down| if down { 1.0 } else { 0.0 };
+		match binding {
+			Binding::Key(code) => digital(self.is_key_down(code)),
+			Binding::Mouse(button) => digital(self.is_mouse_button_down(button)),
+			Binding::WheelUp => digital(self.mouse_wheel_delta > 0.0),
+			Binding::WheelDown => digital(self.mouse_wheel_delta < 0.0),
+			Binding::Pad(input) => self.pad[input as usize],
+		}
+	}
+
+	fn just_pressed(&self, binding: Binding) -> bool {
+		match binding {
+			Binding::Key(code) => self.is_key_just_pressed(code),
+			Binding::Mouse(button) => self.is_mouse_button_just_pressed(button),
+			Binding::WheelUp | Binding::WheelDown => false,
+			Binding::Pad(input) => self.pad_just_pressed[input as usize],
+		}
+	}
+
+	/// Tells how far a gamepad input is pressed, from 0 to 1.
+	pub fn set_pad(&mut self, input: PadInput, value: f32) {
+		let slot = &mut self.pad[input as usize];
+		if *slot < action::PRESS_POINT && value >= action::PRESS_POINT {
+			self.pad_just_pressed[input as usize] = true;
+		}
+		*slot = value;
+	}
+
+	/// Lets every gamepad input go, as when the gamepad is unplugged.
+	pub fn release_pad(&mut self) {
+		self.pad = Default::default();
+	}
+
 	pub fn set_viewport_size(&mut self, width: f32, height: f32) {
 		if width > 0.0 && height > 0.0 {
 			self.viewport_size = (width, height);
@@ -125,6 +220,9 @@ impl Input {
 	}
 
 	pub fn reset_frame(&mut self) {
+		let down = self.actions.0.keys().filter(|name| self.is_action_down(name)).cloned().collect();
+		self.actions_were_down = down;
+		self.pad_just_pressed = Default::default();
 		self.keys_just_pressed.clear();
 		self.keys_just_released.clear();
 		self.mouse_buttons_just_pressed.clear();

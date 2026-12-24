@@ -8,6 +8,7 @@
 
 
 
+use mochi_input::Binding;
 use mochi_rendering::{AntiAliasingMode, HudDraw};
 use mochi_rhi::MsaaSamples;
 
@@ -25,6 +26,8 @@ pub enum EngineCommand {
 	/// Freezes simulation time for the given seconds (the longest request of a step wins).
 	Hitstop(f32),
 	CaptureCursor(bool),
+	BindAction(String, Binding),
+	ClearAction(String),
 	AntiAliasing(AntiAliasingMode),
 	Msaa(MsaaSamples),
 	FrameGeneration(bool),

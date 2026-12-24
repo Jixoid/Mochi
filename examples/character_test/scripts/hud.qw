@@ -130,7 +130,7 @@ impl CharacterHud: Script {
 			86.0,
 			1.4,
 			Color::rgb(0.6, 1.0, 0.6),
-			"WASD: move  Shift: run  Space: jump  Mouse: look  R: respawn  T: slow motion",
+			"WASD: move  Shift: run  Space: jump  Mouse: look  R: respawn  T: slow motion  (or a gamepad)",
 		);
 		if grounded {
 			hud_text(22.0, 110.0, 1.4, Color::rgb(0.4, 1.0, 0.5), "GROUNDED");

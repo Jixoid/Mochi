@@ -24,60 +24,30 @@ impl Player: Script {
 	}
 
 	fun update(&uniq self, me: Entity, dt: f32) {
-		if key_pressed(Key::Escape) {
-			if is_cursor_captured() {
-				capture_cursor(false);
-			} else {
-				quit();
-			}
-		}
-		if !is_cursor_captured() && mouse_down(Mouse::Left) {
-			capture_cursor(true);
-		}
+		cursor_controls();
 
 		let cam = self.camera;
 		if is_cursor_captured() {
 			let (mdx, mdy) = mouse_delta();
-			if mdx != 0.0 || mdy != 0.0 {
-				cam.camera_look(-mdy * 0.002, -mdx * 0.002);
-			}
+			cam.camera_look(-mdy * 0.002, -mdx * 0.002);
 		}
+		let (look_x, look_y) = action_vector("look_left", "look_right", "look_down", "look_up");
+		cam.camera_look(look_y * 2.5 * dt, -look_x * 2.5 * dt);
 
 		// Camera-relative movement basis on the ground plane
 		let fwd = cam.forward();
-		var flat = Vec3::new(fwd.x, 0.0, fwd.z).normalized();
+		let flat = fwd.xz().normalized();
 		let right = Vec3::new(-flat.z, 0.0, flat.x);
-
-		var mx = 0.0;
-		var mz = 0.0;
-		if key_down(Key::W) {
-			mx += flat.x;
-			mz += flat.z;
-		}
-		if key_down(Key::S) {
-			mx -= flat.x;
-			mz -= flat.z;
-		}
-		if key_down(Key::D) {
-			mx += right.x;
-			mz += right.z;
-		}
-		if key_down(Key::A) {
-			mx -= right.x;
-			mz -= right.z;
-		}
-		let dir = Vec3::new(mx, 0.0, mz).normalized();
-		var speed = self.walk_speed;
-		if key_down(Key::Shift) {
-			speed *= self.sprint_mul;
-		}
+		let (side, ahead) = action_vector("left", "right", "back", "forward");
+		let dir = flat * ahead + right * side;
+		let speed = self.walk_speed * if action_down("run") { self.sprint_mul } else { 1.0 };
 
 		// Gravity + jump
 		let grounded = me.cc_is_grounded();
 		if grounded && self.velocity_y < 0.0 {
 			self.velocity_y = -1.0;
 		}
-		if grounded && key_pressed(Key::Space) {
+		if grounded && action_pressed("jump") {
 			self.velocity_y = self.jump_speed;
 		}
 		self.velocity_y -= self.gravity * dt;

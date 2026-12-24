@@ -10,6 +10,7 @@
 
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::ptr::NonNull;
 use mochi_except::*;
 use mochi_input::Input;
@@ -268,6 +269,72 @@ pub extern "C" fn mochi_is_key_just_released(keycode: i32) -> bool {
 			false
 		}
 	})
+}
+
+thread_local! {
+	/// The names scripts asked for that are no action, each told once.
+	static UNKNOWN_ACTIONS: RefCell<HashSet<String>> = RefCell::default();
+}
+
+fn with_action<R: Default>(name_ptr: *const u8, name_len: usize, f: impl FnOnce(&Input, &str) -> R) -> R {
+	let Some(name) = decode_str(name_ptr, name_len) else {
+		return R::default();
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return R::default();
+		};
+		let input = unsafe { ctx.input.as_ref() };
+		if !input.has_action(&name) {
+			if UNKNOWN_ACTIONS.with(|told| told.borrow_mut().insert(name.clone())) {
+				mochi_warn!("there is no action '{name}'; add it to `input` in mochi.ron or bind it in a script");
+			}
+			return R::default();
+		}
+		f(input, &name)
+	})
+}
+
+pub extern "C" fn mochi_action_strength(name_ptr: *const u8, name_len: usize) -> f32 {
+	with_action(name_ptr, name_len, |input, name| input.action_strength(name))
+}
+
+pub extern "C" fn mochi_is_action_down(name_ptr: *const u8, name_len: usize) -> bool {
+	with_action(name_ptr, name_len, |input, name| input.is_action_down(name))
+}
+
+pub extern "C" fn mochi_is_action_just_pressed(name_ptr: *const u8, name_len: usize) -> bool {
+	with_action(name_ptr, name_len, |input, name| input.is_action_just_pressed(name))
+}
+
+pub extern "C" fn mochi_is_action_just_released(name_ptr: *const u8, name_len: usize) -> bool {
+	with_action(name_ptr, name_len, |input, name| input.is_action_just_released(name))
+}
+
+/// Takes effect in the next frame.
+pub extern "C" fn mochi_bind_action(name_ptr: *const u8, name_len: usize, binding_ptr: *const u8, binding_len: usize) -> bool {
+	let (Some(name), Some(binding)) = (decode_str(name_ptr, name_len), decode_str(binding_ptr, binding_len)) else {
+		return false;
+	};
+	match binding.parse() {
+		Ok(binding) => {
+			UNKNOWN_ACTIONS.with(|told| told.borrow_mut().insert(name.clone()));
+			push_command(EngineCommand::BindAction(name, binding));
+			true
+		}
+		Err(e) => {
+			mochi_warn!("bind_action('{name}'): {e}");
+			false
+		}
+	}
+}
+
+/// Takes effect in the next frame.
+pub extern "C" fn mochi_clear_action(name_ptr: *const u8, name_len: usize) {
+	if let Some(name) = decode_str(name_ptr, name_len) {
+		push_command(EngineCommand::ClearAction(name));
+	}
 }
 
 pub extern "C" fn mochi_is_mouse_button_down(button: i32) -> bool {

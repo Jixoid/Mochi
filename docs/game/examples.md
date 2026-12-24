@@ -26,7 +26,7 @@ Shift to go faster, mouse wheel to change speed, Esc to release the cursor (pres
 | [`anim_graph_test`](../../examples/anim_graph_test) | Animation state machines: blend spaces, triggers, masked and additive layers, clip events | `anims/rusher.manimgraph.ron` |
 | [`physics_test`](../../examples/physics_test) | Rigid bodies and colliders, throwing bodies, a heavy stress scene | `scenes/` |
 | [`physics_joints_test`](../../examples/physics_joints_test) | Spring, distance, fixed and revolute joints; kinematic moving platforms | `scripts/platform.qw` |
-| [`character_test`](../../examples/character_test) | Kinematic character controller: slopes, steps, ground snapping | `scripts/player.qw` |
+| [`character_test`](../../examples/character_test) | Kinematic character controller: slopes, steps, ground snapping; input actions with a gamepad | `mochi.ron` (`input`), `scripts/player.qw` |
 | [`nav_test`](../../examples/nav_test) | Navmesh, crowd agents, moving obstacles, off-mesh links | `scripts/agent.qw`, `scripts/door.qw` |
 | [`audio_test`](../../examples/audio_test) | 3D audio: attenuation curves, Doppler, buses and effects | `mochi.ron` (bus layout), `scripts/orbit.qw` |
 | [`prefab_tween_test`](../../examples/prefab_tween_test) | Prefabs spawned at runtime and placed with overrides, every easing curve, chained tweens, scene switching | `prefabs/`, `scenes/arena.mscene.ron`, `scripts/tween_control.qw` |

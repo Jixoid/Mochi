@@ -101,7 +101,7 @@ ProjectConfig(
 )
 ```
 
-Optional fields set the audio bus layout and pick default backends (`rhi`, `phi`, `ahi`). All fields are defined in
+Optional fields name the [input actions](input.md), set the audio bus layout and pick default backends (`rhi`, `phi`, `ahi`). All fields are defined in
 [`crates/mochi_project/src/config.rs`](../../crates/mochi_project/src/config.rs).
 
 ### Scenes

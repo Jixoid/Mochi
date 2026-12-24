@@ -70,7 +70,7 @@ Lower layers never depend on higher ones; `cargo self-test` checks this ([stage 
 | `mochi_rendering` | The renderer: render passes, post-processing, HUD, GPU profiler; mesh, camera, light and particle components and the environment settings |
 | `mochi_audio` | Mixer, buses, effects, spatial audio on top of `mochi_ahi`; audio source and listener components |
 | `mochi_script` | QW script loading and the API scripts call (`mochi.qw` + `api.rs`); tweens and `ScriptVars` |
-| `mochi_input` | Keyboard, mouse and touch state from `winit` events |
+| `mochi_input` | Keyboard, mouse, touch and gamepad state, and the named actions they drive |
 | `mochi_display` | Window, surface and swapchain |
 | `mochi_asset` | Asset manager, virtual file system, directory and `.mpak` sources |
 | `mochi_project` | The project file (`mochi.ron`) and `UserDirs`, the per-user config, data, state and cache folders of each platform |

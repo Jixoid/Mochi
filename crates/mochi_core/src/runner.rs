@@ -32,6 +32,8 @@ struct WindowedRunner {
 	last_real_fps: u32,
 	last_display_fps: u32,
 	test: TestHooks,
+	#[cfg(not(target_os = "android"))]
+	gamepads: mochi_input::Gamepads,
 }
 
 /// Environment switches for automated runs, read only with the `dev_hooks` feature: `MOCHI_TEST_EXIT_FRAMES=<n>` exits after n frames;
@@ -84,6 +86,8 @@ impl WindowedRunner {
 			last_real_fps: 0,
 			last_display_fps: 0,
 			test: TestHooks::from_env(),
+			#[cfg(not(target_os = "android"))]
+			gamepads: mochi_input::Gamepads::new(),
 		}
 	}
 
@@ -195,6 +199,9 @@ impl ApplicationHandler for WindowedRunner {
 				let mut title_dirty = false;
 
 				if !is_fg_present {
+					#[cfg(not(target_os = "android"))]
+					self.gamepads.poll(&mut self.engine.input);
+
 					if let Some(display) = &self.display {
 						let sz = display.window().inner_size();
 						self.engine.script.link_mut().status.screen_size = ((sz.width as f32).max(1.0), (sz.height as f32).max(1.0));

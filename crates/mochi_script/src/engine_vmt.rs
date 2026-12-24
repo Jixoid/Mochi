@@ -236,6 +236,12 @@ engine_vmt! {
 	set_ambient_light => mochi_set_ambient_light(r: f32, g: f32, b: f32);
 	log => mochi_script_log(level: u32, text_ptr: *const u8, text_len: usize);
 	random => mochi_random() -> f32;
+	action_strength => mochi_action_strength(name_ptr: *const u8, name_len: usize) -> f32;
+	is_action_down => mochi_is_action_down(name_ptr: *const u8, name_len: usize) -> bool;
+	is_action_just_pressed => mochi_is_action_just_pressed(name_ptr: *const u8, name_len: usize) -> bool;
+	is_action_just_released => mochi_is_action_just_released(name_ptr: *const u8, name_len: usize) -> bool;
+	bind_action => mochi_bind_action(name_ptr: *const u8, name_len: usize, binding_ptr: *const u8, binding_len: usize) -> bool;
+	clear_action => mochi_clear_action(name_ptr: *const u8, name_len: usize);
 }
 
 
