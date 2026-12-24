@@ -64,6 +64,8 @@ pub fun material_surface(pc: ObjectPushConstants, frag: Fragment, textures: &[Te
 
 	let uv = frag.uv;
 	let bias_scale = scene_ptr.mip_bias.exp2();
+	// Out of the side of the triangle that is not seen; the normal of a surface with two sides is that of the seen one.
+	let away = frag.world_pos.dpdx().cross(frag.world_pos.dpdy());
 	let uv_ddx = vec2::new(uv.x.dpdx(), uv.y.dpdx()) * bias_scale;
 	let uv_ddy = vec2::new(uv.x.dpdy(), uv.y.dpdy()) * bias_scale;
 
@@ -86,7 +88,7 @@ pub fun material_surface(pc: ObjectPushConstants, frag: Fragment, textures: &[Te
 		metallic = clamp_f32(metallic * orm.z, 0.0, 1.0);
 	}
 
-	var n = frag.normal.normalize();
+	var n = if frag.normal.dot(away) > 0.0 { -frag.normal.normalize() } else { frag.normal.normalize() };
 	let tangent = frag.tangent.:xyz;
 	if mat.normal_texture_id != NO_TEXTURE && tangent.length() > 0.001 {
 		var t = tangent.normalize();

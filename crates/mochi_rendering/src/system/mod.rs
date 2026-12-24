@@ -126,7 +126,7 @@ pub struct RenderingSystem {
 	texture_manager: Option<TextureManager>,
 	default_template: Option<Arc<MaterialTemplate>>,
 	transparent_template: Option<Arc<MaterialTemplate>>,
-	custom_object_templates: HashMap<(u64, bool), Arc<MaterialTemplate>>,
+	custom_object_templates: HashMap<(u64, bool, bool), Arc<MaterialTemplate>>,
 	pipeline_depth_format: Format,
 	pipeline_samples: rhi::MsaaSamples,
 	default_material: Option<Arc<MaterialInstance>>,
@@ -276,6 +276,7 @@ impl RenderingSystem {
 			false,
 			PBR_FRAG.entry_point(pipemng.shader_format()),
 			BlendMode::Opaque,
+			false,
 			HDR_COLOR_FORMAT,
 			depth_format,
 			std::mem::size_of::<ObjectPushConstants>() as u32,
@@ -289,6 +290,7 @@ impl RenderingSystem {
 			false,
 			PBR_FRAG.entry_point(pipemng.shader_format()),
 			BlendMode::Transparent,
+			false,
 			HDR_COLOR_FORMAT,
 			depth_format,
 			std::mem::size_of::<ObjectPushConstants>() as u32,
@@ -432,9 +434,6 @@ impl RenderingSystem {
 	}
 
 	pub fn set_frame_generation(&mut self, display: &mut dyn rhi::RenderSurface, enabled: bool) {
-		let gpu = Arc::clone(&self.gpu);
-		let pipemng = gpu.pipeline_manager.as_ref();
-
 		if self.frame_gen_enabled != enabled {
 			self.frame_gen_enabled = enabled;
 			self.frame_gen_phase = FrameGenPhase::Generate;
@@ -449,13 +448,7 @@ impl RenderingSystem {
 				display.set_msaa(rhi::MsaaSamples::Off);
 			}
 
-			if let Some(template) = &self.default_template {
-				template.set_msaa(pipemng, msaa_samples);
-			}
-			if let Some(transparent_template) = &self.transparent_template {
-				transparent_template.set_msaa(pipemng, msaa_samples);
-			}
-			self.pipeline_samples = msaa_samples;
+			self.set_template_samples(msaa_samples);
 
 			mochi_log!(
 				"FSR 3.1 Frame Generation toggled: {}",
@@ -471,7 +464,6 @@ impl RenderingSystem {
 
 		let gpu = Arc::clone(&self.gpu);
 		let device = gpu.device.as_ref();
-		let pipemng = gpu.pipeline_manager.as_ref();
 
 		device.wait_idle();
 
@@ -482,16 +474,7 @@ impl RenderingSystem {
 			display.set_msaa(rhi::MsaaSamples::Off);
 		}
 
-		self.pipeline_samples = msaa_samples;
-		if let Some(template) = &self.default_template {
-			template.set_msaa(pipemng, msaa_samples);
-		}
-		if let Some(transparent_template) = &self.transparent_template {
-			transparent_template.set_msaa(pipemng, msaa_samples);
-		}
-		for tpl in self.custom_object_templates.values() {
-			tpl.set_msaa(pipemng, msaa_samples);
-		}
+		self.set_template_samples(msaa_samples);
 
 		if let Some(fg) = &mut self.renderers.frame_gen_manager {
 			fg.free_targets();
@@ -500,24 +483,21 @@ impl RenderingSystem {
 		mochi_log!("Anti-Aliasing mode set to: {}", mode.name());
 	}
 
-	pub fn set_msaa(&mut self, display: &mut dyn rhi::RenderSurface, samples: rhi::MsaaSamples) {
-		let gpu = Arc::clone(&self.gpu);
-		let pipemng = gpu.pipeline_manager.as_ref();
+	fn set_template_samples(&mut self, samples: rhi::MsaaSamples) {
+		let pipemng = self.gpu.pipeline_manager.as_ref();
+		let builtin = self.default_template.iter().chain(&self.transparent_template);
+		for template in builtin.chain(self.custom_object_templates.values()) {
+			template.set_msaa(pipemng, samples);
+		}
+		self.pipeline_samples = samples;
+	}
 
+	pub fn set_msaa(&mut self, display: &mut dyn rhi::RenderSurface, samples: rhi::MsaaSamples) {
 		if display.msaa_samples() != rhi::MsaaSamples::Off {
 			display.set_msaa(rhi::MsaaSamples::Off);
 		}
 
-		if let Some(template) = &self.default_template {
-			template.set_msaa(pipemng, samples);
-		}
-		if let Some(transparent_template) = &self.transparent_template {
-			transparent_template.set_msaa(pipemng, samples);
-		}
-		for tpl in self.custom_object_templates.values() {
-			tpl.set_msaa(pipemng, samples);
-		}
-		self.pipeline_samples = samples;
+		self.set_template_samples(samples);
 
 		mochi_log!("MSAA changed to {:?}", samples);
 	}
@@ -548,10 +528,11 @@ impl RenderingSystem {
 		vert: Option<&EntryPoint>,
 		frag: Option<&EntryPoint>,
 		is_transparent: bool,
+		double_sided: bool,
 	) -> Result<Arc<MaterialTemplate>, String> {
 		let mut h = std::hash::DefaultHasher::new();
 		[vert, frag].map(|e| e.map(|e| (&e.name, &e.code))).hash(&mut h);
-		let key = (h.finish(), is_transparent);
+		let key = (h.finish(), is_transparent, double_sided);
 		if let Some(tpl) = self.custom_object_templates.get(&key) {
 			return Ok(Arc::clone(tpl));
 		}
@@ -569,6 +550,7 @@ impl RenderingSystem {
 			vert.is_some(),
 			frag.unwrap_or_else(|| PBR_FRAG.entry_point(format)),
 			blend,
+			double_sided,
 			HDR_COLOR_FORMAT,
 			self.pipeline_depth_format,
 			std::mem::size_of::<ObjectPushConstants>() as u32,

@@ -48,13 +48,13 @@ impl RenderPacket {
 	}
 
 	/// Whether the depth and shadow passes have to draw it with the vertex shader of its material.
-	pub fn moves_vertices(&self) -> bool {
-		self.material.template().moves_vertices()
+	pub fn draws_own_depth(&self) -> bool {
+		self.material.template().draws_own_depth()
 	}
 
 	/// Whether one draw can hold both packets, in a pass that uses materials only for the vertex shader or always.
 	fn batches_with(&self, other: &Self, material_sensitive: bool) -> bool {
-		let by_material = material_sensitive || self.moves_vertices() || other.moves_vertices();
+		let by_material = material_sensitive || self.draws_own_depth() || other.draws_own_depth();
 		Arc::ptr_eq(&self.mesh, &other.mesh) && (!by_material || self.material_id == other.material_id)
 	}
 
@@ -257,7 +257,7 @@ impl RenderQueue {
 			self.last_matrices.insert(p.entity, p.model_matrix);
 			let last_joints = skins.previous_address(p.entity);
 			let model = last.get(&p.entity).copied().unwrap_or(p.model_matrix);
-			if p.is_transparent() || p.moves_vertices() || (model == p.model_matrix && last_joints == 0) {
+			if p.is_transparent() || p.draws_own_depth() || (model == p.model_matrix && last_joints == 0) {
 				continue;
 			}
 			let instance = base + self.moved_instances.len() as u32;
@@ -285,7 +285,7 @@ impl RenderQueue {
 		let base = self.packets.len();
 		for batch in self.view_batches(view) {
 			let packet = self.batch_packet(batch);
-			if packet.joint_buffer_addr != 0 || packet.moves_vertices() {
+			if packet.joint_buffer_addr != 0 || packet.draws_own_depth() {
 				return None;
 			}
 			(Arc::as_ptr(&packet.mesh) as usize, batch.count).hash(&mut h);
@@ -412,7 +412,7 @@ impl RenderQueue {
 
 			let (pipeline_id, material_id) = match pass {
 				PassKind::ForwardLit => (material.template().id(), slot_id),
-				PassKind::DepthPrepass | PassKind::ShadowCaster if material.template().moves_vertices() => (material.template().id(), slot_id),
+				PassKind::DepthPrepass | PassKind::ShadowCaster if material.template().draws_own_depth() => (material.template().id(), slot_id),
 				PassKind::DepthPrepass | PassKind::ShadowCaster => (0, 0),
 			};
 			let sort_key = Self::build_sort_key(

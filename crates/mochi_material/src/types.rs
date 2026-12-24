@@ -25,13 +25,6 @@ pub enum BlendMode {
 	Additive,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum CullMode {
-	Back,
-	Front,
-	None,
-}
-
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct PbrMaterialGpuData {

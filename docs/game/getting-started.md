@@ -158,8 +158,8 @@ built-in shape, with optional materials per slot (unset slots keep the file's ow
 ```
 
 A material (`.mmaterial.ron`) lists only what differs from the defaults, for example
-`(base_color: (1.0, 0.8, 0.2, 1.0), metallic: 0.9, base_color_texture: Some("textures/gold.png"))`. Models, images
-and shaders are used as they are; to change how one is imported (scale, forward axis, mipmaps), add
+`(base_color: (1.0, 0.8, 0.2, 1.0), metallic: 0.9, base_color_texture: Some("textures/gold.png"))`. Leaves, cloth and
+the inside of a sky dome need `double_sided: true`; other surfaces are seen only from the front. Models, images and shaders are used as they are; to change how one is imported (scale, forward axis, mipmaps), add
 `<file>.meta.ron` next to it, e.g. `models/duck.glb.meta.ron` with `(scale: 0.01)`. Components and their fields are the
 `#[derive(Component)]` types listed in
 [`crates/mochi_asset/src/components.rs`](../../crates/mochi_asset/src/components.rs); `mochi compile` reports unknown

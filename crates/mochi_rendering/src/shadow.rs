@@ -179,6 +179,7 @@ impl ShadowManager {
 		.map_err(|e| format!("Failed to create shadow pipeline layout: {e}"))?;
 
 		let pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![shadow_vert.as_ref()])
+			.cull_mode(rhi::CullMode::Back)
 			.depth(
 				rhi::DepthStateBuilder::new(Format::Depth32f, true)
 					.depth_clamp(true)

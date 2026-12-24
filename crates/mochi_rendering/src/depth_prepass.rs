@@ -55,6 +55,7 @@ impl DepthPrepass {
 			return Arc::clone(p);
 		}
 		let pipeline = PipelineGraphicsBuilder::new(self.layout.as_ref(), vec![self.vert.as_ref()])
+			.cull_mode(rhi::CullMode::Back)
 			.samples(samples)
 			.depth(DepthStateBuilder::new(format, true).bias(PREPASS_BIAS).build())
 			.build(pipemng)

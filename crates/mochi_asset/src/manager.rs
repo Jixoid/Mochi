@@ -353,7 +353,7 @@ impl AssetManager {
 			.default_template()
 			.ok_or_else(|| AssetError::Runtime("default material template not available".into()))?;
 		let template = match self.default_surface_shader.clone() {
-			Some(shader) => self.surface_template(&shader, false, rendering).unwrap_or(template),
+			Some(shader) => self.surface_template(&shader, false, false, rendering).unwrap_or(template),
 			None => template,
 		};
 		let m = MaterialInstance::new_default(template);
@@ -390,12 +390,16 @@ impl AssetManager {
 		};
 
 		let is_transparent = mat.alpha_mode == AlphaMode::Blend || mat.base_color[3] < 0.999;
-		let template = if is_transparent { rendering.transparent_template() } else { rendering.default_template() };
-		let mut template = template.ok_or_else(|| AssetError::Runtime("material templates not available".into()))?;
+		let mut template = if mat.double_sided {
+			rendering.get_or_create_custom_material_template(None, None, is_transparent, true).map_err(AssetError::Runtime)?
+		} else {
+			let template = if is_transparent { rendering.transparent_template() } else { rendering.default_template() };
+			template.ok_or_else(|| AssetError::Runtime("material templates not available".into()))?
+		};
 
 		let shader = mat.shader.clone().filter(|s| !s.is_empty()).or_else(|| self.default_surface_shader.clone());
 		if let Some(shader) = shader
-			&& let Some(custom) = self.surface_template(&shader, is_transparent, rendering)
+			&& let Some(custom) = self.surface_template(&shader, is_transparent, mat.double_sided, rendering)
 		{
 			template = custom;
 		}
@@ -403,7 +407,13 @@ impl AssetManager {
 	}
 
 	/// The template of a surface shader; `None` (with a warning) when it cannot be used.
-	fn surface_template(&self, shader: &str, transparent: bool, rendering: &mut RenderingSystem) -> Option<Arc<MaterialTemplate>> {
+	fn surface_template(
+		&self,
+		shader: &str,
+		transparent: bool,
+		double_sided: bool,
+		rendering: &mut RenderingSystem,
+	) -> Option<Arc<MaterialTemplate>> {
 		let format = rendering.gpu().device.shader_format();
 		let file = self.load_shader(shader).inspect_err(|err| mochi_warn!("Failed to load shader '{shader}': {err}")).ok()?;
 		let code = match format {
@@ -417,7 +427,7 @@ impl AssetManager {
 		let names = split_label(shader).1;
 		let template = code.select(ShaderStage::Vertex, names).and_then(|vert| match (vert, code.select(ShaderStage::Fragment, names)?) {
 			(None, None) => Err("it has no `![vertex]` or `![fragment]` function".to_string()),
-			(vert, frag) => rendering.get_or_create_custom_material_template(vert, frag, transparent),
+			(vert, frag) => rendering.get_or_create_custom_material_template(vert, frag, transparent, double_sided),
 		});
 		template.inspect_err(|err| mochi_warn!("Failed to build shader '{shader}': {err}")).ok()
 	}
