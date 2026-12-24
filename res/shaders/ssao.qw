@@ -42,12 +42,11 @@ pub fun occlusion(
 	}
 
 	let scene_ptr = pc.scene_address;
-	let scene = scene_ptr.^;
 	let pos = reconstruct_world_pos(scene_ptr, uv, depth);
 	let cam_pos = vec3::new(
-		scene.camera_position.x,
-		scene.camera_position.y,
-		scene.camera_position.z,
+		scene_ptr.camera_position.x,
+		scene_ptr.camera_position.y,
+		scene_ptr.camera_position.z,
 	);
 	let to_cam = cam_pos - pos;
 	let center_dist = to_cam.length();
@@ -86,7 +85,7 @@ pub fun occlusion(
 		let sample_pos = pos + hemi_dir * (radius * scale);
 
 		let clip = rm_mul_vec4(
-			scene.view_proj,
+			scene_ptr.view_proj,
 			vec4::new(sample_pos.x, sample_pos.y, sample_pos.z, 1.0),
 		);
 		if clip.w > 0.00001 {

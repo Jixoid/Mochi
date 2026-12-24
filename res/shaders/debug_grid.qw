@@ -59,11 +59,10 @@ pub fun paint(
 	![push_constant] pc: PushConstants,
 ) -> FsOut {
 	let scene_ptr = pc.scene_address;
-	let scene = scene_ptr.^;
 
-	let near_h = rm_mul_vec4(scene.inv_view_proj, vec4::new(ndc.x, ndc.y, 0.0, 1.0));
+	let near_h = rm_mul_vec4(scene_ptr.inv_view_proj, vec4::new(ndc.x, ndc.y, 0.0, 1.0));
 	let near_pt = vec3::new(near_h.x, near_h.y, near_h.z) / near_h.w;
-	let far_h = rm_mul_vec4(scene.inv_view_proj, vec4::new(ndc.x, ndc.y, 1.0, 1.0));
+	let far_h = rm_mul_vec4(scene_ptr.inv_view_proj, vec4::new(ndc.x, ndc.y, 1.0, 1.0));
 	let far_pt = vec3::new(far_h.x, far_h.y, far_h.z) / far_h.w;
 
 	let denom = far_pt.y - near_pt.y;
@@ -77,14 +76,14 @@ pub fun paint(
 	}
 
 	let world_pos = near_pt + (far_pt - near_pt) * t;
-	let clip_pos = rm_mul_vec4(scene.view_proj, vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0));
+	let clip_pos = rm_mul_vec4(scene_ptr.view_proj, vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0));
 	let depth = clip_pos.z / clip_pos.w;
 	if depth < 0.0 || depth > 1.0 {
 		discard();
 	}
 
 	let world_xz = vec2::new(world_pos.x, world_pos.z);
-	let cam_xz = vec2::new(scene.camera_position.x, scene.camera_position.z);
+	let cam_xz = vec2::new(scene_ptr.camera_position.x, scene_ptr.camera_position.z);
 	let dist = (world_xz - cam_xz).length();
 	let fade = 1.0 - smoothstep(18.0, 90.0, dist);
 	if fade <= 0.002 {

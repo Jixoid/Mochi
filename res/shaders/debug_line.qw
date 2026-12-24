@@ -37,11 +37,10 @@ pub fun place(
 	![push_constant] pc: PushConstants,
 ) -> VsOut {
 	let scene_ptr = pc.scene_address;
-	let scene = scene_ptr.^;
 	let vbuf = pc.data_address;
 	let v = vbuf[vid as usize];
 	VsOut {
-		pos: rm_mul_vec4(scene.view_proj, vec4::new(v.position.x, v.position.y, v.position.z, 1.0)),
+		pos: rm_mul_vec4(scene_ptr.view_proj, vec4::new(v.position.x, v.position.y, v.position.z, 1.0)),
 		color: v.color,
 	}
 }

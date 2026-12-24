@@ -15,7 +15,7 @@
 //   loc 3 uv: vec2, loc 4 tangent: vec4 (world space; w is the bitangent sign).
 // Bindings (group 0): binding 0 textures &[Texture2D], binding 1 cubemaps &[TextureCube], binding 2 samplers &[Sampler]
 //   (0 linear clamp, 1 nearest clamp, 2 linear repeat, 3 clamp-to-border).
-// Push constants: ObjectPushConstants. `pc.material()` is the material and `pc.scene_address.^` the frame.
+// Push constants: ObjectPushConstants. `pc.material()` is the material and `pc.scene_address` points to the frame.
 // Fragment output: loc 0, linear HDR color with alpha.
 
 use core::gpu::*;

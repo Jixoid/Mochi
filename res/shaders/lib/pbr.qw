@@ -129,13 +129,12 @@ pub fun shade(
 	samplers: &[Sampler],
 ) -> vec4 {
 	let scene_ptr = pc.scene_address;
-	let scene = scene_ptr.^;
 	let world_pos = frag.world_pos;
 	let n = surface.normal;
 	let alpha = surface.alpha;
 
-	let view_z = -rm_mul_vec4(scene.view, vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0)).z;
-	let cam_pos = scene.camera_position.:xyz;
+	let view_z = -rm_mul_vec4(scene_ptr.view, vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0)).z;
+	let cam_pos = scene_ptr.camera_position.:xyz;
 	let v = (cam_pos - world_pos).normalize();
 	let is_trans = step_f32(alpha, 0.999);
 
@@ -144,39 +143,39 @@ pub fun shade(
 
 	let n_dot_v = n.dot(v).max(0.0);
 	var occlusion = surface.occlusion;
-	if scene.ssao_data.y != 0 && is_trans < 0.5 {
-		let ao_tex = textures[scene.ssao_data.x.nonuniform() as usize];
-		let depth_tex = textures[scene.ssao_data.z.nonuniform() as usize];
-		occlusion = occlusion * sample_ssao_upsampled(scene.cluster_screen_size, frag.coord.:xyz, frag.depth_slope, ao_tex, depth_tex);
+	if scene_ptr.ssao_data.y != 0 && is_trans < 0.5 {
+		let ao_tex = textures[scene_ptr.ssao_data.x.nonuniform() as usize];
+		let depth_tex = textures[scene_ptr.ssao_data.z.nonuniform() as usize];
+		occlusion = occlusion * sample_ssao_upsampled(scene_ptr.cluster_screen_size, frag.coord.:xyz, frag.depth_slope, ao_tex, depth_tex);
 	}
 
-	let ambient = if (scene.ibl_ids.w & 1) != 0 {
+	let ambient = if (scene_ptr.ibl_ids.w & 1) != 0 {
 		let f_ibl = fresnel_schlick_roughness(n_dot_v, reflectance(surface), surface.roughness);
 		let k_d_ibl = (vec3::splat(1.0) - f_ibl) * (1.0 - surface.metallic);
 		let k_d_ibl_eff = mix_vec3(k_d_ibl, k_d_ibl * alpha, is_trans);
 
-		let rot = scene.ibl_params.z;
+		let rot = scene_ptr.ibl_params.z;
 		let n_env = rotate_y(n, rot);
 		let r_env = rotate_y((-v).reflect(n), rot);
 
-		let irr_s = cubemaps[scene.ibl_ids.x.nonuniform() as usize].sample_lod(samplers[0], n_env, 0.0);
+		let irr_s = cubemaps[scene_ptr.ibl_ids.x.nonuniform() as usize].sample_lod(samplers[0], n_env, 0.0);
 		let diffuse_ibl = irr_s.:xyz.max(vec3::splat(0.0)) * surface.albedo;
 
-		let lod = surface.roughness * scene.ibl_params.y;
-		let pref_s = cubemaps[scene.ibl_ids.y.nonuniform() as usize].sample_lod(samplers[0], r_env, lod);
+		let lod = surface.roughness * scene_ptr.ibl_params.y;
+		let pref_s = cubemaps[scene_ptr.ibl_ids.y.nonuniform() as usize].sample_lod(samplers[0], r_env, lod);
 		let prefiltered = pref_s.:xyz.max(vec3::splat(0.0));
-		let brdf = textures[scene.ibl_ids.z.nonuniform() as usize].sample_lod(samplers[0], vec2::new(n_dot_v, surface.roughness), 0.0);
+		let brdf = textures[scene_ptr.ibl_ids.z.nonuniform() as usize].sample_lod(samplers[0], vec2::new(n_dot_v, surface.roughness), 0.0);
 		let specular_ibl = prefiltered * (f_ibl * brdf.x + vec3::splat(brdf.y));
 
-		(k_d_ibl_eff * diffuse_ibl + specular_ibl) * (occlusion * scene.ibl_params.x)
+		(k_d_ibl_eff * diffuse_ibl + specular_ibl) * (occlusion * scene_ptr.ibl_params.x)
 	} else {
-		scene.ambient_color.:xyz * surface.albedo * (occlusion * mix_f32(1.0, alpha, is_trans))
+		scene_ptr.ambient_color.:xyz * surface.albedo * (occlusion * mix_f32(1.0, alpha, is_trans))
 	};
 
 	var bounced = vec3::splat(0.0);
-	if scene.ssao_data.w != 0 && is_trans < 0.5 {
-		let gi_tex = textures[(scene.ssao_data.w - 1).nonuniform() as usize];
-		bounced = sample_gi_upsampled(scene.cluster_screen_size, frag.coord.:xyz, view_z, gi_tex) * surface.albedo * (1.0 - surface.metallic);
+	if scene_ptr.ssao_data.w != 0 && is_trans < 0.5 {
+		let gi_tex = textures[(scene_ptr.ssao_data.w - 1).nonuniform() as usize];
+		bounced = sample_gi_upsampled(scene_ptr.cluster_screen_size, frag.coord.:xyz, view_z, gi_tex) * surface.albedo * (1.0 - surface.metallic);
 	}
 
 	var color = (ambient + bounced + lo + surface.emissive).max(vec3::splat(0.0));
@@ -188,9 +187,9 @@ pub fun shade(
 		let t = fog_transmittance(scene_ptr, world_pos);
 		let view_dir = (world_pos - cam_pos).normalize();
 		var sky_rgb = vec3::splat(0.0);
-		if scene.fog_params2.y > 0.5 && (scene.ibl_ids.w & 1) != 0 {
-			let s = cubemaps[scene.ibl_ids.y.nonuniform() as usize]
-				.sample_lod(samplers[0], fog_sky_dir(scene.ibl_params.z, view_dir), scene.ibl_params.y);
+		if scene_ptr.fog_params2.y > 0.5 && (scene_ptr.ibl_ids.w & 1) != 0 {
+			let s = cubemaps[scene_ptr.ibl_ids.y.nonuniform() as usize]
+				.sample_lod(samplers[0], fog_sky_dir(scene_ptr.ibl_params.z, view_dir), scene_ptr.ibl_params.y);
 			sky_rgb = s.:xyz;
 		}
 		color = mix_vec3(fog_inscatter_with_sky(scene_ptr, view_dir, sky_rgb), color, t);
@@ -228,21 +227,20 @@ fun directional_lights(
 	textures: &[Texture2D],
 	samplers: &[Sampler],
 ) -> vec3 {
-	let scene = scene_ptr.^;
 	var lo = vec3::splat(0.0);
-	let count = if scene.dir_light_count < 4 { scene.dir_light_count } else { 4 };
+	let count = if scene_ptr.dir_light_count < 4 { scene_ptr.dir_light_count } else { 4 };
 	var i: u32 = 0;
 	while i < count {
-		let light = scene.dir_lights[i as usize];
+		let light = scene_ptr.dir_lights[i as usize];
 		let l = -(light.direction.:xyz.normalize());
 		var shadow = 1.0;
 		let cascade = if light.direction.w > 0.5 { find_csm_cascade(scene_ptr, view_z) } else { -1 };
 		if cascade >= 0 {
 			let c = cascade as usize;
-			let ids = scene.cascade_shadow_ids[i as usize];
+			let ids = scene_ptr.cascade_shadow_ids[i as usize];
 			if cascade_shadow_tex_id(ids, c) != 0 {
 				shadow = cascade_shadow(scene_ptr, i as usize, c, ids, world_pos, surface.normal, textures, samplers);
-				let split = split_depth_at(scene.cascade_split_depths, c);
+				let split = split_depth_at(scene_ptr.cascade_split_depths, c);
 				let blend_start = split * 0.85;
 				if c < 3 && view_z > blend_start {
 					let next = cascade_shadow(scene_ptr, i as usize, c + 1, ids, world_pos, surface.normal, textures, samplers);
@@ -292,37 +290,36 @@ fun clustered_lights(
 	textures: &[Texture2D],
 	samplers: &[Sampler],
 ) -> vec3 {
-	let scene = scene_ptr.^;
 	var lo = vec3::splat(0.0);
-	if scene.cluster_grid_address == 0 {
+	if scene_ptr.cluster_grid_address == 0 {
 		ret lo;
 	}
 	let world_pos = frag.world_pos;
-	let dims = scene.cluster_dims;
-	let grid = BufPtr::<[ClusterRecord]>::from_addr(scene.cluster_grid_address);
+	let dims = scene_ptr.cluster_dims;
+	let grid = BufPtr::<[ClusterRecord]>::from_addr(scene_ptr.cluster_grid_address);
 
-	var tile_x = (frag.coord.x * (dims.x as f32) / scene.cluster_screen_size.x) as u32;
-	var tile_y = (frag.coord.y * (dims.y as f32) / scene.cluster_screen_size.y) as u32;
+	var tile_x = (frag.coord.x * (dims.x as f32) / scene_ptr.cluster_screen_size.x) as u32;
+	var tile_y = (frag.coord.y * (dims.y as f32) / scene_ptr.cluster_screen_size.y) as u32;
 	if tile_x >= dims.x { tile_x = dims.x - 1; }
 	if tile_y >= dims.y { tile_y = dims.y - 1; }
 
 	var slice_z: u32 = 0;
-	if view_z > scene.z_near && scene.z_far > scene.z_near {
-		let log_ratio = (dims.z as f32) / (scene.z_far / scene.z_near).log();
-		slice_z = ((view_z / scene.z_near).log() * log_ratio).floor().max(0.0) as u32;
+	if view_z > scene_ptr.z_near && scene_ptr.z_far > scene_ptr.z_near {
+		let log_ratio = (dims.z as f32) / (scene_ptr.z_far / scene_ptr.z_near).log();
+		slice_z = ((view_z / scene_ptr.z_near).log() * log_ratio).floor().max(0.0) as u32;
 		if slice_z >= dims.z { slice_z = dims.z - 1; }
 	}
 	let record = grid[(tile_x + tile_y * dims.x + slice_z * (dims.x * dims.y)) as usize];
 
-	if scene.point_lights_address != 0 && scene.point_light_index_list_address != 0 {
-		let lights = BufPtr::<[PointLight]>::from_addr(scene.point_lights_address);
-		let list = BufPtr::<[u32]>::from_addr(scene.point_light_index_list_address);
+	if scene_ptr.point_lights_address != 0 && scene_ptr.point_light_index_list_address != 0 {
+		let lights = BufPtr::<[PointLight]>::from_addr(scene_ptr.point_lights_address);
+		let list = BufPtr::<[u32]>::from_addr(scene_ptr.point_light_index_list_address);
 		let count = if record.point_count < dims.w { record.point_count } else { dims.w };
 		var i: u32 = 0;
 		while i < count {
 			let light_idx = list[(record.point_offset + i) as usize];
 			i += 1;
-			if light_idx >= scene.point_light_count {
+			if light_idx >= scene_ptr.point_light_count {
 				continue;
 			}
 			let light = lights[light_idx as usize];
@@ -338,15 +335,15 @@ fun clustered_lights(
 		}
 	}
 
-	if scene.spot_lights_address != 0 && scene.spot_light_index_list_address != 0 {
-		let lights = BufPtr::<[SpotLight]>::from_addr(scene.spot_lights_address);
-		let list = BufPtr::<[u32]>::from_addr(scene.spot_light_index_list_address);
+	if scene_ptr.spot_lights_address != 0 && scene_ptr.spot_light_index_list_address != 0 {
+		let lights = BufPtr::<[SpotLight]>::from_addr(scene_ptr.spot_lights_address);
+		let list = BufPtr::<[u32]>::from_addr(scene_ptr.spot_light_index_list_address);
 		let count = if record.spot_count < 64 { record.spot_count } else { 64 };
 		var i: u32 = 0;
 		while i < count {
 			let light_idx = list[(record.spot_offset + i) as usize];
 			i += 1;
-			if light_idx >= scene.spot_light_count {
+			if light_idx >= scene_ptr.spot_light_count {
 				continue;
 			}
 			let light = lights[light_idx as usize];
@@ -385,14 +382,13 @@ fun point_shadow(
 	textures: &[Texture2D],
 	samplers: &[Sampler],
 ) -> f32 {
-	let scene = scene_ptr.^;
 	var slot: usize = 0;
 	while slot < 4 {
-		if scene.point_shadow_light_indices[slot] == light_idx {
+		if scene_ptr.point_shadow_light_indices[slot] == light_idx {
 			let n_dot_l = n.dot(l).max(0.0);
 			let biased_pos = world_pos + n * (0.03 * (1.0 - n_dot_l)).max(0.008);
 			let face = select_cube_face(biased_pos - light_pos);
-			let id = scene.point_shadow_ids[slot * 6 + face];
+			let id = scene_ptr.point_shadow_ids[slot * 6 + face];
 			if id == 0 {
 				ret 1.0;
 			}
@@ -466,15 +462,14 @@ fun compute_cascade_shadow_params(
 	world_pos: vec3,
 	n: vec3,
 ) -> ShadowParams {
-	let scene = scene_ptr.^;
-	let d_vec = scene.dir_lights[light_idx].direction;
+	let d_vec = scene_ptr.dir_lights[light_idx].direction;
 	let l = -(vec3::new(d_vec.x, d_vec.y, d_vec.z).normalize());
 	let n_dot_l = n.dot(l).max(0.0);
 
 	let normal_bias = 0.005 * ((cascade_idx + 1) as f32);
 	let biased_pos = world_pos + n * normal_bias;
 
-	let shadow_clip = rm_mul_vec4(scene.cascade_view_proj[light_idx * 4 + cascade_idx], vec4::new(biased_pos.x, biased_pos.y, biased_pos.z, 1.0));
+	let shadow_clip = rm_mul_vec4(scene_ptr.cascade_view_proj[light_idx * 4 + cascade_idx], vec4::new(biased_pos.x, biased_pos.y, biased_pos.z, 1.0));
 	let proj_coords = vec3::new(shadow_clip.x, shadow_clip.y, shadow_clip.z) / shadow_clip.w;
 
 	let shadow_uv = vec2::new(proj_coords.x * 0.5 + 0.5, 0.5 - proj_coords.y * 0.5);
@@ -536,10 +531,9 @@ fun split_depth_at(d: vec4, idx: usize) -> f32 {
 }
 
 fun find_csm_cascade(scene_ptr: BufPtr<SceneFrameData>, view_z: f32) -> i32 {
-	let scene = scene_ptr.^;
 	var c: usize = 0;
 	while c < 4 {
-		if view_z < split_depth_at(scene.cascade_split_depths, c) {
+		if view_z < split_depth_at(scene_ptr.cascade_split_depths, c) {
 			ret c as i32;
 		}
 		c += 1;
@@ -617,8 +611,7 @@ fun compute_point_shadow_params(
 	biased_pos: vec3,
 	n_dot_l: f32,
 ) -> ShadowParams {
-	let scene = scene_ptr.^;
-	let shadow_clip = rm_mul_vec4(scene.point_shadow_view_proj[slot * 6 + face], vec4::new(biased_pos.x, biased_pos.y, biased_pos.z, 1.0));
+	let shadow_clip = rm_mul_vec4(scene_ptr.point_shadow_view_proj[slot * 6 + face], vec4::new(biased_pos.x, biased_pos.y, biased_pos.z, 1.0));
 	if shadow_clip.w <= 0.001 {
 		ret ShadowParams {
 			uv: vec2::splat(0.0),

@@ -45,12 +45,11 @@ fun depth_to_distance(scene_ptr: BufPtr<SceneFrameData>, uv: vec2, depth: f32) -
 	if depth >= 0.9999 {
 		ret 1000.0;
 	}
-	let scene = scene_ptr.^;
 	let ndc = vec2::new(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-	let world_h = rm_mul_vec4(scene.inv_view_proj, vec4::new(ndc.x, ndc.y, depth, 1.0));
+	let world_h = rm_mul_vec4(scene_ptr.inv_view_proj, vec4::new(ndc.x, ndc.y, depth, 1.0));
 	let w_sign = if world_h.w < 0.0 { -1.0 } else { 1.0 };
 	let world_pos = (vec3::new(world_h.x, world_h.y, world_h.z) / world_h.w.abs().max(0.000001)) * w_sign;
-	let cam_pos = vec3::new(scene.camera_position.x, scene.camera_position.y, scene.camera_position.z);
+	let cam_pos = vec3::new(scene_ptr.camera_position.x, scene_ptr.camera_position.y, scene_ptr.camera_position.z);
 	(world_pos - cam_pos).length()
 }
 

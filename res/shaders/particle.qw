@@ -50,7 +50,6 @@ pub fun place(
 	![push_constant] pc: ParticlePushConstants,
 ) -> VsOut {
 	let scene_ptr = pc.scene_address;
-	let scene = scene_ptr.^;
 	let pbuf = pc.data_address;
 
 	let idx = (vid / 6) as usize;
@@ -67,8 +66,8 @@ pub fun place(
 	];
 	let off = offsets[corner];
 
-	let cam_right = vec3::new(scene.view.c0.x, scene.view.c0.y, scene.view.c0.z);
-	let cam_up = vec3::new(scene.view.c1.x, scene.view.c1.y, scene.view.c1.z);
+	let cam_right = vec3::new(scene_ptr.view.c0.x, scene_ptr.view.c0.y, scene_ptr.view.c0.z);
+	let cam_up = vec3::new(scene_ptr.view.c1.x, scene_ptr.view.c1.y, scene_ptr.view.c1.z);
 
 	let half_size = p.position_size.w * 0.5;
 	let center = vec3::new(p.position_size.x, p.position_size.y, p.position_size.z);
@@ -76,11 +75,11 @@ pub fun place(
 	let wp4 = vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0);
 
 	VsOut {
-		pos: rm_mul_vec4(scene.view_proj, wp4),
+		pos: rm_mul_vec4(scene_ptr.view_proj, wp4),
 		uv: off,
 		color: p.color,
 		texture_id: p.texture_id,
-		view_depth: -rm_mul_vec4(scene.view, wp4).z,
+		view_depth: -rm_mul_vec4(scene_ptr.view, wp4).z,
 		soft_fade: p.soft_fade,
 		world_pos: world_pos,
 	}
@@ -101,12 +100,11 @@ pub fun paint(
 	![group = 0, binding = 2] u_samplers: &[Sampler],
 ) -> ![loc = 0] vec4 {
 	let scene_ptr = pc.scene_address;
-	let scene = scene_ptr.^;
 
 	let fc_uv = vec2::new(fc.x, fc.y) * pc.inv_screen_size;
 	let d = u_textures[pc.depth_tex_id.nonuniform() as usize].sample(u_samplers[1], fc_uv).x;
-	let n = scene.z_near;
-	let f = scene.z_far;
+	let n = scene_ptr.z_near;
+	let f = scene_ptr.z_far;
 	let scene_depth = (n * f) / (f - d * (f - n)).max(0.000001);
 	let depth_diff = scene_depth - view_depth;
 	if depth_diff <= 0.0 {
@@ -136,13 +134,13 @@ pub fun paint(
 	} else {
 		var out_rgb = c_rgb;
 		if fog_enabled(scene_ptr) {
-			let cam = vec3::new(scene.camera_position.x, scene.camera_position.y, scene.camera_position.z);
+			let cam = vec3::new(scene_ptr.camera_position.x, scene_ptr.camera_position.y, scene_ptr.camera_position.z);
 			let view_dir = (world_pos - cam).normalize();
 			let t = fog_transmittance(scene_ptr, world_pos);
 			var sky_rgb = vec3::splat(0.0);
-			if scene.fog_params2.y > 0.5 && (scene.ibl_ids.w & 1) != 0 {
-				let s = u_cubemaps[scene.ibl_ids.y.nonuniform() as usize]
-					.sample_lod(u_samplers[0], fog_sky_dir(scene.ibl_params.z, view_dir), scene.ibl_params.y);
+			if scene_ptr.fog_params2.y > 0.5 && (scene_ptr.ibl_ids.w & 1) != 0 {
+				let s = u_cubemaps[scene_ptr.ibl_ids.y.nonuniform() as usize]
+					.sample_lod(u_samplers[0], fog_sky_dir(scene_ptr.ibl_params.z, view_dir), scene_ptr.ibl_params.y);
 				sky_rgb = vec3::new(s.x, s.y, s.z);
 			}
 			out_rgb = mix_vec3(fog_inscatter_with_sky(scene_ptr, view_dir, sky_rgb), out_rgb, t);

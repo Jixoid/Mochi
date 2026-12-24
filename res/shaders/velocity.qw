@@ -31,17 +31,16 @@ pub fun velocity(
 	let depth = u_textures[pc.depth_tex_id.nonuniform() as usize].sample(u_samplers[1], uv).x;
 
 	let scene_ptr = pc.scene_addr;
-	let scene = scene_ptr.^;
 
 	let ndc_xy = vec2::new(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
 	let clip_pos = vec4::new(ndc_xy.x, ndc_xy.y, depth, 1.0);
-	let world_h = rm_mul_vec4(scene.inv_view_proj, clip_pos);
+	let world_h = rm_mul_vec4(scene_ptr.inv_view_proj, clip_pos);
 	let world_pos = world_h / world_h.w;
 
-	let prev_clip = rm_mul_vec4(scene.prev_view_proj, world_pos);
+	let prev_clip = rm_mul_vec4(scene_ptr.prev_view_proj, world_pos);
 	let prev_ndc = vec2::new(prev_clip.x, prev_clip.y) / prev_clip.w;
 
-	motion(ndc_xy, prev_ndc, scene.jitter)
+	motion(ndc_xy, prev_ndc, scene_ptr.jitter)
 }
 
 /// The way from `prev` to `curr`, both in NDC, as a part of the image and without the jitter of either frame.
@@ -93,8 +92,8 @@ pub fun object(
 	let vertices = pc.vertex_addr;
 	let v = vertices[vid as usize];
 	let scene_ptr = pc.scene_addr;
-	let curr = rm_mul_vec4(scene_ptr.^.view_proj, pc.position(v, iid * 2));
-	let prev = rm_mul_vec4(scene_ptr.^.prev_view_proj, pc.position(v, iid * 2 + 1));
+	let curr = rm_mul_vec4(scene_ptr.view_proj, pc.position(v, iid * 2));
+	let prev = rm_mul_vec4(scene_ptr.prev_view_proj, pc.position(v, iid * 2 + 1));
 	ObjectVelocityOut { pos: curr, curr: curr, prev: prev }
 }
 
@@ -116,5 +115,5 @@ pub fun object_velocity(
 		discard();
 	}
 	let scene_ptr = pc.scene_addr;
-	motion(vec2::new(ndc.x, ndc.y), vec2::new(prev.x, prev.y) / prev.w, scene_ptr.^.jitter)
+	motion(vec2::new(ndc.x, ndc.y), vec2::new(prev.x, prev.y) / prev.w, scene_ptr.jitter)
 }

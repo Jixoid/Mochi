@@ -15,23 +15,22 @@ pub fun paint(
 	![group = 0, binding = 2] u_samplers: &[Sampler],
 ) -> ![loc = 0] vec4 {
 	let scene_ptr = pc.scene_address;
-	let scene = scene_ptr.^;
 	let mat_buf = pc.material_address;
 	let mat = mat_buf[pc.material_id as usize];
 
 	let n = in_normal.normalize();
-	let v = (scene.camera_position.:xyz - in_world_pos).normalize();
+	let v = (scene_ptr.camera_position.:xyz - in_world_pos).normalize();
 	let f_base = 1.0 - n.dot(v).clamp(0.0, 1.0);
 	let fresnel = f_base * f_base * f_base;
 
 	let stripe_wave = 0.5 + 0.5 * (in_world_pos.y * 18.0).sin();
 	let stripe = if stripe_wave > 0.55 { 1.0 } else { 0.35 };
 
-	let ambient_contrib = scene.ambient_color.:xyz * 0.25;
-	let dir_contrib = if scene.dir_light_count > 0 {
-		let l = (-scene.dir_lights[0].direction.:xyz).normalize();
+	let ambient_contrib = scene_ptr.ambient_color.:xyz * 0.25;
+	let dir_contrib = if scene_ptr.dir_light_count > 0 {
+		let l = (-scene_ptr.dir_lights[0].direction.:xyz).normalize();
 		let ndotl = n.dot(l).clamp(0.0, 1.0);
-		scene.dir_lights[0].color.:xyz * ndotl
+		scene_ptr.dir_lights[0].color.:xyz * ndotl
 	} else {
 		vec3::splat(0.0)
 	};

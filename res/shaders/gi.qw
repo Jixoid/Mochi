@@ -58,7 +58,7 @@ fun trace(
 	light_tex: Texture2D,
 	samplers: &[Sampler],
 ) -> vec3 {
-	let scene = pc.scene_address.^;
+	let scene = pc.scene_address;
 	let from = rm_mul_vec4(scene.view_proj, vec4::new(pos.x, pos.y, pos.z, 1.0));
 	let end = pos + dir * pc.radius;
 	var to = rm_mul_vec4(scene.view_proj, vec4::new(end.x, end.y, end.z, 1.0));
@@ -103,7 +103,7 @@ pub fun gather(
 	let depth = depth_tex.sample_lod(u_samplers[1], uv, 0.0).x;
 	if depth >= 0.99999 { ret vec4::new(0.0, 0.0, 0.0, SKY); }
 
-	let scene = pc.scene_address.^;
+	let scene = pc.scene_address;
 	let pos = reconstruct_world_pos(pc.scene_address, uv, depth);
 	let distance = linear_depth(pc.scene_address, depth);
 	var n = reconstruct_normal(

@@ -12,14 +12,12 @@ use super::math::*;
 use super::scene_frame::SceneFrameData;
 
 pub fun fog_enabled(scene_ptr: BufPtr<SceneFrameData>) -> bool {
-	let scene = scene_ptr.^;
-	scene.fog_params2.x > 0.5
+	scene_ptr.fog_params2.x > 0.5
 }
 
 pub fun fog_transmittance(scene_ptr: BufPtr<SceneFrameData>, world_pos: vec3) -> f32 {
-	let scene = scene_ptr.^;
-	let p0 = scene.fog_params0;
-	let cam = vec3::new(scene.camera_position.x, scene.camera_position.y, scene.camera_position.z);
+	let p0 = scene_ptr.fog_params0;
+	let cam = vec3::new(scene_ptr.camera_position.x, scene_ptr.camera_position.y, scene_ptr.camera_position.z);
 	let ray = world_pos - cam;
 	let dist = ray.length();
 	if dist <= p0.w || dist < 0.0001 {
@@ -40,7 +38,7 @@ pub fun fog_transmittance(scene_ptr: BufPtr<SceneFrameData>, world_pos: vec3) ->
 	};
 	let optical_depth = (density_start * len * height_term).max(0.0);
 
-	(-optical_depth).exp().max(1.0 - scene.fog_params1.w)
+	(-optical_depth).exp().max(1.0 - scene_ptr.fog_params1.w)
 }
 
 pub fun fog_sky_dir(rot: f32, view_dir: vec3) -> vec3 {
@@ -55,21 +53,20 @@ pub fun fog_inscatter_with_sky(
 	view_dir: vec3,
 	sky_rgb: vec3,
 ) -> vec3 {
-	let scene = scene_ptr.^;
-	var color = vec3::new(scene.fog_params1.x, scene.fog_params1.y, scene.fog_params1.z);
+	var color = vec3::new(scene_ptr.fog_params1.x, scene_ptr.fog_params1.y, scene_ptr.fog_params1.z);
 
-	if scene.fog_params2.y > 0.5 && (scene.ibl_ids.w & 1) != 0 {
-		color = color * sky_rgb.max(vec3::splat(0.0)) * scene.ibl_params.x;
+	if scene_ptr.fog_params2.y > 0.5 && (scene_ptr.ibl_ids.w & 1) != 0 {
+		color = color * sky_rgb.max(vec3::splat(0.0)) * scene_ptr.ibl_params.x;
 	}
 
-	if scene.fog_params2.z > 0.0 && scene.dir_light_count > 0 {
-		let dir0 = scene.dir_lights[0].direction;
+	if scene_ptr.fog_params2.z > 0.0 && scene_ptr.dir_light_count > 0 {
+		let dir0 = scene_ptr.dir_lights[0].direction;
 		let to_sun = -(vec3::new(dir0.x, dir0.y, dir0.z).normalize());
 		let lobe = pow_f32(view_dir.dot(to_sun).max(0.0), 8.0);
-		let col0 = scene.dir_lights[0].color;
+		let col0 = scene_ptr.dir_lights[0].color;
 		let col0_rgb = vec3::new(col0.x, col0.y, col0.z);
-		let fog_rgb = vec3::new(scene.fog_params1.x, scene.fog_params1.y, scene.fog_params1.z);
-		color = color + col0_rgb * col0.w * lobe * scene.fog_params2.z * fog_rgb;
+		let fog_rgb = vec3::new(scene_ptr.fog_params1.x, scene_ptr.fog_params1.y, scene_ptr.fog_params1.z);
+		color = color + col0_rgb * col0.w * lobe * scene_ptr.fog_params2.z * fog_rgb;
 	}
 
 	color

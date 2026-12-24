@@ -175,19 +175,18 @@ pub fun cull(
 	let aabb_max = vec3::new(aabb.max_point.x, aabb.max_point.y, aabb.max_point.z);
 
 	let scene_ptr = pc.scene_address;
-	let scene = scene_ptr.^;
 
 	let pt_cluster_offset = cluster_idx * pc.max_point_lights;
 	var pt_visible_count: u32 = 0;
 
-	if scene.point_lights_address != 0 && scene.point_light_count > 0 {
-		let pl_buf = BufPtr::<[PointLight]>::from_addr(scene.point_lights_address);
+	if scene_ptr.point_lights_address != 0 && scene_ptr.point_light_count > 0 {
+		let pl_buf = BufPtr::<[PointLight]>::from_addr(scene_ptr.point_lights_address);
 		var pt_idx_buf = pc.point_index_list_address;
 
 		var i: u32 = 0;
-		while i < scene.point_light_count {
+		while i < scene_ptr.point_light_count {
 			let pl = pl_buf[i as usize];
-			let view_pos = rm_mul_vec4(scene.view, vec4::new(pl.position.x, pl.position.y, pl.position.z, 1.0));
+			let view_pos = rm_mul_vec4(scene_ptr.view, vec4::new(pl.position.x, pl.position.y, pl.position.z, 1.0));
 			let radius = pl.position.w;
 
 			if test_sphere_aabb(vec3::new(view_pos.x, view_pos.y, view_pos.z), radius, aabb_min, aabb_max) {
@@ -203,15 +202,15 @@ pub fun cull(
 	let spot_cluster_offset = cluster_idx * pc.max_spot_lights;
 	var spot_visible_count: u32 = 0;
 
-	if scene.spot_lights_address != 0 && scene.spot_light_count > 0 {
-		let sl_buf = BufPtr::<[SpotLight]>::from_addr(scene.spot_lights_address);
+	if scene_ptr.spot_lights_address != 0 && scene_ptr.spot_light_count > 0 {
+		let sl_buf = BufPtr::<[SpotLight]>::from_addr(scene_ptr.spot_lights_address);
 		var spot_idx_buf = pc.spot_index_list_address;
 
 		var i: u32 = 0;
-		while i < scene.spot_light_count {
+		while i < scene_ptr.spot_light_count {
 			let sl = sl_buf[i as usize];
-			let view_pos = rm_mul_vec4(scene.view, vec4::new(sl.position_radius.x, sl.position_radius.y, sl.position_radius.z, 1.0));
-			let view_dir = rm_mul_mat3_vec3(scene.view, vec3::new(sl.direction_cos_inner.x, sl.direction_cos_inner.y, sl.direction_cos_inner.z)).normalize();
+			let view_pos = rm_mul_vec4(scene_ptr.view, vec4::new(sl.position_radius.x, sl.position_radius.y, sl.position_radius.z, 1.0));
+			let view_dir = rm_mul_mat3_vec3(scene_ptr.view, vec3::new(sl.direction_cos_inner.x, sl.direction_cos_inner.y, sl.direction_cos_inner.z)).normalize();
 			let radius = sl.position_radius.w;
 			let cos_outer = sl.params.x;
 
