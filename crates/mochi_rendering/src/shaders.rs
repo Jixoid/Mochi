@@ -203,6 +203,9 @@ pub const IBL_PREFILTER_FRAG: BuiltinShader = BuiltinShader::new("ibl", "prefilt
 pub const PARTICLE_VERT: BuiltinShader = BuiltinShader::new("particle", "place", ShaderStage::Vertex);
 pub const PARTICLE_FRAG: BuiltinShader = BuiltinShader::new("particle", "paint", ShaderStage::Pixel);
 
+pub const SPRITE_VERT: BuiltinShader = BuiltinShader::new("sprite", "place", ShaderStage::Vertex);
+pub const SPRITE_FRAG: BuiltinShader = BuiltinShader::new("sprite", "paint", ShaderStage::Pixel);
+
 pub const LUMINANCE_HISTOGRAM_COMP: BuiltinShader = BuiltinShader::new("luminance", "histogram", ShaderStage::Compute);
 pub const LUMINANCE_AVG_COMP: BuiltinShader = BuiltinShader::new("luminance", "average", ShaderStage::Compute);
 pub const CLUSTER_BUILD_COMP: BuiltinShader = BuiltinShader::new("cluster", "build", ShaderStage::Compute);

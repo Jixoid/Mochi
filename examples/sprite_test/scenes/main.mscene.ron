@@ -1,0 +1,110 @@
+(
+    entities: [
+        (
+            id: Entity(7985063174142371181),
+            components: {
+                "Name": "Environment",
+                "Environment": (),
+                "AmbientLight": (0.4, 0.45, 0.55, 1.0),
+                "Sky": (mode: SolidColor),
+                "AmbientOcclusion": (enabled: false),
+                "PostProcess": (
+                    effects: [
+                        (effect: "engine://post/bloom.mpost.ron", params: [(name: "intensity", value: (0.08, 0.0, 0.0, 0.0))]),
+                        // 4 is no tonemapping: sprites keep the colors of their images.
+                        (effect: "engine://post/tonemap.mpost.ron", params: [(name: "tonemapper", value: (4.0, 0.0, 0.0, 0.0))]),
+                    ],
+                ),
+            },
+        ),
+        (
+            id: Entity(7903166252872187431),
+            components: {
+                "Name": "MainCamera",
+                "Transform": (translation: (0.0, 3.0, 20.0)),
+                "Camera": (projection: Orthographic, ortho_height: 9.0, near: 0.1, far: 100.0, clear_color: (0.45, 0.72, 0.93, 1.0)),
+                "Scripts": (slots: [(path: "scripts/game.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(7205464747235938445),
+            components: {
+                "Name": "SunLight",
+                "Transform": (),
+                "DirectionalLight": (intensity: 2.0, direction: (0.4, -0.7, -0.6)),
+            },
+        ),
+        (
+            id: Entity(4167417605511239617),
+            components: {
+                "Name": "Sun",
+                "Transform": (translation: (4.5, 5.6, -20.0)),
+                "Sprite": (texture: "textures/sun.png", size: (1.6, 0.0), color: (3.0, 2.4, 1.2, 1.0), layer: -10),
+            },
+        ),
+        (
+            id: Entity(7886404004610171581),
+            components: {
+                "Name": "HillsFar",
+                "Transform": (translation: (0.0, -0.5, -10.0)),
+                "Sprite": (texture: "textures/hills.png", size: (24.0, 0.0), pivot: (0.5, 0.0), color: (0.22, 0.42, 0.45, 1.0), layer: -9),
+            },
+        ),
+        (
+            id: Entity(1751537126674979378),
+            components: {
+                "Name": "HillsNear",
+                "Transform": (translation: (3.0, -1.5, -9.0)),
+                "Sprite": (texture: "textures/hills.png", size: (24.0, 0.0), pivot: (0.5, 0.0), color: (0.13, 0.33, 0.24, 1.0), flip_x: true, layer: -8),
+            },
+        ),
+        (
+            id: Entity(7414671647565014648),
+            components: {
+                "Name": "Tile",
+                "Transform": (translation: (0.0, -0.5, 0.0)),
+                "Sprite": (texture: "textures/tiles.png", region: (0.0, 0.0, 16.0, 16.0), filter: Nearest),
+            },
+        ),
+        (
+            id: Entity(4388141300810805698),
+            components: {
+                "Name": "Coin",
+                "Transform": (translation: (2.0, 1.6, 0.0)),
+                "Sprite": (texture: "textures/tiles.png", region: (32.0, 0.0, 16.0, 16.0), size: (0.7, 0.0), layer: 1, filter: Nearest),
+            },
+        ),
+        (
+            id: Entity(5662770715825274489),
+            components: {
+                "Name": "Hero",
+                "Transform": (translation: (-2.0, 0.0, 0.0)),
+                "Sprite": (texture: "textures/hero.png", region: (0.0, 0.0, 16.0, 16.0), size: (1.5, 0.0), pivot: (0.5, 0.0), layer: 2, filter: Nearest),
+            },
+        ),
+        (
+            id: Entity(1717149171254855763),
+            components: {
+                "Name": "Shade",
+                "Transform": (translation: (-6.0, 0.0, 0.0)),
+                "Sprite": (size: (2.5, 4.0), pivot: (0.5, 0.0), color: (0.0, 0.0, 0.0, 0.35), layer: 3),
+            },
+        ),
+        (
+            id: Entity(4119094789429295507),
+            components: {
+                "Name": "Crate",
+                "Transform": (translation: (5.0, 0.75, 2.0), rotation: (0.0, 0.3826834, 0.0, 0.9238795)),
+                "Model": (mesh: Box(size: (1.2, 1.2, 1.2)), materials: ["materials/crate.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1307829285375685761),
+            components: {
+                "Name": "Cursor",
+                "Transform": (),
+                "Sprite": (texture: "textures/tiles.png", region: (48.0, 0.0, 16.0, 16.0), layer: 100, filter: Nearest),
+            },
+        ),
+    ],
+)

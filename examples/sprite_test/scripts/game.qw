@@ -1,0 +1,77 @@
+use mochi::*;
+
+
+let GROUND: i32 = 12;
+let WALK_SPEED: f32 = 4.0;
+let FRAMES_PER_SECOND: f32 = 8.0;
+
+// A/D or the arrows walk, the wheel zooms, a click puts a coin on the grid.
+pub struct Game {
+	hero: Entity = Entity::NULL;
+	cursor: Entity = Entity::NULL;
+	coin: Entity = Entity::NULL;
+	crate_box: Entity = Entity::NULL;
+	walked: f32 = 0.0;
+	left: bool = false;
+}
+
+![C, export]
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Game {}); }
+
+
+impl Game: Script {
+	fun start(&uniq self, me: Entity) {
+		// Temporal anti-aliasing and upscaling would blur the pixels.
+		set_aa_mode(Aa::Off);
+		self.hero = Entity::find("Hero");
+		self.cursor = Entity::find("Cursor");
+		self.coin = Entity::find("Coin");
+		self.crate_box = Entity::find("Crate");
+
+		let tile = Entity::find("Tile");
+		for x in -GROUND..GROUND {
+			tile.clone_at(Vec3::new(x as f32, -0.5, 0.0));
+			let dirt = tile.clone_at(Vec3::new(x as f32, -1.5, 0.0));
+			dirt.set_sprite_region(16.0, 0.0, 16.0, 16.0);
+		}
+	}
+
+	fun update(&uniq self, me: Entity, dt: f32) {
+		let walk = (key_axis(Key::A, Key::D) + key_axis(Key::Left, Key::Right)).max(-1.0).min(1.0);
+		if walk != 0.0 {
+			self.walked += dt;
+			self.left = walk < 0.0;
+			let p = self.hero.pos();
+			let x = (p.x + walk * WALK_SPEED * dt).max(-10.0).min(10.0);
+			self.hero.set_pos(Vec3::new(x, p.y, p.z));
+		} else {
+			self.walked = 0.0;
+		}
+		let frame = (self.walked * FRAMES_PER_SECOND) as i32 % 4;
+		self.hero.set_sprite_region((frame * 16) as f32, 0.0, 16.0, 16.0);
+		self.hero.set_sprite_flip(self.left, false);
+
+		self.crate_box.rotate(0.0, dt, 0.0);
+
+		let wheel = mouse_wheel();
+		if wheel != 0.0 { me.set_ortho_height((me.ortho_height() * (1.0 - wheel * 0.1)).max(3.0).min(20.0)); }
+
+		let (mx, my) = mouse_pos();
+		if let Some(at) = screen_to_world(mx, my, 0.0) {
+			let cell = Vec3::new((at.x + 0.5).floor(), (at.y + 0.5).floor() + 0.5, 0.0);
+			self.cursor.set_pos(cell);
+			if mouse_pressed(Mouse::Left) { self.coin.clone_at(cell); }
+		}
+
+		hud_write(24.0, 16.0, 30.0, Color::WHITE, "2D sprites", shadow: true);
+		hud_write(
+			24.0,
+			54.0,
+			18.0,
+			Color::WHITE,
+			"A/D: walk   Click: place a coin   Wheel: zoom   Esc: quit",
+			shadow: true,
+		);
+		if key_pressed(Key::Escape) { quit(); }
+	}
+}

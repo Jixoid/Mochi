@@ -135,6 +135,11 @@ impl TextureManager {
 		self.free_ids.push(id);
 	}
 
+	/// Width and height in pixels of a loaded texture.
+	pub fn size(&self, id: u32) -> Option<(u32, u32)> {
+		self.textures.get(&id).map(|t| (t.width, t.height))
+	}
+
 	pub fn default_albedo_id(&self) -> u32 {
 		0
 	}

@@ -248,6 +248,11 @@ engine_vmt! {
 	hud_write => mochi_hud_write(font_ptr: *const u8, font_len: usize, x: f32, y: f32, size: f32, align: f32, shadow: bool, r: f32, g: f32, b: f32, a: f32, text_ptr: *const u8, text_len: usize);
 	hud_text_size => mochi_hud_text_size(font_ptr: *const u8, font_len: usize, size: f32, text_ptr: *const u8, text_len: usize, out_width: *mut f32, out_height: *mut f32);
 	hud_image => mochi_hud_image(path_ptr: *const u8, path_len: usize, x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32);
+	sprite_set_texture => mochi_sprite_set_texture(entity_id: u64, path_ptr: *const u8, path_len: usize);
+	sprite_set_flip => mochi_sprite_set_flip(entity_id: u64, x: bool, y: bool);
+	sprite_set_order => mochi_sprite_set_order(entity_id: u64, layer: i32, order: i32);
+	get_mouse_position => mochi_get_mouse_position(out_x: *mut f32, out_y: *mut f32);
+	screen_ray => mochi_screen_ray(x: f32, y: f32, out_origin: *mut CVec3, out_direction: *mut CVec3) -> bool;
 }
 
 

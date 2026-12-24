@@ -10,6 +10,7 @@
 use core::gpu::*;
 use super::math::*;
 use super::scene_frame::SceneFrameData;
+use super::screen::eye_position;
 
 pub fun fog_enabled(scene_ptr: BufPtr<SceneFrameData>) -> bool {
 	scene_ptr.fog_params2.x > 0.5
@@ -17,7 +18,7 @@ pub fun fog_enabled(scene_ptr: BufPtr<SceneFrameData>) -> bool {
 
 pub fun fog_transmittance(scene_ptr: BufPtr<SceneFrameData>, world_pos: vec3) -> f32 {
 	let p0 = scene_ptr.fog_params0;
-	let cam = vec3::new(scene_ptr.camera_position.x, scene_ptr.camera_position.y, scene_ptr.camera_position.z);
+	let cam = eye_position(scene_ptr, world_pos);
 	let ray = world_pos - cam;
 	let dist = ray.length();
 	if dist <= p0.w || dist < 0.0001 {
@@ -70,4 +71,23 @@ pub fun fog_inscatter_with_sky(
 	}
 
 	color
+}
+
+/// `color` at `world_pos` as it is seen through the fog.
+pub fun apply_fog(
+	scene_ptr: BufPtr<SceneFrameData>,
+	world_pos: vec3,
+	color: vec3,
+	cubemaps: &[TextureCube],
+	samplers: &[Sampler],
+) -> vec3 {
+	if !fog_enabled(scene_ptr) { ret color; }
+	let view_dir = (world_pos - eye_position(scene_ptr, world_pos)).normalize();
+	var sky_rgb = vec3::splat(0.0);
+	if scene_ptr.fog_params2.y > 0.5 && (scene_ptr.ibl_ids.w & 1) != 0 {
+		let s = cubemaps[scene_ptr.ibl_ids.y.nonuniform() as usize]
+			.sample_lod(samplers[0], fog_sky_dir(scene_ptr.ibl_params.z, view_dir), scene_ptr.ibl_params.y);
+		sky_rgb = vec3::new(s.x, s.y, s.z);
+	}
+	mix_vec3(fog_inscatter_with_sky(scene_ptr, view_dir, sky_rgb), color, fog_transmittance(scene_ptr, world_pos))
 }

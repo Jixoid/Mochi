@@ -14,7 +14,7 @@ use mochi::math::{Quat, Rad, Vec3};
 use mochi::asset::read_component;
 use mochi::ecs::Component;
 use mochi::physics::{BodyKind, BoxCollider, CapsuleCollider, CylinderCollider, RigidBody, SphereCollider};
-use mochi::rendering::{Camera, DirectionalLight, MeshSource, Model, ParticleEmitter, PointLight, SpotLight};
+use mochi::rendering::{Camera, DirectionalLight, MeshSource, Model, ParticleEmitter, PointLight, SpotLight, Sprite};
 use mochi_editor::scene_doc::{component, new_entity, transform};
 use mochi_files::document::{Document, EntityDocument};
 use mochi_server::ClientScene;
@@ -601,6 +601,8 @@ pub fn entity_badge_and_color(entity: &EntityDocument) -> (&'static str, DColor)
 		("Light", DColor::from(Color::new(0.95, 0.79, 0.30, 1.0)))
 	} else if entity.has(ParticleEmitter::NAME) {
 		("FX", DColor::from(Color::new(0.98, 0.56, 0.24, 1.0)))
+	} else if entity.has(Sprite::NAME) {
+		("Sprite", DColor::from(Color::new(0.93, 0.48, 0.67, 1.0)))
 	} else if entity.has(RigidBody::NAME) {
 		("Phys", DColor::from(Color::new(0.32, 0.72, 0.41, 1.0)))
 	} else if entity.has(Model::NAME) {

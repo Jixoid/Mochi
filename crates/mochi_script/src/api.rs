@@ -18,7 +18,7 @@ use mochi_phi::{BodyHandle, Ray};
 use mochi_animation::{AnimationPlayer, AnimatorState, InverseKinematics, LookAtIkConstraint, TwoBoneIkConstraint, Skeleton};
 use mochi_audio::AudioSource;
 use mochi_nav::NavAgent;
-use mochi_rendering::{Camera, MeshRenderer, ParticleEmitter, PointLight, SpotLight, SubmeshPart};
+use mochi_rendering::{Camera, MeshRenderer, ParticleEmitter, PointLight, SpotLight, Sprite, SubmeshPart};
 use mochi_physics::{
 	BodyKind, BoxCollider, CapsuleCollider, CharacterController, CylinderCollider, DistanceJoint, FixedJoint, HingeJoint, Physics, RigidBody,
 	SphereCollider, SpringJoint,
@@ -1368,6 +1368,9 @@ pub extern "C" fn mochi_set_visible(entity_id: u64, visible: bool) {
 			if let Ok(mut mr) = world.get::<&mut MeshRenderer>(entity) {
 				mr.is_visible = visible;
 			}
+			if let Ok(mut sprite) = world.get::<&mut Sprite>(entity) {
+				sprite.visible = visible;
+			}
 			for (_, (mr, parent)) in world.query_mut::<(&mut MeshRenderer, &mochi_ecs::Parent)>().with::<&SubmeshPart>() {
 				if parent.get() == entity {
 					mr.is_visible = visible;
@@ -1417,6 +1420,10 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		});
 		let point_light = world.get::<&PointLight>(src_entity).ok().map(|p| *p);
 		let spot_light = world.get::<&SpotLight>(src_entity).ok().map(|s| *s);
+		let sprite = world.get::<&Sprite>(src_entity).ok().map(|s| Sprite {
+			visible: true,
+			..Sprite::clone(&s)
+		});
 		// Clones start with a fresh particle pool (same settings/texture), not a copy of the live particles.
 		let emitter = world.get::<&ParticleEmitter>(src_entity).ok().map(|e| {
 			let mut fresh = ParticleEmitter::new(e.settings.clone());
@@ -1440,6 +1447,9 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		let new_entity = world.spawn((tf,));
 		if let Some(m) = mesh_comp {
 			let _ = world.insert_one(new_entity, m);
+		}
+		if let Some(s) = sprite {
+			let _ = world.insert_one(new_entity, s);
 		}
 		if let Some(jc) = skel_joints {
 			let mut skel = Skeleton::new(jc);
@@ -2337,7 +2347,7 @@ fn with_tweens<R>(default: R, f: impl FnOnce(&mut crate::TweenSystem) -> R) -> R
 }
 
 /// Property names for `mochi_tween`: position, rotation (euler degrees), scale, light_color, light_intensity,
-/// light_radius, light_direction, fov, base_color, emissive (rgb + intensity), roughness, metallic,
+/// light_radius, light_direction, fov, ortho_height, sprite_color, sprite_size, sprite_region, base_color, emissive (rgb + intensity), roughness, metallic,
 /// `param:<name>` (a parameter of the material) or `var:<name>`.
 fn tween_property(name: &str) -> Option<crate::TweenProperty> {
 	use crate::TweenProperty as P;
@@ -2350,6 +2360,10 @@ fn tween_property(name: &str) -> Option<crate::TweenProperty> {
 		"light_radius" => P::LightRadius,
 		"light_direction" => P::LightDirection,
 		"fov" => P::CameraFov,
+		"ortho_height" => P::CameraOrthoHeight,
+		"sprite_color" => P::SpriteColor,
+		"sprite_size" => P::SpriteSize,
+		"sprite_region" => P::SpriteRegion,
 		"base_color" => P::MaterialBaseColor,
 		"emissive" => P::MaterialEmissive,
 		"roughness" => P::MaterialRoughness,
@@ -2600,6 +2614,69 @@ pub extern "C" fn mochi_nav_invalidate_area(min: *const CVec3, max: *const CVec3
 
 pub extern "C" fn mochi_nav_agent_set_speed(entity_id: u64, max_speed: f32) {
 	with_nav_agent(entity_id, (), |a| a.max_speed = max_speed.max(0.0));
+}
+
+
+// Sprite and Screen API
+
+fn with_sprite(entity_id: u64, f: impl FnOnce(&mut Sprite)) {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &*ctx.world.as_ptr() };
+			if let Ok(mut sprite) = world.get::<&mut Sprite>(entity) {
+				f(&mut sprite);
+			}
+		}
+	});
+}
+
+/// Shows another image file; an empty path shows a rectangle of the sprite's color.
+pub extern "C" fn mochi_sprite_set_texture(entity_id: u64, path_ptr: *const u8, path_len: usize) {
+	let path = decode_str(path_ptr, path_len).unwrap_or_default();
+	with_sprite(entity_id, |s| s.texture = path);
+}
+
+pub extern "C" fn mochi_sprite_set_flip(entity_id: u64, x: bool, y: bool) {
+	with_sprite(entity_id, |s| (s.flip_x, s.flip_y) = (x, y));
+}
+
+pub extern "C" fn mochi_sprite_set_order(entity_id: u64, layer: i32, order: i32) {
+	with_sprite(entity_id, |s| (s.layer, s.order) = (layer, order));
+}
+
+/// Where the cursor is in the window, in pixels from the top left.
+pub extern "C" fn mochi_get_mouse_position(out_x: *mut f32, out_y: *mut f32) {
+	let (x, y) = CURRENT_CONTEXT.with(|ctx| {
+		ctx.borrow().as_ref().map_or((0.0, 0.0), |ctx| unsafe { &*ctx.input.as_ptr() }.mouse_position())
+	});
+	if !out_x.is_null() && !out_y.is_null() {
+		unsafe {
+			*out_x = x;
+			*out_y = y;
+		}
+	}
+}
+
+/// The ray of the active camera under a point of the window, in pixels from the top left. False without a camera.
+pub extern "C" fn mochi_screen_ray(x: f32, y: f32, out_origin: *mut CVec3, out_direction: *mut CVec3) -> bool {
+	let (width, height) = with_link((1280.0, 720.0), |link| link.status.screen_size);
+	if width <= 0.0 || height <= 0.0 {
+		return false;
+	}
+	let camera = CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		mochi_rendering::active_camera(unsafe { &*borrow.as_ref()?.world.as_ptr() })
+	});
+	let Some((_, transform, camera)) = camera else {
+		return false;
+	};
+	let (origin, direction) = camera.screen_ray(&transform, width / height, x / width, y / height);
+	write_cvec(out_origin, origin);
+	write_cvec(out_direction, direction);
+	true
 }
 
 

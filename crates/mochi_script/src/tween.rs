@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use mochi_ecs::{Entity, LocalTransform, World};
 use mochi_math::{Ease, Quat, Vec3, Vec4};
 use mochi_material::MaterialInstance;
-use mochi_rendering::{Camera, DirectionalLight, MeshRenderer, PointLight, SpotLight};
+use mochi_rendering::{Camera, DirectionalLight, MeshRenderer, PointLight, SpotLight, Sprite};
 use crate::ScriptVars;
 
 
@@ -33,6 +33,14 @@ pub enum TweenProperty {
 	/// Where a directional light shines to.
 	LightDirection,
 	CameraFov,
+	/// World units from the bottom to the top of an orthographic camera's view.
+	CameraOrthoHeight,
+	/// RGBA.
+	SpriteColor,
+	/// Width and height in world units.
+	SpriteSize,
+	/// x, y, width and height in pixels of the shown part of the image.
+	SpriteRegion,
 	/// RGBA.
 	MaterialBaseColor,
 	/// RGB + intensity.
@@ -369,6 +377,13 @@ pub(crate) fn read(world: &World, e: Entity, property: &TweenProperty) -> Option
 		}
 		TweenProperty::LightDirection => vec3_value(world.get::<&DirectionalLight>(e).ok()?.direction),
 		TweenProperty::CameraFov => [world.get::<&Camera>(e).ok()?.fov_deg, 0.0, 0.0, 0.0],
+		TweenProperty::CameraOrthoHeight => [world.get::<&Camera>(e).ok()?.ortho_height, 0.0, 0.0, 0.0],
+		TweenProperty::SpriteColor => world.get::<&Sprite>(e).ok()?.color,
+		TweenProperty::SpriteSize => {
+			let [w, h] = world.get::<&Sprite>(e).ok()?.size;
+			[w, h, 0.0, 0.0]
+		}
+		TweenProperty::SpriteRegion => world.get::<&Sprite>(e).ok()?.region,
 		TweenProperty::MaterialBaseColor => {
 			let c = material()?.base_color;
 			[c.x, c.y, c.z, c.w]
@@ -455,6 +470,10 @@ pub(crate) fn write(world: &mut World, e: Entity, property: &TweenProperty, v: T
 			.get::<&mut Camera>(e)
 			.map(|mut c| c.fov_deg = v[0].clamp(1.0, 179.0))
 			.is_ok(),
+		TweenProperty::CameraOrthoHeight => world.get::<&mut Camera>(e).map(|mut c| c.ortho_height = v[0].max(1e-3)).is_ok(),
+		TweenProperty::SpriteColor => world.get::<&mut Sprite>(e).map(|mut s| s.color = v).is_ok(),
+		TweenProperty::SpriteSize => world.get::<&mut Sprite>(e).map(|mut s| s.size = [v[0], v[1]]).is_ok(),
+		TweenProperty::SpriteRegion => world.get::<&mut Sprite>(e).map(|mut s| s.region = v).is_ok(),
 		TweenProperty::MaterialBaseColor
 		| TweenProperty::MaterialEmissive
 		| TweenProperty::MaterialRoughness

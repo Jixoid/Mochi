@@ -556,8 +556,8 @@ pub(super) fn mochi_render_thread_main(
 			fov_deg: 60.0,
 			near: 0.1,
 			far: 1000.0,
-			is_active: true,
 			clear_color: Vec4::new(0.07, 0.08, 0.11, 1.0),
+			..Default::default()
 		};
 
 		let render_target = match surface.as_render_target() {

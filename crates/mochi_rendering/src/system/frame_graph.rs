@@ -78,6 +78,7 @@ struct FrameGraphInputs<'g> {
 	inv_proj: [f32; 16],
 	near: f32,
 	far: f32,
+	orthographic: bool,
 	time: f32,
 	delta_time: f32,
 	clear_color: [f32; 4],
@@ -253,6 +254,7 @@ impl RenderingSystem {
 			inv_proj: proj.inverse().to_array(),
 			near: camera.near,
 			far: camera.far,
+			orthographic: camera.is_orthographic(),
 			time,
 			delta_time,
 			clear_color: srgb_to_linear_rgba([clear.x, clear.y, clear.z, clear.w]),
@@ -305,6 +307,9 @@ impl RenderingSystem {
 		self.skins.update(scene.world(), alloc, uploader, frame);
 		let camera_frustum = crate::queue::Frustum::from_view_proj(&curr_vp);
 		let r = &mut self.renderers;
+		if let Some(sprites) = &mut r.sprite_renderer {
+			sprites.upload(alloc, uploader, frame, scene, &camera.view_matrix(cam_transform), &camera_frustum);
+		}
 		// Shadow casters are not culled by the camera: off-screen casters still cast shadows.
 		r.shadow_queue
 			.extract_from_scene(scene, PassKind::ShadowCaster, cam_transform.translation, None, &mut self.material_storage, &self.skins);
@@ -552,12 +557,12 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		p.write(shadow_maps);
 	}, |ctx, s| record_shadow_maps(ctx.cmd, s.r, s.addresses));
 
-	let (inv_proj, near, far) = (i.inv_proj, i.near, i.far);
+	let (inv_proj, near, far, orthographic) = (i.inv_proj, i.near, i.far, i.orthographic);
 	g.add_pass("light clusters", |p| {
 		p.write(light_clusters);
 	}, move |ctx, s| {
 		if let Some(cm) = &mut s.r.cluster_manager {
-			cm.update_camera(ctx.cmd, inv_proj, near, far);
+			cm.update_camera(ctx.cmd, inv_proj, near, far, orthographic);
 			cm.cull_lights(ctx.cmd, s.addresses.scene, s.slot);
 		}
 	});
@@ -667,6 +672,14 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		ctx.cmd.record_graphics(rt.as_ref(), |pass| {
 			RenderingSystem::record_scene_packets_with_sky(pass, rw, rh, &r.render_queue, s.addresses, r.environment.as_ref(), sky);
 		});
+	});
+
+	g.add_pass("sprites", |p| {
+		p.modify(color).read(depth);
+	}, move |ctx, s| {
+		if let Some(sprites) = &s.r.sprite_renderer {
+			sprites.record(ctx.cmd, ctx.res.device(), s.slot, ctx.res.texture(color), ctx.res.texture(depth).descriptor_id(), s.addresses.scene);
+		}
 	});
 
 	g.add_pass("particles", |p| {

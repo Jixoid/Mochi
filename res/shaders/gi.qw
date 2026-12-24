@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::math::{fract, luminance, mix_vec3, rm_mul_vec4, tau};
 use lib::scene_frame::SceneFrameData;
-use lib::screen::{interleaved_gradient_noise, linear_depth, reconstruct_normal, reconstruct_world_pos};
+use lib::screen::{clip_distance, eye_position, interleaved_gradient_noise, linear_depth, reconstruct_normal, reconstruct_world_pos};
 
 let RAYS: i32 = 2;
 let STEPS: i32 = 14;
@@ -62,8 +62,10 @@ fun trace(
 	let from = rm_mul_vec4(scene.view_proj, vec4::new(pos.x, pos.y, pos.z, 1.0));
 	let end = pos + dir * pc.radius;
 	var to = rm_mul_vec4(scene.view_proj, vec4::new(end.x, end.y, end.z, 1.0));
-	if to.w < scene.z_near {
-		to = from + (to - from) * ((from.w - scene.z_near) / (from.w - to.w).max(0.00001));
+	let from_distance = clip_distance(scene, from);
+	let to_distance = clip_distance(scene, to);
+	if to_distance < scene.z_near {
+		to = from + (to - from) * ((from_distance - scene.z_near) / (from_distance - to_distance).max(0.00001));
 	}
 
 	var last: f32 = 0.0;
@@ -74,10 +76,11 @@ fun trace(
 		let uv = to_uv(clip);
 		if !on_screen(uv) { break; }
 		let depth = depth_tex.sample_lod(samplers[1], uv, 0.0).x;
-		let behind = clip.w - linear_depth(pc.scene_address, depth);
+		let distance = clip_distance(scene, clip);
+		let behind = distance - linear_depth(pc.scene_address, depth);
 		// A surface is as thick as the step that found it, but not thinner than a hand.
-		let thickness = 0.1 + pc.radius * (s - last) + clip.w * 0.02;
-		if depth < 0.99999 && behind > clip.w * 0.004 + 0.005 && behind < thickness {
+		let thickness = 0.1 + pc.radius * (s - last) + distance * 0.02;
+		if depth < 0.99999 && behind > distance * 0.004 + 0.005 && behind < thickness {
 			let hit = reconstruct_world_pos(pc.scene_address, uv, depth);
 			let before = rm_mul_vec4(scene.prev_view_proj, vec4::new(hit.x, hit.y, hit.z, 1.0));
 			let before_uv = to_uv(before);
@@ -115,7 +118,7 @@ pub fun gather(
 		u_samplers[1],
 		pc.texel_size,
 	);
-	if n.dot(scene.camera_position.: xyz - pos) < 0.0 { n = -n; }
+	if n.dot(eye_position(scene, pos) - pos) < 0.0 { n = -n; }
 	let up = if n.y.abs() < 0.999 { vec3::new(0.0, 1.0, 0.0) } else { vec3::new(1.0, 0.0, 0.0) };
 	let t = up.cross(n).normalize();
 	let b = n.cross(t);
@@ -148,7 +151,8 @@ pub fun gather(
 				before_uv,
 				0.0,
 			);
-			if (history.w - before.w).abs() < before.w * 0.05 {
+			let before_distance = clip_distance(scene, before);
+			if (history.w - before_distance).abs() < before_distance * 0.05 {
 				light = mix_vec3(history.: xyz, light, BLEND);
 			}
 		}

@@ -13,7 +13,7 @@ use mochi_input::Input;
 use mochi_math::Vec3;
 use mochi_phi::{PhysicsConfig, PhysicsWorld};
 use mochi_phi_baryon::BaryonBackend;
-use mochi_rendering::{Camera, ParticleEmitter, ParticleEmitterSettings};
+use mochi_rendering::{Camera, ParticleEmitter, ParticleEmitterSettings, Sprite};
 use mochi_physics::{BodyKind, BoxCollider, CapsuleCollider, CharacterController, Physics, RigidBody};
 use mochi_ecs::{Scene, LocalTransform};
 use mochi_script::{EngineCommand, EngineLink, ScriptSystem};
@@ -26,6 +26,7 @@ use mochi_script::api::{
 	mochi_set_point_light_color, mochi_set_tag, mochi_set_time_scale, mochi_set_visible, mochi_sweep_capsule, mochi_trigger_hitstop,
 };
 use mochi_script::api::{mochi_cc_get_ground_normal, mochi_cc_is_grounded, mochi_cc_move, mochi_cc_set_height, mochi_has_character_controller, mochi_set_position};
+use mochi_script::api::{mochi_screen_ray, mochi_set_property, mochi_sprite_set_flip, mochi_sprite_set_order, mochi_sprite_set_texture};
 use mochi_script::api::{PostProcessRequest, mochi_set_auto_exposure, mochi_set_fog, mochi_set_fog_color};
 
 
@@ -819,4 +820,33 @@ fn script_nav_agent_moves_to_target() {
 	}
 	let x = scene.world().get::<&LocalTransform>(agent).unwrap().translation.x;
 	assert!((x - 5.0).abs() < 0.5, "ended at the goal, x = {x}");
+}
+
+#[test]
+fn script_drives_sprites_and_finds_the_world_under_the_cursor() {
+	let mut scene = Scene::new();
+	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
+	let input = Input::new();
+	let mut link = EngineLink::default();
+	link.status.screen_size = (800.0, 400.0);
+	scene.world_mut().spawn((LocalTransform::new(Vec3::new(1.0, 2.0, 10.0)), Camera::orthographic(8.0, 0.1, 100.0)));
+	let sprite = scene.world_mut().spawn((LocalTransform::default(), Sprite::new("a.png")));
+	let id = sprite.to_bits().get();
+
+	let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 0.0).with_link(&mut link);
+	mochi_sprite_set_texture(id, "b.png".as_ptr(), 5);
+	mochi_sprite_set_flip(id, true, false);
+	mochi_sprite_set_order(id, 2, -1);
+	let (name, region) = ("sprite_region", [16.0, 0.0, 16.0, 16.0]);
+	assert!(mochi_set_property(id, name.as_ptr(), name.len(), &region));
+	mochi_set_visible(id, false);
+	let copy = hecs::Entity::from_bits(mochi_clone_entity(id, std::ptr::null())).unwrap();
+
+	let (mut from, mut dir) = (CVec3::default(), CVec3::default());
+	assert!(mochi_screen_ray(800.0, 0.0, &mut from, &mut dir));
+	assert!((from.x - 9.0).abs() < 1e-4 && (from.y - 6.0).abs() < 1e-4 && (dir.z + 1.0).abs() < 1e-4);
+
+	let expected = Sprite { flip_x: true, layer: 2, order: -1, region, visible: false, ..Sprite::new("b.png") };
+	assert_eq!(*scene.world().get::<&Sprite>(sprite).unwrap(), expected);
+	assert_eq!(*scene.world().get::<&Sprite>(copy).unwrap(), Sprite { visible: true, ..expected });
 }

@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+mod lib;
+
+use core::gpu::*;
+use lib::fog::apply_fog;
+use lib::math::rm_mul_vec4;
+use lib::scene_frame::SceneFrameData;
+
+![layout: scalar, derive(Copy)]
+pub struct Sprite {
+	/// The bottom left corner, and from there to the bottom right and to the top left one.
+	pub origin: vec4;
+	pub right: vec4;
+	pub up: vec4;
+	/// Left, top, right, bottom.
+	pub uv: vec4;
+	/// Min and max of where the image is sampled.
+	pub uv_bounds: vec4;
+	pub color: vec4;
+	pub texture_id: u32;
+	pub nearest: u32;
+	pub _pad0: u32;
+	pub _pad1: u32;
+}
+
+![layout: scalar, derive(Copy)]
+pub struct SpritePushConstants {
+	pub scene_address: BufPtr<SceneFrameData>;
+	pub data_address: BufPtr<[Sprite]>;
+	pub depth_tex_id: u32;
+	pub _pad: u32;
+	pub inv_screen_size: vec2;
+}
+
+![derive(Copy)]
+pub struct VsOut {
+	![builtin: position] pub pos: vec4;
+	![loc = 0] pub uv: vec2;
+	![loc = 1, flat] pub color: vec4;
+	![loc = 2, flat] pub texture_id: u32;
+	![loc = 3, flat] pub nearest: u32;
+	![loc = 4, flat] pub uv_bounds: vec4;
+	![loc = 5] pub world_pos: vec3;
+}
+
+![vertex]
+pub fun place(![builtin: vertex_index] vid: u32, ![push_constant] pc: SpritePushConstants) -> VsOut {
+	let sprites = pc.data_address;
+	let s = sprites[(vid / 6) as usize];
+
+	let corners = [
+		vec2::new(0.0, 0.0),
+		vec2::new(1.0, 0.0),
+		vec2::new(1.0, 1.0),
+		vec2::new(0.0, 0.0),
+		vec2::new(1.0, 1.0),
+		vec2::new(0.0, 1.0),
+	];
+	let at = corners[(vid % 6) as usize];
+	let p = s.origin + s.right * at.x + s.up * at.y;
+
+	VsOut {
+		pos: rm_mul_vec4(pc.scene_address.view_proj, vec4::new(p.x, p.y, p.z, 1.0)),
+		uv: vec2::new(s.uv.x + (s.uv.z - s.uv.x) * at.x, s.uv.w + (s.uv.y - s.uv.w) * at.y),
+		color: s.color,
+		texture_id: s.texture_id,
+		nearest: s.nearest,
+		uv_bounds: s.uv_bounds,
+		world_pos: vec3::new(p.x, p.y, p.z),
+	}
+}
+
+![fragment]
+pub fun paint(
+	![builtin: frag_coord] fc: vec4,
+	![loc = 0] uv: vec2,
+	![loc = 1, flat] color: vec4,
+	![loc = 2, flat] texture_id: u32,
+	![loc = 3, flat] nearest: u32,
+	![loc = 4, flat] uv_bounds: vec4,
+	![loc = 5] world_pos: vec3,
+	![push_constant] pc: SpritePushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 1] u_cubemaps: &[TextureCube],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	var tex = vec4::new(1.0, 1.0, 1.0, 1.0);
+	if texture_id != 0xFFFFFFFF {
+		let at = uv.clamp(vec2::new(uv_bounds.x, uv_bounds.y), vec2::new(uv_bounds.z, uv_bounds.w));
+		if nearest != 0 {
+			tex = u_textures[texture_id.nonuniform() as usize].sample_lod(u_samplers[1], at, 0.0);
+		} else {
+			tex = u_textures[texture_id.nonuniform() as usize].sample(u_samplers[0], at);
+		}
+	}
+
+	let depth = u_textures[pc.depth_tex_id.nonuniform() as usize]
+		.sample_lod(u_samplers[1], vec2::new(fc.x, fc.y) * pc.inv_screen_size, 0.0).x;
+	let alpha = color.w * tex.w;
+	if fc.z > depth || alpha <= 0.0001 {
+		discard();
+	}
+
+	let rgb = vec3::new(color.x * tex.x, color.y * tex.y, color.z * tex.z);
+	let out_rgb = apply_fog(pc.scene_address, world_pos, rgb, u_cubemaps, u_samplers);
+	vec4::new(out_rgb.x, out_rgb.y, out_rgb.z, alpha)
+}

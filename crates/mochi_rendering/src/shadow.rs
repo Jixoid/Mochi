@@ -279,9 +279,6 @@ impl ShadowManager {
 			Vec3::new(0.0, 1.0, 0.0)
 		};
 
-		let fov_rad = camera.fov_deg.to_radians();
-		let tan_half_fov = (fov_rad * 0.5).tan();
-
 		let cam_pos = camera_transform.translation;
 		let cam_rot = camera_transform.rotation;
 		let cam_forward = cam_rot * Vec3::new(0.0, 0.0, -1.0);
@@ -291,11 +288,11 @@ impl ShadowManager {
 			let z_far = CASCADE_SPLITS[c].min(camera.far);
 
 			// Frustum slice dimensions at near and far split depths
-			let near_h = z_near * tan_half_fov;
+			let near_h = camera.half_height_at(z_near);
 			let near_w = near_h * aspect;
 			let r_near_sq = near_w * near_w + near_h * near_h;
 
-			let far_h = z_far * tan_half_fov;
+			let far_h = camera.half_height_at(z_far);
 			let far_w = far_h * aspect;
 			let r_far_sq = far_w * far_w + far_h * far_h;
 

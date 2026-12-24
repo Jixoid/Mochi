@@ -67,7 +67,7 @@ Lower layers never depend on higher ones; `cargo self-test` checks this ([stage 
 | `mochi_animation` | Skeletal animation: rigs, clips, clip player, animation graphs (`Animator`), IK, the `Skeleton` pose |
 | `mochi_physics` | Physics components (`RigidBody`, shape colliders, joints, `CharacterController`) and `Physics`, which keeps a `mochi_phi` world in step with them |
 | `mochi_nav` | Navmesh baking and queries (Recast/Detour); nav agent, obstacle and off-mesh link components and the `Navigation` resource |
-| `mochi_rendering` | The renderer: render passes, post-processing, HUD, GPU profiler; mesh, camera, light and particle components and the environment settings |
+| `mochi_rendering` | The renderer: render passes, post-processing, HUD, GPU profiler; mesh, sprite, camera, light and particle components and the environment settings |
 | `mochi_audio` | Mixer, buses, effects, spatial audio on top of `mochi_ahi`; audio source and listener components |
 | `mochi_script` | QW script loading and the API scripts call (`mochi.qw` + `api.rs`); tweens and `ScriptVars` |
 | `mochi_input` | Keyboard, mouse, touch and gamepad state, and the named actions they drive |
@@ -265,7 +265,7 @@ the scene, depth and velocity:
 
 | Stage | Image | Position in the frame |
 |---|---|---|
-| `Scene` | HDR scene color, render resolution | after the forward pass, particles and the scene's `Scene` effects, before TAA/FSR |
+| `Scene` | HDR scene color, render resolution | after the forward pass, sprites, particles and the scene's `Scene` effects, before TAA/FSR |
 | `Hdr` | HDR color, display resolution | after TAA/FSR and the scene's `Hdr` effects (bloom, depth of field, motion blur); before auto exposure and tonemapping |
 | `Ldr` | tonemapped image | after the scene's `Ldr` effects, before the debug overlay and anti-aliasing |
 | `Output` | the final image, drawn in place | after anti-aliasing, before frame generation and the HUD |

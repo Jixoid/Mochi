@@ -255,8 +255,14 @@ impl SceneFrameBuffer {
 		};
 
 		if jitter_ndc_x != 0.0 || jitter_ndc_y != 0.0 {
-			proj.rows[0].z -= jitter_ndc_x;
-			proj.rows[1].z -= jitter_ndc_y;
+			// Clip w is -z with a perspective camera and 1 with an orthographic one.
+			if camera.is_orthographic() {
+				proj.rows[0].w += jitter_ndc_x;
+				proj.rows[1].w += jitter_ndc_y;
+			} else {
+				proj.rows[0].z -= jitter_ndc_x;
+				proj.rows[1].z -= jitter_ndc_y;
+			}
 		}
 
 		let view_proj = proj * view;

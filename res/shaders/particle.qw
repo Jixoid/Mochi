@@ -10,9 +10,10 @@
 mod lib;
 
 use core::gpu::*;
-use lib::math::{rm_mul_vec4, clamp_f32, mix_vec3, smoothstep};
+use lib::math::{rm_mul_vec4, clamp_f32, smoothstep};
 use lib::scene_frame::SceneFrameData;
-use lib::fog::{fog_enabled, fog_inscatter_with_sky, fog_sky_dir, fog_transmittance};
+use lib::fog::{apply_fog, fog_enabled, fog_transmittance};
+use lib::screen::linear_depth;
 
 ![layout: scalar, derive(Copy)]
 pub struct Particle {
@@ -103,10 +104,7 @@ pub fun paint(
 
 	let fc_uv = vec2::new(fc.x, fc.y) * pc.inv_screen_size;
 	let d = u_textures[pc.depth_tex_id.nonuniform() as usize].sample(u_samplers[1], fc_uv).x;
-	let n = scene_ptr.z_near;
-	let f = scene_ptr.z_far;
-	let scene_depth = (n * f) / (f - d * (f - n)).max(0.000001);
-	let depth_diff = scene_depth - view_depth;
+	let depth_diff = linear_depth(scene_ptr, d) - view_depth;
 	if depth_diff <= 0.0 {
 		discard();
 	}
@@ -132,19 +130,7 @@ pub fun paint(
 		let out_rgb = c_rgb * (c_a * t);
 		vec4::new(out_rgb.x, out_rgb.y, out_rgb.z, 0.0)
 	} else {
-		var out_rgb = c_rgb;
-		if fog_enabled(scene_ptr) {
-			let cam = vec3::new(scene_ptr.camera_position.x, scene_ptr.camera_position.y, scene_ptr.camera_position.z);
-			let view_dir = (world_pos - cam).normalize();
-			let t = fog_transmittance(scene_ptr, world_pos);
-			var sky_rgb = vec3::splat(0.0);
-			if scene_ptr.fog_params2.y > 0.5 && (scene_ptr.ibl_ids.w & 1) != 0 {
-				let s = u_cubemaps[scene_ptr.ibl_ids.y.nonuniform() as usize]
-					.sample_lod(u_samplers[0], fog_sky_dir(scene_ptr.ibl_params.z, view_dir), scene_ptr.ibl_params.y);
-				sky_rgb = vec3::new(s.x, s.y, s.z);
-			}
-			out_rgb = mix_vec3(fog_inscatter_with_sky(scene_ptr, view_dir, sky_rgb), out_rgb, t);
-		}
+		let out_rgb = apply_fog(scene_ptr, world_pos, c_rgb, u_cubemaps, u_samplers);
 		vec4::new(out_rgb.x, out_rgb.y, out_rgb.z, c_a)
 	}
 }

@@ -108,6 +108,7 @@ struct Renderers {
 	gi: Option<GiManager>,
 	depth_prepass: Option<DepthPrepass>,
 	particle_renderer: Option<ParticleRenderer>,
+	sprite_renderer: Option<crate::SpriteRenderer>,
 	cluster_manager: Option<ClusterManager>,
 	shadow_manager: Option<ShadowManager>,
 	debug_draw: DebugDraw,
@@ -205,6 +206,7 @@ impl RenderingSystem {
 				gi: None,
 				depth_prepass: None,
 				particle_renderer: None,
+				sprite_renderer: None,
 				cluster_manager: None,
 				shadow_manager: None,
 				debug_draw: DebugDraw::new(),
@@ -348,6 +350,7 @@ impl RenderingSystem {
 		self.renderers.gi = Some(GiManager::new(pipemng));
 		self.renderers.depth_prepass = Some(DepthPrepass::new(pipemng));
 		self.renderers.particle_renderer = Some(ParticleRenderer::new(pipemng));
+		self.renderers.sprite_renderer = Some(crate::SpriteRenderer::new(pipemng));
 
 		self.renderers.debug_renderer = Some(DebugDrawRenderer::new(pipemng, color_format, depth_format, rhi::MsaaSamples::Off));
 		self.renderers.hud_renderer = Some(HudRenderer::new(pipemng, color_format));

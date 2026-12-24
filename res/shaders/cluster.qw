@@ -29,7 +29,7 @@ pub struct BuildPushConstants {
 	pub dim_x: u32;
 	pub dim_y: u32;
 	pub dim_z: u32;
-	pub _pad: u32;
+	pub orthographic: u32;
 }
 
 fun screen_to_view(screen_ndc: vec2, inv_proj: mat4) -> vec3 {
@@ -38,8 +38,10 @@ fun screen_to_view(screen_ndc: vec2, inv_proj: mat4) -> vec3 {
 	vec3::new(view.x, view.y, view.z) / view.w
 }
 
-fun line_intersect_z(dir: vec3, target_z: f32) -> vec3 {
-	dir * (target_z / dir.z)
+/// Where the line of sight through `far_point` is at `target_z`.
+fun line_intersect_z(far_point: vec3, target_z: f32, orthographic: bool) -> vec3 {
+	if orthographic { ret vec3::new(far_point.x, far_point.y, target_z); }
+	far_point * (target_z / far_point.z)
 }
 
 ![compute(16, 9, 1)]
@@ -71,15 +73,16 @@ pub fun build(
 	let z_near_slice = -pc.z_near * pow_f32(ratio, (slice_z as f32) / (pc.dim_z as f32));
 	let z_far_slice  = -pc.z_near * pow_f32(ratio, ((slice_z + 1) as f32) / (pc.dim_z as f32));
 
-	let p0 = line_intersect_z(ray_tl, z_near_slice);
-	let p1 = line_intersect_z(ray_tr, z_near_slice);
-	let p2 = line_intersect_z(ray_bl, z_near_slice);
-	let p3 = line_intersect_z(ray_br, z_near_slice);
+	let ortho = pc.orthographic != 0;
+	let p0 = line_intersect_z(ray_tl, z_near_slice, ortho);
+	let p1 = line_intersect_z(ray_tr, z_near_slice, ortho);
+	let p2 = line_intersect_z(ray_bl, z_near_slice, ortho);
+	let p3 = line_intersect_z(ray_br, z_near_slice, ortho);
 
-	let p4 = line_intersect_z(ray_tl, z_far_slice);
-	let p5 = line_intersect_z(ray_tr, z_far_slice);
-	let p6 = line_intersect_z(ray_bl, z_far_slice);
-	let p7 = line_intersect_z(ray_br, z_far_slice);
+	let p4 = line_intersect_z(ray_tl, z_far_slice, ortho);
+	let p5 = line_intersect_z(ray_tr, z_far_slice, ortho);
+	let p6 = line_intersect_z(ray_bl, z_far_slice, ortho);
+	let p7 = line_intersect_z(ray_br, z_far_slice, ortho);
 
 	let aabb_min = p0.min(p1).min(p2.min(p3)).min(p4.min(p5).min(p6.min(p7)));
 	let aabb_max = p0.max(p1).max(p2.max(p3)).max(p4.max(p5).max(p6.max(p7)));

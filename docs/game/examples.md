@@ -23,6 +23,7 @@ Shift to go faster, mouse wheel to change speed, Esc to release the cursor (pres
 | [`shader_test`](../../examples/shader_test) | Custom surface shaders and post effects, written in QW and as node graphs | `shaders/`, `post/` |
 | [`post_fx_test`](../../examples/post_fx_test) | Anti-aliasing modes, motion blur, depth of field, frame generation; three scene variants | `scenes/*.mscene.ron` |
 | [`particles_test`](../../examples/particles_test) | HDR particles: bursts, fire, smoke, emission rate | `scripts/particle_control.qw` |
+| [`sprite_test`](../../examples/sprite_test) | 2D: an orthographic camera, pixel art from an atlas, layers, a 3D object among sprites, the world under the cursor | `scripts/game.qw`, `textures/*.meta.ron` |
 | [`skinning_test`](../../examples/skinning_test) | GPU skinning, animation playback speed and restart | `models/`, `scenes/` |
 | [`anim_graph_test`](../../examples/anim_graph_test) | Animation state machines: blend spaces, triggers, masked and additive layers, clip events | `anims/rusher.manimgraph.ron` |
 | [`physics_test`](../../examples/physics_test) | Rigid bodies and colliders, throwing bodies, a heavy stress scene | `scenes/` |

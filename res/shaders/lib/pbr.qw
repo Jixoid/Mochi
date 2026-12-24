@@ -13,6 +13,7 @@ use super::lights::{ClusterRecord, PointLight, SpotLight};
 use super::math::{clamp_f32, clamp_ivec2, mix_f32, mix_vec3, pi, pow_f32, rm_mul_vec4, step_f32};
 use super::mesh::{NO_TEXTURE, ObjectPushConstants};
 use super::scene_frame::SceneFrameData;
+use super::screen::eye_position;
 
 /// What the vertex shader hands to a surface shader.
 ![derive(Copy)]
@@ -134,7 +135,7 @@ pub fun shade(
 	let alpha = surface.alpha;
 
 	let view_z = -rm_mul_vec4(scene_ptr.view, vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0)).z;
-	let cam_pos = scene_ptr.camera_position.:xyz;
+	let cam_pos = eye_position(scene_ptr, world_pos);
 	let v = (cam_pos - world_pos).normalize();
 	let is_trans = step_f32(alpha, 0.999);
 

@@ -14,6 +14,7 @@ mod emitter;
 mod mesh;
 mod settings;
 mod skin;
+mod sprite;
 
 
 pub use components::*;
@@ -22,6 +23,7 @@ pub use mesh::*;
 pub use settings::*;
 pub use mochi_files::primitive::MeshSource;
 pub(crate) use skin::SkinCache;
+pub use sprite::*;
 
 
 /// Registers the scene components defined in this crate.
@@ -32,6 +34,7 @@ pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
 	registry.register::<PointLight>();
 	registry.register::<SpotLight>();
 	registry.register::<ParticleEmitter>();
+	registry.register::<Sprite>();
 	registry.register::<PostProcessSettings>();
 	registry.register::<ExposureSettings>();
 	registry.register::<AmbientOcclusionSettings>();

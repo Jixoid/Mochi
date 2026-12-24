@@ -50,7 +50,7 @@ pub struct BuildPushConstants {
 	pub dim_x: u32,
 	pub dim_y: u32,
 	pub dim_z: u32,
-	pub _pad: u32,
+	pub orthographic: u32,
 }
 
 #[repr(C, align(16))]
@@ -170,7 +170,7 @@ impl ClusterManager {
 		self.spot_index_list_buffers[frame_idx].address()
 	}
 
-	pub fn update_camera(&mut self, cmd: &mut dyn rhi::Command, inv_proj: [f32; 16], z_near: f32, z_far: f32) {
+	pub fn update_camera(&mut self, cmd: &mut dyn rhi::Command, inv_proj: [f32; 16], z_near: f32, z_far: f32, orthographic: bool) {
 		if !self.needs_rebuild && self.last_proj == inv_proj {
 			return;
 		}
@@ -186,7 +186,7 @@ impl ClusterManager {
 			dim_x: CLUSTER_DIM_X,
 			dim_y: CLUSTER_DIM_Y,
 			dim_z: CLUSTER_DIM_Z,
-			_pad: 0,
+			orthographic: u32::from(orthographic),
 		};
 
 		cmd.record_compute(|pass| {

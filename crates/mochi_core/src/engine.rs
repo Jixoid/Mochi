@@ -503,9 +503,16 @@ impl Engine {
 		*self.rendering.hud_draw_mut() = hud;
 	}
 
-	/// Moves the scripts' HUD into the renderer and brings world transforms up to date.
+	/// Moves the scripts' HUD into the renderer, loads the images of new sprites and brings world transforms up to date.
 	pub(crate) fn prepare_render(&mut self) {
 		self.take_hud();
+		self.assets.resolve_sprites(
+			self.device.as_ref(),
+			self.alloca.as_ref(),
+			self.uploader.as_ref(),
+			&mut self.rendering,
+			&mut self.scene,
+		);
 		self.scene.propagate_transforms();
 	}
 
@@ -534,8 +541,7 @@ impl Engine {
 		time: f32,
 		dt: f32,
 	) -> bool {
-		self.take_hud();
-		self.scene.propagate_transforms();
+		self.prepare_render();
 
 		let active = if camera_override.is_none() {
 			mochi_rendering::active_camera(self.scene.world()).map(|(_, tf, cam)| (tf, cam))

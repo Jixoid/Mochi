@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::math::{mix_f32, pow_f32, rm_mul_vec4, smoothstep, tau, clamp_f32};
 use lib::scene_frame::SceneFrameData;
-use lib::screen::{interleaved_gradient_noise, reconstruct_normal, reconstruct_world_pos};
+use lib::screen::{eye_position, interleaved_gradient_noise, reconstruct_normal, reconstruct_world_pos};
 
 ![layout: scalar, derive(Copy)]
 pub struct SsaoPushConstants {
@@ -43,11 +43,7 @@ pub fun occlusion(
 
 	let scene_ptr = pc.scene_address;
 	let pos = reconstruct_world_pos(scene_ptr, uv, depth);
-	let cam_pos = vec3::new(
-		scene_ptr.camera_position.x,
-		scene_ptr.camera_position.y,
-		scene_ptr.camera_position.z,
-	);
+	let cam_pos = eye_position(scene_ptr, pos);
 	let to_cam = cam_pos - pos;
 	let center_dist = to_cam.length();
 	let v = to_cam / center_dist.max(0.00001);

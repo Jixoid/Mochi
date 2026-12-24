@@ -64,9 +64,28 @@ pub fun interleaved_gradient_noise(pixel: vec2) -> f32 {
 	fract(52.9829189 * fract(pixel.dot(vec2::new(0.06711056, 0.00583715))))
 }
 
+/// Whether the camera looks in one direction everywhere, without perspective.
+pub fun is_orthographic(scene_ptr: BufPtr<SceneFrameData>) -> bool { scene_ptr.proj.c3.w > 0.5 }
+
+/// Where `world_pos` is seen from: the camera, or with an orthographic one the point of its plane in front of `world_pos`.
+pub fun eye_position(scene_ptr: BufPtr<SceneFrameData>, world_pos: vec3) -> vec3 {
+	if is_orthographic(scene_ptr) {
+		let back = scene_ptr.view.c2;
+		let depth = -rm_mul_vec4(scene_ptr.view, vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0)).z;
+		ret world_pos + vec3::new(back.x, back.y, back.z) * depth;
+	}
+	vec3::new(scene_ptr.camera_position.x, scene_ptr.camera_position.y, scene_ptr.camera_position.z)
+}
+
+/// The distance from the camera's plane of a point that the camera's matrix has moved to `clip`.
+pub fun clip_distance(scene_ptr: BufPtr<SceneFrameData>, clip: vec4) -> f32 {
+	if is_orthographic(scene_ptr) { linear_depth(scene_ptr, clip.z) } else { clip.w }
+}
+
 /// The distance from the camera's plane that `depth` of the depth buffer stands for.
 pub fun linear_depth(scene_ptr: BufPtr<SceneFrameData>, depth: f32) -> f32 {
 	let near = scene_ptr.z_near;
 	let far = scene_ptr.z_far;
+	if is_orthographic(scene_ptr) { ret near + depth * (far - near); }
 	near * far / (far - depth * (far - near)).max(0.000001)
 }

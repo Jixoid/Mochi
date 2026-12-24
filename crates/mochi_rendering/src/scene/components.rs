@@ -13,6 +13,7 @@ use mochi_ecs::{Component, Entity, LocalTransform, World};
 use mochi_files::primitive::MeshSource;
 use mochi_material::MaterialInstance;
 use mochi_math::{Mat4x4, Transform, Vec3, Vec4};
+use mochi_reflect::Reflect;
 
 use super::Mesh;
 
@@ -68,10 +69,24 @@ impl Model {
 	}
 }
 
+#[derive(Reflect, Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum Projection {
+	#[default]
+	Perspective,
+	/// Things keep their size at any distance, for 2D games and isometric views.
+	Orthographic,
+}
+
 #[derive(Component, Copy, Clone, Debug)]
 pub struct Camera {
+	pub projection: Projection,
+	/// Vertical angle of view of a perspective camera.
 	#[reflect(range(1.0, 179.0))]
 	pub fov_deg: f32,
+	/// How many world units an orthographic camera shows from the bottom to the top of the screen.
+	#[reflect(range(0.001, 100000.0))]
+	pub ortho_height: f32,
+	/// Must be above 0 with either projection.
 	pub near: f32,
 	pub far: f32,
 	pub is_active: bool,
@@ -82,7 +97,9 @@ pub struct Camera {
 impl Default for Camera {
 	fn default() -> Self {
 		Self {
+			projection: Projection::Perspective,
 			fov_deg: 60.0,
+			ortho_height: 10.0,
 			near: 0.1,
 			far: 1000.0,
 			is_active: true,
@@ -97,9 +114,22 @@ impl Camera {
 			fov_deg,
 			near,
 			far,
-			is_active: true,
-			clear_color: Vec4::new_with(0.1, 0.15, 0.25, 1.0),
+			..Self::default()
 		}
+	}
+
+	pub fn orthographic(ortho_height: f32, near: f32, far: f32) -> Self {
+		Self {
+			projection: Projection::Orthographic,
+			ortho_height,
+			near,
+			far,
+			..Self::default()
+		}
+	}
+
+	pub fn is_orthographic(&self) -> bool {
+		self.projection == Projection::Orthographic
 	}
 
 	pub fn view_matrix(&self, transform: &Transform<f32>) -> Mat4x4<f32> {
@@ -110,7 +140,35 @@ impl Camera {
 	}
 
 	pub fn projection_matrix(&self, aspect: f32) -> Mat4x4<f32> {
-		Mat4x4::perspective(self.fov_deg, aspect, self.near, self.far)
+		match self.projection {
+			Projection::Perspective => Mat4x4::perspective(self.fov_deg, aspect, self.near, self.far),
+			Projection::Orthographic => {
+				let h = self.half_height_at(self.near);
+				let w = h * aspect;
+				Mat4x4::orthographic(-w, w, -h, h, self.near, self.far)
+			}
+		}
+	}
+
+	/// Half the height of what the camera sees `depth` units in front of it.
+	pub fn half_height_at(&self, depth: f32) -> f32 {
+		match self.projection {
+			Projection::Perspective => depth * (self.fov_deg.to_radians() * 0.5).tan(),
+			Projection::Orthographic => self.ortho_height.max(1e-3) * 0.5,
+		}
+	}
+
+	/// The ray under a point of the screen: where it starts, on the camera's plane, and its direction. `x` and `y` go
+	/// from 0 to 1, from the top left.
+	pub fn screen_ray(&self, transform: &Transform<f32>, aspect: f32, x: f32, y: f32) -> (Vec3<f32>, Vec3<f32>) {
+		let (ndc_x, ndc_y) = (x * 2.0 - 1.0, 1.0 - y * 2.0);
+		let forward = transform.rotation * Vec3::new(0.0, 0.0, -1.0);
+		let half_h = self.half_height_at(1.0);
+		let offset = transform.rotation * Vec3::new(ndc_x * half_h * aspect, ndc_y * half_h, 0.0);
+		match self.projection {
+			Projection::Perspective => (transform.translation, (forward + offset).normalize()),
+			Projection::Orthographic => (transform.translation + offset, forward),
+		}
 	}
 }
 
@@ -227,4 +285,37 @@ pub fn active_camera(world: &World) -> Option<(Entity, LocalTransform, Camera)> 
 		.iter()
 		.find(|(_, (_, camera))| camera.is_active)
 		.map(|(e, (t, c))| (e, *t, *c))
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	fn project(camera: &Camera, tf: &Transform<f32>, aspect: f32, p: Vec3<f32>) -> (f32, f32, f32) {
+		let clip = camera.projection_matrix(aspect) * camera.view_matrix(tf) * Vec4::new_with(p.x, p.y, p.z, 1.0);
+		(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5, clip.z / clip.w)
+	}
+
+	#[test]
+	fn screen_ray_meets_what_the_camera_shows_there() {
+		let tf = Transform::from_translation(Vec3::new(3.0, -2.0, 10.0));
+		for camera in [Camera::default(), Camera::orthographic(8.0, 0.1, 100.0)] {
+			let (from, dir) = camera.screen_ray(&tf, 1.5, 0.2, 0.7);
+			for t in [1.0, 25.0] {
+				let (x, y, _) = project(&camera, &tf, 1.5, from + dir * t);
+				assert!((x - 0.2).abs() < 1e-3 && (y - 0.7).abs() < 1e-3, "{:?} at {t}: {x} {y}", camera.projection);
+			}
+		}
+	}
+
+	#[test]
+	fn orthographic_camera_shows_its_height() {
+		let camera = Camera::orthographic(8.0, 1.0, 21.0);
+		let tf = Transform::from_translation(Vec3::new(0.0, 0.0, 11.0));
+		let (_, top, depth) = project(&camera, &tf, 2.0, Vec3::new(0.0, 4.0, 0.0));
+		let (right, _, _) = project(&camera, &tf, 2.0, Vec3::new(8.0, 0.0, 0.0));
+		assert!(top.abs() < 1e-5 && (right - 1.0).abs() < 1e-5);
+		assert!((depth - 0.5).abs() < 1e-5);
+	}
 }

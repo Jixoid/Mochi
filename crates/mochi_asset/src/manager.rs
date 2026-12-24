@@ -30,7 +30,7 @@ use mochi_animation::{
 	Skeleton, SkeletonRig, mat3x4_to_mat4x4,
 };
 use mochi_ecs::{Children, ComponentRegistry, Entity, EntityId, LocalTransform, Scene};
-use mochi_rendering::{Mesh, MeshRenderer, Model, ModelState, ParticleEmitter, SubmeshPart, Vertex};
+use mochi_rendering::{Mesh, MeshRenderer, Model, ModelState, ParticleEmitter, Sprite, SpriteTexture, SubmeshPart, Vertex};
 
 use crate::source::{AssetError, AssetSource, DirSource, PakSource};
 
@@ -674,7 +674,7 @@ impl AssetManager {
 	}
 
 	/// Builds what components need at runtime and do not save: mesh renderers (and skeletons) for `Model`s, animator
-	/// states for `Animator`s, particle textures, post effects and the sky's HDRI. Only does work for what is
+	/// states for `Animator`s, particle and sprite textures, post effects and the sky's HDRI. Only does work for what is
 	/// new or changed, so it can run after every load or edit.
 	pub fn resolve(
 		&mut self,
@@ -705,6 +705,8 @@ impl AssetManager {
 			}
 		}
 
+		self.resolve_sprites(device, alloc, uploader, rendering, scene);
+
 		if !rendering.has_default_tonemap() {
 			let tonemap = self.load_post_effect(mochi_rendering::ENGINE_TONEMAP);
 			rendering.set_default_tonemap(tonemap.inspect_err(|e| mochi_error!("Engine tonemap effect: {e}")).ok());
@@ -726,6 +728,34 @@ impl AssetManager {
 			});
 			rendering.set_hdri_equirect_tex(tex);
 			self.hdri = hdri;
+		}
+	}
+
+	/// Loads the images of new sprites and of those whose image has changed. Scripts change them while the game runs, so
+	/// the engine calls this before every frame.
+	pub fn resolve_sprites(
+		&mut self,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+		scene: &mut Scene,
+	) {
+		let pending: Vec<(Entity, String)> = scene
+			.world()
+			.query::<(&Sprite, Option<&SpriteTexture>)>()
+			.iter()
+			.filter(|(_, (sprite, loaded))| !sprite.texture.is_empty() && loaded.is_none_or(|l| l.path != sprite.texture))
+			.map(|(entity, (sprite, _))| (entity, sprite.texture.clone()))
+			.collect();
+		for (entity, path) in pending {
+			let texture_id = self
+				.load_texture(&path, true, device, alloc, uploader, rendering)
+				.inspect_err(|err| mochi_error!("Failed to load sprite texture '{path}': {err}"))
+				.ok();
+			let size = texture_id.and_then(|id| rendering.texture_manager_mut()?.size(id));
+			let (width, height) = size.unwrap_or((1, 1));
+			let _ = scene.world_mut().insert_one(entity, SpriteTexture { path, texture_id, width, height });
 		}
 	}
 

@@ -552,6 +552,11 @@ trait Engine {
 		out_height: &uniq f32,
 	);
 	fun hud_image(&self, path: &str, x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32);
+	fun sprite_set_texture(&self, entity: Entity, path: &str);
+	fun sprite_set_flip(&self, entity: Entity, x: bool, y: bool);
+	fun sprite_set_order(&self, entity: Entity, layer: i32, order: i32);
+	fun get_mouse_position(&self, out_x: &uniq f32, out_y: &uniq f32);
+	fun screen_ray(&self, x: f32, y: f32, out_origin: &uniq Vec3, out_direction: &uniq Vec3) -> bool;
 }
 
 struct Host { api: &dyn Engine; }
@@ -681,6 +686,31 @@ pub fun mouse_delta() -> (f32, f32) {
 	var y = 0.0;
 	engine().get_mouse_delta(x.&uniq, y.&uniq);
 	(x, y)
+}
+
+/// Where the cursor is, in pixels from the top left of the window, like the HUD.
+pub fun mouse_pos() -> (f32, f32) {
+	var x = 0.0;
+	var y = 0.0;
+	engine().get_mouse_position(x.&uniq, y.&uniq);
+	(x, y)
+}
+
+/// What the camera shows at this point of the window: a start and a direction, for `raycast`. None without a camera.
+pub fun screen_ray(x, y: f32) -> ?(Vec3, Vec3) {
+	var from = Vec3::ZERO;
+	var dir = Vec3::FORWARD;
+	if engine().screen_ray(x, y, from.&uniq, dir.&uniq) { (from, dir) }
+}
+
+/// The point of the plane at `z` that this point of the window shows, where the sprites of a 2D game are. None if the
+/// camera does not see the plane there.
+pub fun screen_to_world(x, y, z: f32) -> ?Vec3 {
+	var from = Vec3::ZERO;
+	var dir = Vec3::FORWARD;
+	let seen = engine().screen_ray(x, y, from.&uniq, dir.&uniq);
+	let t = if dir.z.abs() > 0.00001 { (z - from.z) / dir.z } else { -1.0 };
+	if seen && t >= 0.0 { from + dir * t }
 }
 
 pub fun mouse_wheel() -> f32 { engine().get_mouse_wheel() }
@@ -996,6 +1026,29 @@ impl Entity {
 	pub fun camera_look(self, pitch, yaw: f32) { engine().camera_look(self, pitch, yaw); }
 	pub fun fov(self) -> f32 { engine().get_camera_fov(self) }
 	pub fun set_fov(self, fov_deg: f32) { engine().set_camera_fov(self, fov_deg); }
+	/// How many world units an orthographic camera shows from the bottom to the top of the screen.
+	pub fun ortho_height(self) -> f32 { self.get("ortho_height")[0] }
+	pub fun set_ortho_height(self, height: f32) { self.set_value("ortho_height", height); }
+}
+
+/// Sprites.
+impl Entity {
+	/// Shows another image file of the project; with an empty path, a rectangle of its color.
+	pub fun set_sprite(self, path: &str) { engine().sprite_set_texture(self, path); }
+	/// The part of the image to show, in pixels from its top left; all of it if the width or the height is 0.
+	pub fun set_sprite_region(self, x, y, w, h: f32) { self.set("sprite_region", [x, y, w, h]); }
+	pub fun sprite_color(self) -> Color {
+		let c = self.get("sprite_color");
+		Color::rgba(c[0], c[1], c[2], c[3])
+	}
+	pub fun set_sprite_color(self, color: Color) {
+		self.set("sprite_color", [color.r, color.g, color.b, color.a]);
+	}
+	/// In world units; if one is 0, it follows from the shape of the image.
+	pub fun set_sprite_size(self, w, h: f32) { self.set("sprite_size", [w, h, 0.0, 0.0]); }
+	pub fun set_sprite_flip(self, x, y: bool) { engine().sprite_set_flip(self, x, y); }
+	/// Sprites of a higher layer are drawn over those of a lower one, and so are those of a higher order in one layer.
+	pub fun set_sprite_order(self, layer, order: i32) { engine().sprite_set_order(self, layer, order); }
 }
 
 /// Lights of every kind, and the material of its mesh.
@@ -1199,12 +1252,12 @@ impl Entity {
 	pub fun tween_scale(self, to: Vec3, duration: f32, ease: &str) -> u64 {
 		tween(self, "scale", [to.x, to.y, to.z, 0.0], duration, ease, TweenOptions {})
 	}
-	/// `light_intensity`, `light_radius`, `fov`, `roughness`, `metallic`, `param:<name>` or
+	/// `light_intensity`, `light_radius`, `fov`, `ortho_height`, `roughness`, `metallic`, `param:<name>` or
 	/// `var:<name>`.
 	pub fun tween_value(self, name: &str, to: f32, duration: f32, ease: &str) -> u64 {
 		tween(self, name, [to, 0.0, 0.0, 0.0], duration, ease, TweenOptions {})
 	}
-	/// `light_color`, `base_color`, `param:<name>`, or `emissive`, whose intensity is in `a`.
+	/// `light_color`, `sprite_color`, `base_color`, `param:<name>`, or `emissive`, whose intensity is in `a`.
 	pub fun tween_color(self, name: &str, to: Color, duration: f32, ease: &str) -> u64 {
 		tween(self, name, [to.r, to.g, to.b, to.a], duration, ease, TweenOptions {})
 	}
