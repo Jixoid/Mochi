@@ -20,6 +20,7 @@ pub enum AssetKind {
 	AnimGraph,
 	Script,
 	Audio,
+	Font,
 }
 
 /// Image files cooked into `.mtexture`.
@@ -27,9 +28,10 @@ pub const IMAGE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "tga", "bmp", "hd
 /// Model files cooked into `.mmesh` and the materials and textures they carry.
 pub const MODEL_EXTENSIONS: [&str; 2] = ["glb", "gltf"];
 pub const AUDIO_EXTENSIONS: [&str; 4] = ["wav", "ogg", "mp3", "flac"];
+pub const FONT_EXTENSIONS: [&str; 2] = ["ttf", "otf"];
 
 impl AssetKind {
-	const NAMES: [(Self, &'static str); 10] = [
+	const NAMES: [(Self, &'static str); 11] = [
 		(Self::Scene, "scene"),
 		(Self::Prefab, "prefab"),
 		(Self::Mesh, "mesh"),
@@ -40,6 +42,7 @@ impl AssetKind {
 		(Self::AnimGraph, "animgraph"),
 		(Self::Script, "script"),
 		(Self::Audio, "audio"),
+		(Self::Font, "font"),
 	];
 
 	/// The kind named in a `#[reflect(asset = "...")]` attribute.
@@ -81,6 +84,8 @@ impl AssetKind {
 			Self::Mesh
 		} else if ext(&AUDIO_EXTENSIONS) {
 			Self::Audio
+		} else if ext(&FONT_EXTENSIONS) {
+			Self::Font
 		} else {
 			return None;
 		};

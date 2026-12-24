@@ -15,7 +15,6 @@ use clap::ValueEnum;
 use mochi::project::ProjectConfig;
 use mochi_files::import::TextureCompression;
 use mochi_files::mpak::MPakWriter;
-use mochi_files::document::{Document, DocumentKind};
 use owo_colors::OwoColorize;
 
 use crate::compile::{CompileInfo, ScriptTarget};
@@ -92,15 +91,8 @@ impl ExportInfo {
 		}
 
 		// Pack game.mpak (ASTC 4x4 assets + scenes + mochi.ron + compiled Android .so scripts)
-		let cooked_scene_rel = config
-			.scene
-			.start_scene
-			.strip_suffix(".ron")
-			.unwrap_or(&config.scene.start_scene)
-			.to_string();
-
 		eprintln!("{:>12} game.mpak for Android ({}, ASTC 4x4)", "Packing".cyan().bold(), self.abi);
-		let (mpak_bytes, script_libs) = build_android_mpak(&project_dir, &android_target_dir, &cooked_scene_rel);
+		let (mpak_bytes, script_libs) = build_android_mpak(&project_dir, &android_target_dir, &config);
 
 		// Prepare staging workspace
 		let stage_dir = target_dir.join("android_export");
@@ -306,44 +298,13 @@ fn android_abi_to_qw_target(abi: &str) -> &'static str {
 }
 
 
-fn build_android_mpak(project_dir: &Path, target_dir: &Path, scene_rel: &str) -> (Vec<u8>, Vec<(String, PathBuf)>) {
+fn build_android_mpak(project_dir: &Path, target_dir: &Path, config: &ProjectConfig) -> (Vec<u8>, Vec<(String, PathBuf)>) {
 	let mut mpak = MPakWriter::default();
-	let mut script_libs = Vec::new();
-
-	let config_bytes = fs::read(project_dir.join("mochi.ron")).unwrap_or_else(|e| exit_panic!("could not read mochi.ron: {e}"));
-	mpak.push("mochi.ron".to_string(), config_bytes);
-
-	let scene_path = target_dir.join(scene_rel);
-	let scene_bytes = fs::read(&scene_path).unwrap_or_else(|e| exit_panic!("could not read compiled scene `{}`: {e}", scene_path.display()));
-	let doc = Document::from_bytes(DocumentKind::Scene, &scene_bytes)
-		.unwrap_or_else(|e| exit_panic!("invalid compiled scene `{}`: {e}", scene_path.display()));
-
-	let registry = mochi::asset::engine_components();
-	for path in mochi::asset::cooked_files(&registry, &doc, |p| fs::read(target_dir.join(p)).ok()) {
-		if path.ends_with(".qw") {
-			let compiled_rel = Path::new(&path).with_extension("so");
-			let full = target_dir.join(&compiled_rel);
-			if full.is_file() {
-				let bytes = fs::read(&full).unwrap_or_else(|e| exit_panic!("could not read compiled Android script `{}`: {e}", full.display()));
-				mpak.push(compiled_rel.to_string_lossy().replace('\\', "/"), bytes);
-				script_libs.push((mochi::script::ScriptSystem::android_script_lib_name(&path), full));
-			} else {
-				eprintln!(
-					"{:>12} compiled Android script `{}` not found, skipping",
-					"Warning".yellow().bold(),
-					full.display()
-				);
-			}
-			continue;
-		}
-		let full = target_dir.join(&path);
-		if full.is_file() {
-			let bytes = fs::read(&full).unwrap_or_else(|e| exit_panic!("could not read compiled asset `{}`: {e}", full.display()));
-			mpak.push_huge(path.replace('\\', "/"), bytes);
-		}
-	}
-
-	mpak.push(scene_rel.replace('\\', "/"), scene_bytes);
+	let script_key = |path: &str| Path::new(path).with_extension("so").to_string_lossy().replace('\\', "/");
+	let script_libs = crate::pack::push_game_files(&mut mpak, project_dir, target_dir, config, script_key)
+		.into_iter()
+		.map(|(path, file)| (mochi::script::ScriptSystem::android_script_lib_name(&path), file))
+		.collect();
 	crate::pack::push_engine_shaders(&mut mpak, &[mochi::rhi::ShaderFormat::Spirv]);
 	(mpak.save(), script_libs)
 }

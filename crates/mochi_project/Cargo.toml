@@ -9,6 +9,7 @@ serde = { version = "1.0", features = ["derive"] }
 ron = "0.8"
 mochi_audio = { path = "../mochi_audio" }
 mochi_input = { path = "../mochi_input" }
+mochi_rendering = { path = "../mochi_rendering" }
 
 [lints]
 workspace = true

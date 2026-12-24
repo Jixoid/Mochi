@@ -2092,6 +2092,7 @@ version = "0.8.0"
 dependencies = [
  "mochi_audio",
  "mochi_input",
+ "mochi_rendering",
  "ron 0.8.1",
  "serde",
 ]
@@ -2117,6 +2118,7 @@ dependencies = [
 name = "mochi_rendering"
 version = "0.8.0"
 dependencies = [
+ "fontdue",
  "mochi_animation",
  "mochi_ecs",
  "mochi_except",
@@ -2125,6 +2127,7 @@ dependencies = [
  "mochi_math",
  "mochi_reflect",
  "mochi_rhi",
+ "serde",
 ]
 
 [[package]]
@@ -2190,6 +2193,7 @@ dependencies = [
  "mochi_phi",
  "mochi_phi_baryon",
  "mochi_physics",
+ "mochi_project",
  "mochi_reflect",
  "mochi_rendering",
  "mochi_rhi",

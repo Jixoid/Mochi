@@ -26,7 +26,7 @@ use mochi_physics::{
 use mochi_ecs::{Children, Name, Parent, Tag, LocalTransform};
 use crate::ScriptVars;
 use mochi_rhi::MsaaSamples;
-use mochi_rendering::AntiAliasingMode;
+use mochi_rendering::{AntiAliasingMode, TextStyle};
 use crate::ScriptComponent;
 use crate::link::{EngineCommand, EngineLink};
 
@@ -1412,11 +1412,8 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		}
 
 		let mesh_comp = world.get::<&MeshRenderer>(src_entity).ok().map(|m| MeshRenderer {
-			mesh: std::sync::Arc::clone(&m.mesh),
-			material: std::sync::Arc::clone(&m.material),
-			cast_shadows: m.cast_shadows,
-			receive_shadows: m.receive_shadows,
 			is_visible: true,
+			..MeshRenderer::clone(&m)
 		});
 		let point_light = world.get::<&PointLight>(src_entity).ok().map(|p| *p);
 		let spot_light = world.get::<&SpotLight>(src_entity).ok().map(|s| *s);
@@ -1501,11 +1498,8 @@ fn clone_children(world: &mut hecs::World, src: hecs::Entity, dst: hecs::Entity)
 	for child in children {
 		let c_tf = world.get::<&LocalTransform>(child).map(|t| *t).unwrap_or_default();
 		let c_mesh = world.get::<&MeshRenderer>(child).ok().map(|m| MeshRenderer {
-			mesh: std::sync::Arc::clone(&m.mesh),
-			material: std::sync::Arc::clone(&m.material),
-			cast_shadows: m.cast_shadows,
-			receive_shadows: m.receive_shadows,
 			is_visible: true,
+			..MeshRenderer::clone(&m)
 		});
 		let c_skel = world.get::<&Skeleton>(child).ok().map(|s| s.joint_matrices.len());
 		let c_anim = world.get::<&AnimationPlayer>(child).ok().map(|a| (*a).clone());
@@ -2640,6 +2634,60 @@ pub extern "C" fn mochi_hud_text(x: f32, y: f32, scale: f32, r: f32, g: f32, b: 
 		return;
 	};
 	with_link((), |link| link.hud.text(x, y, scale, [r, g, b, a], &text));
+}
+
+/// `text` in the font `font`, the engine's if it is empty.
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn mochi_hud_write(
+	font_ptr: *const u8,
+	font_len: usize,
+	x: f32,
+	y: f32,
+	size: f32,
+	align: f32,
+	shadow: bool,
+	r: f32,
+	g: f32,
+	b: f32,
+	a: f32,
+	text_ptr: *const u8,
+	text_len: usize,
+) {
+	let Some(text) = decode_str(text_ptr, text_len) else {
+		return;
+	};
+	let font = decode_str(font_ptr, font_len).unwrap_or_default();
+	let style = TextStyle { font: &font, size, align };
+	with_link((), |link| {
+		if shadow {
+			let off = (size / 16.0).max(1.0);
+			link.hud.write(&mut link.fonts, x + off, y + off, style, [0.0, 0.0, 0.0, a * 0.85], &text);
+		}
+		link.hud.write(&mut link.fonts, x, y, style, [r, g, b, a], &text);
+	});
+}
+
+pub extern "C" fn mochi_hud_text_size(
+	font_ptr: *const u8,
+	font_len: usize,
+	size: f32,
+	text_ptr: *const u8,
+	text_len: usize,
+	out_width: *mut f32,
+	out_height: *mut f32,
+) {
+	let text = decode_str(text_ptr, text_len).unwrap_or_default();
+	let font = decode_str(font_ptr, font_len).unwrap_or_default();
+	let style = TextStyle { font: &font, size, align: 0.0 };
+	let (width, height) = with_link((0.0, 0.0), |link| link.fonts.measure(style, &text));
+	unsafe {
+		if !out_width.is_null() {
+			*out_width = width;
+		}
+		if !out_height.is_null() {
+			*out_height = height;
+		}
+	}
 }
 
 pub extern "C" fn mochi_hud_text_shadow(x: f32, y: f32, scale: f32, r: f32, g: f32, b: f32, a: f32, text_ptr: *const u8, text_len: usize) {

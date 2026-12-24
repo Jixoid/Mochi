@@ -147,7 +147,8 @@ impl ApplicationHandler for WindowedRunner {
 					self.engine.input.set_cursor_captured(false);
 					self.engine.script.link_mut().status.cursor_captured = false;
 					let mut display = display;
-					if let Some(mode) = self.test.aa_mode {
+					let mode = self.test.aa_mode.unwrap_or(self.engine.config.rendering.anti_aliasing);
+					if mode != mochi_rendering::AntiAliasingMode::Off {
 						self.engine.rendering.set_aa_mode(&mut display, mode);
 						let status = &mut self.engine.script.link_mut().status;
 						(status.aa_mode, status.msaa) = (mode, mode.msaa_samples());

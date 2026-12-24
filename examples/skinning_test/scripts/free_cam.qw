@@ -14,14 +14,14 @@ pub fun mochi_script(slot: &uniq Slot) { slot.fill(FreeCam {}); }
 
 impl FreeCam: Script {
 	fun start(&uniq self, me: Entity) {
-		set_aa_mode(9);
+		set_aa_mode(Aa::Taa);
 		capture_cursor(true);
 	}
 
 	fun update(&uniq self, me: Entity, dt: f32) {
 		self.camera.update(me, dt);
 
-		if key_pressed(Key::M) || key_pressed(Key::F4) { set_aa_mode((aa_mode() + 1) % 15); }
+		if key_pressed(Key::M) || key_pressed(Key::F4) { set_aa_mode(aa_mode().next()); }
 		if key_pressed(Key::G) { set_frame_generation(!is_frame_generation_enabled()); }
 		if key_pressed(Key::F) {
 			let intensity = me.light_intensity();

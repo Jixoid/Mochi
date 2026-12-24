@@ -101,7 +101,8 @@ ProjectConfig(
 )
 ```
 
-Optional fields name the [input actions](input.md), set the audio bus layout and pick default backends (`rhi`, `phi`, `ahi`). All fields are defined in
+Optional fields name the [input actions](input.md), set the anti-aliasing (`rendering: (anti_aliasing: Taa)`, which
+`mochi init` writes) and the audio bus layout, and pick default backends (`rhi`, `phi`, `ahi`). All fields are defined in
 [`crates/mochi_project/src/config.rs`](../../crates/mochi_project/src/config.rs).
 
 ### Scenes
@@ -192,7 +193,8 @@ impl Spin: Script {
 `collision_exit`, `trigger_enter` and `trigger_exit`. Each entity has a state of its own.
 
 A script can name project files in its text (`play_sound("audio/hit.wav", 1.0)`,
-`hud_image("textures/title.png", ...)`); `mochi compile` finds images and models between quotes and includes them.
+`hud_image("textures/title.png", ...)`); `mochi compile` finds images, models, fonts and scenes
+between quotes and includes them. QW's standard library is there too, with `use std::...`.
 
 Everything a script can call (`Entity`, `Vec3`, input, physics, audio, HUD, ...) is declared in
 [`crates/mochi_script/src/mochi.qw`](../../crates/mochi_script/src/mochi.qw). The scripts in [`examples/`](../../examples)
@@ -227,6 +229,7 @@ On start, Studio shows a splash screen while it loads plugins and prepares the e
 libraries (`.so`, `.dll`) in `plugins/` next to the Studio binary, in `~/.local/share/mochi/plugins`
 (`%APPDATA%\Mochi\data\plugins` on Windows), or in the project's `plugins/` folder. Compiled engine shaders are cached
 in `~/.cache/mochi/shaders` (`%LOCALAPPDATA%\Mochi\cache\shaders`); the first start takes a few seconds longer.
+What scripts are linked with is compiled once for all projects, in `scripts/` next to them.
 Compiled GPU pipelines are cached next to them in `pso/`, so later starts skip the driver's pipeline compile. A packed
 game keeps its own pipeline cache in a cache folder named after the project.
 

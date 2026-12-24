@@ -12,9 +12,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
 use libloading::Library;
 use mochi_except::*;
+use mochi_project::UserDirs;
 
 
 static REVISION_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -169,9 +169,7 @@ impl ScriptModule {
 	}
 
 	pub fn compile_and_load(source_path: &Path) -> Result<Self, String> {
-		let cache_dir = find_project_root(source_path)
-			.map(|r| r.join("target/qw_cache"))
-			.unwrap_or_else(|| PathBuf::from("target/qw_cache"));
+		let cache_dir = find_project_root(source_path).map_or_else(units_dir, |r| r.join("target/qw_cache"));
 		fs::create_dir_all(&cache_dir).map_err(|e| format!("Failed to create cache dir {}: {e}", cache_dir.display()))?;
 
 		let stem = source_path.file_stem().and_then(|s| s.to_str()).unwrap_or("script");
@@ -245,73 +243,120 @@ static DEFAULT_MOCHI_QW: &str = include_str!("mochi.qw");
 /// Changes whenever compiled scripts stop fitting this engine: a new script ABI or a changed `mochi.qw`. Build tools
 /// store it next to compiled scripts and rebuild them all when it differs.
 pub fn engine_unit_stamp() -> String {
-	let hash = DEFAULT_MOCHI_QW
+	format!("abi {SCRIPT_ABI_VERSION} O2 mochi.qw {:016x}\n", source_hash())
+}
+
+fn source_hash() -> u64 {
+	DEFAULT_MOCHI_QW
 		.bytes()
-		.fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-	format!("abi {SCRIPT_ABI_VERSION} mochi.qw {hash:016x}\n")
+		.fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
 
-pub fn ensure_engine_unit() -> Result<PathBuf, String> {
-	ensure_engine_unit_for_target(None)
+/// A compiled crate that scripts are linked with, in its folder.
+struct Unit {
+	name: &'static str,
+	dir: PathBuf,
 }
 
-pub fn ensure_engine_unit_for_target(target: Option<&str>) -> Result<PathBuf, String> {
-	let dep_dir = match target {
-		Some(t) => PathBuf::from(format!("target/qw_cache/mochi_{t}")),
-		None => PathBuf::from("target/qw_cache/mochi"),
-	};
-	let qwu_file = dep_dir.join("out.qwu");
-	let obj_file = dep_dir.join("out.o");
-
-	let source_path = if Path::new("crates/mochi_script/src/mochi.qw").exists() {
-		PathBuf::from("crates/mochi_script/src/mochi.qw")
-	} else if Path::new("src/script/mochi.qw").exists() {
-		PathBuf::from("src/script/mochi.qw")
-	} else {
-		fs::create_dir_all(&dep_dir).map_err(|e| format!("Failed to create {}: {e}", dep_dir.display()))?;
-		let fallback = dep_dir.join("mochi.qw");
-		if fs::read_to_string(&fallback).ok().as_deref() != Some(DEFAULT_MOCHI_QW) {
-			fs::write(&fallback, DEFAULT_MOCHI_QW).map_err(|e| format!("Failed to write fallback mochi.qw: {e}"))?;
+impl Unit {
+	/// Compiles the crate `name` at `source` with `deps` unless its files are newer than the source and the compiler.
+	fn ensure(name: &'static str, source: &Path, deps: &[&Self], target: Option<&str>) -> Result<Self, String> {
+		let dir = match target {
+			Some(t) => units_dir().join(format!("{name}_{t}")),
+			None => units_dir().join(name),
+		};
+		let modified = |path: &Path| fs::metadata(path).and_then(|m| m.modified()).ok();
+		let compiled = modified(&dir.join("out.qwu")).min(modified(&dir.join("out.o")));
+		let is_current = compiled.is_some_and(|at| {
+			modified(source).is_some_and(|t| t <= at) && mochi_files::qw::changed().is_none_or(|t| t <= at)
+		});
+		if !is_current {
+			fs::create_dir_all(&dir).map_err(|e| format!("Failed to create {}: {e}", dir.display()))?;
+			let mut cmd = compiler(source, target);
+			cmd.arg("--krate-name").arg(name).arg("--outdir").arg(&dir);
+			for dep in deps {
+				cmd.arg("--dep").arg(dep.arg());
+			}
+			run_qw(cmd, &format!("failed to compile `{name}` for scripts"))?;
 		}
-		fallback
-	};
+		Ok(Self { name, dir })
+	}
 
-	let needs_compile = !qwu_file.exists() || !obj_file.exists() || {
-		if let (Ok(src_meta), Ok(qwu_meta)) = (fs::metadata(&source_path), fs::metadata(&qwu_file)) {
-			let compiled = qwu_meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-			src_meta.modified().unwrap_or(SystemTime::UNIX_EPOCH) > compiled || mochi_files::qw::changed().is_some_and(|t| t > compiled)
-		} else {
-			true
+	fn arg(&self) -> String {
+		format!("{}={}", self.name, self.dir.display())
+	}
+}
+
+/// What a script is compiled with: the engine's `mochi`, and QW's `std` with the `sys` it needs if the script uses it.
+struct ScriptUnits {
+	mochi: Unit,
+	std: Option<[Unit; 2]>,
+}
+
+impl ScriptUnits {
+	fn of(script: &Path, target: Option<&str>) -> Result<Self, String> {
+		let dir = units_dir();
+		fs::create_dir_all(&dir).map_err(|e| format!("Failed to create {}: {e}", dir.display()))?;
+		// Scripts are compiled side by side, also by several programs, and the first one makes what all need.
+		let lock = fs::File::create(dir.join("lock")).map_err(|e| format!("Failed to create a lock in {}: {e}", dir.display()))?;
+		lock.lock().map_err(|e| format!("Failed to lock {}: {e}", dir.display()))?;
+		let mochi = Unit::ensure("mochi", &engine_source()?, &[], target)?;
+		let text = fs::read_to_string(script).map_err(|e| format!("could not read {}: {e}", script.display()))?;
+		if !text.contains("std::") {
+			return Ok(Self { mochi, std: None });
 		}
-	};
+		let source = |name| {
+			let dir = mochi_files::qw::library_dir(name).ok_or_else(|| format!("the `{name}` library of QW was not found"))?;
+			Ok::<_, String>(dir.join("src/lib.qw"))
+		};
+		let sys = Unit::ensure("sys", &source("sys")?, &[], target)?;
+		let std = Unit::ensure("std", &source("std")?, &[&sys], target)?;
+		Ok(Self { mochi, std: Some([std, sys]) })
+	}
 
-	if needs_compile {
-		fs::create_dir_all(&dep_dir).map_err(|e| format!("Failed to create {}: {e}", dep_dir.display()))?;
-
-		let mut cmd = Command::new("qw");
-		cmd
-			.arg("compile")
-			.arg("--path")
-			.arg(&source_path)
-			.arg("--outdir")
-			.arg(&dep_dir)
-			.arg("--link")
-			.arg("shared");
-		if let Some(t) = target {
-			cmd.arg("--target").arg(t);
-		}
-		let output = cmd.output().map_err(|e| format!("Failed to execute qw: {e}. Is qw in PATH?"))?;
-
-		if !output.status.success() {
-			let stderr = String::from_utf8_lossy(&output.stderr);
-			let stdout = String::from_utf8_lossy(&output.stdout);
-			return Err(format!("Failed to compile engine mochi unit:\n{stderr}\n{stdout}"));
+	fn add_to(&self, cmd: &mut Command) {
+		cmd.arg("--dep").arg(self.mochi.arg());
+		if let Some([std, sys]) = &self.std {
+			cmd.arg("--dep").arg(std.arg()).arg("--indirect-dep").arg(sys.arg());
 		}
 	}
 
-	let canonical = fs::canonicalize(&dep_dir).unwrap_or(dep_dir);
-	Ok(canonical)
+	fn objects(&self) -> impl Iterator<Item = PathBuf> + '_ {
+		[&self.mochi].into_iter().chain(self.std.iter().flatten()).map(|unit| unit.dir.join("out.o"))
+	}
+}
+
+/// Where the crates of this version of the engine are compiled for all projects of the user.
+fn units_dir() -> PathBuf {
+	let cache = UserDirs::for_app("Mochi").map_or_else(|| std::env::temp_dir().join("mochi"), |dirs| dirs.cache().to_path_buf());
+	cache.join("scripts").join(format!("{:016x}", source_hash()))
+}
+
+fn engine_source() -> Result<PathBuf, String> {
+	let file = units_dir().join("mochi.qw");
+	if fs::read_to_string(&file).ok().as_deref() != Some(DEFAULT_MOCHI_QW) {
+		fs::write(&file, DEFAULT_MOCHI_QW).map_err(|e| format!("Failed to write {}: {e}", file.display()))?;
+	}
+	Ok(file)
+}
+
+fn compiler(source: &Path, target: Option<&str>) -> Command {
+	let mut cmd = mochi_files::qw::command();
+	cmd.arg("compile").arg("--path").arg(source).args(["--link", "shared", "-O2"]);
+	if let Some(target) = target {
+		cmd.arg("--target").arg(target);
+	}
+	cmd
+}
+
+fn run_qw(mut cmd: Command, failure: &str) -> Result<(), String> {
+	let output = cmd.output().map_err(|e| format!("Failed to execute qw: {e}. Is qw in PATH?"))?;
+	if output.status.success() {
+		return Ok(());
+	}
+	let (stderr, stdout) = (String::from_utf8_lossy(&output.stderr), String::from_utf8_lossy(&output.stdout));
+	Err(format!("{failure}:\n{stderr}\n{stdout}"))
 }
 
 pub fn compile_qw_script(source_path: &Path, output_so_path: &Path) -> Result<(), String> {
@@ -319,34 +364,14 @@ pub fn compile_qw_script(source_path: &Path, output_so_path: &Path) -> Result<()
 }
 
 pub fn compile_qw_script_for_target(source_path: &Path, output_so_path: &Path, target: Option<&str>) -> Result<(), String> {
-	let mochi_dep_dir = ensure_engine_unit_for_target(target)?;
-
-	let mut cmd = Command::new("qw");
-	cmd
-		.arg("compile")
-		.arg("--path")
-		.arg(source_path)
-		.arg("--dep")
-		.arg(format!("mochi={}", mochi_dep_dir.display()))
-		.arg("-o")
-		.arg(output_so_path)
-		.arg("--link")
-		.arg("shared");
-	if let Some(t) = target {
-		cmd.arg("--target").arg(t);
-	}
-	let output = cmd.output().map_err(|e| format!("Failed to execute qw: {e}. Is qw in PATH?"))?;
-
-	if !output.status.success() {
-		let stderr = String::from_utf8_lossy(&output.stderr);
-		let stdout = String::from_utf8_lossy(&output.stdout);
-		return Err(format!("QW compilation failed for {}:\n{stderr}\n{stdout}", source_path.display()));
-	}
+	let mut cmd = compiler(source_path, target);
+	ScriptUnits::of(source_path, target)?.add_to(&mut cmd);
+	cmd.arg("-o").arg(output_so_path);
+	run_qw(cmd, &format!("QW compilation failed for {}", source_path.display()))?;
 
 	if !output_so_path.exists() {
 		return Err(format!("QW compilation finished but {} was not created", output_so_path.display()));
 	}
-
 	Ok(())
 }
 
@@ -360,8 +385,7 @@ pub fn compile_qw_script_for_android(
 	runtime_so: &Path,
 	soname: &str,
 ) -> Result<(), String> {
-	let mochi_dep_dir = ensure_engine_unit_for_target(Some(target))?;
-	let mochi_obj = mochi_dep_dir.join("out.o");
+	let units = ScriptUnits::of(source_path, Some(target))?;
 
 	let obj_dir = output_so_path.parent().unwrap_or_else(|| Path::new(".")).join(format!(
 		".qw_obj_{}",
@@ -369,27 +393,12 @@ pub fn compile_qw_script_for_android(
 	));
 	fs::create_dir_all(&obj_dir).map_err(|e| format!("Failed to create {}: {e}", obj_dir.display()))?;
 
-	let compile_out = Command::new("qw")
-		.arg("compile")
-		.arg("--path")
-		.arg(source_path)
-		.arg("--dep")
-		.arg(format!("mochi={}", mochi_dep_dir.display()))
-		.arg("--outdir")
-		.arg(&obj_dir)
-		.arg("--link")
-		.arg("shared")
-		.arg("--no-link")
-		.arg("--target")
-		.arg(target)
-		.output()
-		.map_err(|e| format!("Failed to execute qw: {e}. Is qw in PATH?"))?;
-
-	if !compile_out.status.success() {
-		let stderr = String::from_utf8_lossy(&compile_out.stderr);
-		let stdout = String::from_utf8_lossy(&compile_out.stdout);
+	let mut cmd = compiler(source_path, Some(target));
+	units.add_to(&mut cmd);
+	cmd.arg("--no-link").arg("--outdir").arg(&obj_dir);
+	if let Err(e) = run_qw(cmd, &format!("QW compilation failed for {}", source_path.display())) {
 		let _ = fs::remove_dir_all(&obj_dir);
-		return Err(format!("QW compilation failed for {}:\n{stderr}\n{stdout}", source_path.display()));
+		return Err(e);
 	}
 
 	let script_obj = obj_dir.join("out.o");
@@ -411,7 +420,7 @@ pub fn compile_qw_script_for_android(
 		.arg("-o")
 		.arg(output_so_path)
 		.arg(&script_obj)
-		.arg(&mochi_obj)
+		.args(units.objects())
 		.output()
 		.map_err(|e| format!("Failed to execute {}: {e}", ld_lld.display()))?;
 

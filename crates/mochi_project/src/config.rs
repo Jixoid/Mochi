@@ -39,6 +39,8 @@ impl Default for WindowConfig {
 #[serde(default)]
 pub struct RenderingConfig {
 	pub validation: bool,
+	/// The anti-aliasing a game starts with. Scripts can change it.
+	pub anti_aliasing: mochi_rendering::AntiAliasingMode,
 	/// A project shader (`shaders/my_pbr.qw`) that replaces the engine's PBR shader for every material without
 	/// its own `shader`.
 	pub default_surface_shader: Option<String>,

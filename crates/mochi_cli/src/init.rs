@@ -63,15 +63,20 @@ impl InitInfo {
 
 
 		// Mochi Config
-		let mochi_conf = ron::to_string(&ProjectConfig {
+		let config = ProjectConfig {
 			name: proj_name.clone(),
 			window: mochi::project::WindowConfig {
 				title: proj_name.clone(),
 				..Default::default()
 			},
+			rendering: mochi::project::RenderingConfig {
+				anti_aliasing: mochi::rendering::AntiAliasingMode::Taa,
+				..Default::default()
+			},
 			..Default::default()
-		})
-		.map_err(|e| format!("cannot serialize config for '{}': {e}", self.path.display()))?;
+		};
+		let mochi_conf = ron::ser::to_string_pretty(&config, ron::ser::PrettyConfig::default())
+			.map_err(|e| format!("cannot serialize config for '{}': {e}", self.path.display()))?;
 
 		fs::write(self.path.join("mochi.ron"), mochi_conf).map_err(|e| format!("could not write mochi config: {e}"))?;
 

@@ -13,11 +13,10 @@ use std::path::{Path, PathBuf};
 use mochi::project::ProjectConfig;
 use mochi::rhi::ShaderFormat;
 use mochi_files::mpak::MPakWriter;
-use mochi_files::asset_path::navmesh_path_for_scene;
-use mochi_files::document::{Document, DocumentKind};
+use mochi_files::asset_path::{AssetKind, cooked_path, navmesh_path_for_scene, split_label};
 use owo_colors::OwoColorize;
 
-use crate::compile::CompileInfo;
+use crate::compile::{CompileInfo, project_script_strings};
 use crate::exit_panic;
 
 
@@ -57,40 +56,14 @@ impl PackInfo {
 		}
 
 		let target_dir = project_dir.join("target");
-		let cooked_scene_rel = config
-			.scene
-			.start_scene
-			.strip_suffix(".ron")
-			.unwrap_or(&config.scene.start_scene)
-			.to_string();
-
 		eprintln!("{:>12} {}", "Packing".cyan().bold(), self.output.display());
 
 		let mut mpak = MPakWriter::default();
 
-		// mochi.ron
-		push_file(&mut mpak, &project_dir, Path::new("mochi.ron"), false);
-
-		// Derlenmiş sahne ve referans verdiği tüm binary asset + script'ler
-		pack_compiled_scene(&mut mpak, &target_dir, &cooked_scene_rel);
-		if let Some(shader) = &config.rendering.default_surface_shader {
-			let cooked = mochi_files::asset_path::cooked_path(mochi_files::asset_path::split_label(shader).0);
-			if !target_dir.join(&cooked).is_file() {
-				exit_panic!("default surface shader `{shader}` is not compiled (`{cooked}`)");
-			}
-			push_file(&mut mpak, &target_dir, Path::new(&cooked), false);
-		}
+		push_game_files(&mut mpak, &project_dir, &target_dir, &config, mochi::script::ScriptSystem::compiled_script_key);
 
 		let formats: &[ShaderFormat] = if cfg!(windows) { &[ShaderFormat::Spirv, ShaderFormat::Dxil] } else { &[ShaderFormat::Spirv] };
 		push_engine_shaders(&mut mpak, formats);
-
-		// Audio is loaded by path (scene components and script one-shots alike), so ship every audio file.
-		let mut audio_files = Vec::new();
-		collect_audio_files(&project_dir, &project_dir, &mut audio_files);
-		audio_files.sort();
-		for rel in &audio_files {
-			push_file(&mut mpak, &project_dir, rel, true);
-		}
 
 		if let Some(parent) = self.output.parent()
 			&& !parent.as_os_str().is_empty()
@@ -105,35 +78,61 @@ impl PackInfo {
 }
 
 
-fn pack_compiled_scene(mpak: &mut MPakWriter, target_dir: &Path, scene_rel: &str) {
-	let scene_path = target_dir.join(scene_rel);
-	let scene_bytes = fs::read(&scene_path).unwrap_or_else(|e| exit_panic!("could not read compiled scene `{}`: {e}", scene_path.display()));
+/// Everything of the project that the game loads, from its start scene and from the strings in its scripts. Returns the
+/// scripts by their source path, each with its compiled file, whose key `script_key` gives.
+pub(crate) fn push_game_files(
+	mpak: &mut MPakWriter,
+	project_dir: &Path,
+	target_dir: &Path,
+	config: &ProjectConfig,
+	script_key: impl Fn(&str) -> String,
+) -> Vec<(String, PathBuf)> {
+	push_file(mpak, project_dir, Path::new("mochi.ron"), false);
 
-	let doc = Document::from_bytes(DocumentKind::Scene, &scene_bytes)
-		.unwrap_or_else(|e| exit_panic!("invalid compiled scene `{}`: {e}", scene_path.display()));
+	let mut roots = vec![cooked_path(&config.scene.start_scene)];
+	roots.extend(config.rendering.default_surface_shader.as_deref().map(|s| cooked_path(split_label(s).0)));
+	for root in &roots {
+		if !target_dir.join(root).is_file() {
+			exit_panic!("`{root}` is not compiled");
+		}
+	}
+	let named = project_script_strings(project_dir).into_iter().filter(|s| AssetKind::of(s).is_some());
+	roots.extend(named.map(|s| split_label(&cooked_path(&s)).0.to_string()).filter(|c| {
+		let dir = if c.ends_with(".qw") { project_dir } else { target_dir };
+		dir.join(c).is_file()
+	}));
 
 	let registry = mochi::asset::engine_components();
-	for cooked in mochi::asset::cooked_files(&registry, &doc, |p| fs::read(target_dir.join(p)).ok()) {
-		let cooked = if cooked.ends_with(".qw") { mochi::script::ScriptSystem::compiled_script_key(&cooked) } else { cooked };
-		if target_dir.join(&cooked).is_file() {
-			push_file(mpak, target_dir, Path::new(&cooked), is_large(&cooked));
+	let mut scripts = Vec::new();
+	for cooked in mochi::asset::cooked_files(&registry, roots, |p| fs::read(target_dir.join(p)).ok()) {
+		let key = if cooked.ends_with(".qw") { script_key(&cooked) } else { cooked.clone() };
+		let file = target_dir.join(&key);
+		if !file.is_file() {
+			eprintln!("{:>12} `{}` is not compiled, left out", "Warning".yellow().bold(), file.display());
+			continue;
+		}
+		push_file(mpak, target_dir, Path::new(&key), is_large(&key));
+		if cooked.ends_with(".qw") {
+			scripts.push((cooked, file));
+		} else if cooked.ends_with(".mscene") {
+			let nav = navmesh_path_for_scene(&cooked);
+			if target_dir.join(&nav).is_file() {
+				push_file(mpak, target_dir, Path::new(&nav), false);
+			}
 		}
 	}
 
-	if mochi_nav::scene_nav_settings(&doc).is_some() {
-		let nav_rel = navmesh_path_for_scene(scene_rel);
-		if target_dir.join(&nav_rel).is_file() {
-			push_file(mpak, target_dir, Path::new(&nav_rel), false);
-		}
+	// Loaded by path and as they are, so every one of them is shipped.
+	let mut raw = Vec::new();
+	collect_raw_files(project_dir, project_dir, &mut raw);
+	raw.sort();
+	for rel in &raw {
+		push_file(mpak, project_dir, rel, true);
 	}
-
-	mpak.push(scene_rel.replace('\\', "/"), scene_bytes);
+	scripts
 }
 
-
-const AUDIO_EXTENSIONS: [&str; 4] = ["wav", "ogg", "flac", "mp3"];
-
-fn collect_audio_files(project_dir: &Path, dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+fn collect_raw_files(project_dir: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
 	let Ok(entries) = fs::read_dir(dir) else {
 		return;
 	};
@@ -145,11 +144,8 @@ fn collect_audio_files(project_dir: &Path, dir: &Path, out: &mut Vec<std::path::
 			if (dir == project_dir && name == "target") || name.starts_with('.') {
 				continue;
 			}
-			collect_audio_files(project_dir, &path, out);
-		} else if path
-			.extension()
-			.and_then(|e| e.to_str())
-			.is_some_and(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+			collect_raw_files(project_dir, &path, out);
+		} else if matches!(AssetKind::of(&name), Some(AssetKind::Audio | AssetKind::Font))
 			&& let Ok(rel) = path.strip_prefix(project_dir)
 		{
 			out.push(rel.to_path_buf());
@@ -158,7 +154,6 @@ fn collect_audio_files(project_dir: &Path, dir: &Path, out: &mut Vec<std::path::
 }
 
 
-/// Meshes and textures are stored apart from the small files of a package.
 /// Games never compile shaders: the engine shaders they need travel in the pak.
 pub(crate) fn push_engine_shaders(mpak: &mut MPakWriter, formats: &[ShaderFormat]) {
 	let entries = mochi::core::engine_shader_pak_entries(formats).unwrap_or_else(|e| exit_panic!("could not prepare the engine shaders: {e}"));
@@ -167,6 +162,7 @@ pub(crate) fn push_engine_shaders(mpak: &mut MPakWriter, formats: &[ShaderFormat
 	}
 }
 
+/// Meshes and textures are stored apart from the small files of a package.
 fn is_large(cooked: &str) -> bool {
 	cooked.ends_with(".mmesh") || cooked.ends_with(".mtexture")
 }

@@ -15,24 +15,6 @@ fun load(path: &str) {
 	load_scene(path);
 }
 
-fun aa_name(mode: i32) -> &str {
-	if mode == 0 { ret "Off"; }
-	if mode == 1 { ret "MSAA 2x"; }
-	if mode == 2 { ret "MSAA 4x"; }
-	if mode == 3 { ret "MSAA 8x"; }
-	if mode == 4 { ret "FXAA"; }
-	if mode == 5 { ret "SMAA 1x"; }
-	if mode == 6 { ret "SMAA T2x"; }
-	if mode == 7 { ret "SMAA S2x"; }
-	if mode == 8 { ret "SMAA 4x"; }
-	if mode == 9 { ret "TAA"; }
-	if mode == 10 { ret "FSR Native AA"; }
-	if mode == 11 { ret "FSR Quality"; }
-	if mode == 12 { ret "FSR Balanced"; }
-	if mode == 13 { ret "FSR Performance"; }
-	ret "FSR Ultra Performance";
-}
-
 impl PostFxControl: Script {
 	fun update(&uniq self, me: Entity, dt: f32) {
 		if key_pressed(Key::Num1) { load("scenes/aa.mscene.ron"); }
@@ -74,7 +56,7 @@ impl PostFxControl: Script {
 			"P: fan speed  (DoF focus = gold sphere at 10 m)",
 		);
 		hud_text(22.0, 112.0, 1.5, Color::rgb(0.6, 1.0, 0.6), "AA:");
-		hud_text(80.0, 112.0, 1.5, Color::WHITE, aa_name(aa_mode()));
+		hud_text(80.0, 112.0, 1.5, Color::WHITE, aa_mode().name());
 		if is_frame_generation_enabled() {
 			hud_text(22.0, 134.0, 1.5, Color::rgb(0.4, 0.8, 1.0), "Frame generation: ON");
 		} else {

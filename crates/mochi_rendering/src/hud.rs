@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use mochi_except::*;
 use mochi_rhi::{
@@ -15,6 +16,7 @@ use mochi_rhi::{
 };
 
 
+use crate::hud_font::{GlyphKey, HudFonts, TextStyle};
 use crate::shaders::{HUD_FRAG, HUD_VERT};
 
 
@@ -25,14 +27,17 @@ pub struct HudQuad {
 	pub rect: [f32; 4],
 	/// Linear/sRGB RGBA color.
 	pub color: [f32; 4],
-	/// Rows 0..3 of an 8x8 bitmap glyph (row 0 in bits 0..7, bit 0 = leftmost pixel), or the texture of an image.
+	/// Rows 0..3 of an 8x8 bitmap glyph (row 0 in bits 0..7, bit 0 = leftmost pixel), the texture of an image, or
+	/// where the coverage of a font's glyph begins.
 	pub glyph_lo: u32,
-	/// Rows 4..7 of an 8x8 bitmap glyph.
+	/// Rows 4..7 of an 8x8 bitmap glyph, or the width of a font's glyph.
 	pub glyph_hi: u32,
-	/// 0 = solid rectangle, 1 = 8x8 bitmap glyph, 2 = image.
+	/// 0 = solid rectangle, 1 = 8x8 bitmap glyph, 2 = image, 3 = glyph of a font.
 	pub kind: u32,
 	pub _pad: u32,
 }
+
+unsafe impl rhi::NoUninit for HudQuad {}
 
 const _: () = {
 	assert!(std::mem::size_of::<HudQuad>() == 48);
@@ -44,12 +49,13 @@ const _: () = {
 struct HudPushConstants {
 	data_address: u64,
 	screen_size: [f32; 2],
+	coverage_address: u64,
 }
 
 unsafe impl rhi::NoUninit for HudPushConstants {}
 
 const _: () = {
-	assert!(std::mem::size_of::<HudPushConstants>() == 16);
+	assert!(std::mem::size_of::<HudPushConstants>() == 24);
 };
 
 
@@ -59,6 +65,10 @@ pub struct HudDraw {
 	pub quads: Vec<HudQuad>,
 	/// The texture files of the quads that show an image, each with the index of its quad.
 	pub images: Vec<(usize, String)>,
+	/// The coverage of the glyphs in use, a byte for each of their pixels, row by row.
+	pub coverage: Vec<u32>,
+	/// Where the coverage of a glyph begins.
+	placed: HashMap<GlyphKey, u32>,
 }
 
 impl HudDraw {
@@ -69,6 +79,8 @@ impl HudDraw {
 	pub fn clear(&mut self) {
 		self.quads.clear();
 		self.images.clear();
+		self.coverage.clear();
+		self.placed.clear();
 	}
 
 	pub fn is_empty(&self) -> bool {
@@ -107,6 +119,11 @@ impl HudDraw {
 				None => (quad.kind, quad.color) = (0, [0.0; 4]),
 			}
 		}
+		let base = self.coverage.len() as u32;
+		for quad in other.quads.iter_mut().filter(|q| q.kind == 3) {
+			quad.glyph_lo += base;
+		}
+		self.coverage.append(&mut other.coverage);
 		self.quads.append(&mut other.quads);
 	}
 
@@ -154,6 +171,30 @@ impl HudDraw {
 		}
 	}
 
+	/// Writes `text` with a font, its first line below `y`.
+	pub fn write(&mut self, fonts: &mut HudFonts, x: f32, y: f32, style: TextStyle, color: [f32; 4], text: &str) {
+		if color[3] <= 0.0 {
+			return;
+		}
+		let Self { quads, coverage, placed, .. } = self;
+		fonts.layout(style, text, |key, glyph, dx, dy| {
+			let begin = *placed.entry(key).or_insert_with(|| {
+				let begin = coverage.len() as u32;
+				coverage.extend(glyph.coverage.chunks(4).map(|c| c.iter().rev().fold(0, |word, &b| word << 8 | b as u32) ));
+				begin
+			});
+			// On whole pixels a glyph is as sharp as it was drawn.
+			quads.push(HudQuad {
+				rect: [(x + dx).round(), (y + dy).round(), glyph.width as f32, glyph.height as f32],
+				color,
+				glyph_lo: begin,
+				glyph_hi: glyph.width,
+				kind: 3,
+				_pad: 0,
+			});
+		});
+	}
+
 	/// Draws 8x8 bitmap text with a 1-texel drop shadow for high readability over bright scenes.
 	pub fn text_shadow(&mut self, x: f32, y: f32, scale: f32, color: [f32; 4], text: &str) {
 		let off = scale.max(1.0);
@@ -168,7 +209,7 @@ pub struct HudRenderer {
 	pipeline: Option<Arc<dyn PipelineGraphics>>,
 	color_format: Format,
 	quad_buffers: [Option<Box<dyn rhi::Buffer>>; 2],
-	quad_capacities: [usize; 2],
+	buffer_sizes: [usize; 2],
 	quad_counts: [u32; 2],
 }
 
@@ -176,7 +217,7 @@ impl HudRenderer {
 	pub fn new(pipemng: &dyn rhi::PipelineManager, color_format: Format) -> Self {
 		let pc_type = vec![VT::new(std::mem::size_of::<HudPushConstants>() as u64, 4, Format::Undefined, 1)];
 		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
-			stage: rhi::ShaderStage::Vertex,
+			stage: rhi::ShaderStage::Vertex | rhi::ShaderStage::Pixel,
 			types: pc_type,
 		}])
 		.build(pipemng)
@@ -189,7 +230,7 @@ impl HudRenderer {
 			pipeline,
 			color_format,
 			quad_buffers: [None, None],
-			quad_capacities: [0, 0],
+			buffer_sizes: [0, 0],
 			quad_counts: [0, 0],
 		}
 	}
@@ -232,22 +273,21 @@ impl HudRenderer {
 		if draw.quads.is_empty() {
 			return;
 		}
-		let elem_size = std::mem::size_of::<HudQuad>();
-		if self.quad_buffers[frame].is_none() || self.quad_capacities[frame] < draw.quads.len() {
-			let new_cap = draw.quads.len().max(128).next_power_of_two();
-			let buf_size = (new_cap * elem_size) as u64;
+		// The quads, and the coverage of their glyphs after them.
+		let bytes = [bytes_of(&draw.quads), bytes_of(&draw.coverage)].concat();
+		if self.quad_buffers[frame].is_none() || self.buffer_sizes[frame] < bytes.len() {
+			let size = bytes.len().max(8192).next_power_of_two();
 			self.quad_buffers[frame] = Some(
-				BufferBuilder::new(buf_size)
+				BufferBuilder::new(size as u64)
 					.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
 					.create(AllocationCreate::Mapped)
 					.location(AllocationLocation::Auto)
 					.build(alloc),
 			);
-			self.quad_capacities[frame] = new_cap;
+			self.buffer_sizes[frame] = size;
 		}
 		if let Some(buf) = self.quad_buffers[frame].as_mut() {
-			let bytes = unsafe { std::slice::from_raw_parts(draw.quads.as_ptr() as *const u8, std::mem::size_of_val(draw.quads.as_slice())) };
-			UploadBufferBuilder::new(buf.as_mut(), bytes)
+			UploadBufferBuilder::new(buf.as_mut(), &bytes)
 				.time(TransferTime::Now)
 				.upload(uploader);
 		}
@@ -270,10 +310,16 @@ impl HudRenderer {
 		let pc = HudPushConstants {
 			data_address: buf.address(),
 			screen_size: [width as f32, height as f32],
+			coverage_address: buf.address() + count as u64 * std::mem::size_of::<HudQuad>() as u64,
 		};
-		pass.push_constant(rhi::ShaderStage::Vertex, 0, &pc);
+		pass.push_constant(rhi::ShaderStage::Vertex | rhi::ShaderStage::Pixel, 0, &pc);
 		pass.draw(6, count, 0, 0);
 	}
+}
+
+fn bytes_of<T: rhi::NoUninit>(values: &[T]) -> &[u8] {
+	// SAFETY: `NoUninit` types have no uninitialized bytes.
+	unsafe { std::slice::from_raw_parts(values.as_ptr().cast(), std::mem::size_of_val(values)) }
 }
 
 

@@ -34,3 +34,13 @@ fn every_component_round_trips_through_text() {
 	assert_eq!(names.len(), count);
 	assert!(count >= 25, "{count} components registered");
 }
+
+#[test]
+fn a_wrong_name_finds_the_component_it_is_like() {
+	let registry = engine_components();
+	let like = |name| registry.like(name).map(|info| info.name());
+	assert_eq!(like("camera"), Some("Camera"));
+	assert_eq!(like("Rigidbody3D"), Some("RigidBody"));
+	assert_eq!(like("Transfrom"), Some("Transform"));
+	assert_eq!(like("Zzzz"), None);
+}

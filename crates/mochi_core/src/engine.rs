@@ -17,7 +17,7 @@ use mochi_except::*;
 use mochi_input::Input;
 use mochi_phi::{PhysicsConfig, PhysicsWorld};
 use mochi_physics::Physics;
-use mochi_rendering::RenderingSystem;
+use mochi_rendering::{HudFonts, RenderingSystem};
 use mochi_rhi::{self as rhi, Allocator, CommandManager, Device, DeviceOptions, PipelineManager, Uploader};
 use mochi_ecs::{Scene, Schedule, Stage};
 use mochi_script::ScriptSystem;
@@ -304,7 +304,9 @@ impl Engine {
 			uploader.clone(),
 		);
 		let rendering = RenderingSystem::new(gpu)?;
-		let script = ScriptSystem::new();
+		let mut script = ScriptSystem::new();
+		let (files, project) = (assets.share_source(), config.root_dir.clone());
+		script.link_mut().fonts = HudFonts::new(move |path| files.read(path).ok().or_else(|| std::fs::read(project.join(path)).ok()));
 		let mut input = Input::new();
 		input.set_actions(config.input.clone());
 		let profile_enabled = cfg!(feature = "dev_hooks")

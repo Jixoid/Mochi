@@ -8,9 +8,10 @@
 
 
 use mochi_rhi::MsaaSamples;
+use serde::{Deserialize, Serialize};
 
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[repr(i32)]
 pub enum AntiAliasingMode {
 	#[default]

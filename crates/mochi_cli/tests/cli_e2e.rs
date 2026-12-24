@@ -211,6 +211,53 @@ fn cli_pack_and_unpack_tree_read_overlay_and_extract() {
 	assert!(extract_dir.join("scenes/main.mscene").is_file());
 }
 
+/// What only a script names is a part of the game too: another scene, an image, a font.
+#[test]
+fn cli_pack_ships_what_scripts_load() {
+	let tmp = TempDir::new("mochi_cli_pack_scripts");
+	let proj = tmp.path().join("proj");
+	create_minimal_cookable_project(&proj);
+	for dir in ["scripts", "textures", "fonts"] {
+		fs::create_dir_all(proj.join(dir)).unwrap();
+	}
+	fs::copy(proj.join("scenes/main.mscene.ron"), proj.join("scenes/second.mscene.ron")).unwrap();
+	fs::write(proj.join("fonts/a.ttf"), b"font").unwrap();
+	// A white pixel, 24 bits of color.
+	let mut bmp = b"BM\x3a\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\x18\0".to_vec();
+	bmp.extend([0; 24]);
+	bmp.extend([255, 255, 255, 0]);
+	fs::write(proj.join("textures/title.bmp"), &bmp).unwrap();
+	fs::write(proj.join("textures/unused.bmp"), &bmp).unwrap();
+	fs::write(
+		proj.join("scripts/game.qw"),
+		r#"use mochi::*;
+
+pub struct Game { x: i32; }
+
+![C, export]
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Game { x: 0 }); }
+
+impl Game: Script {
+	fun update(&uniq self, me: Entity, dt: f32) {
+		hud_image("textures/title.bmp", 0.0, 0.0, 8.0, 8.0, Color::WHITE);
+		if self.x > 0 { load_scene("scenes/second.mscene.ron"); }
+	}
+}
+"#,
+	)
+	.unwrap();
+
+	let pak = tmp.path().join("game.mpak");
+	let out = run_cli(&["pack", &proj.to_string_lossy(), "-o", &pak.to_string_lossy()]);
+	assert!(out.status.success(), "pack failed:\n{}", String::from_utf8_lossy(&out.stderr));
+	let files = tmp.path().join("files");
+	assert!(run_cli(&["unpack", &pak.to_string_lossy(), "-o", &files.to_string_lossy()]).status.success());
+	for file in ["scenes/main.mscene", "scenes/second.mscene", "textures/title.bmp.mtexture", "fonts/a.ttf"] {
+		assert!(files.join(file).is_file(), "`{file}` is not in the package");
+	}
+	assert!(!files.join("textures/unused.bmp.mtexture").exists());
+}
+
 #[test]
 fn cli_rejects_invalid_extensions_and_missing_archives() {
 	let tmp = TempDir::new("mochi_cli_errors");

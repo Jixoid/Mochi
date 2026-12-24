@@ -9,7 +9,7 @@
 
 
 use mochi_input::Binding;
-use mochi_rendering::{AntiAliasingMode, HudDraw};
+use mochi_rendering::{AntiAliasingMode, HudDraw, HudFonts};
 use mochi_rhi::MsaaSamples;
 
 use crate::api::{AudioBusRequest, PostProcessRequest, SceneRequest, SoundPlayRequest};
@@ -73,6 +73,7 @@ pub struct EngineLink {
 	pub status: EngineStatus,
 	/// The HUD drawn by scripts since the last frame was rendered.
 	pub hud: HudDraw,
+	pub fonts: HudFonts,
 }
 
 impl EngineLink {

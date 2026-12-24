@@ -468,11 +468,8 @@ fn referenced_assets(project_dir: &Path, sources: &Sources) -> Vec<PathBuf> {
 		};
 		pending.extend(mochi::asset::document_files(&registry, &doc).into_iter().map(|(path, _)| split_label(&path).0.to_string()));
 	}
-	for script in &sources.scripts {
-		// Between two quotes is a string; what is no file of the project falls out below.
-		let text = fs::read_to_string(script).unwrap_or_default();
-		pending.extend(text.lines().flat_map(|l| l.split('"').skip(1).step_by(2)).map(str::to_string));
-	}
+	// What is no file of the project falls out below.
+	pending.extend(script_strings(&sources.scripts));
 	let mut seen = std::collections::BTreeSet::new();
 	while let Some(source) = pending.pop() {
 		if import::is_cookable(&source) && project_dir.join(&source).is_file() && seen.insert(source.clone()) {
@@ -480,6 +477,20 @@ fn referenced_assets(project_dir: &Path, sources: &Sources) -> Vec<PathBuf> {
 		}
 	}
 	seen.into_iter().map(|s| project_dir.join(s)).collect()
+}
+
+/// The strings in the scripts of a project, among them the paths of the files they load.
+pub(crate) fn project_script_strings(project_dir: &Path) -> Vec<String> {
+	let mut sources = Sources::default();
+	collect_sources(project_dir, project_dir, &mut sources);
+	script_strings(&sources.scripts)
+}
+
+fn script_strings(scripts: &[PathBuf]) -> Vec<String> {
+	let text = scripts.iter().map(|s| fs::read_to_string(s).unwrap_or_default());
+	// Between two quotes is a string.
+	text.flat_map(|t| t.lines().flat_map(|l| l.split('"').skip(1).step_by(2)).map(str::to_string).collect::<Vec<_>>())
+		.collect()
 }
 
 fn is_up_to_date(src: &Path, out: &Path) -> bool {

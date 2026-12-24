@@ -199,6 +199,16 @@ impl ComponentRegistry {
 		self.by_type.get(&TypeId::of::<T>()).map(|&i| &self.entries[i])
 	}
 
+	/// The component whose name is most like `name`, which none has.
+	pub fn like(&self, name: &str) -> Option<&ComponentInfo> {
+		let name = name.to_lowercase();
+		let distance = |info: &&ComponentInfo| {
+			let other = info.name.to_lowercase();
+			if other.starts_with(&name) || name.starts_with(&other) { 0 } else { edits(&name, &other) }
+		};
+		self.iter().min_by_key(distance).filter(|info| distance(info) <= name.len() / 3)
+	}
+
 	pub fn iter(&self) -> impl Iterator<Item = &ComponentInfo> {
 		self.entries.iter()
 	}
@@ -207,4 +217,19 @@ impl ComponentRegistry {
 	pub fn of_entity<'a>(&'a self, world: &'a World, entity: Entity) -> impl Iterator<Item = &'a ComponentInfo> {
 		self.entries.iter().filter(move |info| info.has(world, entity))
 	}
+}
+
+/// How many letters have to be added, removed or changed to get from `a` to `b`.
+fn edits(a: &str, b: &str) -> usize {
+	let b: Vec<char> = b.chars().collect();
+	let mut row: Vec<usize> = (0..=b.len()).collect();
+	for (i, x) in a.chars().enumerate() {
+		let mut diagonal = std::mem::replace(&mut row[0], i + 1);
+		for (j, &y) in b.iter().enumerate() {
+			let changed = diagonal + usize::from(x != y);
+			diagonal = row[j + 1];
+			row[j + 1] = changed.min(diagonal + 1).min(row[j] + 1);
+		}
+	}
+	row[b.len()]
 }

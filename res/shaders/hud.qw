@@ -23,14 +23,22 @@ pub struct HudQuad {
 pub struct PushConstants {
 	pub data_address: BufPtr<[HudQuad]>;
 	pub screen_size: vec2;
+	/// The coverage of the glyphs of fonts, four pixels in each number.
+	pub coverage: BufPtr<[u32]>;
 }
 
 ![derive(Copy)]
 pub struct VsOut {
-	![builtin: position] pub pos: vec4;
-	![loc = 0] pub color: vec4;
-	![loc = 1] pub uv: vec2;
-	![loc = 2, flat] pub glyph: uvec3;
+	![builtin: position]
+	pub pos: vec4;
+	![loc = 0]
+	pub color: vec4;
+	![loc = 1]
+	pub uv: vec2;
+	![loc = 2, flat]
+	pub glyph: uvec3;
+	![loc = 3]
+	pub pixel: vec2;
 }
 
 ![vertex]
@@ -61,6 +69,7 @@ pub fun place(
 		color: q.color,
 		uv: uv,
 		glyph: uvec3::new(q.glyph_lo, q.glyph_hi, q.kind),
+		pixel: uv * vec2::new(q.rect.z, q.rect.w),
 	}
 }
 
@@ -69,6 +78,8 @@ pub fun paint(
 	![loc = 0] color: vec4,
 	![loc = 1] uv: vec2,
 	![loc = 2, flat] glyph: uvec3,
+	![loc = 3] pixel: vec2,
+	![push_constant] pc: PushConstants,
 	![group = 0, binding = 0] u_textures: &[Texture2D],
 	![group = 0, binding = 2] u_samplers: &[Sampler],
 ) -> ![loc = 0] vec4 {
@@ -85,6 +96,13 @@ pub fun paint(
 	}
 	if glyph.z == 2 {
 		ret color * u_textures[glyph.x.nonuniform() as usize].sample(u_samplers[0], uv);
+	}
+	if glyph.z == 3 {
+		let at = pixel.y as u32 * glyph.y + pixel.x as u32;
+		let words = pc.coverage;
+		let word = words[(glyph.x + at / 4) as usize];
+		let covered = ((word >> (at % 4 * 8)) & 255) as f32 / 255.0;
+		ret vec4::new(color.x, color.y, color.z, color.w * covered);
 	}
 	color
 }

@@ -49,6 +49,13 @@ pub fn command() -> Command {
 	cmd
 }
 
+/// The folder of a QW library: `core`, `std` or `sys`.
+pub fn library_dir(name: &str) -> Option<PathBuf> {
+	let key = format!("QW_{}", name.to_ascii_uppercase());
+	let named = std::env::var_os(&key).map(PathBuf::from).filter(|dir| dir.is_dir());
+	named.or_else(|| library_env().into_iter().find(|(k, _)| *k == key).map(|(_, dir)| dir))
+}
+
 /// The `qw` in `PATH`, behind its links.
 fn binary() -> Option<PathBuf> {
 	let path = std::env::var_os("PATH").unwrap_or_default();
@@ -56,15 +63,12 @@ fn binary() -> Option<PathBuf> {
 	fs::canonicalize(qw).ok()
 }
 
-/// When the compiler or its `core` library was last built or installed. What was compiled before that has to be compiled
+/// When the compiler or one of its libraries was last built or installed. What was compiled before that has to be compiled
 /// again, since QW does not mix units of two builds. `None` without a compiler.
 pub fn changed() -> Option<SystemTime> {
 	let compiler = binary()?.with_file_name(format!("qw-compiler{}", std::env::consts::EXE_SUFFIX));
-	let core = std::env::var_os("QW_CORE")
-		.map(PathBuf::from)
-		.or_else(|| library_env().into_iter().find(|(key, _)| *key == "QW_CORE").map(|(_, dir)| dir));
 	let mut newest = changed_at(&compiler)?;
-	let mut open = Vec::from_iter(core);
+	let mut open: Vec<_> = ["core", "std", "sys"].into_iter().filter_map(library_dir).collect();
 	while let Some(dir) = open.pop() {
 		for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
 			match entry.file_type() {

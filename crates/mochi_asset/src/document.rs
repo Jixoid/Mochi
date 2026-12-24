@@ -87,7 +87,11 @@ fn check_components(
 ) {
 	for (name, value) in components {
 		let Some(info) = registry.get(name) else {
-			problems.push(format!("{who}: unknown component '{name}'"));
+			let hint = match registry.like(name) {
+				Some(info) => format!(", did you mean '{}'?", info.name()),
+				None => format!(", there are {}", registry.iter().map(|info| info.name()).collect::<Vec<_>>().join(", ")),
+			};
+			problems.push(format!("{who}: unknown component '{name}'{hint}"));
 			continue;
 		};
 		if *value == Value::None {
@@ -199,22 +203,23 @@ pub fn write_component<T: Component>(entity: &mut EntityDocument, c: &T) {
 	entity.set_component(T::NAME, c.to_value().minimal(&T::default().to_value()));
 }
 
-/// Every cooked file a cooked document needs at runtime: the files it refers to, and what those refer to in turn
-/// (a prefab's files, a mesh's materials, a material's textures and shader, a post effect's shaders). `read` returns a cooked file's bytes.
+/// The cooked files `roots`, and every one they need at runtime: the files a scene or prefab refers to, a mesh's
+/// materials, a material's textures and shader, a post effect's shaders. `read` returns a cooked file's bytes.
 /// Scripts are listed by their source path.
-pub fn cooked_files(registry: &ComponentRegistry, doc: &Document, read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<String> {
+pub fn cooked_files(registry: &ComponentRegistry, roots: Vec<String>, read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<String> {
 	let refs = |doc: &Document| document_files(registry, doc).into_iter().map(|(p, _)| cooked_path(&p)).filter(|p| !p.starts_with("engine://"));
-	let mut pending: Vec<String> = refs(doc).collect();
+	let mut pending = roots;
 	let mut out = std::collections::BTreeSet::new();
 	while let Some(path) = pending.pop() {
 		if !out.insert(path.clone()) {
 			continue;
 		}
 		let extension = path.rsplit_once('.').map_or("", |(_, e)| e);
-		let Some(bytes) = matches!(extension, "mprefab" | "mmesh" | "mmaterial" | "mpost").then(|| read(&path)).flatten() else {
+		let Some(bytes) = matches!(extension, "mscene" | "mprefab" | "mmesh" | "mmaterial" | "mpost").then(|| read(&path)).flatten() else {
 			continue;
 		};
 		match extension {
+			"mscene" => pending.extend(Document::from_bytes(DocumentKind::Scene, &bytes).iter().flat_map(refs)),
 			"mprefab" => pending.extend(Document::from_bytes(DocumentKind::Prefab, &bytes).iter().flat_map(refs)),
 			"mmesh" => pending.extend(MeshFile::load(&bytes).iter().flat_map(|m| m.meta().slots.iter().map(|s| s.material.clone()))),
 			"mpost" => pending.extend(PostEffect::from_bytes(&bytes).iter().flat_map(|e| e.files().into_iter().map(str::to_string))),

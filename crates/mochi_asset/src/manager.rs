@@ -53,7 +53,7 @@ pub struct LoadedSubmesh {
 
 
 pub struct AssetManager {
-	source: Box<dyn AssetSource>,
+	source: Arc<dyn AssetSource>,
 	/// By cooked path; shapes by their description.
 	meshes: HashMap<String, Arc<LoadedMesh>>,
 	materials: HashMap<String, Arc<MaterialInstance>>,
@@ -91,7 +91,7 @@ impl AssetManager {
 
 	pub fn from_source(source: Box<dyn AssetSource>) -> Self {
 		Self {
-			source,
+			source: source.into(),
 			meshes: HashMap::new(),
 			materials: HashMap::new(),
 			default_material: None,
@@ -114,6 +114,11 @@ impl AssetManager {
 
 	pub fn source(&self) -> &dyn AssetSource {
 		self.source.as_ref()
+	}
+
+	/// The source on its own, for what reads files by itself.
+	pub fn share_source(&self) -> Arc<dyn AssetSource> {
+		Arc::clone(&self.source)
 	}
 
 	pub fn read_bytes(&self, path: &str) -> Result<Vec<u8>, AssetError> {

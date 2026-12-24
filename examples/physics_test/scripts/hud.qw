@@ -13,39 +13,6 @@ pub struct PhysicsHud {
 ![C, export]
 pub fun mochi_script(slot: &uniq Slot) { slot.fill(PhysicsHud {}); }
 
-fun aa_name(mode: i32) -> &str {
-	if mode == 0 {
-		ret "Off";
-	} else if mode == 1 {
-		ret "MSAA 2x";
-	} else if mode == 2 {
-		ret "MSAA 4x";
-	} else if mode == 3 {
-		ret "MSAA 8x";
-	} else if mode == 4 {
-		ret "FXAA";
-	} else if mode == 5 {
-		ret "SMAA 1x";
-	} else if mode == 6 {
-		ret "SMAA T2x";
-	} else if mode == 7 {
-		ret "SMAA S2x";
-	} else if mode == 8 {
-		ret "SMAA 4x";
-	} else if mode == 9 {
-		ret "TAA";
-	} else if mode == 10 {
-		ret "FSR Native AA";
-	} else if mode == 11 {
-		ret "FSR Quality";
-	} else if mode == 12 {
-		ret "FSR Balanced";
-	} else if mode == 13 {
-		ret "FSR Performance";
-	}
-	ret "FSR Ultra Performance";
-}
-
 // Frame rate from the unscaled frame time, smoothed so the readout is legible.
 fun smooth_fps(prev: f32, dt: f32) -> f32 {
 	let scale = time_scale();
@@ -57,7 +24,7 @@ fun smooth_fps(prev: f32, dt: f32) -> f32 {
 fun render_status(x: f32, y: f32, fps: f32) {
 	hud_label_int(x, y, 1.4, Color::WHITE, "FPS: ", fps as i32);
 	hud_text(x + 130.0, y, 1.4, Color::rgb(0.6, 1.0, 0.6), "AA:");
-	hud_text(x + 175.0, y, 1.4, Color::WHITE, aa_name(aa_mode()));
+	hud_text(x + 175.0, y, 1.4, Color::WHITE, aa_mode().name());
 	if is_frame_generation_enabled() {
 		hud_text(x + 400.0, y, 1.4, Color::rgb(0.4, 0.8, 1.0), "Frame gen: ON");
 	} else {
