@@ -16,6 +16,7 @@ use mochi_files::asset_path::{cooked_path, navmesh_path_for_scene, split_label};
 use mochi_files::document::{Document, DocumentKind, EntityDocument};
 use mochi_files::mmaterial::{AlphaMode, Material};
 use mochi_files::mpost::PostEffect;
+use mochi_files::msprite::SpriteSheet;
 use mochi_files::mmesh::{AnimationInterpolation, AnimationPath, IndexFormat, MeshFile, Position, SubmeshDesc, VertexAttr, VertexSkin, VertexUv1};
 use mochi_files::mshader::{ShaderCode, ShaderFile, ShaderStage};
 use mochi_files::mtexture::{TextureFile, TextureFormat};
@@ -30,7 +31,9 @@ use mochi_animation::{
 	Skeleton, SkeletonRig, mat3x4_to_mat4x4,
 };
 use mochi_ecs::{Children, ComponentRegistry, Entity, EntityId, LocalTransform, Scene};
-use mochi_rendering::{LitSprite, LitSpriteTextures, Mesh, MeshRenderer, Model, ModelState, ParticleEmitter, Sprite, SpriteTexture, SubmeshPart, Vertex};
+use mochi_rendering::{
+	LitSprite, LitSpriteTextures, LoadedSpriteSheet, Mesh, MeshRenderer, Model, ModelState, ParticleEmitter, Sprite, SpriteAnimator, SpriteAnimatorState,
+	SpriteTexture, SubmeshPart, Vertex};
 
 use crate::source::{AssetError, AssetSource, DirSource, PakSource};
 
@@ -65,6 +68,8 @@ pub struct AssetManager {
 	/// By cooked path.
 	post_effects: HashMap<String, mochi_rendering::LoadedPostEffect>,
 	anim_graphs: HashMap<String, Arc<AnimGraph>>,
+	/// By cooked path.
+	sprite_sheets: HashMap<String, Arc<LoadedSpriteSheet>>,
 	prefabs: HashMap<String, Arc<Document>>,
 	registry: ComponentRegistry,
 	missing_hud_images: std::collections::HashSet<String>,
@@ -100,6 +105,7 @@ impl AssetManager {
 			shaders: std::sync::RwLock::new(HashMap::new()),
 			post_effects: HashMap::new(),
 			anim_graphs: HashMap::new(),
+			sprite_sheets: HashMap::new(),
 			prefabs: HashMap::new(),
 			registry: crate::engine_components(),
 			missing_hud_images: std::collections::HashSet::new(),
@@ -132,6 +138,7 @@ impl AssetManager {
 		self.textures.clear();
 		self.missing_hud_images.clear();
 		self.anim_graphs.clear();
+		self.sprite_sheets.clear();
 		self.prefabs.clear();
 		self.hdri = None;
 		self.post_effects.clear();
@@ -152,6 +159,27 @@ impl AssetManager {
 		let graph = Arc::new(graph);
 		self.anim_graphs.insert(path.to_string(), Arc::clone(&graph));
 		Ok(graph)
+	}
+
+	/// Loads (and caches) a `.msprite` (a project path or its cooked path) and its image, whose size its frames need.
+	fn load_sprite_sheet(
+		&mut self,
+		path: &str,
+		device: &dyn rhi::Device,
+		alloc: &dyn rhi::Allocator,
+		uploader: &dyn rhi::Uploader,
+		rendering: &mut RenderingSystem,
+	) -> Result<Arc<LoadedSpriteSheet>, AssetError> {
+		let path = cooked_path(path);
+		if let Some(sheet) = self.sprite_sheets.get(&path) {
+			return Ok(Arc::clone(sheet));
+		}
+		let sheet = SpriteSheet::from_bytes(&self.source.read(&path)?)?;
+		let id = self.load_texture(&sheet.texture, true, device, alloc, uploader, rendering)?;
+		let (width, height) = rendering.texture_manager_mut().and_then(|t| t.size(id)).unwrap_or((1, 1));
+		let sheet = LoadedSpriteSheet::new(sheet, width, height).map(Arc::new).map_err(|e| AssetError::Runtime(format!("sprite sheet '{path}': {e}")))?;
+		self.sprite_sheets.insert(path, Arc::clone(&sheet));
+		Ok(sheet)
 	}
 
 	/// Loads (and caches) a `.mshader` (a project path or its cooked path; an entry point after a `#` is ignored).
@@ -229,6 +257,7 @@ impl AssetManager {
 		self.materials.remove(path);
 		self.post_effects.retain(|p, e| p != path && !e.0.effect.passes.iter().any(|pass| split_label(&pass.shader).0 == path));
 		self.prefabs.remove(path);
+		self.sprite_sheets.retain(|p, s| p != path && s.texture() != path);
 		// Materials hold the pipelines of their shaders.
 		if self.shaders.write().is_ok_and(|mut cache| cache.remove(path).is_some()) {
 			self.materials.clear();
@@ -266,6 +295,7 @@ impl AssetManager {
 			.chain(self.materials.keys())
 			.chain(self.prefabs.keys())
 			.chain(self.post_effects.keys())
+			.chain(self.sprite_sheets.keys())
 			.chain(self.textures.keys().map(|(p, _)| p))
 			.filter(|p| !p.starts_with(SHAPE_KEY))
 			.cloned()
@@ -741,12 +771,39 @@ impl AssetManager {
 		rendering: &mut RenderingSystem,
 		scene: &mut Scene,
 	) {
+		let orphans: Vec<Entity> = scene.world().query::<&SpriteAnimatorState>().without::<&SpriteAnimator>().iter().map(|(e, _)| e).collect();
+		for entity in orphans {
+			let _ = scene.world_mut().remove_one::<SpriteAnimatorState>(entity);
+		}
 		let pending: Vec<(Entity, String)> = scene
 			.world()
-			.query::<(&Sprite, Option<&SpriteTexture>)>()
+			.query::<(&SpriteAnimator, Option<&SpriteAnimatorState>)>()
 			.iter()
-			.filter(|(_, (sprite, loaded))| !sprite.texture.is_empty() && loaded.is_none_or(|l| l.path != sprite.texture))
-			.map(|(entity, (sprite, _))| (entity, sprite.texture.clone()))
+			.filter(|(_, (animator, state))| state.map_or(!animator.sheet.is_empty(), |s| s.path() != animator.sheet))
+			.map(|(entity, (animator, _))| (entity, animator.sheet.clone()))
+			.collect();
+		for (entity, path) in pending {
+			let sheet = if path.is_empty() {
+				None
+			} else {
+				self.load_sprite_sheet(&path, device, alloc, uploader, rendering)
+					.inspect_err(|err| mochi_error!("Failed to load sprite sheet '{path}': {err}"))
+					.ok()
+			};
+			let _ = scene.world_mut().insert_one(entity, SpriteAnimatorState::new(path, sheet));
+		}
+		// Also without a simulation, as in the editor.
+		for (_, (animator, state)) in scene.world_mut().query_mut::<(&SpriteAnimator, &mut SpriteAnimatorState)>() {
+			state.select(animator);
+		}
+
+		let pending: Vec<(Entity, String)> = scene
+			.world()
+			.query::<(&Sprite, Option<&SpriteAnimatorState>, Option<&SpriteTexture>)>()
+			.iter()
+			.map(|(entity, (sprite, animator, loaded))| (entity, animator.and_then(|a| a.texture()).unwrap_or(&sprite.texture), loaded))
+			.filter(|(_, texture, loaded)| !texture.is_empty() && loaded.is_none_or(|l| l.path != *texture))
+			.map(|(entity, texture, _)| (entity, texture.to_string()))
 			.collect();
 		for (entity, path) in pending {
 			let texture_id = self
@@ -758,23 +815,23 @@ impl AssetManager {
 			let _ = scene.world_mut().insert_one(entity, SpriteTexture { path, texture_id, width, height });
 		}
 
-		let pending: Vec<(Entity, LitSprite)> = scene
+		let pending: Vec<(Entity, [(String, bool); 4])> = scene
 			.world()
-			.query::<(&LitSprite, Option<&LitSpriteTextures>)>()
+			.query::<(&LitSprite, Option<&SpriteAnimatorState>, Option<&LitSpriteTextures>)>()
 			.iter()
-			.filter(|(_, (lit, loaded))| {
-				let images = lit.images();
+			.map(|(entity, (lit, animator, loaded))| (entity, animator.map_or_else(|| lit.images(), |a| a.images(lit)), loaded))
+			.filter(|(_, images, loaded)| {
 				loaded.map_or(images.iter().any(|(path, _)| !path.is_empty()), |l| (0..4).any(|i| l.paths[i] != images[i].0))
 			})
-			.map(|(entity, (lit, _))| (entity, lit.clone()))
+			.map(|(entity, images, _)| (entity, images.map(|(path, color)| (path.to_string(), color))))
 			.collect();
-		for (entity, lit) in pending {
+		for (entity, images) in pending {
 			let mut loaded = LitSpriteTextures::default();
-			for (i, (path, color)) in lit.images().into_iter().enumerate() {
-				loaded.paths[i] = path.to_string();
+			for (i, (path, color)) in images.into_iter().enumerate() {
+				loaded.paths[i].clone_from(&path);
 				if !path.is_empty() {
 					loaded.ids[i] = self
-						.load_texture(path, color, device, alloc, uploader, rendering)
+						.load_texture(&path, color, device, alloc, uploader, rendering)
 						.inspect_err(|err| mochi_error!("Failed to load sprite texture '{path}': {err}"))
 						.ok();
 				}

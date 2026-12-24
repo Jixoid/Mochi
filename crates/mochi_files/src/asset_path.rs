@@ -18,6 +18,7 @@ pub enum AssetKind {
 	Shader,
 	PostEffect,
 	AnimGraph,
+	SpriteSheet,
 	Script,
 	Audio,
 	Font,
@@ -31,7 +32,7 @@ pub const AUDIO_EXTENSIONS: [&str; 4] = ["wav", "ogg", "mp3", "flac"];
 pub const FONT_EXTENSIONS: [&str; 2] = ["ttf", "otf"];
 
 impl AssetKind {
-	const NAMES: [(Self, &'static str); 11] = [
+	const NAMES: [(Self, &'static str); 12] = [
 		(Self::Scene, "scene"),
 		(Self::Prefab, "prefab"),
 		(Self::Mesh, "mesh"),
@@ -40,6 +41,7 @@ impl AssetKind {
 		(Self::Shader, "shader"),
 		(Self::PostEffect, "post"),
 		(Self::AnimGraph, "animgraph"),
+		(Self::SpriteSheet, "spritesheet"),
 		(Self::Script, "script"),
 		(Self::Audio, "audio"),
 		(Self::Font, "font"),
@@ -76,6 +78,8 @@ impl AssetKind {
 			Self::PostEffect
 		} else if lower.ends_with(".manimgraph.ron") {
 			Self::AnimGraph
+		} else if lower.ends_with(".msprite.ron") {
+			Self::SpriteSheet
 		} else if lower.ends_with(".qw") {
 			Self::Script
 		} else if ext(&IMAGE_EXTENSIONS) {
@@ -100,6 +104,7 @@ impl AssetKind {
 			Self::Texture => Some("mtexture"),
 			Self::Shader => Some("mshader"),
 			Self::PostEffect => Some("mpost"),
+			Self::SpriteSheet => Some("msprite"),
 			_ => None,
 		}
 	}
@@ -203,6 +208,7 @@ mod tests {
 			("shaders/cloth/silk.qw#wave,paint", Some(AssetKind::Shader), "shaders/cloth/silk.qw.mshader#wave,paint"),
 			("shaders/rim.mshader.ron#main", Some(AssetKind::Shader), "shaders/rim.mshader#main"),
 			("post/glow.mpost.ron", Some(AssetKind::PostEffect), "post/glow.mpost"),
+			("sprites/hero.msprite.ron", Some(AssetKind::SpriteSheet), "sprites/hero.msprite"),
 			("scripts/main.qw", Some(AssetKind::Script), "scripts/main.qw"),
 			("audio/hit.ogg", Some(AssetKind::Audio), "audio/hit.ogg"),
 			("models/car.glb#wheel", None, "models/car.glb#wheel"),

@@ -217,7 +217,7 @@ fn cli_pack_ships_what_scripts_load() {
 	let tmp = TempDir::new("mochi_cli_pack_scripts");
 	let proj = tmp.path().join("proj");
 	create_minimal_cookable_project(&proj);
-	for dir in ["scripts", "textures", "fonts"] {
+	for dir in ["scripts", "textures", "fonts", "sprites"] {
 		fs::create_dir_all(proj.join(dir)).unwrap();
 	}
 	fs::copy(proj.join("scenes/main.mscene.ron"), proj.join("scenes/second.mscene.ron")).unwrap();
@@ -228,6 +228,12 @@ fn cli_pack_ships_what_scripts_load() {
 	bmp.extend([255, 255, 255, 0]);
 	fs::write(proj.join("textures/title.bmp"), &bmp).unwrap();
 	fs::write(proj.join("textures/unused.bmp"), &bmp).unwrap();
+	fs::write(proj.join("textures/hero.bmp"), &bmp).unwrap();
+	fs::write(
+		proj.join("sprites/hero.msprite.ron"),
+		r#"(texture: "textures/hero.bmp", grid: (cell: (1, 1)), clips: [(name: "idle", frames: [0])])"#,
+	)
+	.unwrap();
 	fs::write(
 		proj.join("scripts/game.qw"),
 		r#"use mochi::*;
@@ -240,6 +246,7 @@ pub fun mochi_script(slot: &uniq Slot) { slot.fill(Game { x: 0 }); }
 impl Game: Script {
 	fun update(&uniq self, me: Entity, dt: f32) {
 		hud_image("textures/title.bmp", 0.0, 0.0, 8.0, 8.0, Color::WHITE);
+		if self.x > 1 { me.play_sprite("sprites/hero.msprite.ron"); }
 		if self.x > 0 { load_scene("scenes/second.mscene.ron"); }
 	}
 }
@@ -252,7 +259,7 @@ impl Game: Script {
 	assert!(out.status.success(), "pack failed:\n{}", String::from_utf8_lossy(&out.stderr));
 	let files = tmp.path().join("files");
 	assert!(run_cli(&["unpack", &pak.to_string_lossy(), "-o", &files.to_string_lossy()]).status.success());
-	for file in ["scenes/main.mscene", "scenes/second.mscene", "textures/title.bmp.mtexture", "fonts/a.ttf"] {
+	for file in ["scenes/main.mscene", "scenes/second.mscene", "textures/title.bmp.mtexture", "fonts/a.ttf", "sprites/hero.msprite", "textures/hero.bmp.mtexture"] {
 		assert!(files.join(file).is_file(), "`{file}` is not in the package");
 	}
 	assert!(!files.join("textures/unused.bmp.mtexture").exists());

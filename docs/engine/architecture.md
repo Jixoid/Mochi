@@ -173,6 +173,7 @@ references between entities in files.
    *.mmaterial.ron, *.mshader.ron                           ──►  *.mmaterial, *.mshader
    *.mscene.ron                                             ──►  *.mscene   (+ *.mnav when the scene has navigation)
    *.mprefab.ron, *.manimgraph.ron                          ──►  *.mprefab, *.manimgraph
+   *.msprite.ron                                            ──►  *.msprite
    *.qw (scripts)                 qw compiler               ──►  native shared library per script
                                                                        │
                                               mochi pack ──►  game.mpak (one archive)

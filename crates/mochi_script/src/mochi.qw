@@ -557,6 +557,12 @@ trait Engine {
 	fun sprite_set_order(&self, entity: Entity, layer: i32, order: i32);
 	fun get_mouse_position(&self, out_x: &uniq f32, out_y: &uniq f32);
 	fun screen_ray(&self, x: f32, y: f32, out_origin: &uniq Vec3, out_direction: &uniq Vec3) -> bool;
+	fun sprite_play(&self, entity: Entity, clip: &str, restart: bool);
+	fun sprite_set_speed(&self, entity: Entity, speed: f32);
+	fun sprite_finished(&self, entity: Entity) -> bool;
+	fun sprite_frame(&self, entity: Entity) -> i32;
+	fun sprite_event_fired(&self, entity: Entity, name: &str) -> bool;
+	fun sprite_point(&self, entity: Entity, name: &str, out_pos: &uniq Vec3) -> bool;
 }
 
 struct Host { api: &dyn Engine; }
@@ -1049,6 +1055,24 @@ impl Entity {
 	pub fun set_sprite_flip(self, x, y: bool) { engine().sprite_set_flip(self, x, y); }
 	/// Sprites of a higher layer are drawn over those of a lower one, and so are those of a higher order in one layer.
 	pub fun set_sprite_order(self, layer, order: i32) { engine().sprite_set_order(self, layer, order); }
+
+	/// Plays a clip of its sprite sheet. If it is already playing it goes on, so this can be called in every update.
+	pub fun play_sprite(self, clip: &str) { engine().sprite_play(self, clip, false); }
+	/// Plays a clip of its sprite sheet from the beginning.
+	pub fun replay_sprite(self, clip: &str) { engine().sprite_play(self, clip, true); }
+	/// 1 is the speed of the sheet, 0 stops at the current frame.
+	pub fun set_sprite_speed(self, speed: f32) { engine().sprite_set_speed(self, speed); }
+	/// Whether a clip that does not loop is over.
+	pub fun sprite_finished(self) -> bool { engine().sprite_finished(self) }
+	/// The frame of the clip that is shown, from 0.
+	pub fun sprite_frame(self) -> i32 { engine().sprite_frame(self) }
+	/// Whether the clip has just come to a frame with this event.
+	pub fun sprite_event(self, name: &str) -> bool { engine().sprite_event_fired(self, name) }
+	/// Where a named point of the clip, such as a hand, is in the world. None if the clip has no such point.
+	pub fun sprite_point(self, name: &str) -> ?Vec3 {
+		var at = Vec3::ZERO;
+		if engine().sprite_point(self, name, at.&uniq) { at }
+	}
 }
 
 /// Lights of every kind, and the material of its mesh.

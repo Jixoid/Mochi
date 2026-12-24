@@ -902,8 +902,9 @@
             components: {
                 "Name": "Knight",
                 "Transform": (translation: (-5.0, 0, 0)),
-                "Sprite": (texture: "textures/knight.png", size: (2.0, 0.0), pivot: (0.5, 0), layer: 0, region: (0.0, 0.0, 32.0, 40.0), filter: Nearest),
-                "LitSprite": (normal_map: "textures/knight_n.png", surface_map: "textures/knight_s.png", emissive_map: "textures/knight_e.png", emissive: 1.6, roughness: 1.0, metallic: 0.6, tones: 6, dither: 0.3, cast_shadows: true),
+                "Sprite": (size: (2.0, 0.0), pivot: (0.5, 0), filter: Nearest),
+                "SpriteAnimator": (sheet: "sprites/knight.msprite.ron", clip: "idle"),
+                "LitSprite": (emissive: 1.6, roughness: 1.0, metallic: 0.6, tones: 6, dither: 0.3, cast_shadows: true),
             },
         ),
         (

@@ -18,7 +18,7 @@ use mochi_phi::{BodyHandle, Ray};
 use mochi_animation::{AnimationPlayer, AnimatorState, InverseKinematics, LookAtIkConstraint, TwoBoneIkConstraint, Skeleton};
 use mochi_audio::AudioSource;
 use mochi_nav::NavAgent;
-use mochi_rendering::{Camera, LitSprite, MeshRenderer, ParticleEmitter, PointLight, SpotLight, Sprite, SubmeshPart};
+use mochi_rendering::{Camera, LitSprite, MeshRenderer, ParticleEmitter, PointLight, SpotLight, Sprite, SpriteAnimator, SpriteAnimatorState, SubmeshPart};
 use mochi_physics::{
 	BodyKind, BoxCollider, CapsuleCollider, CharacterController, CylinderCollider, DistanceJoint, FixedJoint, HingeJoint, Physics, RigidBody,
 	SphereCollider, SpringJoint,
@@ -1425,6 +1425,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			..Sprite::clone(&s)
 		});
 		let lit_sprite = world.get::<&LitSprite>(src_entity).ok().map(|s| LitSprite::clone(&s));
+		let sprite_animator = world.get::<&SpriteAnimator>(src_entity).ok().map(|a| SpriteAnimator::clone(&a));
 		// Clones start with a fresh particle pool (same settings/texture), not a copy of the live particles.
 		let emitter = world.get::<&ParticleEmitter>(src_entity).ok().map(|e| {
 			let mut fresh = ParticleEmitter::new(e.settings.clone());
@@ -1454,6 +1455,9 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		}
 		if let Some(s) = lit_sprite {
 			let _ = world.insert_one(new_entity, s);
+		}
+		if let Some(a) = sprite_animator {
+			let _ = world.insert_one(new_entity, a);
 		}
 		if let Some(jc) = skel_joints {
 			let mut skel = Skeleton::new(jc);
@@ -2649,6 +2653,67 @@ pub extern "C" fn mochi_sprite_set_flip(entity_id: u64, x: bool, y: bool) {
 
 pub extern "C" fn mochi_sprite_set_order(entity_id: u64, layer: i32, order: i32) {
 	with_sprite(entity_id, |s| (s.layer, s.order) = (layer, order));
+}
+
+/// Plays a clip of the entity's sprite sheet. One that already plays goes on, unless `restart` is set.
+pub extern "C" fn mochi_sprite_play(entity_id: u64, clip_ptr: *const u8, clip_len: usize, restart: bool) {
+	let (Some(entity), Some(clip)) = (hecs::Entity::from_bits(entity_id), decode_str(clip_ptr, clip_len)) else {
+		return;
+	};
+	with_world((), |world| {
+		let Ok(mut animator) = world.get::<&mut SpriteAnimator>(entity) else { return };
+		let changed = animator.clip != clip;
+		animator.clip = clip;
+		if (changed || restart)
+			&& let Ok(mut state) = world.get::<&mut SpriteAnimatorState>(entity)
+		{
+			state.restart();
+		}
+	});
+}
+
+pub extern "C" fn mochi_sprite_set_speed(entity_id: u64, speed: f32) {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else { return };
+	with_world((), |world| {
+		if let Ok(mut animator) = world.get::<&mut SpriteAnimator>(entity) {
+			animator.speed = speed.max(0.0);
+		}
+	});
+}
+
+fn with_sprite_state<R>(entity_id: u64, default: R, f: impl FnOnce(&SpriteAnimatorState) -> R) -> R {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return default;
+	};
+	with_world(None, |world| world.get::<&SpriteAnimatorState>(entity).ok().map(|s| f(&s))).unwrap_or(default)
+}
+
+pub extern "C" fn mochi_sprite_finished(entity_id: u64) -> bool {
+	with_sprite_state(entity_id, false, |s| s.finished())
+}
+
+pub extern "C" fn mochi_sprite_frame(entity_id: u64) -> i32 {
+	with_sprite_state(entity_id, 0, |s| s.frame() as i32)
+}
+
+pub extern "C" fn mochi_sprite_event_fired(entity_id: u64, name_ptr: *const u8, name_len: usize) -> bool {
+	let Some(name) = decode_str(name_ptr, name_len) else {
+		return false;
+	};
+	with_sprite_state(entity_id, false, |s| s.event_fired(&name))
+}
+
+/// Where a named point of the clip is in the world. False if the clip has no such point.
+pub extern "C" fn mochi_sprite_point(entity_id: u64, name_ptr: *const u8, name_len: usize, out_pos: *mut CVec3) -> bool {
+	let (Some(entity), Some(name)) = (hecs::Entity::from_bits(entity_id), decode_str(name_ptr, name_len)) else {
+		return false;
+	};
+	with_world(false, |world| {
+		let point = world.query_one::<(&SpriteAnimatorState, &Sprite)>(entity).ok().and_then(|mut q| q.get().and_then(|(state, sprite)| state.point(&name, sprite)));
+		let Some(point) = point else { return false };
+		write_cvec(out_pos, mochi_ecs::world_pose(world, entity).transform_point(point));
+		true
+	})
 }
 
 /// Where the cursor is in the window, in pixels from the top left.

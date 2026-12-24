@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::asset_path::{AssetKind, cooked_path, sidecar_path, split_label};
 use crate::mmaterial::{AlphaMode, Material};
 use crate::mpost::PostEffect;
+use crate::msprite::SpriteSheet;
 use crate::mmesh::{
 	AnimationChannelInput, AnimationInterpolation, AnimationPath, MeshWriter, NodeDesc, Position, SubmeshInput, VertexAttr, VertexSkin,
 	VertexUv1,
@@ -150,6 +151,7 @@ pub enum ImportError {
 	Shader(String),
 	Material(String),
 	PostEffect(String),
+	SpriteSheet(String),
 }
 
 impl std::fmt::Display for ImportError {
@@ -165,6 +167,7 @@ impl std::fmt::Display for ImportError {
 			Self::Shader(e) => write!(f, "shader compile error: {e}"),
 			Self::Material(e) => write!(f, "material error: {e}"),
 			Self::PostEffect(e) => write!(f, "post effect error: {e}"),
+			Self::SpriteSheet(e) => write!(f, "sprite sheet error: {e}"),
 		}
 	}
 }
@@ -187,7 +190,7 @@ pub struct CookedFile {
 /// Whether `source` (a project-relative path) is cooked by [`cook`].
 pub fn is_cookable(source: &str) -> bool {
 	split_label(source).1.is_none()
-		&& matches!(AssetKind::of(source), Some(AssetKind::Mesh | AssetKind::Material | AssetKind::Texture | AssetKind::Shader | AssetKind::PostEffect))
+		&& matches!(AssetKind::of(source), Some(AssetKind::Mesh | AssetKind::Material | AssetKind::Texture | AssetKind::Shader | AssetKind::PostEffect | AssetKind::SpriteSheet))
 }
 
 /// Cooks a project file. Models also produce their materials and textures (`car.glb#material0`).
@@ -204,15 +207,17 @@ pub fn cook(project_dir: &Path, source: &str, compression: TextureCompression) -
 		Some(AssetKind::Shader) => single(shader::cook_shader(&path, source)?),
 		Some(AssetKind::Material) => single(read_material(&root, source)?.cooked().to_bytes()),
 		Some(AssetKind::PostEffect) => single(read_post_effect(&root, source)?.cooked().to_bytes()),
+		Some(AssetKind::SpriteSheet) => single(read_sprite_sheet(&root, source)?.to_bytes()),
 		_ => gltf::cook_gltf(&root, &path, source, &settings, compression),
 	}
 }
 
-/// Project files `source` needs cooked along with it (a material's textures and shader, a post effect's shaders).
+/// Project files `source` needs cooked along with it (a material's textures and shader, a post effect's shaders, a sprite sheet's images).
 pub fn dependencies(project_dir: &Path, source: &str) -> Vec<String> {
 	let files: Vec<String> = match AssetKind::of(source) {
 		Some(AssetKind::Material) => read_material(project_dir, source).map(|m| m.files().into_iter().map(str::to_string).collect()),
 		Some(AssetKind::PostEffect) => read_post_effect(project_dir, source).map(|e| e.files().into_iter().map(str::to_string).collect()),
+		Some(AssetKind::SpriteSheet) => read_sprite_sheet(project_dir, source).map(|s| s.files().into_iter().map(str::to_string).collect()),
 		_ => return Vec::new(),
 	}
 	.unwrap_or_default();
@@ -243,6 +248,7 @@ pub fn is_cooked_current(project_dir: &Path, target_dir: &Path, source: &str, co
 			}
 			Some(AssetKind::Material) => cooked_bytes().is_some_and(|bytes| Material::from_bytes(&bytes).is_ok()),
 			Some(AssetKind::PostEffect) => cooked_bytes().is_some_and(|bytes| PostEffect::from_bytes(&bytes).is_ok()),
+			Some(AssetKind::SpriteSheet) => cooked_bytes().is_some_and(|bytes| SpriteSheet::from_bytes(&bytes).is_ok()),
 			_ => true,
 		}
 }
@@ -265,6 +271,29 @@ pub fn read_material(project_dir: &Path, source: &str) -> Result<Material, Impor
 	}
 	check(&material.shader, AssetKind::Shader)?;
 	Ok(material)
+}
+
+/// Reads a `.msprite.ron`, validates it and checks its images exist and hold its frames.
+pub fn read_sprite_sheet(project_dir: &Path, source: &str) -> Result<SpriteSheet, ImportError> {
+	let root = fs::canonicalize(project_dir).map_err(|_| ImportError::NotFound(project_dir.display().to_string()))?;
+	let text = fs::read_to_string(root.join(source)).map_err(|_| ImportError::NotFound(source.to_string()))?;
+	let sheet: SpriteSheet = ron::from_str(&text).map_err(|e| ImportError::Ron(source.to_string(), e))?;
+	let wrong = |e: String| ImportError::SpriteSheet(format!("{source}: {e}"));
+	sheet.validate().map_err(wrong)?;
+	for file in sheet.files() {
+		if AssetKind::of(file) != Some(AssetKind::Texture) {
+			return Err(wrong(format!("'{file}' is not a texture file")));
+		}
+		resolve_in_project(&root, &root, split_label(file).0)?;
+	}
+	// The textures of models are no files of their own; those are checked when the sheet is loaded.
+	if split_label(&sheet.texture).1.is_none() {
+		let (width, height) = image::image_dimensions(root.join(&sheet.texture)).map_err(|e| ImportError::Image(format!("{}: {e}", sheet.texture)))?;
+		for clip in &sheet.clips {
+			sheet.clip_regions(clip, width, height).map_err(wrong)?;
+		}
+	}
+	Ok(sheet)
 }
 
 /// Reads a `.mpost.ron`, validates it and checks its shaders exist.

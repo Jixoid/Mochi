@@ -253,6 +253,12 @@ engine_vmt! {
 	sprite_set_order => mochi_sprite_set_order(entity_id: u64, layer: i32, order: i32);
 	get_mouse_position => mochi_get_mouse_position(out_x: *mut f32, out_y: *mut f32);
 	screen_ray => mochi_screen_ray(x: f32, y: f32, out_origin: *mut CVec3, out_direction: *mut CVec3) -> bool;
+	sprite_play => mochi_sprite_play(entity_id: u64, clip_ptr: *const u8, clip_len: usize, restart: bool);
+	sprite_set_speed => mochi_sprite_set_speed(entity_id: u64, speed: f32);
+	sprite_finished => mochi_sprite_finished(entity_id: u64) -> bool;
+	sprite_frame => mochi_sprite_frame(entity_id: u64) -> i32;
+	sprite_event_fired => mochi_sprite_event_fired(entity_id: u64, name_ptr: *const u8, name_len: usize) -> bool;
+	sprite_point => mochi_sprite_point(entity_id: u64, name_ptr: *const u8, name_len: usize, out_pos: *mut CVec3) -> bool;
 }
 
 

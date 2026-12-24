@@ -21,7 +21,7 @@ use mochi_rhi::{
 
 use crate::graph::GraphTexture;
 use crate::shaders::{SPRITE_FRAG, SPRITE_SHADOW_FRAG, SPRITE_SHADOW_VERT, SPRITE_VERT};
-use crate::{HDR_COLOR_FORMAT, LitSprite, LitSpriteTextures, Sprite, SpriteFilter, SpriteTexture};
+use crate::{HDR_COLOR_FORMAT, LitSprite, LitSpriteTextures, Sprite, SpriteAnimatorState, SpriteFilter, SpriteTexture};
 
 
 const NO_TEXTURE: u32 = u32::MAX;
@@ -286,16 +286,16 @@ fn signature(casters: &[GpuSprite]) -> u64 {
 fn collect(scene: &Scene, view: &Mat4x4<f32>, frustum: &Frustum, out: &mut Vec<(SortKey, GpuSprite)>, casters: &mut Vec<GpuSprite>) {
 	out.clear();
 	casters.clear();
-	for (entity, (sprite, transform, texture, lit, maps)) in scene
+	for (entity, (sprite, transform, texture, animator, lit, maps)) in scene
 		.world()
-		.query::<(&Sprite, &WorldTransform, Option<&SpriteTexture>, Option<&LitSprite>, Option<&LitSpriteTextures>)>()
+		.query::<(&Sprite, &WorldTransform, Option<&SpriteTexture>, Option<&SpriteAnimatorState>, Option<&LitSprite>, Option<&LitSpriteTextures>)>()
 		.without::<&InactiveInHierarchy>()
 		.iter()
 	{
 		if !sprite.visible || sprite.color[3] <= 0.0 {
 			continue;
 		}
-		let Some(mut gpu) = gpu_sprite(sprite, &transform.0, texture) else { continue };
+		let Some(mut gpu) = gpu_sprite(sprite, &transform.0, texture, animator.and_then(|a| a.region())) else { continue };
 		if let Some(lit) = lit {
 			gpu.set_light(lit, maps);
 			if lit.cast_shadows {
@@ -338,15 +338,15 @@ fn vec3(v: [f32; 4]) -> Vec3<f32> {
 	Vec3::new(v[0], v[1], v[2])
 }
 
-/// `None` while the image is not loaded.
-fn gpu_sprite(sprite: &Sprite, world: &Mat4x4<f32>, texture: Option<&SpriteTexture>) -> Option<GpuSprite> {
-	let (texture_id, width, height) = if sprite.texture.is_empty() {
+/// `None` while the image is not loaded. `frame` is the part of the image that an animator shows.
+fn gpu_sprite(sprite: &Sprite, world: &Mat4x4<f32>, texture: Option<&SpriteTexture>, frame: Option<[f32; 4]>) -> Option<GpuSprite> {
+	let (texture_id, width, height) = if sprite.texture.is_empty() && frame.is_none() {
 		(NO_TEXTURE, 1.0, 1.0)
 	} else {
 		let texture = texture?;
 		(texture.texture_id?, texture.width.max(1) as f32, texture.height.max(1) as f32)
 	};
-	let [x, y, w, h] = if texture_id == NO_TEXTURE { [0.0, 0.0, 1.0, 1.0] } else { sprite.pixels(width, height) };
+	let [x, y, w, h] = if texture_id == NO_TEXTURE { [0.0, 0.0, 1.0, 1.0] } else { frame.unwrap_or(sprite.pixels(width, height)) };
 	let [size_x, size_y] = sprite.world_size(w, h);
 
 	let axis = |column: fn(&mochi_math::Vec4<f32>) -> f32, length: f32| Vec3::new(column(&world.rows[0]), column(&world.rows[1]), column(&world.rows[2])) * length;
@@ -392,12 +392,15 @@ mod tests {
 	#[test]
 	fn size_follows_the_shown_part() {
 		let sprite = Sprite { region: [16.0, 0.0, 16.0, 32.0], pivot: [0.5, 0.0], flip_x: true, ..Sprite::new("a.png") };
-		let gpu = gpu_sprite(&sprite, &Mat4x4::IDENTITY, Some(&texture(64, 32))).unwrap();
+		let gpu = gpu_sprite(&sprite, &Mat4x4::IDENTITY, Some(&texture(64, 32)), None).unwrap();
 		assert_eq!((gpu.right[0], gpu.up[1]), (1.0, 2.0));
 		assert_eq!(gpu.origin, [-0.5, 0.0, 0.0, 1.0]);
 		assert_eq!(gpu.uv, [0.5, 0.0, 0.25, 1.0]);
 		assert!(gpu.uv_bounds[0] > 0.25 && gpu.uv_bounds[2] < 0.5);
-		assert!(gpu_sprite(&sprite, &Mat4x4::IDENTITY, None).is_none());
+		assert!(gpu_sprite(&sprite, &Mat4x4::IDENTITY, None, None).is_none());
+		let frame = Some([0.0, 0.0, 16.0, 8.0]);
+		let animated = gpu_sprite(&Sprite::default(), &Mat4x4::IDENTITY, Some(&texture(64, 32)), frame).unwrap();
+		assert_eq!((animated.texture_id, animated.uv, animated.up[1]), (7, [0.0, 0.0, 0.25, 0.25], 0.5));
 	}
 
 	#[test]

@@ -37,6 +37,49 @@ Sprites lie on the XY plane, so the camera stands at a positive Z and looks alon
 
 All fields are in [`crates/mochi_rendering/src/scene/sprite.rs`](../../crates/mochi_rendering/src/scene/sprite.rs).
 
+## Sprite sheets
+
+A sprite sheet is a `.msprite.ron` file that names the animations in an image:
+
+```ron
+SpriteSheet(
+	texture: "textures/knight.png",
+	normal_map: "textures/knight_n.png",
+	grid: (cell: (32, 40)),
+	clips: [
+		(name: "idle", frames: [0, 1, 2, 3], fps: 3.0),
+		(
+			name: "attack",
+			frames: [6, 7, 8, 8],
+			fps: 12.0,
+			looping: false,
+			points: {"hand": [(26, 21), (28, 18), (30, 24), (30, 24)]},
+			events: {"hit": [2]},
+		),
+	],
+)
+```
+
+The `SpriteAnimator` plays it on the `Sprite` of the same entity:
+
+```ron
+"Sprite": (size: (2.0, 0.0), pivot: (0.5, 0.0), filter: Nearest),
+"SpriteAnimator": (sheet: "sprites/knight.msprite.ron", clip: "idle"),
+```
+
+- The sheet decides the image and the region of the sprite, and the maps of its [`LitSprite`](#light) if the sheet has
+  them. Everything else stays with the components.
+- `frames` are cells of the grid, counted from 0 at the top left, row by row. A frame that is named twice is shown twice
+  as long. `margin` and `spacing` of the grid leave out pixels around and between the cells.
+- For images without a grid, name parts in `regions`, such as `{"sword": (64, 0, 24, 8)}`, and use `regions` instead of
+  `frames` in the clip.
+- `points` are pixels from the top left of the frame, one for each frame or one for the whole clip. Scripts use them to
+  put something into a hand, or to start a shot at the end of a gun.
+- `events` name frames of the clip, counted from 0 in the clip, for footsteps or hits.
+
+`mochi compile` reports frames outside the image and wrong names. The format is in
+[`crates/mochi_files/src/msprite.rs`](../../crates/mochi_files/src/msprite.rs).
+
 ## What is in front
 
 Sprites are drawn by `layer`, then by `order`, then from the farthest to the nearest. 3D objects hide the sprites behind
@@ -99,14 +142,22 @@ With `SolidColor`, the background is the `clear_color` of the camera.
 ## Scripts
 
 ```qw
-// The second of four pictures, 16 pixels wide, looking to the left.
-me.set_sprite_region(16.0, 0.0, 16.0, 16.0);
+me.play_sprite("walk");
 me.set_sprite_flip(true, false);
+if me.sprite_event("step") { play_sound("audio/step.ogg", 1.0); }
+if let Some(hand) = me.sprite_point("hand") { lantern.set_pos(hand); }
+
+// Without a sprite sheet: the second of the pictures in a row, 16 pixels wide.
+me.set_sprite_region(16.0, 0.0, 16.0, 16.0);
 me.tween_color("sprite_color", Color::rgba(1.0, 1.0, 1.0, 0.0), 0.5, "OutQuad");
 
 let (x, y) = mouse_pos();
 if let Some(at) = screen_to_world(x, y, 0.0) { me.set_pos(at); }
 ```
+
+`play_sprite` goes on with a clip that already plays, so it can be called in every update; `replay_sprite` begins it
+again. `sprite_finished` tells when a clip that does not loop is over. `sprite_point` is in the world and follows the
+flipping of the sprite.
 
 `screen_to_world` gives the point of the plane at a Z that the camera shows there, and `screen_ray` the ray for a
 `raycast`. All functions are in [`crates/mochi_script/src/mochi.qw`](../../crates/mochi_script/src/mochi.qw).

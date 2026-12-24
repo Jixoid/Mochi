@@ -13,7 +13,7 @@ use mochi_input::Input;
 use mochi_math::Vec3;
 use mochi_phi::{PhysicsConfig, PhysicsWorld};
 use mochi_phi_baryon::BaryonBackend;
-use mochi_rendering::{Camera, ParticleEmitter, ParticleEmitterSettings, Sprite};
+use mochi_rendering::{Camera, ParticleEmitter, ParticleEmitterSettings, Sprite, SpriteAnimator};
 use mochi_physics::{BodyKind, BoxCollider, CapsuleCollider, CharacterController, Physics, RigidBody};
 use mochi_ecs::{Scene, LocalTransform};
 use mochi_script::{EngineCommand, EngineLink, ScriptSystem};
@@ -849,4 +849,55 @@ fn script_drives_sprites_and_finds_the_world_under_the_cursor() {
 	let expected = Sprite { flip_x: true, layer: 2, order: -1, region, visible: false, ..Sprite::new("b.png") };
 	assert_eq!(*scene.world().get::<&Sprite>(sprite).unwrap(), expected);
 	assert_eq!(*scene.world().get::<&Sprite>(copy).unwrap(), Sprite { visible: true, ..expected });
+}
+
+#[test]
+fn script_plays_sprite_sheets() {
+	use mochi_files::msprite::{SpriteClip, SpriteGrid, SpriteSheet};
+	use mochi_rendering::{LoadedSpriteSheet, SpriteAnimatorState, update_sprite_animators};
+	use mochi_script::api::{mochi_sprite_event_fired, mochi_sprite_finished, mochi_sprite_frame, mochi_sprite_play, mochi_sprite_point};
+
+	let clip = |name: &str, frames: &[u32], looping| SpriteClip { name: name.into(), frames: frames.to_vec(), looping, ..Default::default() };
+	let mut cut = clip("cut", &[1, 2], false);
+	cut.points.insert("hand".into(), vec![[7.5, 3.5]]);
+	cut.events.insert("hit".into(), vec![1]);
+	let sheet = SpriteSheet {
+		texture: "a.png".into(),
+		grid: SpriteGrid { cell: [8, 8], ..Default::default() },
+		clips: vec![clip("idle", &[0], true), cut],
+		..Default::default()
+	};
+	let sheet = std::sync::Arc::new(LoadedSpriteSheet::new(sheet, 24, 8).unwrap());
+
+	let mut scene = Scene::new();
+	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
+	let input = Input::new();
+	let entity = scene.world_mut().spawn((
+		LocalTransform::new(Vec3::new(3.0, 1.0, 0.0)),
+		Sprite { size: [2.0, 0.0], ..Default::default() },
+		SpriteAnimator { sheet: "a.msprite.ron".into(), ..Default::default() },
+		SpriteAnimatorState::new("a.msprite.ron".into(), Some(sheet)),
+	));
+	let id = entity.to_bits().get();
+	let play = |scene: &mut Scene, physics: &mut Physics, restart, dt| {
+		{
+			let _guard = ContextGuard::with_scene(scene, physics, &input, 0.0);
+			mochi_sprite_play(id, "cut".as_ptr(), 3, restart);
+		}
+		update_sprite_animators(scene.world_mut(), dt);
+		let _guard = ContextGuard::with_scene(scene, physics, &input, 0.0);
+		(mochi_sprite_frame(id), mochi_sprite_event_fired(id, "hit".as_ptr(), 3), mochi_sprite_finished(id))
+	};
+	assert_eq!(play(&mut scene, &mut physics, false, 0.0), (0, false, false));
+	assert_eq!(play(&mut scene, &mut physics, false, 0.15), (1, true, false));
+	assert_eq!(play(&mut scene, &mut physics, false, 0.15), (1, false, true), "asking again does not begin again");
+	assert_eq!(play(&mut scene, &mut physics, true, 0.15), (0, false, false));
+
+	let _guard = ContextGuard::with_scene(&mut scene, &mut physics, &input, 0.0);
+	let mut at = CVec3::default();
+	assert!(mochi_sprite_point(id, "hand".as_ptr(), 4, &mut at));
+	assert!((at.x - 4.0).abs() < 1e-5 && (at.y - 1.0).abs() < 1e-5, "{} {}", at.x, at.y);
+	assert!(!mochi_sprite_point(id, "foot".as_ptr(), 4, &mut at));
+	let copy = hecs::Entity::from_bits(mochi_clone_entity(id, std::ptr::null())).unwrap();
+	assert_eq!(scene.world().get::<&SpriteAnimator>(copy).unwrap().clip, "cut");
 }

@@ -1,0 +1,30 @@
+SpriteSheet(
+    texture: "textures/knight.png",
+    normal_map: "textures/knight_n.png",
+    surface_map: "textures/knight_s.png",
+    emissive_map: "textures/knight_e.png",
+    grid: (cell: (32, 40)),
+    clips: [
+        (
+            name: "idle",
+            frames: [0, 1, 2, 3],
+            fps: 3.0,
+            // Where the lantern hangs.
+            points: {"hand": [(26, 21), (26, 21), (26, 22), (26, 22)]},
+        ),
+        (
+            name: "walk",
+            frames: [6, 7, 8, 9, 10, 11],
+            fps: 9.0,
+            // Where the lantern hangs.
+            points: {"hand": [(26, 21), (26, 22), (26, 22), (26, 21), (25, 22), (25, 22)]},
+        ),
+        (
+            name: "run",
+            frames: [12, 13, 14, 15, 16, 17],
+            fps: 13.0,
+            // Where the lantern hangs.
+            points: {"hand": [(27, 20), (28, 22), (28, 22), (27, 20), (26, 22), (26, 22)]},
+        ),
+    ],
+)

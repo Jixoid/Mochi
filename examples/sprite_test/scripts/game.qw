@@ -2,7 +2,7 @@ use mochi::*;
 
 
 let WALK_SPEED: f32 = 3.0;
-let FRAMES_PER_SECOND: f32 = 8.0;
+let RUN_SPEED: f32 = 5.4;
 let WORLD_EDGE: f32 = 22.0;
 let CAMERA_EDGE: f32 = 14.0;
 
@@ -10,7 +10,8 @@ pub struct Game {
 	knight: Entity = Entity::NULL;
 	lantern: Entity = Entity::NULL;
 	light: Entity = Entity::NULL;
-	walked: f32 = 0.0;
+	/// From the hand to the lantern.
+	away: Vec3 = Vec3::ZERO;
 	time: f32 = 0.0;
 	left: bool = false;
 }
@@ -21,32 +22,33 @@ pub fun mochi_script(slot: &uniq Slot) { slot.fill(Game {}); }
 
 impl Game {
 	fun walk(&uniq self, dt: f32) {
-		let run = if key_down(Key::Shift) { 1.8 } else { 1.0 };
-		let walk = (key_axis(Key::A, Key::D) + key_axis(Key::Left, Key::Right)).max(-1.0).min(1.0) * run;
-		var p = self.knight.pos();
-		if walk != 0.0 {
-			self.walked += dt * run;
-			self.left = walk < 0.0;
-			p.x = (p.x + walk * WALK_SPEED * dt).max(-WORLD_EDGE).min(WORLD_EDGE);
-			self.knight.set_pos(p);
-		} else {
-			self.walked = 0.0;
+		let run = key_down(Key::Shift);
+		let walk = (key_axis(Key::A, Key::D) + key_axis(Key::Left, Key::Right)).max(-1.0).min(1.0);
+		if walk == 0.0 {
+			self.knight.play_sprite("idle");
+			ret;
 		}
-		let frame = (self.walked * FRAMES_PER_SECOND) as i32 % 4;
-		self.knight.set_sprite_region((frame * 32) as f32, 0.0, 32.0, 40.0);
+		self.knight.play_sprite(if run { "run" } else { "walk" });
+		self.left = walk < 0.0;
 		self.knight.set_sprite_flip(self.left, false);
+		var p = self.knight.pos();
+		let speed = if run { RUN_SPEED } else { WALK_SPEED };
+		p.x = (p.x + walk * speed * dt).max(-WORLD_EDGE).min(WORLD_EDGE);
+		self.knight.set_pos(p);
 	}
 
 	/// The lantern hangs from the hand, or follows the cursor while the right mouse button is held.
 	fun carry_lantern(&uniq self, dt: f32) {
-		let p = self.knight.pos();
-		let hand = if self.left { -0.65 } else { 0.65 };
-		var to = Vec3::new(p.x + hand, p.y + 0.9 + (self.time * 2.0).sin() * 0.03, 0.4);
+		var point = self.knight.pos();
+		if let Some(at) = self.knight.sprite_point("hand") { point = at; }
+		let hand = Vec3::new(point.x, point.y - 0.36, 0.4);
+		var away = Vec3::ZERO;
 		if mouse_down(Mouse::Right) {
 			let (x, y) = mouse_pos();
-			if let Some(cursor) = screen_to_world(x, y, 0.4) { to = cursor; }
+			if let Some(cursor) = screen_to_world(x, y, 0.4) { away = cursor - hand; }
 		}
-		let at = self.lantern.pos().lerp(to, (dt * 14.0).min(1.0));
+		self.away = self.away.lerp(away, (dt * 14.0).min(1.0));
+		let at = hand + self.away;
 		self.lantern.set_pos(at);
 		// In front of the sprites, to shine on their faces.
 		self.light.set_pos(Vec3::new(at.x, at.y, 1.4));

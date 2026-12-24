@@ -185,6 +185,7 @@ fn tweens(f: &mut Frame) {
 fn animation(f: &mut Frame) {
 	if f.options.animations {
 		mochi_animation::update_animations(f.scene.world_mut(), f.sim_dt);
+		mochi_rendering::update_sprite_animators(f.scene.world_mut(), f.sim_dt);
 	}
 }
 
