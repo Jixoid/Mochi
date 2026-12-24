@@ -18,6 +18,7 @@ mod host;
 mod link;
 mod mcp;
 mod net;
+mod programs;
 mod saved;
 #[cfg(test)]
 mod tests;

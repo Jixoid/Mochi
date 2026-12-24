@@ -101,8 +101,10 @@ impl Default for ProjectConfig {
 }
 
 impl ProjectConfig {
+	/// The folder with `mochi.ron` that holds `start`, as an absolute path.
 	pub fn find_project_root(start: impl AsRef<Path>) -> Option<PathBuf> {
-		let p = start.as_ref();
+		let absolute = std::path::absolute(Path::new(".").join(start)).ok()?;
+		let p = absolute.as_path();
 		let mut current = if p.is_file() { p.parent() } else { Some(p) };
 		while let Some(dir) = current {
 			if dir.join("mochi.ron").exists() {

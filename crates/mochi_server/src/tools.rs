@@ -16,11 +16,11 @@ use mochi_editor::{
 };
 use mochi_files::document::EntityDocument;
 use mochi_math::Vec3;
-use mochi_mcp::Tool;
+use mochi_mcp::{Tool, ToolResult};
 use mochi_reflect::{FieldInfo, TypeInfo, Value as RValue, text};
 use serde_json::{Value, json};
 
-use crate::Host;
+use crate::{Host, programs};
 use crate::wire::SceneKey;
 
 
@@ -28,10 +28,18 @@ const MAX_ASSETS: usize = 1000;
 
 
 pub(crate) fn tools() -> Vec<Tool> {
-	let entity = json!({ "type": "string", "description": "Entity reference from list_entities" });
+	let entity = json!({ "type": "string", "description": "Entity reference from list_entities, or a name or path of names (`Corridor/Lamp`) that only one entity has" });
 	let scene = json!({ "type": "string", "description": "Scene path in the project; default: the current scene" });
 	let project = json!({ "type": "string", "description": "Project name, when the server hosts several" });
 	let vec3 = json!({ "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 });
+	let new_entity = json!({
+		"name": { "type": "string" },
+		"parent": entity,
+		"position": vec3,
+		"rotation": vec3,
+		"scale": vec3,
+		"components": { "type": "object", "additionalProperties": { "type": "string" } },
+	});
 	let object = |mut props: Value, required: &[&str], on_scene: bool| {
 		if on_scene {
 			props["scene"] = scene.clone();
@@ -111,6 +119,38 @@ pub(crate) fn tools() -> Vec<Tool> {
 			true,
 		),
 		tool(
+			"read_file",
+			"A text file of the project, such as a script, shader or material.",
+			object(json!({ "project": project, "path": { "type": "string" } }), &["path"], false),
+			true,
+		),
+		tool(
+			"write_file",
+			"Writes a text file of the project, such as a script, shader or material (not a scene that is open). Only in a Studio on the user's machine.",
+			object(
+				json!({ "project": project, "path": { "type": "string" }, "content": { "type": "string" } }),
+				&["path", "content"],
+				false,
+			),
+			false,
+		),
+		tool(
+			"compile",
+			"Compiles what changed in the project and gives the errors of scripts, shaders and scenes. Only in a Studio on the user's machine.",
+			object(json!({ "project": project, "force": { "type": "boolean" } }), &[], false),
+			false,
+		),
+		tool(
+			"run_game",
+			"Compiles and runs the game in a window of its own for `frames` frames of 1/60 s (default 60), then gives a picture of the last one and what the game logged. It runs the saved files: save_scene first. Only in a Studio on the user's machine.",
+			object(
+				json!({ "project": project, "scene": { "type": "string", "description": "Default: the start scene" }, "frames": { "type": "integer", "minimum": 1 } }),
+				&[],
+				false,
+			),
+			false,
+		),
+		tool(
 			"read_activity",
 			"The latest things done on the server (edits, saves, people coming and going), oldest first.",
 			object(json!({ "limit": { "type": "integer", "minimum": 1 } }), &[], false),
@@ -118,15 +158,16 @@ pub(crate) fn tools() -> Vec<Tool> {
 		),
 		tool(
 			"create_entity",
-			"Adds an entity to the scene, or as a child of `parent`. `components` maps component names to text values (fields left out keep their defaults). Returns its reference.",
+			"Adds an entity to the scene, or as a child of `parent`. `rotation` is in degrees. `components` maps component names to text values (fields left out keep their defaults). Returns its reference.",
+			object(new_entity.clone(), &[], true),
+			false,
+		),
+		tool(
+			"create_entities",
+			"Adds many entities in one step, each given like in create_entity; a `parent` may name one before it in the list. Adds all or none.",
 			object(
-				json!({
-					"name": { "type": "string" },
-					"parent": entity,
-					"position": vec3,
-					"components": { "type": "object", "additionalProperties": { "type": "string" } },
-				}),
-				&[],
+				json!({ "entities": { "type": "array", "items": { "type": "object", "properties": new_entity } } }),
+				&["entities"],
 				true,
 			),
 			false,
@@ -191,7 +232,36 @@ pub(crate) fn tools() -> Vec<Tool> {
 }
 
 
-pub(crate) fn call(host: &Host, session: SessionId, name: &str, args: &Value) -> Result<Value, String> {
+pub(crate) fn call(host: &Host, session: SessionId, name: &str, args: &Value) -> ToolResult {
+	let project = |host: &Host| match opt_str(args, "project") {
+		Some(p) => Ok(p.to_string()),
+		None => host.only_project(),
+	};
+	match name {
+		"read_file" => programs::read_file(host.project_dir(&project(host)?)?, str_arg(args, "path")?),
+		"write_file" => {
+			host.allow_programs(session)?;
+			let project = project(host)?;
+			let path = str_arg(args, "path")?;
+			if host.open_scenes().iter().any(|(k, ..)| k.project == project && k.path == path) {
+				return Err(format!("`{path}` is open; change it with the scene tools"));
+			}
+			programs::write_file(host.project_dir(&project)?, path, str_arg(args, "content")?)
+		}
+		"compile" => {
+			host.allow_programs(session)?;
+			programs::compile(host.project_dir(&project(host)?)?, flag(args, "force"))
+		}
+		"run_game" => {
+			host.allow_programs(session)?;
+			let frames = args.get("frames").and_then(Value::as_u64).unwrap_or(60);
+			programs::run_game(host.project_dir(&project(host)?)?, opt_str(args, "scene"), frames)
+		}
+		_ => call_editor(host, session, name, args).map(Into::into),
+	}
+}
+
+fn call_editor(host: &Host, session: SessionId, name: &str, args: &Value) -> Result<Value, String> {
 	let scene = |host: &Host| host.resolve(session, opt_str(args, "project"), opt_str(args, "scene"));
 	match name {
 		"list_projects" => Ok(json!({ "projects": host.projects() })),
@@ -239,6 +309,18 @@ pub(crate) fn call(host: &Host, session: SessionId, name: &str, args: &Value) ->
 			let created = host.edit(session, &key, "Add Entity", |tx| create_entity(tx, args))?;
 			Ok(created)
 		}
+		"create_entities" => {
+			let key = scene(host)?;
+			let list = args.get("entities").and_then(Value::as_array).ok_or("`entities` (a list) is required")?;
+			let created = host.edit(session, &key, &format!("Add {} Entities", list.len()), |tx| {
+				list
+					.iter()
+					.enumerate()
+					.map(|(i, one)| create_entity(tx, one).map_err(|e| format!("entity {i}: {e}; nothing was added")))
+					.collect::<Result<Vec<_>, String>>()
+			})?;
+			Ok(json!({ "created": created }))
+		}
 		"delete_entity" => {
 			let key = scene(host)?;
 			let name = host.edit(session, &key, "Delete Entity", |tx| {
@@ -251,7 +333,7 @@ pub(crate) fn call(host: &Host, session: SessionId, name: &str, args: &Value) ->
 			let key = scene(host)?;
 			let component = str_arg(args, "component")?;
 			let value = parse_value(str_arg(args, "value")?)?;
-			let replace = args.get("replace").and_then(Value::as_bool).unwrap_or(false);
+			let replace = flag(args, "replace");
 			let full = host.edit(session, &key, &format!("Set {component}"), |tx| {
 				let found = find(tx.doc(), str_arg(args, "entity")?)?;
 				write_component(tx, &found, component, &value, replace)
@@ -273,16 +355,7 @@ pub(crate) fn call(host: &Host, session: SessionId, name: &str, args: &Value) ->
 		}
 		"set_transform" => {
 			let key = scene(host)?;
-			let mut patch = Vec::new();
-			if let Some(p) = opt_vec3(args, "position")? {
-				patch.push(("translation".to_string(), RValue::Vec3(p)));
-			}
-			if let Some(r) = opt_vec3(args, "rotation")? {
-				patch.push(("rotation".to_string(), RValue::Vec4(euler_deg_to_quat(r))));
-			}
-			if let Some(s) = opt_vec3(args, "scale")? {
-				patch.push(("scale".to_string(), RValue::Vec3(s)));
-			}
+			let patch = transform_patch(args)?;
 			if patch.is_empty() {
 				return Err("Give `position`, `rotation` or `scale`".into());
 			}
@@ -323,6 +396,25 @@ pub(crate) fn call(host: &Host, session: SessionId, name: &str, args: &Value) ->
 	}
 }
 
+
+/// The fields of a transform that the arguments give.
+fn transform_patch(args: &Value) -> Result<Vec<(String, RValue)>, String> {
+	let mut patch = Vec::new();
+	if let Some(p) = opt_vec3(args, "position")? {
+		patch.push(("translation".to_string(), RValue::Vec3(p)));
+	}
+	if let Some(r) = opt_vec3(args, "rotation")? {
+		patch.push(("rotation".to_string(), RValue::Vec4(euler_deg_to_quat(r))));
+	}
+	if let Some(s) = opt_vec3(args, "scale")? {
+		patch.push(("scale".to_string(), RValue::Vec3(s)));
+	}
+	Ok(patch)
+}
+
+fn flag(args: &Value, key: &str) -> bool {
+	args.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
 
 fn str_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
 	args
@@ -456,7 +548,7 @@ fn node_at(doc: &mut SceneDoc, found: &Found) -> Result<Node, String> {
 
 fn get_entity(doc: &mut SceneDoc, args: &Value, locks: &[Lock]) -> Result<Value, String> {
 	let found = find(doc, str_arg(args, "entity")?)?;
-	let full = args.get("full").and_then(Value::as_bool).unwrap_or(false);
+	let full = flag(args, "full");
 	let node = node_at(doc, &found)?;
 	let mut components = serde_json::Map::new();
 	for (name, value) in &node.entity.components {
@@ -584,9 +676,13 @@ fn list_files(project_dir: &Path, dir: Option<&str>, query: Option<&str>) -> Res
 	};
 	let needle = query.map(str::to_lowercase);
 	let mut files = Vec::new();
-	let mut stack = vec![start];
+	let mut stack = vec![start.clone()];
 	while let Some(folder) = stack.pop() {
-		let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+		let entries = match std::fs::read_dir(&folder) {
+			Ok(entries) => entries,
+			Err(e) if folder == start => return Err(format!("Cannot list `{}`: {e}", folder.display())),
+			Err(_) => continue,
+		};
 		for entry in entries.flatten() {
 			let path = entry.path();
 			if entry.file_name().to_string_lossy().starts_with('.') {
@@ -655,8 +751,12 @@ fn create_entity(tx: &mut Tx, args: &Value) -> Result<Value, String> {
 	};
 	let index = tx.doc().entities.len() + 1;
 	let name = opt_str(args, "name").map_or_else(|| format!("Entity_{index:02}"), str::to_string);
-	let p = opt_vec3(args, "position")?.unwrap_or_default();
-	let mut entity = new_entity(name.clone(), Vec3::new(p[0], p[1], p[2]), Vec::new());
+	let mut entity = new_entity(name.clone(), Vec3::ZERO, Vec::new());
+	let transform = registry().get(LocalTransform::NAME).ok_or("No transform component")?;
+	let full = transform
+		.complete(&transform.default_value().patched(&RValue::Struct(transform_patch(args)?)))
+		.map_err(|e| format!("Invalid transform: {e:?}"))?;
+	entity.set_component(transform.name(), full.minimal(&transform.default_value()));
 	if let Some(map) = args.get("components").and_then(Value::as_object) {
 		for (component, value) in map {
 			let info = registry()

@@ -164,17 +164,8 @@ fn connect_remote(addr: &str, project: Option<&str>, splash: &nimbus::core::Task
 
 
 fn scene_entry_from_path(scene_path: PathBuf, fallback_root: &std::path::Path) -> SceneEntry {
-	let project_dir = scene_path
-		.parent()
-		.and_then(|p| {
-			if p.file_name().and_then(|n| n.to_str()) == Some("scenes") {
-				p.parent()
-			} else {
-				Some(p)
-			}
-		})
-		.unwrap_or(fallback_root)
-		.to_path_buf();
+	let scene_path = std::path::absolute(&scene_path).unwrap_or(scene_path);
+	let project_dir = mochi::project::ProjectConfig::find_project_root(&scene_path).unwrap_or_else(|| fallback_root.to_path_buf());
 
 	let title = scene_path.file_name().and_then(|s| s.to_str()).unwrap_or("Scene").to_string();
 

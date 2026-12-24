@@ -203,7 +203,7 @@ fn agents_edit_through_tools_and_people_see_it() {
 		}
 	}
 
-	let listed = bot.call_tool(&client, "list_entities", &json!({})).unwrap();
+	let listed = bot.call_tool(&client, "list_entities", &json!({})).unwrap().value;
 	let a = listed["entities"][0]["ref"].as_str().unwrap().to_string();
 	bot
 		.call_tool(&client, "rename_entity", &json!({ "entity": a, "name": "Bot's" }))
@@ -216,13 +216,14 @@ fn agents_edit_through_tools_and_people_see_it() {
 
 	let info = bot
 		.call_tool(&client, "describe_component", &json!({ "component": "Name" }))
-		.unwrap();
+		.unwrap()
+		.value;
 	assert_eq!(info["component"], "Name");
 	assert!(bot.call_tool(&client, "undo", &json!({})).is_ok());
 	ann.sync();
 	assert_eq!(ann.name(0), "A");
 
-	let activity = bot.call_tool(&client, "read_activity", &json!({})).unwrap();
+	let activity = bot.call_tool(&client, "read_activity", &json!({})).unwrap().value;
 	assert!(
 		activity["lines"]
 			.as_array()
@@ -297,5 +298,40 @@ fn studios_and_mcp_clients_share_one_port() {
 	ann.sync();
 	let read = call(json!({ "jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": { "uri": "mochi://scene/current" } }));
 	assert!(read.to_string().contains("Ann's"), "{read}");
+	let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn agents_build_in_bulk_and_see_the_files() {
+	let dir = project("bulk");
+	let host = host(&dir);
+	let bot = McpSession::start(Arc::clone(&host), host.user_by_token("bot-token-0123456789").unwrap());
+	let client = McpClient::default();
+	let call = |name: &str, args: serde_json::Value| bot.call_tool(&client, name, &args).map(|out| out.value);
+
+	assert_eq!(call("list_scenes", json!({})).unwrap()["files"], json!(["scenes/main.mscene.ron"]));
+	assert_eq!(call("list_assets", json!({})).unwrap()["files"].as_array().unwrap().len(), 2);
+	assert!(call("list_assets", json!({ "dir": "nothing" })).is_err());
+
+	let scene = "scenes/main.mscene.ron";
+	let list = json!([
+		{ "name": "Corridor", "position": [1.0, 2.0, 3.0] },
+		{ "name": "Lamp", "parent": "Corridor", "rotation": [0.0, 90.0, 0.0], "scale": [2.0, 2.0, 2.0] },
+	]);
+	let made = call("create_entities", json!({ "scene": scene, "entities": list })).unwrap();
+	assert_eq!(made["created"].as_array().unwrap().len(), 2);
+	let lamp = call("get_entity", json!({ "scene": scene, "entity": "Corridor/Lamp" })).unwrap();
+	let transform = lamp["components"]["Transform"].as_str().unwrap().to_string();
+	assert!(transform.contains("0.7071") && transform.contains("2.0"), "{transform}");
+
+	let broken = json!([{ "name": "Fine" }, { "name": "Bad", "parent": "Nobody" }]);
+	assert!(call("create_entities", json!({ "scene": scene, "entities": broken })).unwrap_err().contains("entity 1"));
+	assert!(call("get_entity", json!({ "scene": scene, "entity": "Fine" })).is_err());
+
+	assert!(call("read_file", json!({ "path": "mochi.ron" })).unwrap().as_str().unwrap().contains("start_scene"));
+	for refused in ["write_file", "compile", "run_game"] {
+		let args = json!({ "path": "a.qw", "content": "" });
+		assert!(call(refused, args).unwrap_err().contains("server"), "{refused}");
+	}
 	let _ = std::fs::remove_dir_all(&dir);
 }

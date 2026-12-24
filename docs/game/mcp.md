@@ -49,15 +49,19 @@ that address in Mochi Hub (see [Working together](collaboration.md#connecting-st
 ## What clients can do
 
 - **Read:** `list_projects`, `list_scenes`, `scene_info` (who is in the scene, what is locked, unsaved changes),
-  `list_entities`, `get_entity`, `get_selection`, `list_components`, `describe_component`, `list_assets`,
+  `list_entities`, `get_entity`, `get_selection`, `list_components`, `describe_component`, `list_assets`, `read_file`,
   `read_activity` (recent edits, saves and people coming and going).
-- **Edit:** `open_scene`, `create_entity`, `delete_entity`, `set_component`, `remove_component`, `set_transform`,
+- **Edit:** `open_scene`, `create_entity`, `create_entities` (many in one step), `delete_entity`, `set_component`, `remove_component`, `set_transform`,
   `rename_entity`, `select_entity`, `save_scene`, `undo`, `redo`.
+- **Files and runs**, only in a Studio on your machine, not on a server: `write_file` (scripts, shaders, materials),
+  `compile` (with the errors of scripts, shaders and scenes) and `run_game`, which runs the saved project in a window
+  for some frames and gives back a picture of the last one and the log.
 - **Resource:** `mochi://scene/current`, the current scene as text with unsaved edits.
 
 Tools work on the scene the client opened last with `open_scene`, otherwise on the one a person looks at; most take a
 `scene` path to name another (and `project` when a server hosts several). Entities are named by the references
-`list_entities` returns: the entity's id, or `<instance>/<id>` for an entity of a prefab instance. Component values are
+`list_entities` returns: the entity's id, or `<instance>/<id>` for an entity of a prefab instance. A name (`Lamp`) or a
+path of names (`Corridor/Lamp`) works too when only one entity fits. Component values are
 text in the same format as scene files, for example
 `set_component(entity, "PointLight", "(intensity: 4.0, color: (1.0, 0.5, 0.2))")`. Only the given fields change unless
 `replace` is set. The rules of the inspector still apply: scene settings only on the Environment entity, and entities of

@@ -109,11 +109,11 @@ impl HostSession {
 		let project = project_dir
 			.file_name()
 			.map_or("project".into(), |n| n.to_string_lossy().into_owned());
-		let host = Host::new(
-			vec![ProjectEntry {
+		let host = Host::local(
+			ProjectEntry {
 				name: project.clone(),
 				dir: project_dir.to_path_buf(),
-			}],
+			},
 			vec![user(LOCAL_USER, me, ActorKind::Human), agent],
 		);
 		let inbox = Arc::new(Inbox::default());

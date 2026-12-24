@@ -9,7 +9,8 @@
 
 //! How MCP clients name entities, stable across edits that move them: a document entity by its id (`"1234"`), or
 //! `"path:0.2"` (document path) when it has none; a prefab's entity inside an instance as `"<instance>/<id in prefab>"`.
-//! Entities of prefabs nested in other prefabs have no reference: they are edited in their own prefab.
+//! Entities of prefabs nested in other prefabs have no reference: they are edited in their own prefab. A name (`Lamp`) or
+//! a path of names (`Corridor/Lamp`) works too when only one entity fits.
 
 
 use mochi_files::document::Document;
@@ -74,7 +75,46 @@ pub fn find(doc: &mut SceneDoc, reference: &str) -> Result<Found, String> {
 			});
 		}
 	});
-	found.ok_or_else(|| format!("No entity `{reference}` in the open scene; list_entities gives the references"))
+	match found {
+		Some(found) => Ok(found),
+		None => find_named(doc, &nodes, reference),
+	}
+}
+
+/// The only entity whose name, after those of its ancestors, ends with the `/`-separated names in `reference`.
+fn find_named(doc: &SceneDoc, nodes: &[Node], reference: &str) -> Result<Found, String> {
+	let wanted: Vec<&str> = reference.split('/').collect();
+	let mut found = Vec::new();
+	visit(nodes, &mut |node, root, positions| {
+		let mut names = vec![nodes[root].entity.name()];
+		let mut at = &nodes[root];
+		for &i in positions {
+			at = &at.children[i];
+			names.push(at.entity.name());
+		}
+		let fits = names.len() >= wanted.len() && names[names.len() - wanted.len()..].iter().zip(&wanted).all(|(n, w)| *n == Some(*w));
+		if fits {
+			found.push(Found {
+				source: node.source.clone(),
+				root,
+				positions: positions.to_vec(),
+			});
+		}
+	});
+	match found.len() {
+		0 => Err(format!(
+			"No entity `{reference}` in the open scene; list_entities gives the references"
+		)),
+		1 => Ok(found.remove(0)),
+		_ => {
+			let refs: Vec<String> = found.iter().filter_map(|f| node_ref(doc, &f.source)).collect();
+			Err(format!(
+				"{} entities are named `{reference}`; use one of the references {}",
+				found.len(),
+				refs.join(", ")
+			))
+		}
+	}
 }
 
 
@@ -101,5 +141,15 @@ mod tests {
 		assert_eq!((found.root, found.positions), (0, vec![0]));
 
 		assert!(find(&mut doc, "42").is_err());
+
+		assert_eq!(find(&mut doc, "Kid").unwrap().source, NodeSource::Own(vec![0, 0]));
+		assert_eq!(find(&mut doc, "Root/Kid").unwrap().source, NodeSource::Own(vec![0, 0]));
+		assert!(find(&mut doc, "Kid/Root").is_err());
+
+		let mut entities = doc.entities.clone();
+		entities.push(new_entity("Kid", Vec3::ZERO, Vec::new()));
+		let mut doc = SceneDoc::new(std::env::temp_dir(), "t.mscene.ron", Document { entities });
+		assert!(find(&mut doc, "Kid").unwrap_err().contains(&kid_id.to_string()));
+		assert!(find(&mut doc, "Root/Kid").is_ok());
 	}
 }

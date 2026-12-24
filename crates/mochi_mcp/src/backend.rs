@@ -28,8 +28,22 @@ pub struct Resource {
 	pub mime_type: &'static str,
 }
 
-/// A tool's JSON result, or an error message shown to the model.
-pub type ToolResult = Result<Value, String>;
+/// What a tool gives back: JSON, and a picture for tools that make one.
+#[derive(Clone, Debug)]
+pub struct ToolOutput {
+	pub value: Value,
+	/// A PNG file as base64.
+	pub png: Option<String>,
+}
+
+impl From<Value> for ToolOutput {
+	fn from(value: Value) -> Self {
+		Self { value, png: None }
+	}
+}
+
+/// A tool's output, or an error message shown to the model.
+pub type ToolResult = Result<ToolOutput, String>;
 
 
 /// The connected client, as it introduced itself in `initialize`.

@@ -18,7 +18,7 @@ mod protocol;
 mod serve;
 
 
-pub use backend::{Backend, McpClient, Resource, Tool, ToolResult};
+pub use backend::{Backend, McpClient, Resource, Tool, ToolOutput, ToolResult};
 pub use bridge::{BridgeTarget, run_stdio_bridge};
 pub use discovery::{Announcement, ConnectionInfo, discovery_dir, find_studio};
 pub use serve::{HANDSHAKE, new_token, same_token, serve};

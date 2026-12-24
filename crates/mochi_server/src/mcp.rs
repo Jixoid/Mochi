@@ -23,7 +23,8 @@ const INSTRUCTIONS: &str = "Mochi scene editing, live and shared: people in Moch
 same scene. Tools work on the scene you opened last (open_scene), else the one a person looks at; most take an optional \
 `scene` path. Entities are named by references from list_entities. Component values are text in Mochi's RON subset: \
 `(field: 1.0, color: (1.0, 0.5, 0.2))`, `Variant`, `[a, b]`, `\"text\"`, `Entity(id)`; describe_component shows a \
-component's fields. A component someone else is editing is locked for a few seconds: retry later. Edits stay in memory \
+component's fields. create_entities builds many at once. compile gives script and shader errors, run_game a picture \
+and the log. A component someone else is editing is locked for a few seconds: retry later. Edits stay in memory \
 until save_scene. undo/redo work on your own edits only.";
 
 const SCENE_URI: &str = "mochi://scene/current";

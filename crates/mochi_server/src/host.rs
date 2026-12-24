@@ -125,16 +125,30 @@ pub struct Host {
 	users: Vec<UserConfig>,
 	state: Mutex<State>,
 	next_session: AtomicU64,
+	/// Whether agents may change files and run programs: only on the user's own machine.
+	runs_programs: bool,
 }
 
 impl Host {
+	/// A host inside a Studio, for the project on this machine.
+	pub fn local(project: ProjectEntry, users: Vec<UserConfig>) -> Arc<Self> {
+		Self::start(vec![project], users, true)
+	}
+
 	/// A host for the projects; checks expired locks and changed files on a thread while it lives.
 	pub fn new(projects: Vec<ProjectEntry>, users: Vec<UserConfig>) -> Arc<Self> {
+		Self::start(projects, users, false)
+	}
+
+	fn start(projects: Vec<ProjectEntry>, users: Vec<UserConfig>, runs_programs: bool) -> Arc<Self> {
+		// A project opened from its own folder may come as the empty path, which names no folder to list.
+		let absolute = |dir: PathBuf| dir.canonicalize().or_else(|_| Path::new(".").join(&dir).canonicalize()).unwrap_or(dir);
 		let host = Arc::new(Self {
-			projects: projects.into_iter().map(|p| (p.name, p.dir)).collect(),
+			projects: projects.into_iter().map(|p| (p.name, absolute(p.dir))).collect(),
 			users,
 			state: Mutex::new(State::default()),
 			next_session: AtomicU64::new(1),
+			runs_programs,
 		});
 		let weak = Arc::downgrade(&host);
 		let _ = std::thread::Builder::new()
@@ -414,6 +428,17 @@ impl Host {
 			c.scenes.insert(key.clone());
 		}
 		Ok(key)
+	}
+
+	/// Checks that the session may change project files or run them.
+	pub(crate) fn allow_programs(&self, session: SessionId) -> Result<(), String> {
+		if !self.runs_programs {
+			return Err("Only a Studio on your own machine writes files, compiles and runs; this is a server".into());
+		}
+		match self.lock().conns.get(&session) {
+			Some(conn) if conn.role == Role::Editor => Ok(()),
+			_ => Err(READ_ONLY.into()),
+		}
 	}
 
 	pub(crate) fn only_project(&self) -> Result<String, String> {

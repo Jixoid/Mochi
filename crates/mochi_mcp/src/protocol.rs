@@ -9,7 +9,7 @@
 
 use serde_json::{Value, json};
 
-use crate::{Backend, McpClient};
+use crate::{Backend, McpClient, ToolOutput, ToolResult};
 
 
 /// Used when the client asks for none.
@@ -108,12 +108,16 @@ fn request(backend: &dyn Backend, session: &mut Session, method: &str, params: &
 	}
 }
 
-fn tool_result(result: crate::ToolResult) -> Value {
+fn tool_result(result: ToolResult) -> Value {
 	match result {
-		Ok(Value::String(text)) => json!({ "content": [{ "type": "text", "text": text }], "isError": false }),
-		Ok(value) => {
-			let text = serde_json::to_string_pretty(&value).unwrap_or_default();
-			let mut out = json!({ "content": [{ "type": "text", "text": text }], "isError": false });
+		Ok(ToolOutput { value, png }) => {
+			let text = match &value {
+				Value::String(text) => text.clone(),
+				value => serde_json::to_string_pretty(value).unwrap_or_default(),
+			};
+			let mut content = vec![json!({ "type": "text", "text": text })];
+			content.extend(png.map(|data| json!({ "type": "image", "data": data, "mimeType": "image/png" })));
+			let mut out = json!({ "content": content, "isError": false });
 			if value.is_object() {
 				out["structuredContent"] = value;
 			}
@@ -131,7 +135,7 @@ fn error(id: Value, code: i64, message: &str) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::{Tool, ToolResult};
+	use crate::Tool;
 
 	struct Echo;
 
@@ -148,7 +152,10 @@ mod tests {
 		fn call_tool(&self, client: &McpClient, _name: &str, args: &Value) -> ToolResult {
 			match args.get("fail") {
 				Some(_) => Err("failed".into()),
-				None => Ok(json!({ "args": args, "client": client.name })),
+				None => Ok(ToolOutput {
+					value: json!({ "args": args, "client": client.name }),
+					png: args.get("draw").map(|_| "AAAA".into()),
+				}),
 			}
 		}
 
@@ -187,6 +194,14 @@ mod tests {
 		assert_eq!(ok["id"], "a");
 		assert_eq!(ok["result"]["isError"], false);
 		assert_eq!(ok["result"]["structuredContent"]["args"]["x"], 1);
+
+		assert_eq!(ok["result"]["content"].as_array().unwrap().len(), 1);
+
+		let drawn = call(
+			&mut s,
+			r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"echo","arguments":{"draw":true}}}"#,
+		);
+		assert_eq!(drawn["result"]["content"][1]["mimeType"], "image/png");
 
 		let failed = call(
 			&mut s,
