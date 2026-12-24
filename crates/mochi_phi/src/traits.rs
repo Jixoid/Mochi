@@ -159,6 +159,19 @@ pub trait PhiWorld: AsAny + Send + Sync {
 		}
 	}
 
+	/// The way out of the bodies that a capsule is in; zero when it is free or the backend can not tell.
+	fn push_out_capsule(
+		&self,
+		_origin: Vec3<f32>,
+		_radius: f32,
+		_height: f32,
+		_rotation: Quat<f32>,
+		_mask: u32,
+		_ignore_body: Option<BodyHandle>,
+	) -> Vec3<f32> {
+		Vec3::ZERO
+	}
+
 	fn overlap_sphere(&self, _center: Vec3<f32>, _radius: f32, _mask: u32) -> Vec<BodyHandle> {
 		Vec::new()
 	}

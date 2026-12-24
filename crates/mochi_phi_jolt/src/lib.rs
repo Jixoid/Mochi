@@ -259,6 +259,12 @@ impl JoltWorld {
 		Ok(())
 	}
 
+	/// What rays and sweeps hit.
+	fn is_solid(&self, jolt_id: BodyId, mask: u32) -> bool {
+		let body = self.jolt_to_body.get(&jolt_id).and_then(|bh| self.bodies.get(bh));
+		body.is_none_or(|r| !r.is_trigger) && self.body_matches_mask(jolt_id, mask)
+	}
+
 	fn body_matches_mask(&self, jolt_id: BodyId, mask: u32) -> bool {
 		if mask == u32::MAX {
 			return true;
@@ -643,7 +649,7 @@ impl PhiWorld for JoltWorld {
 		let dir = ray.direction.normalize() * ray.max_distance.max(0.0);
 		let jray = RayCast::new(to_jrvec3(ray.origin), to_jvec3(dir));
 		let mask = ray.mask;
-		let keep = |bid: BodyId| self.body_matches_mask(bid, mask);
+		let keep = |bid: BodyId| self.is_solid(bid, mask);
 		let filter = QueryFilter::new().body_filter(&keep);
 
 		let Ok(hits) = self.world.cast_ray_all(&jray, &filter) else {
@@ -670,7 +676,7 @@ impl PhiWorld for JoltWorld {
 		let dir = ray.direction.normalize() * ray.max_distance.max(0.0);
 		let jray = RayCast::new(to_jrvec3(ray.origin), to_jvec3(dir));
 		let mask = ray.mask;
-		let keep = |bid: BodyId| self.body_matches_mask(bid, mask);
+		let keep = |bid: BodyId| self.is_solid(bid, mask);
 		let mut filter = QueryFilter::new().body_filter(&keep);
 		if let Some(ig) = ignore_body
 			&& ig.is_valid()
@@ -706,7 +712,7 @@ impl PhiWorld for JoltWorld {
 		let shape = Shape::new_sphere(radius.max(0.01)).ok()?;
 		let dir = direction.normalize() * max_distance.max(0.0);
 		let cast = ShapeCast::new(&shape, to_jrvec3(origin), JQuat::IDENTITY, to_jvec3(dir));
-		let keep = |bid: BodyId| self.body_matches_mask(bid, mask);
+		let keep = |bid: BodyId| self.is_solid(bid, mask);
 		let mut filter = QueryFilter::new().body_filter(&keep);
 		if let Some(ig) = ignore_body
 			&& ig.is_valid()
@@ -753,7 +759,7 @@ impl PhiWorld for JoltWorld {
 		let shape = Shape::new_capsule((height * 0.5).max(0.01), radius.max(0.01)).ok()?;
 		let dir = direction.normalize() * max_distance.max(0.0);
 		let cast = ShapeCast::new(&shape, to_jrvec3(origin), to_jquat(rotation), to_jvec3(dir));
-		let keep = |bid: BodyId| self.body_matches_mask(bid, mask);
+		let keep = |bid: BodyId| self.is_solid(bid, mask);
 		let mut filter = QueryFilter::new().body_filter(&keep);
 		if let Some(ig) = ignore_body
 			&& ig.is_valid()

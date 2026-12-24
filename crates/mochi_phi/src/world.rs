@@ -271,6 +271,19 @@ impl PhysicsWorld {
 			.sweep_capsule_filtered(origin, radius, height, rotation, direction, max_distance, mask, ignore_body)
 	}
 
+	/// The way out of the bodies that a capsule is in; zero when it is free or the backend can not tell.
+	pub fn push_out_capsule(
+		&self,
+		origin: Vec3<f32>,
+		radius: f32,
+		height: f32,
+		rotation: Quat<f32>,
+		mask: u32,
+		ignore_body: Option<BodyHandle>,
+	) -> Vec3<f32> {
+		self.inner.push_out_capsule(origin, radius, height, rotation, mask, ignore_body)
+	}
+
 	pub fn overlap_sphere(&self, center: Vec3<f32>, radius: f32, mask: u32) -> Vec<BodyHandle> {
 		self.inner.overlap_sphere(center, radius, mask)
 	}

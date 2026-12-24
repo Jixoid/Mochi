@@ -10,12 +10,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use baryon::collision::{CollisionEvent, CompoundChild, NarrowPhase, StaticMeshData};
+use baryon::collision::{CollisionEvent, CompoundChild, StaticMeshData};
 use baryon::handles::{BodyHandle as BaryonBodyHandle, JointHandle as BaryonJointHandle, PhysicsError};
 use baryon::math::{Pose as BaryonPose, Quat as BaryonQuat, Vec3 as BaryonVec3};
 use baryon::{
 	BodyDesc as BaryonBodyDesc, BodyType as BaryonBodyType, CollisionFilter as BaryonFilter, JointDesc, JointKindDesc,
-	LockAxis as BaryonLockAxis, PhysicsWorld as BaryonPhysicsWorld, Shape as BaryonShape,
+	LockAxis as BaryonLockAxis, PhysicsWorld as BaryonPhysicsWorld, QueryFilter, Shape as BaryonShape,
 };
 use mochi_math::{Quat, Vec3};
 use mochi_phi::{
@@ -24,6 +24,8 @@ use mochi_phi::{
 	RaycastHit, RevoluteJointDef, SpringJointDef, SweepHit,
 };
 
+
+const PUSH_OUT_ITERATIONS: usize = 4;
 
 #[inline]
 fn to_baryon_vec3(v: Vec3<f32>) -> BaryonVec3 {
@@ -274,7 +276,7 @@ impl BaryonWorld {
 		let body_a = *self.baryon_to_body.get(&m.body_a)?;
 		let body_b = *self.baryon_to_body.get(&m.body_b)?;
 		let normal = from_baryon_vec3(m.normal);
-		let points = m.contacts[..m.contact_count]
+		let points = m.contacts[..m.contact_count as usize]
 			.iter()
 			.map(|cp| ContactPoint {
 				position: from_baryon_vec3(cp.world_position),
@@ -300,92 +302,24 @@ impl BaryonWorld {
 			(BodyHandle::INVALID, ColliderHandle::INVALID)
 		}
 	}
-	fn sweep_shape_filtered_internal(
+	/// What rays and sweeps hit: all but triggers and `ignore`.
+	fn solid(&self, mask: u32, ignore: Option<BodyHandle>) -> QueryFilter {
+		QueryFilter {
+			exclude_body: ignore.and_then(|body| self.bodies.get(&body)).map(|entry| entry.baryon),
+			..QueryFilter::solid_only().with_layer_mask(mask)
+		}
+	}
+
+	fn sweep(
 		&self,
-		shape: &BaryonShape,
-		start_pose: &BaryonPose,
+		shape: BaryonShape,
+		pose: BaryonPose,
 		direction: Vec3<f32>,
 		max_distance: f32,
-		mask: u32,
-		ignore_body: Option<BodyHandle>,
+		filter: QueryFilter,
 	) -> Option<SweepHit> {
-		if !max_distance.is_finite() || max_distance <= 0.0 || mask == 0 {
-			return None;
-		}
-		let dir_len = direction.length();
-		if !dir_len.is_finite() || dir_len <= 1e-6 {
-			return None;
-		}
-		let dir = to_baryon_vec3(direction / dir_len);
-
-		let ignored_baryon = ignore_body
-			.filter(|b| b.is_valid())
-			.and_then(|b| self.bodies.get(&b).map(|e| e.baryon));
-
-		let Some(ignored_bh) = ignored_baryon else {
-			let hit = self.world.sweep_shape(shape, start_pose, dir, max_distance, mask)?;
-			let (body, collider) = hit
-				.body
-				.map(|bh| self.first_collider_for_baryon(bh))
-				.unwrap_or((BodyHandle::INVALID, ColliderHandle::INVALID));
-			return Some(SweepHit {
-				body,
-				collider,
-				point: from_baryon_vec3(hit.point),
-				normal: from_baryon_vec3(hit.normal),
-				distance: hit.distance,
-			});
-		};
-
-		// Fast path: try BVH sweep first; if it doesn't hit the ignored body, return immediately.
-		{
-			let hit = self.world.sweep_shape(shape, start_pose, dir, max_distance, mask)?;
-			if hit.body != Some(ignored_bh) {
-				let (body, collider) = hit
-					.body
-					.map(|bh| self.first_collider_for_baryon(bh))
-					.unwrap_or((BodyHandle::INVALID, ColliderHandle::INVALID));
-				return Some(SweepHit {
-					body,
-					collider,
-					point: from_baryon_vec3(hit.point),
-					normal: from_baryon_vec3(hit.normal),
-					distance: hit.distance,
-				});
-			}
-		}
-
-		// Fallback when the closest hit was the ignored body: gather BVH candidates via swept AABB overlap_box.
-		let local_aabb = shape.compute_local_aabb();
-		let start_aabb = local_aabb.transform_by_pose(start_pose);
-		let end_pose = BaryonPose::new(start_pose.position + dir * max_distance, start_pose.orientation);
-		let end_aabb = local_aabb.transform_by_pose(&end_pose);
-		let swept_aabb = start_aabb.merged(&end_aabb).expanded(BaryonVec3::splat(0.05));
-		let box_center = (swept_aabb.min + swept_aabb.max) * 0.5;
-		let box_half_extents = (swept_aabb.max - swept_aabb.min) * 0.5;
-
-		let candidates = self.world.overlap_box(box_center, box_half_extents, BaryonQuat::IDENTITY, mask);
-
-		let mut closest_dist = max_distance;
-		let mut best: Option<(BaryonBodyHandle, baryon::collision::SweepHit)> = None;
-
-		for bh in candidates {
-			if bh == ignored_bh {
-				continue;
-			}
-			let Ok(view) = self.world.body(bh) else {
-				continue;
-			};
-			if let Some(hit) = NarrowPhase::sweep_shape(shape, start_pose, dir, closest_dist, &view.collider.shape, view.pose)
-				&& hit.distance < closest_dist
-			{
-				closest_dist = hit.distance;
-				best = Some((bh, hit));
-			}
-		}
-
-		let (bh, hit) = best?;
-		let (body, collider) = self.first_collider_for_baryon(bh);
+		let hit = self.world.sweep_shape_filtered(&shape, &pose, to_baryon_vec3(direction), max_distance, filter)?;
+		let (body, collider) = self.first_collider_for_baryon(hit.body?);
 		Some(SweepHit {
 			body,
 			collider,
@@ -393,6 +327,19 @@ impl BaryonWorld {
 			normal: from_baryon_vec3(hit.normal),
 			distance: hit.distance,
 		})
+	}
+
+	fn ray_hit(&self, hit: &baryon::collision::RaycastHit) -> RaycastHit {
+		let (body, collider) = hit
+			.body
+			.map_or((BodyHandle::INVALID, ColliderHandle::INVALID), |body| self.first_collider_for_baryon(body));
+		RaycastHit {
+			body,
+			collider,
+			point: from_baryon_vec3(hit.position),
+			normal: from_baryon_vec3(hit.normal),
+			distance: hit.distance,
+		}
 	}
 }
 
@@ -625,66 +572,23 @@ impl PhiWorld for BaryonWorld {
 	}
 
 	fn raycast(&self, ray: &Ray) -> Option<RaycastHit> {
-		let hit = self.world.raycast(
-			to_baryon_vec3(ray.origin),
-			to_baryon_vec3(ray.direction),
-			ray.max_distance,
-			ray.mask,
-		)?;
-		let (body, collider) = hit
-			.body
-			.map(|bh| self.first_collider_for_baryon(bh))
-			.unwrap_or((BodyHandle::INVALID, ColliderHandle::INVALID));
-		Some(RaycastHit {
-			body,
-			collider,
-			point: from_baryon_vec3(hit.position),
-			normal: from_baryon_vec3(hit.normal),
-			distance: hit.distance,
-		})
+		self.raycast_filtered(ray, None)
+	}
+
+	fn raycast_filtered(&self, ray: &Ray, ignore_body: Option<BodyHandle>) -> Option<RaycastHit> {
+		let (origin, direction) = (to_baryon_vec3(ray.origin), to_baryon_vec3(ray.direction));
+		let hit = self.world.raycast_filtered(origin, direction, ray.max_distance, self.solid(ray.mask, ignore_body))?;
+		Some(self.ray_hit(&hit))
 	}
 
 	fn raycast_all(&self, ray: &Ray) -> Vec<RaycastHit> {
-		self
-			.world
-			.raycast_all(
-				to_baryon_vec3(ray.origin),
-				to_baryon_vec3(ray.direction),
-				ray.max_distance,
-				ray.mask,
-			)
-			.into_iter()
-			.map(|hit| {
-				let (body, collider) = hit
-					.body
-					.map(|bh| self.first_collider_for_baryon(bh))
-					.unwrap_or((BodyHandle::INVALID, ColliderHandle::INVALID));
-				RaycastHit {
-					body,
-					collider,
-					point: from_baryon_vec3(hit.position),
-					normal: from_baryon_vec3(hit.normal),
-					distance: hit.distance,
-				}
-			})
-			.collect()
+		let (origin, direction) = (to_baryon_vec3(ray.origin), to_baryon_vec3(ray.direction));
+		let hits = self.world.raycast_all_filtered(origin, direction, ray.max_distance, self.solid(ray.mask, None));
+		hits.iter().map(|hit| self.ray_hit(hit)).collect()
 	}
 
 	fn sweep_sphere(&self, origin: Vec3<f32>, radius: f32, direction: Vec3<f32>, max_distance: f32, mask: u32) -> Option<SweepHit> {
-		let hit = self
-			.world
-			.sweep_sphere(to_baryon_vec3(origin), radius, to_baryon_vec3(direction), max_distance, mask)?;
-		let (body, collider) = hit
-			.body
-			.map(|bh| self.first_collider_for_baryon(bh))
-			.unwrap_or((BodyHandle::INVALID, ColliderHandle::INVALID));
-		Some(SweepHit {
-			body,
-			collider,
-			point: from_baryon_vec3(hit.point),
-			normal: from_baryon_vec3(hit.normal),
-			distance: hit.distance,
-		})
+		self.sweep_sphere_filtered(origin, radius, direction, max_distance, mask, None)
 	}
 
 	fn sweep_sphere_filtered(
@@ -699,14 +603,8 @@ impl PhiWorld for BaryonWorld {
 		if !radius.is_finite() || radius <= 0.0 {
 			return None;
 		}
-		self.sweep_shape_filtered_internal(
-			&BaryonShape::Sphere { radius },
-			&BaryonPose::from_position(to_baryon_vec3(origin)),
-			direction,
-			max_distance,
-			mask,
-			ignore_body,
-		)
+		let pose = BaryonPose::from_position(to_baryon_vec3(origin));
+		self.sweep(BaryonShape::Sphere { radius }, pose, direction, max_distance, self.solid(mask, ignore_body))
 	}
 
 	fn sweep_capsule(
@@ -719,26 +617,7 @@ impl PhiWorld for BaryonWorld {
 		max_distance: f32,
 		mask: u32,
 	) -> Option<SweepHit> {
-		let hit = self.world.sweep_capsule(
-			to_baryon_vec3(origin),
-			radius,
-			height,
-			to_baryon_quat(rotation),
-			to_baryon_vec3(direction),
-			max_distance,
-			mask,
-		)?;
-		let (body, collider) = hit
-			.body
-			.map(|bh| self.first_collider_for_baryon(bh))
-			.unwrap_or((BodyHandle::INVALID, ColliderHandle::INVALID));
-		Some(SweepHit {
-			body,
-			collider,
-			point: from_baryon_vec3(hit.point),
-			normal: from_baryon_vec3(hit.normal),
-			distance: hit.distance,
-		})
+		self.sweep_capsule_filtered(origin, radius, height, rotation, direction, max_distance, mask, None)
 	}
 
 	fn sweep_capsule_filtered(
@@ -755,14 +634,26 @@ impl PhiWorld for BaryonWorld {
 		if !radius.is_finite() || !height.is_finite() || radius <= 0.0 || height < 0.0 {
 			return None;
 		}
-		self.sweep_shape_filtered_internal(
+		let pose = BaryonPose::new(to_baryon_vec3(origin), to_baryon_quat(rotation));
+		self.sweep(BaryonShape::Capsule { radius, height }, pose, direction, max_distance, self.solid(mask, ignore_body))
+	}
+
+	fn push_out_capsule(
+		&self,
+		origin: Vec3<f32>,
+		radius: f32,
+		height: f32,
+		rotation: Quat<f32>,
+		mask: u32,
+		ignore_body: Option<BodyHandle>,
+	) -> Vec3<f32> {
+		let out = self.world.depenetrate_shape(
 			&BaryonShape::Capsule { radius, height },
 			&BaryonPose::new(to_baryon_vec3(origin), to_baryon_quat(rotation)),
-			direction,
-			max_distance,
-			mask,
-			ignore_body,
-		)
+			self.solid(mask, ignore_body),
+			PUSH_OUT_ITERATIONS,
+		);
+		from_baryon_vec3(out.translation)
 	}
 
 	fn overlap_sphere(&self, center: Vec3<f32>, radius: f32, mask: u32) -> Vec<BodyHandle> {

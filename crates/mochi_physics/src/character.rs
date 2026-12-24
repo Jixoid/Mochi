@@ -14,6 +14,8 @@ use mochi_phi::{BodyHandle, PhysicsWorld, Ray, SweepHit};
 
 const MAX_SLIDE_ITERATIONS: usize = 4;
 const MIN_MOVE: f32 = 1e-5;
+/// The least sine of the angle between a way and a surface that counts for the skin.
+const MIN_GRAZE: f32 = 0.05;
 const UP: Vec3<f32> = Vec3 { x: 0.0, y: 1.0, z: 0.0 };
 const DOWN: Vec3<f32> = Vec3 { x: 0.0, y: -1.0, z: 0.0 };
 
@@ -115,16 +117,23 @@ impl CharacterController {
 		distance: f32,
 		ignore: Option<BodyHandle>,
 	) -> Option<SweepHit> {
-		physics.sweep_capsule_filtered(
-			origin,
-			self.effective_radius(),
-			self.segment_height(),
-			Quat::IDENTITY,
-			dir,
-			distance,
-			u32::MAX,
-			ignore,
-		)
+		let sweep = |radius: f32| {
+			let height = self.segment_height();
+			physics.sweep_capsule_filtered(origin, radius, height, Quat::IDENTITY, dir, distance, u32::MAX, ignore)
+		};
+		let hit = sweep(self.effective_radius())?;
+		if hit.distance > 0.0 {
+			return Some(hit);
+		}
+		// A sweep that starts on a surface is stopped by it on every way, even off it; a thinner one is not.
+		sweep(self.effective_radius() - self.skin() * 0.5)
+	}
+
+	/// Out of what is nearer than half of the skin: something moved into it, or many ways that graze a surface wore the
+	/// skin off.
+	fn push_out(&self, physics: &PhysicsWorld, center: Vec3<f32>, ignore: Option<BodyHandle>) -> Vec3<f32> {
+		let radius = self.effective_radius() + self.skin() * 0.5;
+		physics.push_out_capsule(center, radius, self.segment_height(), Quat::IDENTITY, u32::MAX, ignore)
 	}
 
 	fn support_normal(&self, physics: &PhysicsWorld, hit: &SweepHit, center: Vec3<f32>, ignore: Option<BodyHandle>) -> Vec3<f32> {
@@ -150,12 +159,13 @@ impl CharacterController {
 		let was_grounded = self.grounded;
 		let min_ground_dot = self.min_ground_dot();
 		let skin = self.skin();
+		let start = position + self.push_out(physics, position, ignore_body);
 
 		// Horizontal movement, with automatic step-up when blocked
 		let horizontal = Vec3::new(delta.x, 0.0, delta.z);
-		let mut pos = self.slide(physics, position, horizontal, SlidePass::Horizontal, ignore_body);
+		let mut pos = self.slide(physics, start, horizontal, SlidePass::Horizontal, ignore_body);
 		if was_grounded && self.step_height > 0.0 {
-			pos = self.try_step_up(physics, position, pos, horizontal, ignore_body);
+			pos = self.try_step_up(physics, start, pos, horizontal, ignore_body);
 		}
 
 		// Vertical movement (gravity, jumps)
@@ -247,29 +257,19 @@ impl CharacterController {
 				break;
 			}
 			let dir = remaining * (1.0 / len);
-			let mut swept = self.sweep(physics, pos, dir, len + skin, ignore_body);
-			// On wide ground a sweep along it may take the skin for an overlap, which has no normal to slide along
-			if pass == SlidePass::Horizontal && swept.as_ref().is_some_and(|hit| hit.distance <= 0.0) {
-				let raised = pos + UP * (skin * 0.5);
-				let again = self.sweep(physics, raised, dir, len + skin, ignore_body);
-				if again.as_ref().is_none_or(|hit| hit.distance > 0.0) {
-					pos = raised;
-					swept = again;
-				}
-			}
-			let Some(hit) = swept else {
+			let Some(hit) = self.sweep(physics, pos, dir, len + skin, ignore_body) else {
 				pos += remaining;
 				break;
 			};
-
-			let travel = (hit.distance - skin).clamp(0.0, len);
-			pos += dir * travel;
-			remaining = dir * (len - travel);
 
 			let mut normal = hit.normal.normalize();
 			if normal.dot(&dir) > 0.0 {
 				normal = -normal;
 			}
+			// The skin is kept across the surface: along a way that only grazes it, it would wear off.
+			let travel = (hit.distance - skin / (-normal.dot(&dir)).max(MIN_GRAZE)).clamp(0.0, len);
+			pos += dir * travel;
+			remaining = dir * (len - travel);
 			let walkable = if pass == SlidePass::Vertical && dir.y < 0.0 {
 				self.support_normal(physics, &hit, pos, ignore_body).y >= min_ground_dot
 			} else {
