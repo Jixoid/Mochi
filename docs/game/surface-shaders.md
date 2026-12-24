@@ -159,7 +159,7 @@ struct Params {
 let params = pc.material().params::<Params>();
 ```
 
-A material has room for 256 bytes of parameters; what it does not set is zero. Scripts reach a parameter as the
+A material has room for 512 bytes of parameters; what it does not set is zero. Scripts reach a parameter as the
 property `param:<name>`, which can be tweened too:
 
 ```qw

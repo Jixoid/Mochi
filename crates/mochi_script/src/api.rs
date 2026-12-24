@@ -1894,6 +1894,33 @@ pub extern "C" fn mochi_cc_move(entity_id: u64, dx: f32, dy: f32, dz: f32) -> bo
 	})
 }
 
+pub extern "C" fn mochi_cc_set_height(entity_id: u64, height: f32) -> bool {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return false;
+	};
+	if !height.is_finite() {
+		return false;
+	}
+	CURRENT_CONTEXT.with(|ctx| {
+		let borrow = ctx.borrow();
+		let Some(ctx) = borrow.as_ref() else {
+			return false;
+		};
+		let world = unsafe { &mut *ctx.world.as_ptr() };
+		let physics = unsafe { &mut *ctx.physics.as_ptr() };
+
+		let own_body = physics.body_of(entity);
+		let Ok((transform, cc)) = world.query_one_mut::<(&mut LocalTransform, &mut CharacterController)>(entity) else {
+			return false;
+		};
+		let Some(center) = cc.set_height(physics, transform.translation, height, own_body) else {
+			return false;
+		};
+		transform.translation = center;
+		true
+	})
+}
+
 pub extern "C" fn mochi_cc_is_grounded(entity_id: u64) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;

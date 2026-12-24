@@ -74,6 +74,23 @@ impl CharacterController {
 		self.last_displacement
 	}
 
+	/// Makes the capsule taller or shorter with its feet where they are: to crouch, and to stand up again. Gives the
+	/// new center, or `None` if there is no room to grow.
+	pub fn set_height(
+		&mut self,
+		physics: &PhysicsWorld,
+		position: Vec3<f32>,
+		height: f32,
+		ignore_body: Option<BodyHandle>,
+	) -> Option<Vec3<f32>> {
+		let grow = height.max(2.0 * self.effective_radius()) - self.height;
+		if grow > 0.0 && self.sweep(physics, position, UP, grow + self.skin(), ignore_body).is_some() {
+			return None;
+		}
+		self.height += grow;
+		Some(position + UP * (grow * 0.5))
+	}
+
 	fn effective_radius(&self) -> f32 {
 		self.radius.max(0.01)
 	}

@@ -18,7 +18,7 @@ use crate::params::ShaderParam;
 const FORMAT_VERSION: u16 = 3;
 
 /// Most bytes the parameters of a material take.
-pub const MAX_PARAM_BYTES: usize = 256;
+pub const MAX_PARAM_BYTES: usize = 512;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AlphaMode {

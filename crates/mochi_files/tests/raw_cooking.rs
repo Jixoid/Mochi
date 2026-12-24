@@ -223,7 +223,7 @@ fn material_parameters_are_checked_and_packed() {
 	assert_eq!(material.validate(), Ok(()));
 	assert_eq!(ShaderParam::bytes(&material.params).len(), 20);
 	assert!(read(r#"(name: "a", value: Int(1)), (name: "a", value: Int(2))"#).validate().is_err());
-	let many: Vec<String> = (0..17).map(|i| format!(r#"(name: "p{i}", value: Vec4((0.0, 0.0, 0.0, 0.0)))"#)).collect();
+	let many: Vec<String> = (0..33).map(|i| format!(r#"(name: "p{i}", value: Vec4((0.0, 0.0, 0.0, 0.0)))"#)).collect();
 	assert!(read(&many.join(", ")).validate().is_err());
 }
 

@@ -18,7 +18,7 @@ use core::option::*;
 
 
 ![C, export]
-pub fun mochi_abi_version() -> u32 { 5 }
+pub fun mochi_abi_version() -> u32 { 6 }
 
 
 // Scripts
@@ -187,6 +187,21 @@ impl Color {
 	pub fun rgb(r, g, b: f32) -> Color { Color { r: r, g: g, b: b } }
 	pub fun rgba(r, g, b, a: f32) -> Color { Color { r: r, g: g, b: b, a: a } }
 	pub fun with_alpha(self, a: f32) -> Color { Color { r: self.r, g: self.g, b: self.b, a: a } }
+	/// The color `t` of the way from this one to `to`.
+	pub fun lerp(self, to: Color, t: f32) -> Color {
+		Color {
+			r: self.r + (to.r - self.r) * t,
+			g: self.g + (to.g - self.g) * t,
+			b: self.b + (to.b - self.b) * t,
+			a: self.a + (to.a - self.a) * t,
+		}
+	}
+}
+
+/// Brighter or darker; the alpha stays.
+impl Color: Mul(self, f32) -> Color {
+	type Output = Color;
+	fun mul(self, by: f32) -> Color { Color { r: self.r * by, g: self.g * by, b: self.b * by, a: self.a } }
 }
 
 
@@ -487,6 +502,7 @@ trait Engine {
 	fun ik_clear(&self, entity: Entity) -> bool;
 	fun has_character_controller(&self, entity: Entity) -> bool;
 	fun cc_move(&self, entity: Entity, dx: f32, dy: f32, dz: f32) -> bool;
+	fun cc_set_height(&self, entity: Entity, height: f32) -> bool;
 	fun cc_is_grounded(&self, entity: Entity) -> bool;
 	fun cc_get_ground_normal(&self, entity: Entity, out_normal: &uniq Vec3) -> bool;
 	fun look_at_xz(&self, entity: Entity, target: &Vec3);
@@ -941,6 +957,9 @@ impl Entity {
 
 	pub fun has_character_controller(self) -> bool { engine().has_character_controller(self) }
 	pub fun cc_move(self, delta: Vec3) -> bool { engine().cc_move(self, delta.x, delta.y, delta.z) }
+	/// Makes the character taller or shorter with its feet where they are, to crouch and to stand up again; false if
+	/// there is no room above.
+	pub fun cc_set_height(self, height: f32) -> bool { engine().cc_set_height(self, height) }
 	pub fun cc_is_grounded(self) -> bool { engine().cc_is_grounded(self) }
 
 	pub fun cc_ground_normal(self) -> ?Vec3 {

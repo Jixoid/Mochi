@@ -25,7 +25,7 @@ use mochi_script::api::{
 	mochi_particle_restart, mochi_particle_set_intensity, mochi_particle_set_rate, mochi_particle_set_start_color, mochi_particle_stop,
 	mochi_set_point_light_color, mochi_set_tag, mochi_set_time_scale, mochi_set_visible, mochi_sweep_capsule, mochi_trigger_hitstop,
 };
-use mochi_script::api::{mochi_cc_get_ground_normal, mochi_cc_is_grounded, mochi_cc_move, mochi_has_character_controller, mochi_set_position};
+use mochi_script::api::{mochi_cc_get_ground_normal, mochi_cc_is_grounded, mochi_cc_move, mochi_cc_set_height, mochi_has_character_controller, mochi_set_position};
 use mochi_script::api::{PostProcessRequest, mochi_set_auto_exposure, mochi_set_fog, mochi_set_fog_color};
 
 
@@ -348,6 +348,7 @@ fn character_controller_lands_slides_along_walls_and_climbs_steps() {
 		Vec3::new(1.0, 0.15, 2.0),
 		ident,
 	);
+	spawn_static_box(&mut scene, &mut physics, Vec3::new(10.0, 1.5, 0.0), Vec3::new(1.0, 0.4, 1.0), ident);
 	let steep = mochi_math::Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), mochi_math::Rad::new(60f32.to_radians()));
 	spawn_static_box(&mut scene, &mut physics, Vec3::new(-4.0, 0.0, 3.0), Vec3::new(2.0, 0.1, 1.5), steep);
 
@@ -398,6 +399,17 @@ fn character_controller_lands_slides_along_walls_and_climbs_steps() {
 	assert!(p.z < -3.5, "stuck in front of the step at z = {}", p.z);
 	assert!((p.y - 1.2).abs() < 0.08, "on the step at y = {}", p.y);
 	assert!(mochi_cc_is_grounded(id));
+
+	// Crouches under a low ceiling with its feet on the floor, and does not stand up in it
+	mochi_set_position(id, &CVec3 { x: 0.0, y: 0.92, z: 8.0 });
+	assert!(mochi_cc_set_height(id, 0.9));
+	assert!((cc_position(id).y - 0.47).abs() < 0.01);
+	mochi_set_position(id, &CVec3 { x: 10.0, y: 0.47, z: 0.0 });
+	assert!(!mochi_cc_set_height(id, 1.8));
+	assert!((cc_position(id).y - 0.47).abs() < 0.01);
+	mochi_set_position(id, &CVec3 { x: 0.0, y: 0.47, z: 8.0 });
+	assert!(mochi_cc_set_height(id, 1.8));
+	assert!((cc_position(id).y - 0.92).abs() < 0.01);
 
 	// Cannot walk up the steep ramp
 	mochi_set_position(id, &CVec3 { x: 0.0, y: 0.92, z: 3.0 });
