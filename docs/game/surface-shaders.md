@@ -187,10 +187,10 @@ rendering: RenderingConfig(
 Every material without its own `shader` then uses the copy, in the game and in Studio. The copy imports the engine
 library as `mochi`, so it calls the engine's lighting until you replace it.
 
-A cooked shader is rebuilt when its file, a module it imports or the engine library changes. Studio's viewport follows
+A cooked shader is rebuilt when its file, a module it imports, the engine library or QW changes. Studio's viewport follows
 while you edit.
 
 Current limits:
-- **Motion:** TAA, FSR and motion blur know the motion of the camera, not of vertices that a shader moves. Fast motion
-  leaves a trail in TAA and FSR.
+- **Motion:** TAA, FSR and motion blur know the motion of the camera, of objects and of skeletons, but not of an object
+  whose vertices a shader moves. Fast motion of such an object leaves a trail in TAA and FSR.
 - **Textures:** a material has the four textures of the PBR material; `params` can't hold one.

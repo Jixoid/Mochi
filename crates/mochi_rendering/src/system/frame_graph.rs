@@ -263,6 +263,7 @@ impl RenderingSystem {
 			hud: !r.hud_draw.is_empty(),
 			frame_gen,
 		};
+		let velocity = inputs.velocity;
 		let (graph, handles) = build_frame_graph(&inputs);
 		let graph = graph.compile(&gpu, &mut self.graph_pool, frame);
 
@@ -315,6 +316,7 @@ impl RenderingSystem {
 			&mut self.material_storage,
 			&self.skins,
 		);
+		r.render_queue.find_moved(velocity, &self.skins);
 		self.material_storage.update_gpu(alloc, uploader);
 		if let Some(sm) = &r.shadow_manager {
 			for view_proj in sm.shadow_view_projs() {
@@ -693,7 +695,13 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 			let Some(vm) = &s.r.velocity_manager else { return };
 			let rt = ctx.res.texture(velocity).render_target(ctx.res.device(), Some([0.0; 4]));
 			let pc = VelocityPushConstants { scene_addr: s.addresses.scene, depth_tex_id: ctx.res.texture(depth).descriptor_id(), _pad: 0 };
-			fullscreen(ctx.cmd, rt.as_ref(), rw, rh, vm.pipeline.as_ref(), ShaderStage::Pixel, &pc);
+			ctx.cmd.record_graphics(rt.as_ref(), |pass| {
+				pass.set_viewport_and_scissor(rw, rh);
+				pass.bind_pipeline(vm.pipeline.as_ref());
+				pass.push_constant(ShaderStage::Pixel, 0, &pc);
+				pass.draw(3, 1, 0, 0);
+				vm.record_objects(pass, &s.r.render_queue, pc.scene_addr, pc.depth_tex_id);
+			});
 		});
 	}
 	let read_velocity = |p: &mut crate::graph::PassBuilder| {

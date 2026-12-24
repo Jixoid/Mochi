@@ -7,17 +7,19 @@
 // Copyright Kadir Aydın
 
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use mochi_material::{BlendMode, MaterialInstance, MaterialStorage, PassKind};
 use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, TransferTime, UploadBufferBuilder};
 use crate::{FrameAddresses, Mesh, MeshRenderer, ObjectPushConstants};
-use mochi_ecs::{InactiveInHierarchy, WorldTransform, Scene, LocalTransform};
+use mochi_ecs::{Entity, InactiveInHierarchy, WorldTransform, Scene, LocalTransform};
 use mochi_animation::Skeleton;
 pub use mochi_math::Frustum;
 use mochi_math::Vec3;
 
 
 pub struct RenderPacket {
+	pub entity: Entity,
 	pub sort_key: u64,
 	pub model_matrix: [f32; 16],
 	pub vertex_buffer_addr: u64,
@@ -110,6 +112,10 @@ pub struct RenderQueue {
 	view_count: usize,
 	view_instances: Vec<GpuInstance>,
 	view_matrices: Vec<[f32; 16]>,
+	moved: Vec<DrawBatch>,
+	/// Two for each moved packet: as it is, and as it was in the last frame.
+	moved_instances: Vec<GpuInstance>,
+	last_matrices: HashMap<Entity, [f32; 16]>,
 }
 
 impl RenderQueue {
@@ -124,6 +130,9 @@ impl RenderQueue {
 			view_count: 0,
 			view_instances: Vec::new(),
 			view_matrices: Vec::new(),
+			moved: Vec::new(),
+			moved_instances: Vec::new(),
+			last_matrices: HashMap::new(),
 		}
 	}
 
@@ -133,6 +142,8 @@ impl RenderQueue {
 		self.view_count = 0;
 		self.view_instances.clear();
 		self.view_matrices.clear();
+		self.moved.clear();
+		self.moved_instances.clear();
 	}
 
 	pub fn instance_address(&self) -> u64 {
@@ -227,6 +238,44 @@ impl RenderQueue {
 		self.view_count - 1
 	}
 
+	/// The packets that moved since the last frame, each instance being two [`GpuInstance`]s.
+	pub fn moved_batches(&self) -> &[DrawBatch] {
+		&self.moved
+	}
+
+	/// Must run after the last culled view and before `upload_instances`. What a vertex shader moves counts as standing
+	/// still, since only the shader knows its motion. Not `wanted`, the matrices are not kept.
+	pub(crate) fn find_moved(&mut self, wanted: bool, skins: &crate::scene::SkinCache) {
+		let last = std::mem::take(&mut self.last_matrices);
+		if !wanted {
+			return;
+		}
+		self.last_matrices.reserve(self.packets.len());
+		let base = (self.packets.len() + self.view_instances.len() + self.view_matrices.len()) as u32;
+		let mut prev: Option<usize> = None;
+		for (i, p) in self.packets.iter().enumerate() {
+			self.last_matrices.insert(p.entity, p.model_matrix);
+			let last_joints = skins.previous_address(p.entity);
+			let model = last.get(&p.entity).copied().unwrap_or(p.model_matrix);
+			if p.is_transparent() || p.moves_vertices() || (model == p.model_matrix && last_joints == 0) {
+				continue;
+			}
+			let instance = base + self.moved_instances.len() as u32;
+			let joint_addr = if p.joint_buffer_addr != 0 && last_joints != 0 { last_joints } else { p.joint_buffer_addr };
+			self.moved_instances.push(GpuInstance { model: p.model_matrix, joint_addr: p.joint_buffer_addr, _pad: 0 });
+			self.moved_instances.push(GpuInstance { model, joint_addr, _pad: 0 });
+			match (prev, self.moved.last_mut()) {
+				(Some(pi), Some(last)) if self.packets[pi].batches_with(p, false) => last.count += 1,
+				_ => self.moved.push(DrawBatch {
+					packet: i as u32,
+					first_instance: instance,
+					count: 1,
+				}),
+			}
+			prev = Some(i);
+		}
+	}
+
 	/// Hash of everything a depth-only view draws, or `None` when it contains casters whose shape can change
 	/// without their transform: skinned ones, and those that a vertex shader moves.
 	pub fn view_signature(&self, view: usize, view_proj: &[f32; 16]) -> Option<u64> {
@@ -257,6 +306,7 @@ impl RenderQueue {
 		}));
 		self.instance_scratch.extend_from_slice(&self.view_instances);
 		self.instance_scratch.extend(self.view_matrices.iter().map(|m| GpuInstance { model: *m, joint_addr: 0, _pad: 0 }));
+		self.instance_scratch.extend_from_slice(&self.moved_instances);
 		let slot = &mut self.instance_buffers[frame % INSTANCE_FRAMES];
 		if self.instance_scratch.is_empty() {
 			self.instance_address = slot.buffer.as_ref().map_or(0, |b| b.address());
@@ -378,6 +428,7 @@ impl RenderQueue {
 			let joint_buffer_addr = if skeleton.is_some() { skins.address(entity) } else { 0 };
 
 			self.packets.push(RenderPacket {
+				entity,
 				sort_key,
 				model_matrix,
 				vertex_buffer_addr: mesh.vertex_address(),

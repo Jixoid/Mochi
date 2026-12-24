@@ -20,6 +20,8 @@ const FRAMES: usize = 2;
 struct SkinBuffers {
 	buffers: [Option<Box<dyn rhi::Buffer>>; FRAMES],
 	active: usize,
+	/// Holds the pose of the last frame.
+	previous: Option<usize>,
 	seen: bool,
 }
 
@@ -42,10 +44,12 @@ impl SkinCache {
 			}
 			let skin = self.entries.entry(entity).or_insert_with(|| SkinBuffers {
 				buffers: [None, None],
-				active: 0,
+				active: slot,
+				previous: None,
 				seen: false,
 			});
 			skin.seen = true;
+			skin.previous = (skin.active != slot).then_some(skin.active);
 			skin.active = slot;
 
 			let bytes = unsafe {
@@ -71,6 +75,15 @@ impl SkinCache {
 			}
 		}
 		self.entries.retain(|_, skin| skin.seen);
+	}
+
+	/// Device address of the joints the entity had in the last frame, or 0 when they are gone.
+	pub(crate) fn previous_address(&self, entity: Entity) -> u64 {
+		self
+			.entries
+			.get(&entity)
+			.and_then(|s| s.buffers[s.previous?].as_ref())
+			.map_or(0, |b| b.address())
 	}
 
 	/// Device address of the entity's current joint buffer, or 0 when it has none.

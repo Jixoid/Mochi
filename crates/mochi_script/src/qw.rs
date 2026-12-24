@@ -279,7 +279,8 @@ pub fn ensure_engine_unit_for_target(target: Option<&str>) -> Result<PathBuf, St
 
 	let needs_compile = !qwu_file.exists() || !obj_file.exists() || {
 		if let (Ok(src_meta), Ok(qwu_meta)) = (fs::metadata(&source_path), fs::metadata(&qwu_file)) {
-			src_meta.modified().unwrap_or(SystemTime::UNIX_EPOCH) > qwu_meta.modified().unwrap_or(SystemTime::UNIX_EPOCH)
+			let compiled = qwu_meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+			src_meta.modified().unwrap_or(SystemTime::UNIX_EPOCH) > compiled || mochi_files::qw::changed().is_some_and(|t| t > compiled)
 		} else {
 			true
 		}

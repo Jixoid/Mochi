@@ -189,6 +189,8 @@ pub const DEBUG_GRID_FRAG: BuiltinShader = BuiltinShader::new("debug_grid", "pai
 
 pub const DEPTH_DOWNSAMPLE_FRAG: BuiltinShader = BuiltinShader::new("depth_downsample", "downsample", ShaderStage::Pixel);
 pub const VELOCITY_FRAG: BuiltinShader = BuiltinShader::new("velocity", "velocity", ShaderStage::Pixel);
+pub const OBJECT_VELOCITY_VERT: BuiltinShader = BuiltinShader::new("velocity", "object", ShaderStage::Vertex);
+pub const OBJECT_VELOCITY_FRAG: BuiltinShader = BuiltinShader::new("velocity", "object_velocity", ShaderStage::Pixel);
 
 pub const SKYBOX_VERT: BuiltinShader = BuiltinShader::new("skybox", "place", ShaderStage::Vertex);
 pub const SKYBOX_FRAG: BuiltinShader = BuiltinShader::new("skybox", "paint", ShaderStage::Pixel);

@@ -12,6 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::UNIX_EPOCH;
 
 use mochi_files::mshader::ShaderCode;
 use mochi_files::qw::{self, QwShaderTarget, WorkDir};
@@ -31,8 +32,8 @@ pub struct ShaderProgress<'a> {
 
 /// Compiled engine shaders on disk, one folder per format: `<dir>/<format>/<name>-<source hash>.mshader`.
 ///
-/// A file is valid while its sources (the shader and every shared `lib/` module) hash the same. The QW version is
-/// kept in `<format>/compiler`; a different compiler clears the folder. Without QW the cached files are still used.
+/// A file is valid while its sources (the shader and every shared `lib/` module) hash the same. The QW version and
+/// its build are kept in `<format>/compiler`; a different compiler clears the folder. Without QW the cached files are still used.
 #[derive(Clone, Debug)]
 pub struct ShaderCache {
 	dir: PathBuf,
@@ -49,7 +50,10 @@ impl ShaderCache {
 
 	/// Loads every engine shader for `formats`, compiling the ones missing from the cache in parallel.
 	pub fn prepare(&self, formats: &[ShaderFormat], progress: &(dyn Fn(ShaderProgress<'_>) + Sync)) -> Result<ShaderLibrary, String> {
-		let compiler = qw::version();
+		let compiler = qw::version().map(|version| {
+			let changed = qw::changed().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+			format!("{version} {}", changed.map_or(0, |t| t.as_secs()))
+		});
 		let lib_hash = lib_sources_hash();
 		let mut library = ShaderLibrary::new();
 		let mut jobs = Vec::new();

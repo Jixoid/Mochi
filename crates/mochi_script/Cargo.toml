@@ -5,6 +5,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+mochi_files = { path = "../mochi_files" }
 mochi_input = { path = "../mochi_input" }
 mochi_phi = { path = "../mochi_phi" }
 mochi_animation = { path = "../mochi_animation" }
@@ -23,7 +24,6 @@ serde = { version = "1.0", features = ["derive"] }
 
 [dev-dependencies]
 mochi_phi_baryon = { path = "../mochi_phi_baryon" }
-mochi_files = { path = "../mochi_files" }
 
 [lints]
 workspace = true

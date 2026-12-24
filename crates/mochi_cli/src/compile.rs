@@ -113,6 +113,8 @@ impl CompileInfo {
 		let script_stamp_path = target_dir.join(format!(".scripts-{script_ext}.stamp"));
 		let script_stamp = mochi::script::qw::engine_unit_stamp();
 		let scripts_fit_engine = fs::read_to_string(&script_stamp_path).is_ok_and(|s| s == script_stamp);
+		let modified = |path: &Path| fs::metadata(path).and_then(|m| m.modified()).ok();
+		let qw_changed = mochi_files::qw::changed();
 		let mut skipped = 0;
 		let mut plan = |kind: JobKind, mut srcs: Vec<PathBuf>| -> Vec<Job> {
 			srcs.sort();
@@ -132,6 +134,7 @@ impl CompileInfo {
 					JobKind::AnimGraph => is_up_to_date(&src, &out_path),
 					JobKind::Script => {
 						scripts_fit_engine
+							&& qw_changed.is_none_or(|t| modified(&out_path).is_some_and(|out| t <= out))
 							&& is_up_to_date(&src, &out_path)
 							&& match script_target {
 								ScriptTarget::Android { runtime_so, .. } => is_up_to_date(runtime_so, &out_path),

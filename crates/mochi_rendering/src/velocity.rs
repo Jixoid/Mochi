@@ -9,12 +9,13 @@
 
 use std::sync::Arc;
 use mochi_rhi::{
-	self as rhi, BlendState, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
+	self as rhi, BlendState, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayoutBuilder, PushConstantSlot,
 	ShaderStage, VT,
 };
 
 
-use crate::shaders::{FULLSCREEN_VERT, VELOCITY_FRAG};
+use crate::queue::RenderQueue;
+use crate::shaders::{BuiltinShader, FULLSCREEN_VERT, OBJECT_VELOCITY_FRAG, OBJECT_VELOCITY_VERT, VELOCITY_FRAG};
 
 
 #[repr(C)]
@@ -27,38 +28,65 @@ pub struct VelocityPushConstants {
 
 unsafe impl rhi::NoUninit for VelocityPushConstants {}
 
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+struct ObjectVelocityPushConstants {
+	scene_addr: u64,
+	vertex_addr: u64,
+	instance_addr: u64,
+	depth_tex_id: u32,
+	_pad: u32,
+}
+
+unsafe impl rhi::NoUninit for ObjectVelocityPushConstants {}
+
+/// How far each pixel moved since the last frame: by the camera, then by the objects that moved.
 pub struct VelocityManager {
 	pub pipeline: Arc<dyn PipelineGraphics>,
-	pub layout: Arc<dyn PipelineLayout>,
+	objects: Arc<dyn PipelineGraphics>,
 }
 
 impl VelocityManager {
-	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Self {
-		let vert = FULLSCREEN_VERT.build(pipemng)
-			.expect("Failed to create velocity vertex shader");
-		let frag = VELOCITY_FRAG.build(pipemng)
-			.expect("Failed to create velocity fragment shader");
-		let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
-			stage: ShaderStage::Pixel,
-			types: vec![VT::new(
-				std::mem::size_of::<VelocityPushConstants>() as u64,
-				4,
-				Format::Undefined,
-				1,
-			)],
-		}])
-		.build(pipemng)
-		.expect("Failed to create velocity pipeline layout");
-		let pipeline = PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert.as_ref(), frag.as_ref()])
-			.color_targets(&[rhi::ColorTargetState::new(Format::V2Float16, BlendState::DISABLED)])
+	pub fn new(pipemng: &dyn rhi::PipelineManager) -> Self {
+		let build = |vert: BuiltinShader, frag: BuiltinShader, stage, size: usize| {
+			let layout = PipelineLayoutBuilder::new(vec![PushConstantSlot {
+				stage,
+				types: vec![VT::new(size as u64, 4, Format::Undefined, 1)],
+			}])
 			.build(pipemng)
-			.expect("Failed to create velocity pipeline");
-
-		let _ = alloc;
+			.expect("Failed to create velocity pipeline layout");
+			let vert = vert.build(pipemng).expect("Failed to create velocity vertex shader");
+			let frag = frag.build(pipemng).expect("Failed to create velocity fragment shader");
+			PipelineGraphicsBuilder::new(layout.as_ref(), vec![vert.as_ref(), frag.as_ref()])
+				.color_targets(&[rhi::ColorTargetState::new(Format::V2Float16, BlendState::DISABLED)])
+				.build(pipemng)
+				.expect("Failed to create velocity pipeline")
+		};
 		Self {
-			pipeline,
-			layout,
+			pipeline: build(FULLSCREEN_VERT, VELOCITY_FRAG, ShaderStage::Pixel, std::mem::size_of::<VelocityPushConstants>()),
+			objects: build(
+				OBJECT_VELOCITY_VERT,
+				OBJECT_VELOCITY_FRAG,
+				ShaderStage::Vertex | ShaderStage::Pixel,
+				std::mem::size_of::<ObjectVelocityPushConstants>(),
+			),
 		}
 	}
 
+	/// Draws the objects of `queue` that moved over the motion of the camera.
+	pub fn record_objects(&self, pass: &mut dyn rhi::RecordGraphics, queue: &RenderQueue, scene_addr: u64, depth_tex_id: u32) {
+		pass.bind_pipeline(self.objects.as_ref());
+		for batch in queue.moved_batches() {
+			let packet = queue.batch_packet(batch);
+			let pc = ObjectVelocityPushConstants {
+				scene_addr,
+				vertex_addr: packet.vertex_buffer_addr,
+				instance_addr: queue.batch_instance_address(batch),
+				depth_tex_id,
+				_pad: 0,
+			};
+			pass.push_constant(ShaderStage::Vertex | ShaderStage::Pixel, 0, &pc);
+			packet.record_draw(pass, batch.count);
+		}
+	}
 }

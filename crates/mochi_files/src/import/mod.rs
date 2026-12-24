@@ -26,6 +26,7 @@ use crate::mmesh::{
 	VertexUv1,
 };
 use crate::mshader::ShaderFile;
+use crate::qw;
 use crate::mtexture::{TextureFormat, write_texture};
 use crate::primitive::encode_oct_snorm16;
 
@@ -235,7 +236,7 @@ pub fn is_cooked_current(project_dir: &Path, target_dir: &Path, source: &str, co
 			}
 			Some(AssetKind::Shader) => {
 				let sources = cooked_bytes().and_then(|bytes| ShaderFile::load(&bytes).ok()).map(|shader| shader.sources);
-				sources == Some(shader::source_hash(&project_dir.join(source)))
+				qw::changed().is_none_or(|t| t <= cooked) && sources == Some(shader::source_hash(&project_dir.join(source)))
 			}
 			Some(AssetKind::Material) => cooked_bytes().is_some_and(|bytes| Material::from_bytes(&bytes).is_ok()),
 			Some(AssetKind::PostEffect) => cooked_bytes().is_some_and(|bytes| PostEffect::from_bytes(&bytes).is_ok()),

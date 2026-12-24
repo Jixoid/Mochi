@@ -322,7 +322,7 @@ impl RenderingSystem {
 		let smaa_manager = SmaaManager::new(device, alloc, pipemng, uploader, color_format);
 		self.renderers.smaa_manager = Some(smaa_manager);
 
-		let velocity_manager = VelocityManager::new(pipemng, alloc);
+		let velocity_manager = VelocityManager::new(pipemng);
 		self.renderers.velocity_manager = Some(velocity_manager);
 
 		let taa_manager = TaaManager::new(pipemng, alloc, color_format);

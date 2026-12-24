@@ -11,6 +11,7 @@ mod lib;
 
 use core::gpu::*;
 use lib::math::rm_mul_vec4;
+use lib::mesh::{Instance, Vertex};
 use lib::scene_frame::SceneFrameData;
 
 ![layout: scalar, derive(Copy)]
@@ -40,10 +41,80 @@ pub fun velocity(
 	let prev_clip = rm_mul_vec4(scene.prev_view_proj, world_pos);
 	let prev_ndc = vec2::new(prev_clip.x, prev_clip.y) / prev_clip.w;
 
-	let curr_unjittered_ndc = ndc_xy - vec2::new(scene.jitter.x, scene.jitter.y);
-	let prev_unjittered_ndc = prev_ndc - vec2::new(scene.jitter.z, scene.jitter.w);
-	vec2::new(
-		(curr_unjittered_ndc.x - prev_unjittered_ndc.x) * 0.5,
-		-(curr_unjittered_ndc.y - prev_unjittered_ndc.y) * 0.5,
-	)
+	motion(ndc_xy, prev_ndc, scene.jitter)
+}
+
+/// The way from `prev` to `curr`, both in NDC, as a part of the image and without the jitter of either frame.
+fun motion(curr: vec2, prev: vec2, jitter: vec4) -> vec2 {
+	let way = (curr - vec2::new(jitter.x, jitter.y)) - (prev - vec2::new(jitter.z, jitter.w));
+	vec2::new(way.x * 0.5, -way.y * 0.5)
+}
+
+![layout: scalar, derive(Copy)]
+pub struct ObjectVelocityPushConstants {
+	pub scene_addr: BufPtr<SceneFrameData>;
+	pub vertex_addr: BufPtr<[Vertex]>;
+	/// Two for each object: as it is, and as it was in the last frame.
+	pub instance_addr: BufPtr<[Instance]>;
+	pub depth_tex_id: u32;
+	pub _pad: u32;
+}
+
+impl ObjectVelocityPushConstants {
+	/// The position of `v` in the world, as the instance `index` has it.
+	fun position(&self, v: Vertex, index: u32) -> vec4 {
+		let instances = self.instance_addr;
+		let inst = instances[index as usize];
+		var pos = v.position.: xyz;
+		if inst.is_skinned(v) {
+			pos = inst.pose(v).point(pos);
+		}
+		rm_mul_vec4(inst.model, vec4::new(pos.x, pos.y, pos.z, 1.0))
+	}
+}
+
+![derive(Copy)]
+pub struct ObjectVelocityOut {
+	![builtin: position, invariant]
+	pub pos: vec4;
+	![loc = 0]
+	pub curr: vec4;
+	![loc = 1]
+	pub prev: vec4;
+}
+
+/// An object that moved since the last frame.
+![vertex]
+pub fun object(
+	![builtin: vertex_index] vid: u32,
+	![builtin: instance_index] iid: u32,
+	![push_constant] pc: ObjectVelocityPushConstants,
+) -> ObjectVelocityOut {
+	let vertices = pc.vertex_addr;
+	let v = vertices[vid as usize];
+	let scene_ptr = pc.scene_addr;
+	let curr = rm_mul_vec4(scene_ptr.^.view_proj, pc.position(v, iid * 2));
+	let prev = rm_mul_vec4(scene_ptr.^.prev_view_proj, pc.position(v, iid * 2 + 1));
+	ObjectVelocityOut { pos: curr, curr: curr, prev: prev }
+}
+
+![fragment]
+pub fun object_velocity(
+	![loc = 0] curr: vec4,
+	![loc = 1] prev: vec4,
+	![push_constant] pc: ObjectVelocityPushConstants,
+	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 2] u_samplers: &[Sampler],
+) -> ![loc = 0] vec2 {
+	let ndc = vec3::new(curr.x, curr.y, curr.z) / curr.w;
+	let uv = vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+	// What is behind something, or in a hole of the material, is not in the image. The depth prepass moves steep surfaces
+	// back by twice their slope.
+	let slope = ndc.z.fwidth();
+	let depth = u_textures[pc.depth_tex_id.nonuniform() as usize].sample(u_samplers[1], uv).x;
+	if (depth - ndc.z).abs() > slope * 3.0 + 0.000001 || prev.w <= 0.0 {
+		discard();
+	}
+	let scene_ptr = pc.scene_addr;
+	motion(vec2::new(ndc.x, ndc.y), vec2::new(prev.x, prev.y) / prev.w, scene_ptr.^.jitter)
 }

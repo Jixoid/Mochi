@@ -12,6 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
+use std::time::SystemTime;
 
 use crate::mshader::ShaderCode;
 
@@ -48,11 +49,50 @@ pub fn command() -> Command {
 	cmd
 }
 
+/// The `qw` in `PATH`, behind its links.
+fn binary() -> Option<PathBuf> {
+	let path = std::env::var_os("PATH").unwrap_or_default();
+	let qw = std::env::split_paths(&path).map(|dir| dir.join(format!("qw{}", std::env::consts::EXE_SUFFIX))).find(|p| p.is_file())?;
+	fs::canonicalize(qw).ok()
+}
+
+/// When the compiler or its `core` library was last built or installed. What was compiled before that has to be compiled
+/// again, since QW does not mix units of two builds. `None` without a compiler.
+pub fn changed() -> Option<SystemTime> {
+	let compiler = binary()?.with_file_name(format!("qw-compiler{}", std::env::consts::EXE_SUFFIX));
+	let core = std::env::var_os("QW_CORE")
+		.map(PathBuf::from)
+		.or_else(|| library_env().into_iter().find(|(key, _)| *key == "QW_CORE").map(|(_, dir)| dir));
+	let mut newest = changed_at(&compiler)?;
+	let mut open = Vec::from_iter(core);
+	while let Some(dir) = open.pop() {
+		for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+			match entry.file_type() {
+				Ok(kind) if kind.is_dir() => open.push(entry.path()),
+				_ => newest = newest.max(changed_at(&entry.path()).unwrap_or(newest)),
+			}
+		}
+	}
+	Some(newest)
+}
+
+/// The time a file got its content or, if that is later, its place: a package keeps the time of the build.
+fn changed_at(path: &Path) -> Option<SystemTime> {
+	let meta = fs::metadata(path).ok()?;
+	let modified = meta.modified().ok()?;
+	#[cfg(unix)]
+	let placed = {
+		use std::os::unix::fs::MetadataExt;
+		SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(meta.ctime().max(0) as u64)
+	};
+	#[cfg(not(unix))]
+	let placed = meta.created().unwrap_or(modified);
+	Some(modified.max(placed))
+}
+
 fn library_env() -> Vec<(&'static str, PathBuf)> {
 	let mut roots = Vec::new();
-	let path = std::env::var_os("PATH").unwrap_or_default();
-	let binary = std::env::split_paths(&path).map(|dir| dir.join(format!("qw{}", std::env::consts::EXE_SUFFIX))).find(|p| p.is_file());
-	if let Some(real) = binary.and_then(|p| fs::canonicalize(p).ok()) {
+	if let Some(real) = binary() {
 		roots.extend(real.ancestors().skip(2).take(2).map(Path::to_path_buf));
 	}
 	if cfg!(unix) {
