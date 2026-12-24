@@ -7,15 +7,19 @@
 // Copyright Kadir Aydın
 
 
+use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use super::*;
 use crate::qw::{self, QwShaderTarget, WorkDir};
 
 
 /// Cooks a shader graph (`.mshader.ron`) or QW shader code (`<name>.<stage>.qw`).
 pub(super) fn cook_shader(path: &Path, source: &str, settings: &ImportSettings) -> Result<Vec<u8>, ImportError> {
+	let sources = source_hash(path);
 	if let Some(stage) = ShaderStage::of_path(source) {
 		let (spirv, dxil) = compile_qw(path)?;
-		return Ok(write_shader(stage, &settings.entry, &spirv, &dxil));
+		return Ok(write_shader(stage, &settings.entry, sources, &spirv, &dxil));
 	}
 
 	let src = fs::read_to_string(path)?;
@@ -28,7 +32,44 @@ pub(super) fn cook_shader(path: &Path, source: &str, settings: &ImportSettings) 
 	let qw_path = dir.0.join("shader.qw");
 	fs::write(&qw_path, qw)?;
 	let (spirv, dxil) = compile_qw(&qw_path)?;
-	Ok(write_shader(ShaderStage::Fragment, "main", &spirv, &dxil))
+	Ok(write_shader(ShaderStage::Fragment, "main", sources, &spirv, &dxil))
+}
+
+/// A hash of the code that a shader is compiled from: its file, the modules it reaches, and the engine library if it
+/// imports that.
+pub(super) fn source_hash(path: &Path) -> u64 {
+	let mut hasher = DefaultHasher::new();
+	let mut pending = vec![path.to_path_buf()];
+	let mut seen = HashSet::new();
+	// The code of a shader graph uses the library.
+	let mut engine = ShaderStage::of_path(&path.to_string_lossy()).is_none();
+	while let Some(path) = pending.pop() {
+		if !seen.insert(path.clone()) {
+			continue;
+		}
+		let Ok(text) = fs::read_to_string(&path) else { continue };
+		text.hash(&mut hasher);
+		let dir = path.parent().unwrap_or(Path::new("."));
+		let own_dir = path.with_extension("");
+		for module in text.lines().filter_map(module_name) {
+			let files = [dir, own_dir.as_path()]
+				.into_iter()
+				.flat_map(|d| [d.join(format!("{module}.qw")), d.join(module).join("mod.qw")]);
+			let found = files.filter(|f| f.is_file()).collect::<Vec<_>>();
+			engine |= module == qw::ENGINE_MODULE && found.is_empty();
+			pending.extend(found);
+		}
+	}
+	if engine {
+		qw::ENGINE_LIBRARY.hash(&mut hasher);
+	}
+	hasher.finish()
+}
+
+/// `name` in the line `mod name;`.
+fn module_name(line: &str) -> Option<&str> {
+	let line = line.trim();
+	line.strip_prefix("pub ").unwrap_or(line).strip_prefix("mod ")?.strip_suffix(';').map(str::trim)
 }
 
 /// Compiles QW shader code to SPIR-V, and to DXIL when `dxc` is installed.

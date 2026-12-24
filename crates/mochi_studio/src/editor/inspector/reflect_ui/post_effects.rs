@@ -11,15 +11,15 @@ use std::path::Path;
 
 use mochi::reflect::{FieldAttrs, TypeInfo, Value};
 use mochi::rendering::{effect_name, shaders};
-use mochi_files::mpost::{ParamValue, PostEffect, PostParam};
-use mochi_nimbus::ColorValue;
-use nimbus::core::{Anchor, ObjectID, PropertyValue};
-use nimbus::ext::inspector::{Vec2Edit, Vec3Edit, Vec4Edit};
-use nimbus::ui::{Button, ButtonVariant, ComboBox, HBox, Switch};
+use mochi_files::mpost::PostEffect;
+use mochi_files::params::ShaderParam;
+use nimbus::core::{Anchor, ObjectID};
+use nimbus::ui::{Button, ButtonVariant, ComboBox, HBox};
 
 use super::super::super::console::push_console_log;
 use super::super::fields::{insert_label, insert_section};
-use super::{Refresh, Seg, Ui, floats, title_case, value_at_mut};
+use super::super::params::param_field;
+use super::{Refresh, Seg, Ui, title_case, value_at_mut};
 
 
 impl Ui<'_> {
@@ -123,8 +123,7 @@ impl Ui<'_> {
 		);
 	}
 
-	fn effect_param(&mut self, parent: ObjectID, index: usize, param: &PostParam, current: [f32; 4]) {
-		let label = title_case(&param.name);
+	fn effect_param(&mut self, parent: ObjectID, index: usize, param: &ShaderParam, current: [f32; 4]) {
 		let target = self.target.clone();
 		let name = param.name.clone();
 		let set = move |value: [f32; 4], refresh: Refresh| {
@@ -147,69 +146,9 @@ impl Ui<'_> {
 				}
 			});
 		};
-		let (lo, hi) = param.range.unwrap_or((-1.0e6, 1.0e6));
-		let (min, max) = param.range.map_or((None, None), |(lo, hi)| (Some(lo), Some(hi)));
-		match param.value {
-			ParamValue::Float(_) => {
-				let step = param.range.map_or(0.05, |(lo, hi)| ((hi - lo) / 100.0) as f64);
-				self.spin(parent, &label, current[0] as f64, lo as f64, hi as f64, step, 3, move |v| set([v as f32, 0.0, 0.0, 0.0], Refresh::Value));
-			}
-			ParamValue::Int(_) => {
-				self.spin(parent, &label, current[0].round() as f64, lo as f64, hi as f64, 1.0, 0, move |v| {
-					set([v.round() as f32, 0.0, 0.0, 0.0], Refresh::Value)
-				});
-			}
-			ParamValue::Bool(_) => {
-				self.tree.insert_child(
-					parent,
-					Switch::builder()
-						.text(label)
-						.checked(current[0] != 0.0)
-						.on_changed(move |on: bool| set([if on { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0], Refresh::Inspector))
-						.build(),
-				);
-			}
-			ParamValue::Color(_) => {
-				let [r, g, b, a] = current;
-				let initial = ColorValue { r, g, b, a, intensity: 1.0 };
-				mochi_nimbus::insert_color_picker(self.tree, parent, &label, initial, true, false, move |c: ColorValue| {
-					set([c.r, c.g, c.b, c.a], Refresh::Value)
-				});
-			}
-			ParamValue::Vec2(_) => {
-				insert_label(self.tree, parent, &label);
-				let mut edit = Vec2Edit::new([current[0], current[1]]).with_step(0.05).with_on_changed(move |args: &[PropertyValue]| {
-					if let Some([x, y]) = floats::<2>(args) {
-						set([x, y, 0.0, 0.0], Refresh::Value);
-					}
-				});
-				(edit.min, edit.max) = (min, max);
-				let id = self.tree.insert_child(parent, edit);
-				self.tree.set_anchor(id, Some(Anchor::TopFill));
-			}
-			ParamValue::Vec3(_) => {
-				insert_label(self.tree, parent, &label);
-				let mut edit = Vec3Edit::new([current[0], current[1], current[2]]).with_step(0.05).with_on_changed(move |args: &[PropertyValue]| {
-					if let Some([x, y, z]) = floats::<3>(args) {
-						set([x, y, z, 0.0], Refresh::Value);
-					}
-				});
-				(edit.min, edit.max) = (min, max);
-				let id = self.tree.insert_child(parent, edit);
-				self.tree.set_anchor(id, Some(Anchor::TopFill));
-			}
-			ParamValue::Vec4(_) => {
-				insert_label(self.tree, parent, &label);
-				let mut edit = Vec4Edit::new(current).with_step(0.05).with_on_changed(move |args: &[PropertyValue]| {
-					if let Some(v) = floats::<4>(args) {
-						set(v, Refresh::Value);
-					}
-				});
-				(edit.min, edit.max) = (min, max);
-				let id = self.tree.insert_child(parent, edit);
-				self.tree.set_anchor(id, Some(Anchor::TopFill));
-			}
-		}
+		param_field(self.tree, parent, param, current, move |value, final_value| {
+			set(value, if final_value { Refresh::Inspector } else { Refresh::Value })
+		});
 	}
 
 	/// A menu of the engine's effects and the project's effect files; picking one appends it to the list.

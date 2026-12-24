@@ -54,3 +54,15 @@ pub struct SceneFrameData {
 	pub point_shadow_ids: [u32; 24];
 	pub point_shadow_light_indices: [u32; 4];
 }
+
+impl SceneFrameData {
+	/// Seconds since the game started.
+	pub fun time(&self) -> f32 {
+		self.camera_position.w
+	}
+
+	/// Seconds that the last frame took.
+	pub fun delta_time(&self) -> f32 {
+		self.ambient_color.w
+	}
+}

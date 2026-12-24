@@ -13,7 +13,7 @@
 //   loc 3 uv: vec2, loc 4 tangent: vec4 (world space; w is the bitangent sign).
 // Bindings (group 0): binding 0 textures &[Texture2D], binding 1 cubemaps &[TextureCube], binding 2 samplers &[Sampler]
 //   (0 linear clamp, 1 nearest clamp, 2 linear repeat, 3 clamp-to-border).
-// Push constants: ObjectPushConstants. The material is `pc.material_address[pc.material_id as usize]`.
+// Push constants: ObjectPushConstants. `pc.material()` is the material and `pc.scene_address.^` the frame.
 // Fragment output: loc 0, linear HDR color with alpha.
 
 use core::gpu::*;
@@ -45,7 +45,10 @@ pub struct Instance {
 	pub _pad: u64;
 }
 
-/// A material's values (`.mmaterial.ron`). A texture id is 0xFFFFFFFF when the material has none.
+/// The id of a texture that the material does not have.
+pub let NO_TEXTURE: u32 = 0xFFFFFFFF;
+
+/// A material's values (`.mmaterial.ron`).
 ![layout: scalar, derive(Copy)]
 pub struct PbrMaterialData {
 	pub base_color: vec4;
@@ -59,9 +62,18 @@ pub struct PbrMaterialData {
 	pub normal_texture_id: u32;
 	pub orm_texture_id: u32;
 	pub emissive_texture_id: u32;
-	pub _pad0: u32;
-	pub _pad1: u32;
-	pub _pad2: u32;
+	pub _pad: u32;
+	pub params_address: u64;
+}
+
+generic<T> reqs T: Copy {
+	impl PbrMaterialData {
+		/// The material's `params`: `T` has a field for each, in their order, with `![layout: scalar]`. What the
+		/// material does not set is zero.
+		pub fun params(&self) -> T {
+			BufPtr::<T>::from_addr(self.params_address).^
+		}
+	}
 }
 
 ![layout: scalar, derive(Copy)]
@@ -72,4 +84,12 @@ pub struct ObjectPushConstants {
 	pub instance_address: BufPtr<[Instance]>;
 	pub material_id: u32;
 	pub p_flags: u32;
+}
+
+impl ObjectPushConstants {
+	/// The material that the object is drawn with.
+	pub fun material(&self) -> PbrMaterialData {
+		let materials = self.material_address;
+		materials[self.material_id as usize]
+	}
 }

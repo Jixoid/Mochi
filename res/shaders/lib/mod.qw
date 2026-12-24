@@ -14,3 +14,4 @@ pub mod auto_exposure;
 pub mod smaa;
 pub mod mesh;
 pub mod lights;
+pub mod pbr;

@@ -46,7 +46,9 @@ pub struct PbrMaterialGpuData {
 	pub normal_texture_id: u32,
 	pub orm_texture_id: u32,
 	pub emissive_texture_id: u32,
-	pub _pad: [u32; 3],
+	pub _pad: u32,
+	/// GPU address of the material's parameters (`MaterialStorage` sets it).
+	pub params_address: u64,
 }
 
 impl Default for PbrMaterialGpuData {
@@ -63,7 +65,8 @@ impl Default for PbrMaterialGpuData {
 			normal_texture_id: u32::MAX,
 			orm_texture_id: u32::MAX,
 			emissive_texture_id: u32::MAX,
-			_pad: [0; 3],
+			_pad: 0,
+			params_address: 0,
 		}
 	}
 }
@@ -117,7 +120,8 @@ impl PbrProperties {
 			normal_texture_id: self.normal_texture_id.unwrap_or(u32::MAX),
 			orm_texture_id: self.orm_texture_id.unwrap_or(u32::MAX),
 			emissive_texture_id: self.emissive_texture_id.unwrap_or(u32::MAX),
-			_pad: [0; 3],
+			_pad: 0,
+			params_address: 0,
 		}
 	}
 }

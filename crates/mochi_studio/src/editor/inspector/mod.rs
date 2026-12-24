@@ -10,6 +10,7 @@
 mod clipboard;
 pub mod fields;
 pub mod navigation;
+pub mod params;
 pub mod reflect_ui;
 
 use std::sync::{Arc, Mutex};

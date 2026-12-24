@@ -25,7 +25,7 @@ use crate::mmesh::{
 	AnimationChannelInput, AnimationInterpolation, AnimationPath, MeshWriter, NodeDesc, Position, SubmeshInput, VertexAttr, VertexSkin,
 	VertexUv1,
 };
-use crate::mshader::{ShaderStage, write_shader};
+use crate::mshader::{ShaderFile, ShaderStage, write_shader};
 use crate::mtexture::{TextureFormat, write_texture};
 use crate::primitive::encode_oct_snorm16;
 
@@ -217,17 +217,32 @@ pub fn dependencies(project_dir: &Path, source: &str) -> Vec<String> {
 	files.iter().filter(|f| !f.starts_with("engine://")).map(|f| split_label(f).0.to_string()).collect()
 }
 
-/// Whether the cooked files of `source` exist and are newer than it and its sidecar.
+/// Whether the cooked files of `source` exist in the current format and are newer than it and its sidecar. A cooked
+/// shader also has to be compiled from the modules as they are now.
 pub fn is_cooked_current(project_dir: &Path, target_dir: &Path, source: &str, compression: TextureCompression) -> bool {
 	let mtime = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
 	let out = target_dir.join(cooked_path(source));
 	let Some(cooked) = mtime(&out) else { return false };
 	let fresh = |p: &Path| mtime(p).is_none_or(|t| t <= cooked) && cooked <= SystemTime::now();
+	let cooked_bytes = || fs::read(&out).ok();
 	let source_exists = mtime(&project_dir.join(source)).is_some();
 	source_exists
 		&& fresh(&project_dir.join(source))
 		&& fresh(&project_dir.join(sidecar_path(source)))
-		&& (!matches!(AssetKind::of(source), Some(AssetKind::Texture | AssetKind::Mesh)) || compression.matches_cooked_file(&out))
+		&& match AssetKind::of(source) {
+			Some(AssetKind::Texture) => compression.matches_cooked_file(&out),
+			Some(AssetKind::Mesh) => {
+				let material = fs::read(target_dir.join(cooked_path(&format!("{source}#material0"))));
+				compression.matches_cooked_file(&out) && material.ok().is_none_or(|bytes| Material::from_bytes(&bytes).is_ok())
+			}
+			Some(AssetKind::Shader) => {
+				let sources = cooked_bytes().and_then(|bytes| ShaderFile::load(&bytes).ok().map(|shader| shader.sources));
+				sources == Some(shader::source_hash(&project_dir.join(source)))
+			}
+			Some(AssetKind::Material) => cooked_bytes().is_some_and(|bytes| Material::from_bytes(&bytes).is_ok()),
+			Some(AssetKind::PostEffect) => cooked_bytes().is_some_and(|bytes| PostEffect::from_bytes(&bytes).is_ok()),
+			_ => true,
+		}
 }
 
 /// Reads a `.mmaterial.ron` and checks the files it names.
@@ -235,6 +250,7 @@ pub fn read_material(project_dir: &Path, source: &str) -> Result<Material, Impor
 	let root = fs::canonicalize(project_dir).map_err(|_| ImportError::NotFound(project_dir.display().to_string()))?;
 	let text = fs::read_to_string(root.join(source)).map_err(|_| ImportError::NotFound(source.to_string()))?;
 	let material: Material = ron::from_str(&text).map_err(|e| ImportError::Ron(source.to_string(), e))?;
+	material.validate().map_err(|e| ImportError::Material(format!("{source}: {e}")))?;
 	let check = |file: &Option<String>, kind: AssetKind| -> Result<(), ImportError> {
 		let Some(file) = file.as_deref().filter(|f| !f.is_empty()) else { return Ok(()) };
 		if AssetKind::of(file) != Some(kind) {

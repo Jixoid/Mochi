@@ -61,7 +61,7 @@ impl Default for PostEffectSlot {
 
 impl PostEffectSlot {
 	/// The value of parameter `name`: the slot's override or the effect's default.
-	pub fn param(&self, name: &str) -> Option<mochi_files::mpost::ParamValue> {
+	pub fn param(&self, name: &str) -> Option<mochi_files::params::ParamValue> {
 		let default = self.loaded.as_ref()?.0.effect.param(name)?.value;
 		Some(self.params.iter().find(|p| p.name == name).map_or(default, |p| default.with_array(p.value)))
 	}

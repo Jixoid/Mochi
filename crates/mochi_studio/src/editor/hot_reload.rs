@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime};
 
+use mochi_files::mshader::ShaderStage;
 use nimbus::core::TaskQueue;
 
 use super::console::push_console_log;
@@ -28,7 +29,8 @@ const POLL_INTERVAL: Duration = Duration::from_secs(1);
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum HotReloadKind {
 	Prefab,
-	/// A file the viewport cooks: images, glTF, mesh/texture/material/shader sources and import sidecars.
+	/// A file the viewport cooks: images, glTF, mesh/texture/material/shader sources, shader modules
+	/// and import sidecars.
 	Asset,
 }
 
@@ -68,7 +70,8 @@ impl HotReloadWatcher {
 		let cooked_source = [".mmaterial.ron", ".mmesh.ron", ".mtexture.ron", ".mshader.ron", ".mpost.ron", ".meta.ron"];
 		let asset_ext = ["png", "jpg", "jpeg", "webp", "ktx2", "hdr", "exr", "glb", "gltf", "bin"];
 		let ext = path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase());
-		(cooked_source.iter().any(|s| name.ends_with(s)) || ext.is_some_and(|e| asset_ext.contains(&e.as_str()))).then_some(HotReloadKind::Asset)
+		let is_shader_code = ext.as_deref() == Some("qw") && path.ancestors().skip(1).take(2).any(holds_shaders);
+		(is_shader_code || cooked_source.iter().any(|s| name.ends_with(s)) || ext.is_some_and(|e| asset_ext.contains(&e.as_str()))).then_some(HotReloadKind::Asset)
 	}
 
 	pub fn poll(&mut self) -> Vec<HotReloadEvent> {
@@ -106,6 +109,11 @@ impl HotReloadWatcher {
 	}
 }
 
+
+/// Whether `dir` has shader files; the other `.qw` files in it and its folders are modules of theirs.
+fn holds_shaders(dir: &Path) -> bool {
+	fs::read_dir(dir).is_ok_and(|entries| entries.flatten().any(|e| ShaderStage::of_path(&e.file_name().to_string_lossy()).is_some()))
+}
 
 /// Watches the open project on a background thread until the editor closes. Prefab changes respawn the scene's
 /// instances of the prefab; asset changes reload the viewport, which cooks what changed. Play mode is left alone.

@@ -20,6 +20,7 @@ pub mod mpak;
 pub mod mpost;
 pub mod mshader;
 pub mod mtexture;
+pub mod params;
 pub mod prefab;
 pub mod primitive;
 pub mod qw;

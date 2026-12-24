@@ -639,6 +639,15 @@ pub fun quit() { engine().quit(); }
 pub fun random() -> f32 { engine().random() }
 pub fun random_range(from, to: f32) -> f32 { from + (to - from) * random() }
 
+/// From `from` at 0 to `to` at 1, and further beyond them.
+pub fun lerp(from, to, t: f32) -> f32 { from + (to - from) * t }
+
+/// From 0 to 1 with a soft start and end; 0 below 0 and 1 above 1.
+pub fun smoothstep(t: f32) -> f32 {
+	let t = t.clamp(0.0, 1.0);
+	t * t * (3.0 - 2.0 * t)
+}
+
 /// Writes a line to the log.
 pub fun log(text: &str) { engine().log(0, text); }
 pub fun log_warn(text: &str) { engine().log(1, text); }
@@ -748,7 +757,8 @@ impl Entity {
 	}
 	pub fun has_f32(self, key: &str) -> bool { engine().has_f32(self, key) }
 
-	/// A property by its name, as for `tween`; what it has less than four numbers for is 0.
+	/// A property by its name, as for `tween`; what it has less than four numbers for is 0. `param:<name>` is a
+	/// parameter of its material and `var:<name>` a number set with `set_f32`.
 	pub fun get(self, property: &str) -> [f32; 4] {
 		var value: [f32; 4] = [0.0; 4];
 		engine().get_property(self, property, value.&uniq);
@@ -760,7 +770,8 @@ impl Entity {
 		engine().set_property(self, property, value.&)
 	}
 
-	fun set_one(self, property: &str, value: f32) { self.set(property, [value, 0.0, 0.0, 0.0]); }
+	/// Sets a property that is one number: `me.set_value("param:speed", 2.0)`.
+	pub fun set_value(self, property: &str, value: f32) -> bool { self.set(property, [value, 0.0, 0.0, 0.0]) }
 }
 
 /// Where it is.
@@ -843,9 +854,9 @@ impl Entity {
 		self.set("light_color", [color.r, color.g, color.b, 0.0]);
 	}
 	pub fun light_intensity(self) -> f32 { self.get("light_intensity")[0] }
-	pub fun set_light_intensity(self, intensity: f32) { self.set_one("light_intensity", intensity); }
+	pub fun set_light_intensity(self, intensity: f32) { self.set_value("light_intensity", intensity); }
 	pub fun light_radius(self) -> f32 { self.get("light_radius")[0] }
-	pub fun set_light_radius(self, radius: f32) { self.set_one("light_radius", radius); }
+	pub fun set_light_radius(self, radius: f32) { self.set_value("light_radius", radius); }
 
 	pub fun set_light(self, color: Color, intensity: f32) {
 		self.set_light_color(color);
@@ -870,8 +881,8 @@ impl Entity {
 	pub fun set_emissive(self, color: Color, intensity: f32) {
 		self.set("emissive", [color.r, color.g, color.b, intensity]);
 	}
-	pub fun set_roughness(self, roughness: f32) { self.set_one("roughness", roughness); }
-	pub fun set_metallic(self, metallic: f32) { self.set_one("metallic", metallic); }
+	pub fun set_roughness(self, roughness: f32) { self.set_value("roughness", roughness); }
+	pub fun set_metallic(self, metallic: f32) { self.set_value("metallic", metallic); }
 }
 
 /// Physics: rigid bodies and the character controller.
@@ -1024,11 +1035,12 @@ impl Entity {
 	pub fun tween_scale(self, to: Vec3, duration: f32, ease: &str) -> u64 {
 		tween(self, "scale", [to.x, to.y, to.z, 0.0], duration, ease, TweenOptions {})
 	}
-	/// `light_intensity`, `light_radius`, `fov`, `roughness`, `metallic` or `var:<name>`, a number set with `set_f32`.
+	/// `light_intensity`, `light_radius`, `fov`, `roughness`, `metallic`, `param:<name>` or
+	/// `var:<name>`.
 	pub fun tween_value(self, name: &str, to: f32, duration: f32, ease: &str) -> u64 {
 		tween(self, name, [to, 0.0, 0.0, 0.0], duration, ease, TweenOptions {})
 	}
-	/// `light_color`, `base_color`, or `emissive`, whose intensity is in `a`.
+	/// `light_color`, `base_color`, `param:<name>`, or `emissive`, whose intensity is in `a`.
 	pub fun tween_color(self, name: &str, to: Color, duration: f32, ease: &str) -> u64 {
 		tween(self, name, [to.r, to.g, to.b, to.a], duration, ease, TweenOptions {})
 	}

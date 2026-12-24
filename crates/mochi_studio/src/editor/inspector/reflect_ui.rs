@@ -445,18 +445,7 @@ impl Ui<'_> {
 
 	#[allow(clippy::too_many_arguments)]
 	fn spin(&mut self, parent: ObjectID, label: &str, value: f64, min: f64, max: f64, step: f64, decimals: usize, on_changed: impl Fn(f64) + Send + Sync + 'static) {
-		let id = self.tree.insert_child(
-			parent,
-			FloatSpinBox::builder()
-				.title(label)
-				.value(value)
-				.range(min, max)
-				.step(step)
-				.decimals(decimals)
-				.on_changed(on_changed)
-				.build(),
-		);
-		self.tree.set_anchor(id, Some(Anchor::TopFill));
+		spin(self.tree, parent, label, value, (min, max), step, decimals, on_changed);
 	}
 
 	fn file(&mut self, parent: ObjectID, label: &str, kind: &str, current: &str, path: Vec<Seg>) {
@@ -507,7 +496,32 @@ fn default_for(ty: &TypeInfo) -> Value {
 	}
 }
 
-fn floats<const N: usize>(args: &[PropertyValue]) -> Option<[f32; N]> {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn spin(
+	tree: &mut UiTree,
+	parent: ObjectID,
+	label: &str,
+	value: f64,
+	(min, max): (f64, f64),
+	step: f64,
+	decimals: usize,
+	on_changed: impl Fn(f64) + Send + Sync + 'static,
+) {
+	let id = tree.insert_child(
+		parent,
+		FloatSpinBox::builder()
+			.title(label)
+			.value(value)
+			.range(min, max)
+			.step(step)
+			.decimals(decimals)
+			.on_changed(on_changed)
+			.build(),
+	);
+	tree.set_anchor(id, Some(Anchor::TopFill));
+}
+
+pub(super) fn floats<const N: usize>(args: &[PropertyValue]) -> Option<[f32; N]> {
 	let mut out = [0.0; N];
 	for (i, slot) in out.iter_mut().enumerate() {
 		*slot = args.get(i)?.as_f32()?;

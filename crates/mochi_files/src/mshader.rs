@@ -13,7 +13,7 @@ use crate::MSHADER_MAGIC;
 use crate::container::{AssetFileError, Blob, BlobSlice, Loaded};
 
 
-const FORMAT_VERSION: u16 = 1;
+const FORMAT_VERSION: u16 = 2;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ShaderStage {
@@ -40,16 +40,18 @@ impl ShaderStage {
 struct ShaderMeta {
 	stage: ShaderStage,
 	entry: String,
+	sources: u64,
 	spirv: BlobSlice,
 	dxil: BlobSlice,
 }
 
-/// Cooks a `.mshader`; `dxil` may be empty when no DXIL compiler was available.
-pub fn write_shader(stage: ShaderStage, entry: &str, spirv: &[u8], dxil: &[u8]) -> Vec<u8> {
+/// Cooks a `.mshader`; `dxil` may be empty when no DXIL compiler was available. `sources` is a hash of the code.
+pub fn write_shader(stage: ShaderStage, entry: &str, sources: u64, spirv: &[u8], dxil: &[u8]) -> Vec<u8> {
 	let mut blob = Blob::default();
 	let meta = ShaderMeta {
 		stage,
 		entry: entry.to_string(),
+		sources,
 		spirv: blob.push_bytes(spirv, 4),
 		dxil: blob.push_bytes(dxil, 4),
 	};
@@ -59,6 +61,8 @@ pub fn write_shader(stage: ShaderStage, entry: &str, spirv: &[u8], dxil: &[u8]) 
 pub struct ShaderFile<'a> {
 	pub stage: ShaderStage,
 	pub entry: String,
+	/// A hash of the code it was compiled from, modules included.
+	pub sources: u64,
 	pub spirv: &'a [u8],
 	pub dxil: &'a [u8],
 }
@@ -70,6 +74,7 @@ impl<'a> ShaderFile<'a> {
 		loaded.check(loaded.meta.dxil)?;
 		Ok(Self {
 			stage: loaded.meta.stage,
+			sources: loaded.meta.sources,
 			spirv: loaded.blob(loaded.meta.spirv),
 			dxil: loaded.blob(loaded.meta.dxil),
 			entry: loaded.meta.entry,

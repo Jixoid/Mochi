@@ -101,6 +101,7 @@ pub(super) fn cook_gltf(
 			orm_texture,
 			emissive_texture,
 			shader: None,
+			params: Vec::new(),
 		};
 		let path = cooked_path(&format!("{source}#material{i}"));
 		out.push(CookedFile {

@@ -12,9 +12,13 @@ use serde::{Deserialize, Serialize};
 use crate::MMATERIAL_MAGIC;
 use crate::asset_path::{cooked_path, source_path};
 use crate::container::{AssetFileError, Blob, Loaded};
+use crate::params::ShaderParam;
 
 
-const FORMAT_VERSION: u16 = 1;
+const FORMAT_VERSION: u16 = 2;
+
+/// Most bytes the parameters of a material take.
+pub const MAX_PARAM_BYTES: usize = 256;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AlphaMode {
@@ -44,6 +48,8 @@ pub struct Material {
 	pub emissive_texture: Option<String>,
 	/// Fragment shader replacing the standard surface shader.
 	pub shader: Option<String>,
+	/// Values of the project's own that `shader` reads (`params()` of the material in `mochi::mesh`).
+	pub params: Vec<ShaderParam>,
 }
 
 impl Default for Material {
@@ -61,6 +67,7 @@ impl Default for Material {
 			orm_texture: None,
 			emissive_texture: None,
 			shader: None,
+			params: Vec::new(),
 		}
 	}
 }
@@ -73,6 +80,16 @@ impl Material {
 	/// Every file the material refers to.
 	pub fn files(&self) -> Vec<&str> {
 		self.textures().into_iter().chain([&self.shader]).filter_map(|p| p.as_deref()).filter(|p| !p.is_empty()).collect()
+	}
+
+	/// Checks the names and the size of the parameters.
+	pub fn validate(&self) -> Result<(), String> {
+		ShaderParam::check_names(&self.params)?;
+		let size: usize = self.params.iter().map(|p| p.value.size()).sum();
+		if size > MAX_PARAM_BYTES {
+			return Err(format!("the parameters take {size} bytes; a material can have {MAX_PARAM_BYTES}"));
+		}
+		Ok(())
 	}
 
 	/// The material with its file references replaced by their cooked paths.

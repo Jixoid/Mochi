@@ -20,6 +20,7 @@ use nimbus::math::Color;
 use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, FloatSpinBox, HBox, Switch, Text, Toast, ToastKind, VBox};
 
 use super::console::push_console_log;
+use super::inspector::params::param_field;
 use super::state::{EditorState, OpenMaterialTab};
 use super::viewport::update_header_and_status;
 
@@ -224,6 +225,17 @@ where
 			.build(),
 	);
 	tree.set_anchor(sh_id, Some(Anchor::TopFill));
+
+	for (index, param) in mat.params.iter().enumerate() {
+		let st_param = Arc::clone(&state);
+		param_field(tree, root, param, param.value.to_array(), move |value, _| {
+			let mut g = st_param.lock().unwrap();
+			if let Some(param) = g.material_mut().params.get_mut(index) {
+				param.value = param.value.with_array(value);
+				g.dirty = true;
+			}
+		});
+	}
 
 	let ds_row = tree.insert_child(root, HBox::builder().spacing(8.0).build());
 	tree.set_anchor(ds_row, Some(Anchor::TopFill));

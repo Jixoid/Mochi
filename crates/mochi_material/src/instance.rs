@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, RwLock};
 use crate::template::MaterialTemplate;
 use crate::types::{BlendMode, PbrMaterialGpuData, PbrProperties};
+use mochi_files::params::ShaderParam;
 use mochi_math::{Vec3, Vec4};
 
 
@@ -20,19 +21,21 @@ pub struct MaterialInstance {
 	id: u32,
 	template: Arc<MaterialTemplate>,
 	properties: RwLock<PbrProperties>,
+	params: RwLock<Vec<ShaderParam>>,
 	alpha_masked: bool,
 	render_priority: AtomicI32,
 	dirty: AtomicBool,
 }
 
 impl MaterialInstance {
-	pub fn new(template: Arc<MaterialTemplate>, properties: PbrProperties) -> Arc<Self> {
+	pub fn new(template: Arc<MaterialTemplate>, properties: PbrProperties, params: Vec<ShaderParam>) -> Arc<Self> {
 		let id = NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed);
 		let alpha_masked = matches!(template.blend_mode(), BlendMode::Masked { .. }) || properties.alpha_cutoff > 0.001;
 		Arc::new(Self {
 			id,
 			template,
 			properties: RwLock::new(properties),
+			params: RwLock::new(params),
 			alpha_masked,
 			render_priority: AtomicI32::new(0),
 			dirty: AtomicBool::new(true),
@@ -40,7 +43,7 @@ impl MaterialInstance {
 	}
 
 	pub fn new_default(template: Arc<MaterialTemplate>) -> Arc<Self> {
-		Self::new(template, PbrProperties::default())
+		Self::new(template, PbrProperties::default(), Vec::new())
 	}
 
 	pub fn id(&self) -> u32 {
@@ -92,6 +95,27 @@ impl MaterialInstance {
 		props.emissive = color;
 		props.emissive_intensity = intensity;
 		self.dirty.store(true, Ordering::Release);
+	}
+
+	/// The value of parameter `name` as up to four numbers.
+	pub fn param(&self, name: &str) -> Option<[f32; 4]> {
+		self.params.read().unwrap().iter().find(|p| p.name == name).map(|p| p.value.to_array())
+	}
+
+	/// False when the material has no parameter `name`.
+	pub fn set_param(&self, name: &str, value: [f32; 4]) -> bool {
+		let mut params = self.params.write().unwrap();
+		let Some(param) = params.iter_mut().find(|p| p.name == name) else {
+			return false;
+		};
+		param.value = param.value.with_array(value);
+		self.dirty.store(true, Ordering::Release);
+		true
+	}
+
+	/// The parameters as the shader reads them.
+	pub fn param_bytes(&self) -> Vec<u8> {
+		ShaderParam::bytes(&self.params.read().unwrap())
 	}
 
 	pub fn is_dirty(&self) -> bool {

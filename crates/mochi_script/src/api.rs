@@ -2231,7 +2231,8 @@ fn with_tweens<R>(default: R, f: impl FnOnce(&mut crate::TweenSystem) -> R) -> R
 }
 
 /// Property names for `mochi_tween`: position, rotation (euler degrees), scale, light_color, light_intensity,
-/// light_radius, fov, base_color, emissive (rgb + intensity), roughness, metallic, or `var:<name>`.
+/// light_radius, fov, base_color, emissive (rgb + intensity), roughness, metallic,
+/// `param:<name>` (a parameter of the material) or `var:<name>`.
 fn tween_property(name: &str) -> Option<crate::TweenProperty> {
 	use crate::TweenProperty as P;
 	Some(match name {
@@ -2246,7 +2247,10 @@ fn tween_property(name: &str) -> Option<crate::TweenProperty> {
 		"emissive" => P::MaterialEmissive,
 		"roughness" => P::MaterialRoughness,
 		"metallic" => P::MaterialMetallic,
-		_ => P::ScriptVar(name.strip_prefix("var:")?.to_string()),
+		_ => match name.strip_prefix("param:") {
+			Some(param) => P::MaterialParam(param.to_string()),
+			None => P::ScriptVar(name.strip_prefix("var:")?.to_string()),
+		},
 	})
 }
 

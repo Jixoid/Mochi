@@ -1,0 +1,39 @@
+// The engine's lighting on a surface of our own: glowing lines that climb the object.
+mod mochi;
+
+use core::gpu::*;
+use mochi::mesh::ObjectPushConstants;
+use mochi::pbr::{Fragment, material_surface, shade};
+
+/// The `params` of the material, in their order.
+![layout: scalar, derive(Copy)]
+struct Params {
+	line_color: vec4;
+	speed: f32;
+	spacing: f32;
+}
+
+![fragment]
+pub fun main(
+	![builtin: frag_coord] coord: vec4,
+	![loc = 0] world_pos: vec3,
+	![loc = 1] normal: vec3,
+	![loc = 2] color: vec4,
+	![loc = 3] uv: vec2,
+	![loc = 4] tangent: vec4,
+	![push_constant] pc: ObjectPushConstants,
+	![group = 0, binding = 0] textures: &[Texture2D],
+	![group = 0, binding = 1] cubemaps: &[TextureCube],
+	![group = 0, binding = 2] samplers: &[Sampler],
+) -> ![loc = 0] vec4 {
+	let frag = Fragment::new(coord, world_pos, normal, color, uv, tangent);
+	var surface = material_surface(pc, frag, textures, samplers);
+
+	let params = pc.material().params::<Params>();
+	let height = (world_pos.y - pc.scene_address.time() * params.speed) / params.spacing.max(0.001);
+	let from_line = (height - height.floor() - 0.5).abs() * 2.0;
+	let glow = (1.0 - from_line * 6.0).max(0.0);
+	surface.emissive += params.line_color.:xyz * glow;
+
+	shade(pc, frag, surface, textures, cubemaps, samplers)
+}

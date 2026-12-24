@@ -15,6 +15,7 @@ use mochi_files::import::{self, CookedFile, ImportError, TextureCompression};
 use mochi_files::mmaterial::Material;
 use mochi_files::mmesh::MeshFile;
 use mochi_files::mshader::{ShaderFile, ShaderStage};
+use mochi_files::params::ShaderParam;
 use mochi_files::mtexture::{TextureFile, TextureFormat};
 
 
@@ -188,6 +189,42 @@ fn cooked_files_are_stale_when_the_source_sidecar_or_codec_changes() {
 	std::thread::sleep(std::time::Duration::from_millis(20));
 	fs::write(tmp.path().join("a.png.meta.ron"), "(generate_mipmaps: false)").unwrap();
 	assert!(!current(TextureCompression::None), "sidecar is newer");
+}
+
+#[test]
+fn cooked_shaders_are_stale_when_a_module_changes() {
+	let tmp = TempDir::new("mochi_shader_modules");
+	let target = tmp.path().join("target");
+	fs::create_dir_all(tmp.path().join("shaders/lib")).unwrap();
+	let write = |name: &str, text: &str| fs::write(tmp.path().join("shaders").join(name), text).unwrap();
+	write("lib/mod.qw", "pub mod tint;\n");
+	write("lib/tint.qw", "pub fun tint() -> f32 { 0.5 }\n");
+	write("other.qw", "pub fun other() {}\n");
+	write(
+		"flat.frag.qw",
+		"mod lib;\nuse core::gpu::*;\nuse lib::tint::tint;\n![fragment]\npub fun main() -> ![loc = 0] vec4 { vec4::splat(tint()) }\n",
+	);
+	for f in cook(tmp.path(), "shaders/flat.frag.qw", TextureCompression::None).unwrap() {
+		fs::create_dir_all(target.join(&f.path).parent().unwrap()).unwrap();
+		fs::write(target.join(&f.path), f.bytes).unwrap();
+	}
+	let current = || import::is_cooked_current(tmp.path(), &target, "shaders/flat.frag.qw", TextureCompression::None);
+	assert!(current());
+	write("other.qw", "pub fun other() -> f32 { 1.0 }\n");
+	assert!(current(), "the shader does not import it");
+	write("lib/tint.qw", "pub fun tint() -> f32 { 0.7 }\n");
+	assert!(!current(), "a module of a module changed");
+}
+
+#[test]
+fn material_parameters_are_checked_and_packed() {
+	let read = |params: &str| ron::from_str::<Material>(&format!("(params: [{params}])")).unwrap();
+	let material = read(r#"(name: "tint", value: Color((1.0, 0.5, 0.0, 1.0))), (name: "speed", value: Float(2.0), range: Some((0.0, 4.0)))"#);
+	assert_eq!(material.validate(), Ok(()));
+	assert_eq!(ShaderParam::bytes(&material.params).len(), 20);
+	assert!(read(r#"(name: "a", value: Int(1)), (name: "a", value: Int(2))"#).validate().is_err());
+	let many: Vec<String> = (0..17).map(|i| format!(r#"(name: "p{i}", value: Vec4((0.0, 0.0, 0.0, 0.0)))"#)).collect();
+	assert!(read(&many.join(", ")).validate().is_err());
 }
 
 #[test]

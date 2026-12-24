@@ -60,7 +60,7 @@ fn cooked_files_reject_bad_magic_version_truncation_and_oob_meta_without_panicki
 	mesh.add_slot("Default", "materials/a.mmaterial");
 	let mesh = mesh.save();
 	let material = Material::default().to_bytes();
-	let shader = write_shader(ShaderStage::Fragment, "main", &[0u8; 20], &[]);
+	let shader = write_shader(ShaderStage::Fragment, "main", 0, &[0u8; 20], &[]);
 
 	type Loader = fn(&[u8]) -> Result<(), AssetFileError>;
 	let loaders: [(&[u8], Loader); 4] = [

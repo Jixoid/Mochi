@@ -392,7 +392,7 @@ impl AssetManager {
 		{
 			template = custom;
 		}
-		Ok(MaterialInstance::new(template, props))
+		Ok(MaterialInstance::new(template, props, mat.params.clone()))
 	}
 
 	/// The template of a surface shader; `None` (with a warning) when it cannot be used.

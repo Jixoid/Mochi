@@ -36,6 +36,8 @@ pub enum TweenProperty {
 	MaterialEmissive,
 	MaterialRoughness,
 	MaterialMetallic,
+	/// A parameter of the material (`params` in its `.mmaterial.ron`).
+	MaterialParam(String),
 	/// A numeric script variable (`ScriptVars`).
 	ScriptVar(String),
 }
@@ -373,6 +375,7 @@ pub(crate) fn read(world: &World, e: Entity, property: &TweenProperty) -> Option
 		}
 		TweenProperty::MaterialRoughness => [material()?.roughness, 0.0, 0.0, 0.0],
 		TweenProperty::MaterialMetallic => [material()?.metallic, 0.0, 0.0, 0.0],
+		TweenProperty::MaterialParam(name) => world.get::<&MeshRenderer>(e).ok()?.material.param(name)?,
 		TweenProperty::ScriptVar(name) => [world.get::<&ScriptVars>(e).ok()?.get(name).unwrap_or(0.0), 0.0, 0.0, 0.0],
 	})
 }
@@ -459,6 +462,7 @@ pub(crate) fn write(world: &mut World, e: Entity, property: &TweenProperty, v: T
 			}
 			true
 		}
+		TweenProperty::MaterialParam(name) => world.get::<&MeshRenderer>(e).is_ok_and(|m| m.material.set_param(name, v)),
 		TweenProperty::ScriptVar(name) => {
 			if !world.contains(e) {
 				return false;

@@ -85,5 +85,16 @@
                 ),
             },
         ),
+        (
+            id: Entity(6074387091947009833),
+            components: {
+                "Name": "Pulse Cylinder (Engine Lighting + Params)",
+                "Transform": (translation: (6.2, 1.0, 0.0)),
+                "Model": (
+                    mesh: Cylinder(radius: 0.7, height: 2.0, segments: 48),
+                    materials: ["materials/pulse.mmaterial.ron"],
+                ),
+            },
+        ),
     ],
 )
