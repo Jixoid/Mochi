@@ -199,6 +199,24 @@ impl MeshRenderer {
 			is_visible: true,
 		}
 	}
+
+	/// The material of this entity alone, copied from the shared one the first time.
+	pub fn own_material(&mut self) -> &MaterialInstance {
+		if !self.material.is_own() {
+			self.material = self.material.to_own();
+		}
+		&self.material
+	}
+}
+
+impl Clone for MeshRenderer {
+	fn clone(&self) -> Self {
+		Self {
+			mesh: Arc::clone(&self.mesh),
+			material: if self.material.is_own() { self.material.to_own() } else { Arc::clone(&self.material) },
+			..*self
+		}
+	}
 }
 
 

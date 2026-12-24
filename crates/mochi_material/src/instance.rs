@@ -24,6 +24,8 @@ pub struct MaterialInstance {
 	params: RwLock<Vec<ShaderParam>>,
 	alpha_masked: bool,
 	bounds_padding: f32,
+	/// Made for one entity, not shared.
+	own: bool,
 	render_priority: AtomicI32,
 	dirty: AtomicBool,
 }
@@ -39,6 +41,7 @@ impl MaterialInstance {
 			params: RwLock::new(params),
 			alpha_masked,
 			bounds_padding,
+			own: false,
 			render_priority: AtomicI32::new(0),
 			dirty: AtomicBool::new(true),
 		})
@@ -46,6 +49,25 @@ impl MaterialInstance {
 
 	pub fn new_default(template: Arc<MaterialTemplate>) -> Arc<Self> {
 		Self::new(template, PbrProperties::default(), Vec::new(), 0.0)
+	}
+
+	/// A copy for one entity, whose changes no other one gets.
+	pub fn to_own(&self) -> Arc<Self> {
+		Arc::new(Self {
+			id: NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed),
+			template: Arc::clone(&self.template),
+			properties: RwLock::new(self.properties()),
+			params: RwLock::new(self.params.read().unwrap().clone()),
+			alpha_masked: self.alpha_masked,
+			bounds_padding: self.bounds_padding,
+			own: true,
+			render_priority: AtomicI32::new(self.render_priority()),
+			dirty: AtomicBool::new(true),
+		})
+	}
+
+	pub fn is_own(&self) -> bool {
+		self.own
 	}
 
 	pub fn id(&self) -> u32 {

@@ -17,7 +17,7 @@ use crate::ScriptVars;
 pub type TweenId = u64;
 
 
-/// What a tween animates. Material properties act on the entity's (possibly shared) `MaterialInstance`.
+/// What a tween animates. Material properties give the entity a material of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TweenProperty {
 	Position,
@@ -458,18 +458,21 @@ pub(crate) fn write(world: &mut World, e: Entity, property: &TweenProperty, v: T
 		| TweenProperty::MaterialEmissive
 		| TweenProperty::MaterialRoughness
 		| TweenProperty::MaterialMetallic => {
-			let Ok(m) = world.get::<&MeshRenderer>(e) else {
+			let Ok(mut m) = world.get::<&mut MeshRenderer>(e) else {
 				return false;
 			};
+			let material = m.own_material();
 			match property {
-				TweenProperty::MaterialBaseColor => m.material.set_base_color(Vec4::new_with(v[0], v[1], v[2], v[3])),
-				TweenProperty::MaterialEmissive => m.material.set_emissive(v3, v[3].max(0.0)),
-				TweenProperty::MaterialRoughness => m.material.set_roughness(v[0].clamp(0.0, 1.0)),
-				_ => m.material.set_metallic(v[0].clamp(0.0, 1.0)),
+				TweenProperty::MaterialBaseColor => material.set_base_color(Vec4::new_with(v[0], v[1], v[2], v[3])),
+				TweenProperty::MaterialEmissive => material.set_emissive(v3, v[3].max(0.0)),
+				TweenProperty::MaterialRoughness => material.set_roughness(v[0].clamp(0.0, 1.0)),
+				_ => material.set_metallic(v[0].clamp(0.0, 1.0)),
 			}
 			true
 		}
-		TweenProperty::MaterialParam(name) => world.get::<&MeshRenderer>(e).is_ok_and(|m| m.material.set_param(name, v)),
+		TweenProperty::MaterialParam(name) => world
+			.get::<&mut MeshRenderer>(e)
+			.is_ok_and(|mut m| m.material.param(name).is_some() && m.own_material().set_param(name, v)),
 		TweenProperty::ScriptVar(name) => {
 			if !world.contains(e) {
 				return false;

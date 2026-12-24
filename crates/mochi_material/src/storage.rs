@@ -16,9 +16,16 @@ use mochi_files::mmaterial::MAX_PARAM_BYTES;
 use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, TransferTime, UploadBufferBuilder};
 
 
+/// How many slots there are at least before those of dropped materials are looked for.
+const MIN_SLOTS: usize = 64;
+
 pub struct MaterialStorage {
 	materials: HashMap<u32, (Arc<MaterialInstance>, usize)>,
 	gpu_data: Vec<PbrMaterialGpuData>,
+	/// Slots of materials that nothing uses any more.
+	free: Vec<usize>,
+	/// The number of slots at which to look for free ones.
+	full_at: usize,
 	gpu_buffer: Option<Box<dyn rhi::Buffer>>,
 	/// The parameters of each slot, `MAX_PARAM_BYTES` for every one; what a material does not set is zero.
 	params: Vec<u8>,
@@ -32,6 +39,8 @@ impl MaterialStorage {
 		Self {
 			materials: HashMap::new(),
 			gpu_data: Vec::new(),
+			free: Vec::new(),
+			full_at: MIN_SLOTS,
 			gpu_buffer: None,
 			params: Vec::new(),
 			params_buffer: None,
@@ -46,14 +55,35 @@ impl MaterialStorage {
 			return *slot as u32;
 		}
 
-		let slot = self.gpu_data.len();
+		if self.free.is_empty() && self.gpu_data.len() >= self.full_at {
+			self.release_unused();
+		}
 		let _ = material.take_dirty();
-		self.gpu_data.push(material.to_gpu_data());
-		self.params.resize((slot + 1) * MAX_PARAM_BYTES, 0);
+		let slot = self.free.pop().unwrap_or(self.gpu_data.len());
+		if slot == self.gpu_data.len() {
+			self.gpu_data.push(material.to_gpu_data());
+		} else {
+			self.gpu_data[slot] = material.to_gpu_data();
+		}
+		self.params.resize(self.gpu_data.len() * MAX_PARAM_BYTES, 0);
+		self.params[slot * MAX_PARAM_BYTES..(slot + 1) * MAX_PARAM_BYTES].fill(0);
 		self.write_params(slot, &material.param_bytes());
 		self.materials.insert(id, (material, slot));
 		self.dirty_slots.push(slot);
 		slot as u32
+	}
+
+	/// Frees the slots of materials that only the storage still has.
+	fn release_unused(&mut self) {
+		let free = &mut self.free;
+		self.materials.retain(|_, (material, slot)| {
+			let used = Arc::strong_count(material) > 1;
+			if !used {
+				free.push(*slot);
+			}
+			used
+		});
+		self.full_at = (self.materials.len() * 2).max(MIN_SLOTS);
 	}
 
 	pub fn get_slot(&self, id: u32) -> Option<u32> {
