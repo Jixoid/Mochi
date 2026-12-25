@@ -99,6 +99,16 @@ takes it back.
 
 ## Exporting
 
-**Project > Export for This Computer** makes a folder with the game and everything it needs, to zip and share. Scripts
-are native code, so a Linux build is made on Linux and a Windows build on Windows. **Export Android APK** needs the
-Android SDK and NDK. Both export the saved files; the same is `mochi export` on the command line.
+**Project > Export** shows the platforms on the left and the settings of the chosen one on the right. **Export** writes
+the game and shows its log below; **Stop** ends it. The dialog can be closed meanwhile: the export goes on, and opening
+the dialog again shows it. Only saved files are exported.
+
+- **Linux, Windows:** a folder with the game and everything it needs, to zip and share. Scripts are native code, so a
+  Linux build is made on Linux and a Windows build on Windows.
+- **Android:** an APK. It needs the Android SDK and NDK, a JDK, Python and `cargo-ndk`; the page tells what is missing.
+  The first export also builds the engine for Android, which takes some minutes. Without a keystore the game gets a
+  debug key and can be debugged; for a store, give your keystore and its key alias, and raise the version code with
+  each release.
+
+The settings are saved in `mochi.ron` under `export`, except the passwords, which are never written. `mochi export` uses
+the same settings on the command line; it takes the passwords from `MOCHI_KEYSTORE_PASSWORD` and `MOCHI_KEY_PASSWORD`.

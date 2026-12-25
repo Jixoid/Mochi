@@ -76,6 +76,9 @@ pub struct ProjectConfig {
 	#[serde(default)]
 	pub input: mochi_input::ActionMap,
 
+	#[serde(default)]
+	pub export: crate::ExportConfig,
+
 	#[serde(skip, default = "default_root_dir")]
 	pub root_dir: PathBuf,
 
@@ -98,6 +101,7 @@ impl Default for ProjectConfig {
 			audio: mochi_audio::BusLayout::default(),
 			input: mochi_input::ActionMap::default(),
 			scene: SceneConfig::default(),
+			export: crate::ExportConfig::default(),
 			root_dir: default_root_dir(),
 
 			rhi: None,
@@ -153,9 +157,11 @@ impl ProjectConfig {
 		if p.is_absolute() { p.to_path_buf() } else { self.root_dir.join(p) }
 	}
 
+	pub fn to_ron_string(&self) -> Result<String, String> {
+		ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default()).map_err(|e| format!("Failed to serialize config: {e}"))
+	}
+
 	pub fn save_to_file(&self, path: &str) -> Result<(), String> {
-		let ron_str =
-			ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default()).map_err(|e| format!("Failed to serialize config: {e}"))?;
-		fs::write(path, ron_str).map_err(|e| format!("Failed to write config file: {e}"))
+		fs::write(path, self.to_ron_string()?).map_err(|e| format!("Failed to write config file: {e}"))
 	}
 }

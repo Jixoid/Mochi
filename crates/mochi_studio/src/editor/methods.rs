@@ -333,8 +333,10 @@ pub(super) fn build_editor_methods(
 				let (st, tk, app) = (Arc::clone(&state), tasks.clone(), app_tasks.clone());
 				tasks.push_tree(move |tree| open_project_settings(tree, &st, &tk, &app));
 			}
-			"ExportDesktop" => super::export::open_export(&state, &tasks, super::export::Target::Desktop),
-			"ExportAndroid" => super::export::open_export(&state, &tasks, super::export::Target::Android),
+			"ProjectExport" => {
+				let (st, tk) = (Arc::clone(&state), tasks.clone());
+				tasks.push_tree(move |tree| super::export::open_export(tree, &st, &tk));
+			}
 			"HelpAbout" => {
 				let state_inner = Arc::clone(&state);
 				let tasks_inner = tasks.clone();

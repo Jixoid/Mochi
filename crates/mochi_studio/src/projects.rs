@@ -97,8 +97,29 @@ pub fn compile(project_dir: &Path) -> Result<(), String> {
 	mochi(&["compile".as_ref(), project_dir.as_ref()])
 }
 
-pub fn export(project_dir: &Path, target: &str, output: &Path) -> Result<(), String> {
-	mochi(&["export".as_ref(), project_dir.as_ref(), "--target".as_ref(), target.as_ref(), "-o".as_ref(), output.as_ref()])
+pub fn export_command(project_dir: &Path, target: &str) -> Command {
+	let mut command = Command::new(sibling_binary("mochi"));
+	command.arg("export").arg(project_dir).args(["--target", target]).env("NO_COLOR", "1");
+	command
+}
+
+/// The process gets a group of its own, which [`stop_group`] ends with all that it starts.
+pub fn start_group(command: &mut Command) {
+	#[cfg(unix)]
+	std::os::unix::process::CommandExt::process_group(command, 0);
+	#[cfg(not(unix))]
+	let _ = command;
+}
+
+pub fn stop_group(pid: u32) {
+	let result = if cfg!(windows) {
+		Command::new("taskkill").args(["/T", "/F", "/PID", &pid.to_string()]).status()
+	} else {
+		Command::new("kill").args(["-TERM", "--", &format!("-{pid}")]).status()
+	};
+	if let Err(e) = result {
+		mochi_error!("Failed to stop process {pid}: {e}");
+	}
 }
 
 

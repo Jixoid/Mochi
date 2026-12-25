@@ -87,7 +87,9 @@ pub(crate) fn push_game_files(
 	config: &ProjectConfig,
 	script_key: impl Fn(&str) -> String,
 ) -> Vec<(String, PathBuf)> {
-	push_file(mpak, project_dir, Path::new("mochi.ron"), false);
+	// How the game is exported and signed is not for its players.
+	let shipped = ProjectConfig { export: Default::default(), ..config.clone() };
+	mpak.push("mochi.ron".to_string(), shipped.to_ron_string().unwrap_or_else(|e| exit_panic!("{e}")).into_bytes());
 
 	let mut roots = vec![cooked_path(&config.scene.start_scene)];
 	roots.extend(config.rendering.default_surface_shader.as_deref().map(|s| cooked_path(split_label(s).0)));

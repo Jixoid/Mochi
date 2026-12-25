@@ -281,19 +281,23 @@ pub struct ExportArgs {
 	#[arg(short, long, value_enum, default_value_t = export::ExportTarget::Android)]
 	target: export::ExportTarget,
 
-	/// Output file (e.g. `game.apk`), or a folder for `desktop`
+	/// Output file (e.g. `game.apk`), or a folder for `desktop` [default: the project's export settings]
 	#[arg(short, long)]
-	output: PathBuf,
+	output: Option<PathBuf>,
 
-	/// Android ABI (e.g. `arm64-v8a`, `armeabi-v7a`)
-	#[arg(long, default_value = "arm64-v8a")]
-	abi: String,
+	/// Only tell what is missing on this computer for the export
+	#[arg(long)]
+	check: bool,
 
-	/// Android minimum SDK API level
-	#[arg(long, default_value_t = 29)]
-	api_level: u32,
+	/// Android ABI (e.g. `arm64-v8a`, `x86_64`) [default: the project's export settings]
+	#[arg(long)]
+	abi: Option<String>,
 
-	/// Android package ID (defaults to `org.qaos.mochi.<project_name>`)
+	/// Android minimum SDK API level [default: the project's export settings]
+	#[arg(long)]
+	api_level: Option<u32>,
+
+	/// Android package ID [default: the project's export settings, or `org.qaos.mochi.<project_name>`]
 	#[arg(long)]
 	package_id: Option<String>,
 
@@ -313,21 +317,21 @@ pub struct ExportArgs {
 	#[arg(short, long)]
 	force: bool,
 
-	/// Optional signing keystore path (auto-generates debug keystore if omitted)
+	/// Signing keystore [default: the project's export settings, or a debug keystore made for the project]
 	#[arg(long)]
 	keystore: Option<PathBuf>,
 
-	/// Keystore password
-	#[arg(long, default_value = "android")]
-	ks_pass: String,
+	/// Keystore password [default: `MOCHI_KEYSTORE_PASSWORD`, which other users of the computer cannot see]
+	#[arg(long)]
+	ks_pass: Option<String>,
 
-	/// Keystore key alias
-	#[arg(long, default_value = "androiddebugkey")]
-	ks_key_alias: String,
+	/// Keystore key alias [default: the project's export settings]
+	#[arg(long)]
+	ks_key_alias: Option<String>,
 
-	/// Key password
-	#[arg(long, default_value = "android")]
-	key_pass: String,
+	/// Key password [default: `MOCHI_KEY_PASSWORD`, or the keystore password]
+	#[arg(long)]
+	key_pass: Option<String>,
 }
 
 #[derive(clap::Args, Debug)]
@@ -504,6 +508,7 @@ fn main_cmd(cmd: MainCommands) {
 				path: a.path,
 				target: a.target,
 				output: a.output,
+				check: a.check,
 				abi: a.abi,
 				api_level: a.api_level,
 				package_id: a.package_id,

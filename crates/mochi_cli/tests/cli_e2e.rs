@@ -156,6 +156,9 @@ fn cli_pack_and_unpack_tree_read_overlay_and_extract() {
 	let tmp = TempDir::new("mochi_cli_pack");
 	let proj = tmp.path().join("proj");
 	create_minimal_cookable_project(&proj);
+	let mut config = ProjectConfig::load(proj.join("mochi.ron")).unwrap();
+	config.export.android.keystore = "/home/me/release.jks".to_string();
+	config.save_to_file(&proj.join("mochi.ron").to_string_lossy()).unwrap();
 
 	let proj_str = proj.to_string_lossy().into_owned();
 	let base_pak = tmp.path().join("base.mpak");
@@ -178,11 +181,13 @@ fn cli_pack_and_unpack_tree_read_overlay_and_extract() {
 	assert!(tree_stdout.contains("box.mmaterial"), "missing box.mmaterial in tree:\n{tree_stdout}");
 	assert!(tree_stdout.contains("main.mscene"), "missing main.mscene in tree:\n{tree_stdout}");
 
-	// unpack --read mochi.ron matches original file bytes
+	// unpack --read gives the settings of the project, without those for its export
 	let read_out = run_cli(&["unpack", &base_pak_str, "--read", "mochi.ron"]);
 	assert!(read_out.status.success());
-	let expected_cfg = fs::read(proj.join("mochi.ron")).unwrap();
-	assert_eq!(read_out.stdout, expected_cfg);
+	let shipped = ProjectConfig::from_ron_str(&String::from_utf8(read_out.stdout).unwrap()).unwrap();
+	assert_eq!(shipped.name, config.name);
+	assert_eq!(shipped.scene.start_scene, config.scene.start_scene);
+	assert_eq!(shipped.export, Default::default());
 
 	// Create an overlay .mpak overriding mochi.ron and adding patch.txt
 	let overlay_pak = tmp.path().join("patch.mpak");

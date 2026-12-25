@@ -27,6 +27,8 @@ const ROW: f32 = 30.0;
 pub(super) enum Entry {
 	Heading(&'static str),
 	Page(usize, String),
+	/// A page about something that is not available.
+	Dim(usize, String),
 }
 
 /// The list of pages.
@@ -56,7 +58,7 @@ impl Index {
 
 	fn page_at(&self, at: Vec2<f32>) -> Option<usize> {
 		self.entries.iter().enumerate().find_map(|(i, entry)| match entry {
-			Entry::Page(page, _) if self.row(i).contains_point(at) => Some(*page),
+			Entry::Page(page, _) | Entry::Dim(page, _) if self.row(i).contains_point(at) => Some(*page),
 			_ => None,
 		})
 	}
@@ -74,13 +76,15 @@ impl Widget for Index {
 			let row = self.row(i);
 			let (text, size, color) = match entry {
 				Entry::Heading(text) => (*text, 11.5, monet[MonetRole::Primary]),
-				Entry::Page(page, text) => {
+				Entry::Page(page, text) | Entry::Dim(page, text) => {
 					let is_on = *page == self.selected;
 					if is_on || self.hovered == Some(*page) {
 						let role = if is_on { MonetRole::Primary } else { MonetRole::SurfaceContainerHighest };
 						canvas.draw(RectShape::new(row, monet[role]).radius(radius.small));
 					}
-					(text.as_str(), 13.5, monet[if is_on { MonetRole::OnPrimary } else { MonetRole::OnSurface }])
+					let mut color = monet[if is_on { MonetRole::OnPrimary } else { MonetRole::OnSurface }];
+					color.a *= if matches!(entry, Entry::Dim(..)) { 0.5 } else { 1.0 };
+					(text.as_str(), 13.5, color)
 				}
 			};
 			let font = Font::of(None, size);

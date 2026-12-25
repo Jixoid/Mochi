@@ -451,6 +451,8 @@ pub struct EditorState {
 	/// Runs a command of `actions::COMMANDS`.
 	pub run_command: Option<RunCommand>,
 	pub is_playing: bool,
+	/// The export that runs, or the last one.
+	pub export: Option<Arc<super::export::Job>>,
 	pub is_paused: bool,
 	/// The project compiles before its game starts.
 	pub is_preparing: bool,

@@ -407,7 +407,7 @@ impl Settings {
 	}
 }
 
-fn insert_row(tree: &mut UiTree, body: ObjectID, widget: impl nimbus::core::Widget) -> ObjectID {
+pub fn insert_row(tree: &mut UiTree, body: ObjectID, widget: impl nimbus::core::Widget) -> ObjectID {
 	let id = tree.insert_child(body, widget);
 	tree.set_anchor(id, Some(Anchor::TopFill));
 	id

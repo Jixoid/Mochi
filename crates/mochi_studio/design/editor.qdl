@@ -48,10 +48,9 @@ root qstd::vbox {
         {
           text: "Project",
           items: [
-            { text: "Project Settings", action: "ProjectSettings" },
+            { text: "Project Settings...", action: "ProjectSettings" },
             "-",
-            { text: "Export for This Computer...", action: "ExportDesktop" },
-            { text: "Export Android APK...", action: "ExportAndroid" }
+            { text: "Export...", action: "ProjectExport" }
           ]
         },
         {
