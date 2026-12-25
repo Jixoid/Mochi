@@ -202,6 +202,14 @@ pub const IBL_PREFILTER_FRAG: BuiltinShader = BuiltinShader::new("ibl", "prefilt
 
 pub const PARTICLE_VERT: BuiltinShader = BuiltinShader::new("particle", "place", ShaderStage::Vertex);
 pub const PARTICLE_FRAG: BuiltinShader = BuiltinShader::new("particle", "paint", ShaderStage::Pixel);
+pub const PARTICLE_BEGIN_COMP: BuiltinShader = BuiltinShader::new("particle_sim", "begin", ShaderStage::Compute);
+pub const PARTICLE_OPEN_COMP: BuiltinShader = BuiltinShader::new("particle_sim", "open", ShaderStage::Compute);
+pub const PARTICLE_SIMULATE_COMP: BuiltinShader = BuiltinShader::new("particle_sim", "simulate", ShaderStage::Compute);
+pub const PARTICLE_SPAWN_COMP: BuiltinShader = BuiltinShader::new("particle_sim", "spawn", ShaderStage::Compute);
+pub const PARTICLE_CLOSE_COMP: BuiltinShader = BuiltinShader::new("particle_sim", "close", ShaderStage::Compute);
+pub const PARTICLE_LIST_COMP: BuiltinShader = BuiltinShader::new("particle_sim", "list", ShaderStage::Compute);
+pub const PARTICLE_SORT_FAR_COMP: BuiltinShader = BuiltinShader::new("particle_sim", "sort_far", ShaderStage::Compute);
+pub const PARTICLE_SORT_NEAR_COMP: BuiltinShader = BuiltinShader::new("particle_sim", "sort_near", ShaderStage::Compute);
 
 pub const SPRITE_VERT: BuiltinShader = BuiltinShader::new("sprite", "place", ShaderStage::Vertex);
 pub const SPRITE_FRAG: BuiltinShader = BuiltinShader::new("sprite", "paint", ShaderStage::Pixel);

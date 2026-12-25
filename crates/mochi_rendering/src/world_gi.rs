@@ -15,12 +15,12 @@ use mochi_material::{BlendMode, MaterialStorage};
 use mochi_math::{Mat4x4, Vec3};
 use mochi_rhi::{
 	self as rhi, AccessFlags, AllocationCreate, AllocationLocation, BlendState, BufferBuilder, BufferUsage, Format, ImageBarrier, ImageLayout,
-	PipelineCompute, PipelineComputeBuilder, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PipelineStage,
-	PushConstantSlot, ShaderStage, TransferTime, UploadBufferBuilder, VT,
+	PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineStage, ShaderStage, TransferTime, UploadBufferBuilder,
 };
+use crate::compute::{Stage, layout};
 use crate::graph::{GraphTexture, TextureDesc, TexturePool};
 use crate::shaders::{
-	BuiltinShader, FULLSCREEN_VERT, WORLD_GI_DEBUG_FRAG, WORLD_GI_DOWNSAMPLE_COMP, WORLD_GI_LIGHT_COMP, WORLD_GI_PROBES_COMP, WORLD_GI_VOXELIZE_COMP,
+	FULLSCREEN_VERT, WORLD_GI_DEBUG_FRAG, WORLD_GI_DOWNSAMPLE_COMP, WORLD_GI_LIGHT_COMP, WORLD_GI_PROBES_COMP, WORLD_GI_VOXELIZE_COMP,
 };
 use crate::{GiMode, GlobalIlluminationSettings, HDR_COLOR_FORMAT, MeshRenderer, VoxelGiVolume};
 
@@ -147,37 +147,6 @@ unsafe impl rhi::NoUninit for ProbesPushConstants {}
 unsafe impl rhi::NoUninit for DownsamplePushConstants {}
 unsafe impl rhi::NoUninit for DebugPushConstants {}
 
-
-struct Stage {
-	_layout: Arc<dyn PipelineLayout>,
-	pipeline: Arc<dyn PipelineCompute>,
-}
-
-impl Stage {
-	fn new<P>(pipemng: &dyn rhi::PipelineManager, shader: BuiltinShader) -> Self {
-		let shader = shader.build(pipemng).expect("world GI shader");
-		let layout = layout::<P>(pipemng, ShaderStage::Compute);
-		let pipeline = PipelineComputeBuilder::new(layout.as_ref(), shader.as_ref()).build(pipemng).expect("world GI pipeline");
-		Self { _layout: layout, pipeline }
-	}
-
-	fn dispatch<P: rhi::NoUninit>(&self, cmd: &mut dyn rhi::Command, pc: &P, groups: [u32; 3]) {
-		cmd.record_compute(|pass| {
-			pass.bind_pipeline(self.pipeline.as_ref());
-			pass.push_constant(ShaderStage::Compute, 0, pc);
-			pass.dispatch(groups[0], groups[1], groups[2]);
-		});
-	}
-}
-
-fn layout<P>(pipemng: &dyn rhi::PipelineManager, stage: ShaderStage) -> Arc<dyn PipelineLayout> {
-	PipelineLayoutBuilder::new(vec![PushConstantSlot {
-		stage,
-		types: vec![VT::new(std::mem::size_of::<P>() as u64, 4, Format::Undefined, 1)],
-	}])
-	.build(pipemng)
-	.expect("world GI pipeline layout")
-}
 
 /// A 3D texture that stays from frame to frame.
 struct Volume {

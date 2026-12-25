@@ -23,6 +23,7 @@ Shift to go faster, mouse wheel to change speed, Esc to release the cursor (pres
 | [`fog_test`](../../examples/fog_test) | Volumetric fog: sun through windows, a lamp behind a turning fan, ground mist, glowing smoke, clear air around a ball | `scenes/main.mscene.ron` (`Fog`, `FogVolume`) |
 | [`shader_test`](../../examples/shader_test) | Custom surface shaders and post effects, written in QW and as node graphs | `shaders/`, `post/` |
 | [`post_fx_test`](../../examples/post_fx_test) | Anti-aliasing modes, motion blur, depth of field, frame generation; three scene variants | `scenes/*.mscene.ron` |
+| [`gpu_particles_test`](../../examples/gpu_particles_test) | Many particles: fireworks with trails, rain that splashes, sparks that bounce down stairs, a swirl of 160000 | `scenes/main.mscene.ron` (`ParticleEmitter`) |
 | [`particles_test`](../../examples/particles_test) | HDR particles: bursts, fire, smoke, emission rate | `scripts/particle_control.qw` |
 | [`sprite_test`](../../examples/sprite_test) | 2D: a ruined courtyard at night with an orthographic camera, pixel art lit by torches and the moon, a sprite sheet with animations, a tilemap with collisions that can be changed in the game, jumping and one-way platforms, normal maps, shadows, layers that pass by at their own speed, fog and particles | `scenes/main.mscene.ron`, `scripts/game.qw` |
 | [`skinning_test`](../../examples/skinning_test) | GPU skinning, animation playback speed and restart | `models/`, `scenes/` |

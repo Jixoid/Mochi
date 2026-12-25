@@ -7,16 +7,22 @@
 // Copyright Kadir Aydın
 
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, VecDeque};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use mochi_ecs::Component;
-use mochi_math::{Mat4x4, Vec3};
+use mochi_math::Mat4x4;
 use mochi_reflect::{Reflect, ReflectError, TypeInfo, Value};
 
 
-pub const MAX_PARTICLES_PER_EMITTER: u32 = 4096;
+pub const MAX_PARTICLES_PER_EMITTER: u32 = 1 << 20;
 
-const GRAVITY_Y: f32 = -9.81;
+/// The most particles of an emitter with trails, as they need room for each point of theirs.
+pub const MAX_PARTICLES_WITH_TRAILS: u32 = 1 << 16;
+
+/// Steps kept for the renderer. More than one is there only if the game steps more often than it draws.
+const MAX_STEPS: usize = 4;
 
 
 #[derive(Reflect, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -26,20 +32,60 @@ pub enum ParticleBlendMode {
 	AlphaBlend,
 }
 
+/// What a particle does when it meets a surface.
+#[derive(Reflect, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ParticleCollision {
+	/// Goes through it.
+	#[default]
+	Off,
+	Bounce,
+	Die,
+}
+
+/// When an emitter emits.
+#[derive(Reflect, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ParticleTrigger {
+	/// By its `spawn_rate` and `burst_count`.
+	#[default]
+	Time,
+	/// `burst_count` particles where a particle of the parent entity's emitter dies.
+	ParentDeath,
+	/// `burst_count` particles where a particle of the parent entity's emitter meets a surface, away from the surface.
+	ParentCollision,
+}
+
 #[derive(Reflect, Debug, Clone, PartialEq)]
 pub struct ParticleEmitterSettings {
 	pub autoplay: bool,
 	pub looping: bool,
 	pub duration: f32,
+	/// Up to a million, or 65536 with trails.
 	pub max_particles: u32,
+	pub emit_on: ParticleTrigger,
 	pub spawn_rate: f32,
 	pub burst_count: u32,
 	pub lifetime: [f32; 2],
 	pub speed: [f32; 2],
 	pub spread_angle_deg: f32,
 	pub emit_radius: f32,
+	/// The part of the parent particle's velocity that a triggered particle starts with.
+	pub inherit_velocity: f32,
+	/// Particles stay where they are when the emitter moves.
+	pub world_space: bool,
 	pub gravity_scale: f32,
 	pub drag: f32,
+	/// How strongly swirls in the air speed particles up, in meters per second squared.
+	pub turbulence: f32,
+	/// The size of the swirls, in meters.
+	pub turbulence_size: f32,
+	/// Particles meet the surfaces on the screen and, with global illumination in mode `Sdf` or `Voxel`, all others.
+	pub collision: ParticleCollision,
+	/// The part of the speed towards a surface that is left after a bounce.
+	#[reflect(range(0.0, 1.0))]
+	pub bounciness: f32,
+	/// The part of the speed along a surface that a bounce takes.
+	#[reflect(range(0.0, 1.0))]
+	pub friction: f32,
 	pub start_size: f32,
 	pub end_size: f32,
 	#[reflect(color)]
@@ -51,6 +97,13 @@ pub struct ParticleEmitterSettings {
 	pub soft_fade_distance: f32,
 	#[reflect(asset = "texture")]
 	pub texture: String,
+	/// How many seconds of its way a particle shows behind it; 0 for no trail.
+	pub trail_time: f32,
+	/// How finely a trail bends.
+	#[reflect(range(3, 64))]
+	pub trail_points: u32,
+	/// The width of a trail next to the size of its particle.
+	pub trail_width: f32,
 	/// 0 picks a different seed for every emitter.
 	pub seed: u32,
 }
@@ -62,14 +115,22 @@ impl Default for ParticleEmitterSettings {
 			looping: true,
 			duration: 5.0,
 			max_particles: 512,
+			emit_on: ParticleTrigger::Time,
 			spawn_rate: 20.0,
 			burst_count: 0,
 			lifetime: [1.0, 2.0],
 			speed: [1.0, 2.0],
 			spread_angle_deg: 25.0,
 			emit_radius: 0.0,
+			inherit_velocity: 0.0,
+			world_space: false,
 			gravity_scale: 0.0,
 			drag: 0.0,
+			turbulence: 0.0,
+			turbulence_size: 1.0,
+			collision: ParticleCollision::Off,
+			bounciness: 0.4,
+			friction: 0.2,
 			start_size: 0.2,
 			end_size: 0.05,
 			start_color: [1.0, 1.0, 1.0, 1.0],
@@ -78,50 +139,99 @@ impl Default for ParticleEmitterSettings {
 			blend_mode: ParticleBlendMode::Additive,
 			soft_fade_distance: 0.25,
 			texture: String::new(),
+			trail_time: 0.0,
+			trail_points: 12,
+			trail_width: 0.5,
 			seed: 0,
 		}
 	}
 }
 
+/// A particle that starts, as the GPU reads it.
+#[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Particle {
-	pub position: Vec3<f32>,
-	pub velocity: Vec3<f32>,
-	pub age: f32,
+pub(crate) struct ParticleSpawn {
+	pub slot: u32,
+	/// When it dies, in the emitter's time.
+	pub death: f32,
 	pub lifetime: f32,
+	pub seed: u32,
+	/// The part of the step after which it starts.
+	pub part: f32,
 }
 
-impl Particle {
-	/// Normalized age in `[0, 1]`.
-	#[inline]
-	pub fn t(&self) -> f32 {
-		if self.lifetime > 0.0 {
-			(self.age / self.lifetime).clamp(0.0, 1.0)
-		} else {
-			1.0
-		}
+/// One update of an emitter, for the GPU to do.
+#[derive(Debug, Clone)]
+pub(crate) struct ParticleStep {
+	pub index: u64,
+	pub dt: f32,
+	/// The emitter's time after the step.
+	pub time: f32,
+	pub matrix: Mat4x4<f32>,
+	pub last_matrix: Mat4x4<f32>,
+	/// How many places had a particle so far.
+	pub used: u32,
+	/// Whether a triggered emitter reacts to its parent.
+	pub playing: bool,
+	pub spawns: Vec<ParticleSpawn>,
+}
+
+/// Orders positive floats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Time(f32);
+
+impl Eq for Time {}
+
+impl Ord for Time {
+	fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+		self.0.total_cmp(&other.0)
+	}
+}
+
+impl PartialOrd for Time {
+	fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+		Some(self.cmp(other))
 	}
 }
 
 
-/// A particle system. It is saved and edited as its [`ParticleEmitterSettings`]; the live particles are runtime state.
-#[derive(Debug, Clone)]
+/// A particle system. It is saved and edited as its [`ParticleEmitterSettings`]. The particles are on the GPU; the emitter
+/// decides when each one starts and dies, so it knows how many there are and which places are free.
+#[derive(Debug)]
 pub struct ParticleEmitter {
 	pub settings: ParticleEmitterSettings,
 	pub texture_id: Option<u32>,
-	particles: Vec<Particle>,
+	id: u64,
+	/// The places of the live particles by the time they die.
+	live: BinaryHeap<Reverse<(Time, u32)>>,
+	free: Vec<u32>,
+	/// Places from here on were never used.
+	unused: u32,
+	capacity: u32,
+	time: f32,
+	/// Goes up when all particles are removed.
+	generation: u32,
+	steps: VecDeque<ParticleStep>,
+	step_index: u64,
 	playing: bool,
 	cycle_time: f32,
 	cycle_burst_done: bool,
 	spawn_accum: f32,
 	pending_burst: u32,
 	rng: u32,
-	emitter_matrix: Mat4x4<f32>,
+	emitter_matrix: Option<Mat4x4<f32>>,
 }
 
 impl Default for ParticleEmitter {
 	fn default() -> Self {
 		Self::new(ParticleEmitterSettings::default())
+	}
+}
+
+/// A clone starts without particles.
+impl Clone for ParticleEmitter {
+	fn clone(&self) -> Self {
+		Self { texture_id: self.texture_id, ..Self::new(self.settings.clone()) }
 	}
 }
 
@@ -155,6 +265,7 @@ impl Component for ParticleEmitter {
 impl ParticleEmitter {
 	pub fn new(settings: ParticleEmitterSettings) -> Self {
 		static SEED_COUNTER: AtomicU32 = AtomicU32::new(0x9E37_79B9);
+		static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 		let seed = if settings.seed != 0 {
 			settings.seed
 		} else {
@@ -164,14 +275,22 @@ impl ParticleEmitter {
 		Self {
 			settings,
 			texture_id: None,
-			particles: Vec::new(),
+			id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+			live: BinaryHeap::new(),
+			free: Vec::new(),
+			unused: 0,
+			capacity: 0,
+			time: 0.0,
+			generation: 0,
+			steps: VecDeque::new(),
+			step_index: 0,
 			playing,
 			cycle_time: 0.0,
 			cycle_burst_done: false,
 			spawn_accum: 0.0,
 			pending_burst: 0,
 			rng: seed.max(1),
-			emitter_matrix: Mat4x4::IDENTITY,
+			emitter_matrix: None,
 		}
 	}
 
@@ -188,7 +307,7 @@ impl ParticleEmitter {
 		self.playing = false;
 		self.pending_burst = 0;
 		if clear {
-			self.particles.clear();
+			self.remove_all();
 		}
 	}
 
@@ -205,132 +324,163 @@ impl ParticleEmitter {
 		self.playing
 	}
 
+	/// Whether it has particles or will have some. A triggered emitter lives as long as its parent.
 	pub fn is_alive(&self) -> bool {
-		self.playing || !self.particles.is_empty() || self.pending_burst > 0
+		!self.is_triggered() && (self.playing || !self.live.is_empty() || self.pending_burst > 0)
 	}
 
-	pub fn particles(&self) -> &[Particle] {
-		&self.particles
+	/// The number of live particles. Those of a triggered emitter are known to the GPU only and count as 0.
+	pub fn count(&self) -> u32 {
+		self.live.len() as u32
 	}
 
-	pub fn emitter_matrix(&self) -> Mat4x4<f32> {
-		self.emitter_matrix
+	pub fn is_triggered(&self) -> bool {
+		self.settings.emit_on != ParticleTrigger::Time
 	}
 
-	/// Particles live in the emitter's local space, so they move with it.
-	pub fn world_position(&self, p: &Particle) -> Vec3<f32> {
-		self.emitter_matrix * p.position
+	/// Tells the emitters apart that the renderer has particles of.
+	pub(crate) fn id(&self) -> u64 {
+		self.id
 	}
 
-	pub fn particle_size(&self, p: &Particle) -> f32 {
-		lerp(self.settings.start_size, self.settings.end_size, p.t())
+	pub(crate) fn capacity(&self) -> u32 {
+		let most = if self.trail_points() > 0 { MAX_PARTICLES_WITH_TRAILS } else { MAX_PARTICLES_PER_EMITTER };
+		self.settings.max_particles.clamp(1, most)
 	}
 
-	pub fn particle_color(&self, p: &Particle) -> [f32; 4] {
-		let t = p.t();
-		let s = &self.settings;
-		[
-			lerp(s.start_color[0], s.end_color[0], t) * s.intensity,
-			lerp(s.start_color[1], s.end_color[1], t) * s.intensity,
-			lerp(s.start_color[2], s.end_color[2], t) * s.intensity,
-			lerp(s.start_color[3], s.end_color[3], t),
-		]
+	/// Places from here on have no particles.
+	pub(crate) fn used(&self) -> u32 {
+		self.unused
+	}
+
+	/// 0 without trails.
+	pub(crate) fn trail_points(&self) -> u32 {
+		if self.settings.trail_time > 0.0 { self.settings.trail_points.clamp(3, 64) } else { 0 }
+	}
+
+	pub(crate) fn generation(&self) -> u32 {
+		self.generation
+	}
+
+	pub(crate) fn time(&self) -> f32 {
+		self.time
+	}
+
+	/// The last few steps, oldest first.
+	pub(crate) fn steps(&self) -> impl Iterator<Item = &ParticleStep> {
+		self.steps.iter()
 	}
 
 	pub fn update(&mut self, dt: f32, emitter_matrix: Mat4x4<f32>) {
-		self.emitter_matrix = emitter_matrix;
+		if self.capacity != self.capacity() {
+			self.remove_all();
+			self.capacity = self.capacity();
+		}
 		if dt <= 0.0 {
 			return;
 		}
 
-		self.integrate(dt);
+		self.time += dt;
+		while let Some(&Reverse((death, slot))) = self.live.peek()
+			&& death.0 <= self.time
+		{
+			self.live.pop();
+			self.free.push(slot);
+		}
+		// The GPU still has to see the last ones die.
+		let used = self.unused;
+		if self.live.is_empty() {
+			self.free.clear();
+			self.unused = 0;
+		}
 
-		let mut to_emit = std::mem::take(&mut self.pending_burst);
-		if self.playing {
-			let duration = self.settings.duration.max(1e-3);
-			if !self.cycle_burst_done {
-				to_emit = to_emit.saturating_add(self.settings.burst_count);
-				self.cycle_burst_done = true;
+		let burst = std::mem::take(&mut self.pending_burst);
+		let mut spawns = Vec::new();
+		if !self.is_triggered() {
+			let (cycle_burst, stream) = self.schedule(dt);
+			for _ in 0..burst.saturating_add(cycle_burst).min(self.capacity) {
+				let Some(spawn) = self.spawn(1.0) else { break };
+				spawns.push(spawn);
 			}
-
-			let emit_dt = dt.min((duration - self.cycle_time).max(0.0));
-			self.spawn_accum += self.settings.spawn_rate.max(0.0) * emit_dt;
-			let continuous = self.spawn_accum.floor();
-			self.spawn_accum -= continuous;
-			to_emit = to_emit.saturating_add(continuous as u32);
-
-			self.cycle_time += dt;
-			if self.cycle_time >= duration {
-				if self.settings.looping {
-					self.cycle_time %= duration;
-					self.cycle_burst_done = false;
-				} else {
-					self.playing = false;
-					self.spawn_accum = 0.0;
-				}
+			for i in 0..stream.min(self.capacity) {
+				let part = (i as f32 + self.next_f32()) / stream as f32;
+				let Some(spawn) = self.spawn(part) else { break };
+				spawns.push(spawn);
 			}
 		}
 
-		let cap = self.settings.max_particles.min(MAX_PARTICLES_PER_EMITTER) as usize;
-		let free = cap.saturating_sub(self.particles.len());
-		for _ in 0..(to_emit as usize).min(free) {
-			let p = self.spawn_particle();
-			self.particles.push(p);
+		if self.steps.len() == MAX_STEPS {
+			self.steps.pop_front();
 		}
+		self.step_index += 1;
+		self.steps.push_back(ParticleStep {
+			index: self.step_index,
+			dt,
+			time: self.time,
+			matrix: emitter_matrix,
+			last_matrix: self.emitter_matrix.unwrap_or(emitter_matrix),
+			used: used.max(self.unused),
+			playing: self.playing,
+			spawns,
+		});
+		self.emitter_matrix = Some(emitter_matrix);
 	}
 
 
 	// Internal
 
-	fn integrate(&mut self, dt: f32) {
-		let s = &self.settings;
-		// World gravity expressed in the emitter's (normalized) local basis.
-		let (x, y, z) = basis(&self.emitter_matrix);
-		let g = Vec3::new(0.0, GRAVITY_Y * s.gravity_scale, 0.0);
-		let gravity = Vec3::new(g.dot(&x), g.dot(&y), g.dot(&z));
-		let damping = 1.0 / (1.0 + s.drag.max(0.0) * dt);
-
-		let mut i = 0;
-		while i < self.particles.len() {
-			let p = &mut self.particles[i];
-			p.age += dt;
-			if p.age >= p.lifetime {
-				self.particles.swap_remove(i);
-				continue;
-			}
-			p.velocity = (p.velocity + gravity * dt) * damping;
-			p.position += p.velocity * dt;
-			i += 1;
+	/// How many particles of the cycle's burst and of the steady stream start in this step.
+	fn schedule(&mut self, dt: f32) -> (u32, u32) {
+		if !self.playing {
+			return (0, 0);
 		}
+		let duration = self.settings.duration.max(1e-3);
+		let burst = if self.cycle_burst_done { 0 } else { self.settings.burst_count };
+		self.cycle_burst_done = true;
+
+		let emit_dt = dt.min((duration - self.cycle_time).max(0.0));
+		self.spawn_accum += self.settings.spawn_rate.max(0.0) * emit_dt;
+		let stream = self.spawn_accum.floor();
+		self.spawn_accum -= stream;
+
+		self.cycle_time += dt;
+		if self.cycle_time >= duration {
+			if self.settings.looping {
+				self.cycle_time %= duration;
+				self.cycle_burst_done = false;
+			} else {
+				self.playing = false;
+				self.spawn_accum = 0.0;
+			}
+		}
+		(burst, stream as u32)
 	}
 
-	fn spawn_particle(&mut self) -> Particle {
-		let s = &self.settings;
-		let (lifetime_lo, lifetime_hi) = ordered(s.lifetime);
-		let (speed_lo, speed_hi) = ordered(s.speed);
-		let spread = s.spread_angle_deg.clamp(0.0, 180.0).to_radians();
-		let emit_radius = s.emit_radius.max(0.0);
+	fn remove_all(&mut self) {
+		self.live.clear();
+		self.free.clear();
+		self.unused = 0;
+		self.time = 0.0;
+		self.generation += 1;
+		// The spawns in them are gone too.
+		self.steps.clear();
+	}
 
-		let lifetime = lerp(lifetime_lo, lifetime_hi, self.next_f32()).max(1e-3);
-		let speed = lerp(speed_lo, speed_hi, self.next_f32());
-
-		// Uniform direction inside a cone around +Y.
-		let cos_theta = lerp(1.0, spread.cos(), self.next_f32());
-		let sin_theta = (1.0 - cos_theta * cos_theta).max(0.0).sqrt();
-		let phi = self.next_f32() * std::f32::consts::TAU;
-		let local_dir = Vec3::new(sin_theta * phi.cos(), cos_theta, sin_theta * phi.sin());
-
-		// Uniform point on a disc in the local XZ plane.
-		let r = emit_radius * self.next_f32().sqrt();
-		let a = self.next_f32() * std::f32::consts::TAU;
-		let local_pos = Vec3::new(r * a.cos(), 0.0, r * a.sin());
-
-		Particle {
-			position: local_pos,
-			velocity: local_dir * speed,
-			age: 0.0,
-			lifetime,
-		}
+	/// A particle in a free place, if there is one.
+	fn spawn(&mut self, part: f32) -> Option<ParticleSpawn> {
+		let slot = self.free.pop().or_else(|| {
+			let slot = self.unused;
+			(slot < self.capacity).then(|| {
+				self.unused += 1;
+				slot
+			})
+		})?;
+		let [a, b] = self.settings.lifetime;
+		let lifetime = (a.min(b) + (a - b).abs() * self.next_f32()).max(1e-3);
+		let death = self.time + lifetime;
+		self.live.push(Reverse((Time(death), slot)));
+		self.next_f32();
+		Some(ParticleSpawn { slot, death, lifetime, seed: self.rng, part })
 	}
 
 	/// xorshift32 in `[0, 1)`.
@@ -342,25 +492,6 @@ impl ParticleEmitter {
 		self.rng = x;
 		(x >> 8) as f32 / (1u32 << 24) as f32
 	}
-}
-
-
-#[inline]
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
-	a + (b - a) * t
-}
-
-#[inline]
-fn ordered(range: [f32; 2]) -> (f32, f32) {
-	(range[0].min(range[1]), range[0].max(range[1]))
-}
-
-fn basis(m: &Mat4x4<f32>) -> (Vec3<f32>, Vec3<f32>, Vec3<f32>) {
-	let col = |j: usize| {
-		let v = Vec3::new(m.rows[0][j], m.rows[1][j], m.rows[2][j]);
-		if v.length() > 1e-6 { v.normalize() } else { Vec3::ZERO }
-	};
-	(col(0), col(1), col(2))
 }
 
 
@@ -401,7 +532,7 @@ mod tests {
 		for _ in 0..100 {
 			e.update(0.01, Mat4x4::IDENTITY);
 		}
-		assert!((9..=11).contains(&e.particles().len()), "got {}", e.particles().len());
+		assert!((9..=11).contains(&e.count()), "got {}", e.count());
 	}
 
 	#[test]
@@ -413,11 +544,11 @@ mod tests {
 		});
 		e.burst(16);
 		e.update(0.01, Mat4x4::IDENTITY);
-		assert_eq!(e.particles().len(), 16);
+		assert_eq!(e.count(), 16);
 		for _ in 0..60 {
 			e.update(0.01, Mat4x4::IDENTITY);
 		}
-		assert!(e.particles().is_empty());
+		assert!(e.count() == 0);
 	}
 
 	#[test]
@@ -429,7 +560,7 @@ mod tests {
 		});
 		e.burst(100);
 		e.update(0.01, Mat4x4::IDENTITY);
-		assert_eq!(e.particles().len(), 8);
+		assert_eq!(e.count(), 8);
 	}
 
 	#[test]
@@ -446,7 +577,7 @@ mod tests {
 			e.update(0.01, Mat4x4::IDENTITY);
 		}
 		assert!(!e.is_playing());
-		assert_eq!(e.particles().len(), 4, "burst fires once per cycle");
+		assert_eq!(e.count(), 4, "burst fires once per cycle");
 	}
 
 	#[test]
@@ -462,7 +593,7 @@ mod tests {
 		for _ in 0..120 {
 			e.update(0.01, Mat4x4::IDENTITY);
 		}
-		assert_eq!(e.particles().len(), 9);
+		assert_eq!(e.count(), 9);
 	}
 
 	#[test]
@@ -473,48 +604,51 @@ mod tests {
 			..settings()
 		});
 		e.update(0.1, Mat4x4::IDENTITY);
-		assert!(e.particles().is_empty());
+		assert!(e.count() == 0);
 		e.play();
 		e.update(0.1, Mat4x4::IDENTITY);
-		assert!(!e.particles().is_empty());
+		assert!(e.count() > 0);
 		e.stop(true);
-		assert!(e.particles().is_empty() && !e.is_playing());
+		assert!(e.count() == 0 && !e.is_playing());
 	}
 
 	#[test]
-	fn zero_spread_emits_along_local_up_and_gravity_pulls_down() {
+	fn places_of_dead_particles_are_used_again() {
 		let mut e = ParticleEmitter::new(ParticleEmitterSettings {
-			spawn_rate: 0.0,
-			spread_angle_deg: 0.0,
-			speed: [5.0, 5.0],
-			gravity_scale: 1.0,
+			max_particles: 8,
+			spawn_rate: 1000.0,
+			lifetime: [0.05, 0.2],
 			..settings()
 		});
-		e.burst(1);
-		e.update(0.01, Mat4x4::IDENTITY);
-		let v0 = e.particles()[0].velocity;
-		assert!(v0.x.abs() < 1e-4 && v0.z.abs() < 1e-4 && (v0.y - 5.0).abs() < 1e-4);
-		e.update(0.1, Mat4x4::IDENTITY);
-		assert!(e.particles()[0].velocity.y < 5.0);
+		let mut taken = [0.0f32; 8];
+		for _ in 0..200 {
+			e.update(0.013, Mat4x4::IDENTITY);
+			for spawn in &e.steps().last().unwrap().spawns {
+				let slot = spawn.slot as usize;
+				assert!(taken[slot] <= e.time(), "the particle in place {slot} was still alive");
+				taken[slot] = spawn.death;
+			}
+		}
+		assert!(e.count() <= 8);
 	}
 
 	#[test]
-	fn size_and_color_interpolate_over_lifetime() {
-		let e = ParticleEmitter::new(ParticleEmitterSettings {
-			start_size: 1.0,
-			end_size: 0.0,
-			start_color: [2.0, 0.0, 0.0, 1.0],
-			end_color: [0.0, 0.0, 2.0, 0.0],
-			intensity: 2.0,
-			..settings()
-		});
-		let p = Particle {
-			position: Vec3::ZERO,
-			velocity: Vec3::ZERO,
-			age: 0.5,
-			lifetime: 1.0,
-		};
-		assert!((e.particle_size(&p) - 0.5).abs() < 1e-6);
-		assert_eq!(e.particle_color(&p), [2.0, 0.0, 2.0, 0.5]);
+	fn a_removed_particle_does_not_come_back_with_an_old_step() {
+		let mut e = ParticleEmitter::new(settings());
+		e.update(0.5, Mat4x4::IDENTITY);
+		let generation = e.generation();
+		e.stop(true);
+		assert!(e.steps().next().is_none() && e.generation() != generation && e.count() == 0);
+	}
+
+	#[test]
+	fn the_last_step_of_a_burst_still_covers_its_particles() {
+		let mut e = ParticleEmitter::new(ParticleEmitterSettings { spawn_rate: 0.0, lifetime: [0.05, 0.05], ..settings() });
+		e.burst(16);
+		e.update(0.01, Mat4x4::IDENTITY);
+		e.update(0.1, Mat4x4::IDENTITY);
+		assert_eq!((e.count(), e.steps().last().unwrap().used), (0, 16));
+		e.update(0.1, Mat4x4::IDENTITY);
+		assert_eq!(e.steps().last().unwrap().used, 0);
 	}
 }

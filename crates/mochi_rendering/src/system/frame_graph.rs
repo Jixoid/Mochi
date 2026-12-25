@@ -227,7 +227,7 @@ impl RenderingSystem {
 			hr.upload(alloc, uploader, frame, &r.hud_draw);
 		}
 		if let Some(pr) = &mut r.particle_renderer {
-			pr.upload(alloc, uploader, frame, scene, cam_transform.translation);
+			pr.prepare(alloc, uploader, frame, scene);
 		}
 
 		let frame_gen = targets.present.and(r.frame_gen_manager.as_ref()).and_then(|fg| {
@@ -648,6 +648,15 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		});
 	}
 
+	let particles = g.marker("particles");
+	g.add_pass("particle simulation", |p| {
+		p.read(world_gi).read(environment).read(depth).write(particles);
+	}, move |ctx, s| {
+		if let Some(pr) = &s.r.particle_renderer {
+			pr.simulate(ctx.cmd, ctx.res.texture(depth).descriptor_id(), s.addresses.scene);
+		}
+	});
+
 	// The lit image of this frame, for the next one, and the indirect light.
 	let gi = half_depth.filter(|_| i.gi).map(|half_depth| {
 		let desc = TextureDesc::new(half_w, half_h, HDR_COLOR_FORMAT);
@@ -737,13 +746,13 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 	});
 
 	g.add_pass("particles", |p| {
-		p.modify(color).read(depth);
+		p.read(particles).modify(color).read(depth);
 		if let Some(fog) = fog {
 			p.read(fog);
 		}
 	}, move |ctx, s| {
 		if let Some(pr) = &s.r.particle_renderer {
-			pr.record(ctx.cmd, ctx.res.device(), s.slot, ctx.res.texture(color), ctx.res.texture(depth).descriptor_id(), s.addresses.scene);
+			pr.record(ctx.cmd, ctx.res.device(), ctx.res.texture(color), ctx.res.texture(depth).descriptor_id(), s.addresses.scene);
 		}
 	});
 

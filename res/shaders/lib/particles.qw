@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+// Particles as `particle_sim.qw` moves them and `particle.qw` draws them.
+
+use core::gpu::*;
+use super::math::mix_vec3;
+
+pub let ADDITIVE: u32 = 1;
+/// Particles stay behind when the emitter moves.
+pub let WORLD_SPACE: u32 = 2;
+/// Removes all the particles.
+pub let CLEAR: u32 = 4;
+/// Starts particles for the events of `source_events`.
+pub let TRIGGERED: u32 = 8;
+pub let BOUNCE: u32 = 16;
+pub let DIE: u32 = 32;
+
+pub let NO_TEXTURE: u32 = 0xFFFFFFFF;
+
+![layout: scalar, derive(Copy)]
+pub struct Particle {
+	/// In the world.
+	pub position: vec3;
+	/// When it dies, in the emitter's time; 0 if there is none here.
+	pub death: f32;
+	pub velocity: vec3;
+	pub lifetime: f32;
+}
+
+/// A `vec3` alone would take 16 bytes in a list.
+![layout: scalar, derive(Copy)]
+pub struct Point {
+	pub at: vec3;
+}
+
+/// Where a particle died or met a surface.
+![layout: scalar, derive(Copy)]
+pub struct Event {
+	pub position: vec3;
+	/// Of the surface, or 0.
+	pub normal: vec3;
+	pub velocity: vec3;
+	pub seed: u32;
+}
+
+![layout: scalar, derive(Copy)]
+pub struct State {
+	/// Where the next particles of a triggered emitter go.
+	pub head: u32;
+	pub deaths: u32;
+	pub hits: u32;
+	pub _pad: u32;
+}
+
+/// An emitter in one step.
+![layout: scalar, derive(Copy)]
+pub struct Emitter {
+	pub particles: BufPtr<[Particle]>;
+	/// `trail_points` earlier positions of each particle, as rings.
+	pub trails: BufPtr<[Point]>;
+	pub state: BufPtr<State>;
+	/// 0 if no emitter waits for them.
+	pub deaths: BufPtr<[Event]>;
+	pub hits: BufPtr<[Event]>;
+	pub source_events: BufPtr<[Event]>;
+	pub source_count: BufPtr<u32>;
+	/// What to draw, and how much of it there is.
+	pub list: BufPtr<[uvec2]>;
+	pub list_count: BufPtr<u32>;
+	pub has: uvec2;
+	pub matrix: mat4;
+	pub last_matrix: mat4;
+	/// How the emitter has moved.
+	pub moved: mat4;
+	pub start_color: vec4;
+	pub end_color: vec4;
+	pub lifetime: vec2;
+	pub speed: vec2;
+	pub start_size: f32;
+	pub end_size: f32;
+	pub cos_spread: f32;
+	pub emit_radius: f32;
+	pub inherit_velocity: f32;
+	pub gravity: f32;
+	pub drag: f32;
+	pub turbulence: f32;
+	pub turbulence_scale: f32;
+	pub bounciness: f32;
+	pub friction: f32;
+	pub soft_fade: f32;
+	pub dt: f32;
+	pub time: f32;
+	pub trail_width: f32;
+	/// The part of the way to the next point.
+	pub trail_part: f32;
+	pub trail_points: u32;
+	/// How many points there were so far, and how many are new.
+	pub trail_tick: u32;
+	pub trail_new: u32;
+	pub texture_id: u32;
+	pub options: u32;
+	pub burst: u32;
+	pub capacity: u32;
+	pub event_capacity: u32;
+	pub source_capacity: u32;
+	pub seed: u32;
+	pub index: u32;
+	pub _pad: u32;
+}
+
+impl Emitter {
+	/// Its age as a part of its life.
+	pub fun age(&self, p: Particle) -> f32 { (1.0 - (p.death - self.time) / p.lifetime).max(0.0).min(1.0) }
+
+	pub fun size(&self, p: Particle) -> f32 {
+		(self.start_size + (self.end_size - self.start_size) * self.age(p)).max(0.0)
+	}
+
+	/// Point `k` of the trail of particle `i`; 0 is the particle.
+	pub fun trail_point(&self, p: Particle, i: u32, k: u32) -> vec3 {
+		if k == 0 { ret p.position; }
+		let at = self.ring(i, k - 1);
+		if k + 1 < self.trail_points { ret at; }
+		// The end moves on evenly.
+		mix_vec3(at, self.ring(i, k - 2), self.trail_part)
+	}
+
+	fun ring(&self, i: u32, back: u32) -> vec3 {
+		let n = self.trail_points;
+		self.trails[(i * n + (self.trail_tick + n - back) % n) as usize].at
+	}
+}

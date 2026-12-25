@@ -596,7 +596,7 @@ fn reset_scene_particles(scene: &mut Scene) {
 /// Editor preview: one-shot autoplay emitters restart once all their particles have died.
 fn loop_finished_particle_previews(scene: &mut Scene) {
 	for (_entity, emitter) in scene.world_mut().query_mut::<&mut ParticleEmitter>() {
-		if emitter.settings.autoplay && !emitter.is_alive() {
+		if emitter.settings.autoplay && !emitter.is_triggered() && !emitter.is_alive() {
 			emitter.restart();
 		}
 	}

@@ -949,9 +949,9 @@ pub extern "C" fn mochi_particle_is_playing(entity_id: u64) -> bool {
 	with_particle_emitter(entity_id, false, |e| e.is_playing())
 }
 
-/// Number of live particles.
+/// Number of live particles, 0 for an emitter that its parent triggers.
 pub extern "C" fn mochi_particle_count(entity_id: u64) -> u32 {
-	with_particle_emitter(entity_id, 0, |e| e.particles().len() as u32)
+	with_particle_emitter(entity_id, 0, |e| e.count())
 }
 
 pub extern "C" fn mochi_particle_set_rate(entity_id: u64, rate: f32) {

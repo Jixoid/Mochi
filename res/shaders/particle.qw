@@ -10,25 +10,19 @@
 mod lib;
 
 use core::gpu::*;
-use lib::math::{rm_mul_vec4, clamp_f32, smoothstep};
+use lib::math::{rm_mul_vec4, clamp_f32, mix_vec4, smoothstep};
 use lib::scene_frame::SceneFrameData;
 use lib::fog::fog_between;
-use lib::screen::linear_depth;
-
-![layout: scalar, derive(Copy)]
-pub struct Particle {
-	pub position_size: vec4;
-	pub color: vec4;
-	pub texture_id: u32;
-	pub soft_fade: f32;
-	pub _pad0: u32;
-	pub _pad1: u32;
-}
+use lib::particles::*;
+use lib::screen::{eye_position, linear_depth};
 
 ![layout: scalar, derive(Copy)]
 pub struct ParticlePushConstants {
 	pub scene_address: BufPtr<SceneFrameData>;
-	pub data_address: BufPtr<[Particle]>;
+	pub emitters: BufPtr<[Emitter]>;
+	/// See `particle_sim::list`.
+	pub entries: BufPtr<[uvec2]>;
+	pub count: BufPtr<u32>;
 	pub depth_tex_id: u32;
 	pub p_flags: u32;
 	pub inv_screen_size: vec2;
@@ -51,11 +45,17 @@ pub fun place(
 	![push_constant] pc: ParticlePushConstants,
 ) -> VsOut {
 	let scene_ptr = pc.scene_address;
-	let pbuf = pc.data_address;
-
-	let idx = (vid / 6) as usize;
-	let corner = (vid % 6) as usize;
-	let p = pbuf[idx];
+	let nothing = VsOut {
+		pos: vec4::new(2.0, 2.0, 2.0, 1.0),
+		uv: vec2::splat(0.0),
+		color: vec4::splat(0.0),
+		texture_id: 0,
+		view_depth: 0.0,
+		soft_fade: 0.0,
+		world_pos: vec3::splat(0.0),
+	};
+	let idx = vid / 6;
+	if idx >= pc.count.^ { ret nothing; }
 
 	let offsets = [
 		vec2::new(-1.0, -1.0),
@@ -65,23 +65,48 @@ pub fun place(
 		vec2::new( 1.0,  1.0),
 		vec2::new(-1.0,  1.0),
 	];
-	let off = offsets[corner];
+	let off = offsets[(vid % 6) as usize];
 
-	let cam_right = vec3::new(scene_ptr.view.c0.x, scene_ptr.view.c0.y, scene_ptr.view.c0.z);
-	let cam_up = vec3::new(scene_ptr.view.c1.x, scene_ptr.view.c1.y, scene_ptr.view.c1.z);
+	let entry = pc.entries[idx as usize];
+	let segment = entry.x & 63;
+	let slot = entry.y & 0xFFFFF;
+	let e = pc.emitters[(entry.y >> 20) as usize];
+	let p = e.particles[slot as usize];
+	var color = mix_vec4(e.start_color, e.end_color, e.age(p));
+	let half_size = e.size(p) * 0.5;
 
-	let half_size = p.position_size.w * 0.5;
-	let center = vec3::new(p.position_size.x, p.position_size.y, p.position_size.z);
-	let world_pos = center + (cam_right * off.x + cam_up * off.y) * half_size;
+	var world_pos = p.position;
+	var uv = off;
+	var texture_id = NO_TEXTURE;
+	if segment == 0 {
+		let cam_right = vec3::new(scene_ptr.view.c0.x, scene_ptr.view.c0.y, scene_ptr.view.c0.z);
+		let cam_up = vec3::new(scene_ptr.view.c1.x, scene_ptr.view.c1.y, scene_ptr.view.c1.z);
+		world_pos += (cam_right * off.x + cam_up * off.y) * half_size;
+		texture_id = e.texture_id;
+	} else {
+		// Neighbors have the same edge at the point between them.
+		let k = if off.x < 0.0 { segment - 1 } else { segment };
+		let last = e.trail_points - 1;
+		let at = e.trail_point(p, slot, k);
+		let ahead = e.trail_point(p, slot, if k == 0 { 0 } else { k - 1 });
+		let behind = e.trail_point(p, slot, if k == last { last } else { k + 1 });
+		let side = (ahead - behind).cross(eye_position(scene_ptr, at) - at);
+		let len = side.length();
+		if len < 0.000001 { ret nothing; }
+		let left = 1.0 - (k as f32) / (last as f32);
+		world_pos = at + side * (off.y * half_size * e.trail_width * left / len);
+		uv = vec2::new(0.0, off.y);
+		color.w *= left;
+	}
 	let wp4 = vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0);
 
 	VsOut {
 		pos: rm_mul_vec4(scene_ptr.view_proj, wp4),
-		uv: off,
-		color: p.color,
-		texture_id: p.texture_id,
+		uv: uv,
+		color: color,
+		texture_id: texture_id,
 		view_depth: -rm_mul_vec4(scene_ptr.view, wp4).z,
-		soft_fade: p.soft_fade,
+		soft_fade: e.soft_fade,
 		world_pos: world_pos,
 	}
 }
@@ -111,7 +136,7 @@ pub fun paint(
 	}
 	let soft = if soft_fade > 0.0 { clamp_f32(depth_diff / soft_fade, 0.0, 1.0) } else { 1.0 };
 
-	let tex = if texture_id == 0xFFFFFFFF {
+	let tex = if texture_id == NO_TEXTURE {
 		let r = uv.length();
 		let a = 1.0 - smoothstep(0.0, 1.0, r);
 		vec4::new(1.0, 1.0, 1.0, a * a)
@@ -127,7 +152,7 @@ pub fun paint(
 	}
 
 	let fog = fog_between(scene_ptr, world_pos, u_cubemaps, u_samplers, volumes);
-	if (pc.p_flags & 1) != 0 {
+	if (pc.p_flags & ADDITIVE) != 0 {
 		let out_rgb = c_rgb * (c_a * fog.w);
 		vec4::new(out_rgb.x, out_rgb.y, out_rgb.z, 0.0)
 	} else {

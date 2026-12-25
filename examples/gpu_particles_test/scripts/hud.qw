@@ -1,0 +1,40 @@
+use mochi::*;
+
+
+// 1 to 5 turn the emitters on and off.
+struct ParticleHud {
+	emitters: [Entity; 5] = [Entity::NULL; 5];
+}
+
+![C, export]
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(ParticleHud {}); }
+
+
+impl ParticleHud: Script {
+	fun start(&uniq self, me: Entity) {
+		self.emitters = [
+			Entity::find("Rockets"),
+			Entity::find("Rain"),
+			Entity::find("Sparks"),
+			Entity::find("Smoke"),
+			Entity::find("Swirl"),
+		];
+	}
+
+	fun update(&uniq self, me: Entity, dt: f32) {
+		let keys = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5];
+		var total: u32 = 0;
+		for i in 0..5 {
+			let e = self.emitters[i as usize];
+			if key_pressed(keys[i as usize]) {
+				if e.particle_is_playing() { e.particle_stop(false); } else { e.particle_play(); }
+			}
+			total += e.particle_count();
+		}
+
+		hud_rect(12.0, 12.0, 900.0, 72.0, Color::BLACK.with_alpha(0.55));
+		hud_text_shadow(22.0, 22.0, 2.0, Color::rgb(1.0, 0.85, 0.3), "GPU PARTICLES TEST");
+		hud_text(22.0, 50.0, 1.4, Color::WHITE, "1: rockets  2: rain  3: sparks  4: smoke  5: swirl");
+		hud_label_int(620.0, 50.0, 1.4, Color::WHITE, "Particles: ", total as i32);
+	}
+}

@@ -1,0 +1,480 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+// Particles on the GPU. For each emitter and step: `simulate` moves the particles and starts those of triggered emitters,
+// `spawn` starts the ones that the emitter has planned. Then `list` finds what there is to draw, and `sort_near` and
+// `sort_far` put the transparent ones in order from back to front.
+
+mod lib;
+
+use core::gpu::*;
+use lib::math::{clamp_f32, mix_vec3, rm_mul_mat3_vec3, rm_mul_vec4, tau};
+use lib::particles::*;
+use lib::scene_frame::SceneFrameData;
+use lib::screen::{linear_depth, reconstruct_normal, reconstruct_world_pos};
+use lib::world_gi::{GiGrid, grid_at, grid_sample, has_world_gi, world_gi};
+
+/// Surfaces of the depth buffer are this many meters thick.
+let THICKNESS: f32 = 0.4;
+
+![layout: scalar, derive(Copy)]
+pub struct PushConstants {
+	pub scene: BufPtr<SceneFrameData>;
+	pub emitter: BufPtr<Emitter>;
+	pub spawns: BufPtr<[Spawn]>;
+	pub count: u32;
+	pub depth_id: u32;
+}
+
+![layout: scalar, derive(Copy)]
+pub struct Spawn {
+	pub slot: u32;
+	pub death: f32;
+	pub lifetime: f32;
+	pub seed: u32;
+	pub part: f32;
+}
+
+fun hash(seed: u32, k: u32) -> u32 {
+	var x = seed ^ (k * 0x9E3779B9);
+	x = (x ^ (x >> 16)) * 0x7FEB352D;
+	x = (x ^ (x >> 15)) * 0x846CA68B;
+	x ^ (x >> 16)
+}
+
+/// From 0 to 1.
+fun random(seed: u32, k: u32) -> f32 { ((hash(seed, k) >> 8) as f32) / 16777216.0 }
+
+/// Noise in xyz a gradient and in w a value.
+fun noise(p: vec3, seed: u32) -> vec4 {
+	let cell = p.floor();
+	let f = p - cell;
+	let u = f * f * f * (f * (f * 6.0 - vec3::splat(15.0)) + vec3::splat(10.0));
+	let du = f * f * (f * (f - vec3::splat(2.0)) + vec3::splat(1.0)) * 30.0;
+	let x = (cell.x as i32) as u32;
+	let y = (cell.y as i32) as u32;
+	let z = (cell.z as i32) as u32;
+	let a = corner(x, y, z, seed);
+	let b = corner(x + 1, y, z, seed);
+	let c = corner(x, y + 1, z, seed);
+	let d = corner(x + 1, y + 1, z, seed);
+	let e = corner(x, y, z + 1, seed);
+	let g = corner(x + 1, y, z + 1, seed);
+	let h = corner(x, y + 1, z + 1, seed);
+	let i = corner(x + 1, y + 1, z + 1, seed);
+	let k1 = b - a;
+	let k2 = c - a;
+	let k3 = e - a;
+	let k4 = a - b - c + d;
+	let k5 = a - c - e + h;
+	let k6 = a - b - e + g;
+	let k7 = b + c + e - a - d - g - h + i;
+	vec4::new(
+		du.x * (k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z),
+		du.y * (k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x),
+		du.z * (k3 + k6 * u.x + k5 * u.y + k7 * u.x * u.y),
+		a + k1 * u.x + k2 * u.y + k3 * u.z,
+	)
+}
+
+fun corner(x: u32, y: u32, z: u32, seed: u32) -> f32 {
+	random((x * 73856093) ^ (y * 19349663) ^ (z * 83492791), seed) * 2.0 - 1.0
+}
+
+/// Swirls: a flow that nothing piles up in.
+fun swirl(p: vec3) -> vec3 { noise(p, 1).:xyz.cross(noise(p + vec3::new(31.4, 17.7, 5.3), 2).:xyz) }
+
+/// A direction around `up`, no further from it than the emitter spreads.
+fun cone(e: Emitter, seed: u32) -> vec3 {
+	let c = 1.0 + (e.cos_spread - 1.0) * random(seed, 1);
+	let s = (1.0 - c * c).max(0.0).sqrt();
+	let a = random(seed, 2) * tau();
+	vec3::new(s * a.cos(), c, s * a.sin())
+}
+
+fun disc(e: Emitter, seed: u32) -> vec3 {
+	let r = e.emit_radius * random(seed, 3).sqrt();
+	let a = random(seed, 4) * tau();
+	vec3::new(r * a.cos(), 0.0, r * a.sin())
+}
+
+fun speed_of(e: Emitter, seed: u32) -> f32 { e.speed.x + (e.speed.y - e.speed.x) * random(seed, 5) }
+
+/// `v` turned so that +Y becomes `n`.
+fun around(n: vec3, v: vec3) -> vec3 {
+	let other = if n.x.abs() < 0.8 { vec3::new(1.0, 0.0, 0.0) } else { vec3::new(0.0, 0.0, 1.0) };
+	let x = other.cross(n).normalize();
+	x * v.x + n * v.y + x.cross(n) * v.z
+}
+
+fun fill_trail(e: Emitter, i: u32, at: vec3) {
+	var trails = e.trails;
+	for k in 0..e.trail_points { trails[(i * e.trail_points + k) as usize] = Point { at: at }; }
+}
+
+fun accelerate(e: Emitter, p: Particle, dt: f32) -> vec3 {
+	var a = vec3::new(0.0, e.gravity, 0.0);
+	if e.turbulence != 0.0 {
+		a += swirl(p.position * e.turbulence_scale + vec3::new(0.0, e.time * 0.25, 0.0)) * e.turbulence;
+	}
+	(p.velocity + a * dt) / (1.0 + e.drag * dt)
+}
+
+/// A surface that a particle has met: where the particle stops, and the normal or 0.
+![derive(Copy)]
+struct Hit {
+	pub position: vec3;
+	pub normal: vec3;
+}
+
+/// Meets the surfaces on the screen.
+fun hit_screen(
+	scene: BufPtr<SceneFrameData>,
+	at: vec3,
+	velocity: vec3,
+	radius: f32,
+	step: f32,
+	depth_tex: Texture2D,
+	samplers: &[Sampler],
+) -> Hit {
+	let miss = Hit { position: at, normal: vec3::splat(0.0) };
+	let clip = rm_mul_vec4(scene.view_proj, vec4::new(at.x, at.y, at.z, 1.0));
+	if clip.w <= 0.0 { ret miss; }
+	let uv = vec2::new(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5);
+	if uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0 { ret miss; }
+	let depth = depth_tex.sample_lod(samplers[1], uv, 0.0).x;
+	if depth >= 1.0 { ret miss; }
+	let behind = linear_depth(scene, clip.z / clip.w) - linear_depth(scene, depth);
+	if behind < -radius * 8.0 || behind > THICKNESS + step { ret miss; }
+	let size = depth_tex.size(0);
+	let surface = reconstruct_world_pos(scene, uv, depth);
+	let texel = vec2::new(1.0 / (size.x as f32), 1.0 / (size.y as f32));
+	let n = reconstruct_normal(scene, uv, surface, depth, depth_tex, samplers[1], texel);
+	let away = (at - surface).dot(n);
+	if away >= radius || velocity.dot(n) >= 0.0 { ret miss; }
+	Hit { position: at + n * (radius - away), normal: n }
+}
+
+/// Meets the surfaces in the grids of the global illumination, on the way from `from`.
+fun hit_world(
+	scene: BufPtr<SceneFrameData>,
+	from: vec3,
+	to: vec3,
+	velocity: vec3,
+	radius: f32,
+	volumes: &[Texture3D],
+	samplers: &[Sampler],
+) -> Hit {
+	let miss = Hit { position: to, normal: vec3::splat(0.0) };
+	let gi = world_gi(scene);
+	let way = to - from;
+	let far = way.length();
+	var t = 0.0;
+	for i in 0..8 {
+		let at = if far > 0.0 { from + way * (t / far) } else { from };
+		let g = grid_at(gi, at, 0, 1.0);
+		if g < 0 { ret miss; }
+		let grid = gi.grids[g as usize];
+		let d = grid_sample(grid, grid.field_id, at, volumes, samplers).w;
+		if d < radius {
+			let n = field_normal(grid, at, volumes, samplers);
+			if n.dot(n) > 0.5 && velocity.dot(n) < 0.0 { ret Hit { position: at + n * (radius - d), normal: n }; }
+		}
+		if t >= far { ret miss; }
+		t = (t + (d - radius).max(grid.cell * 0.25)).min(far);
+	}
+	miss
+}
+
+fun field_normal(grid: GiGrid, at: vec3, volumes: &[Texture3D], samplers: &[Sampler]) -> vec3 {
+	let h = grid.cell * 0.5;
+	let x = vec3::new(h, 0.0, 0.0);
+	let y = vec3::new(0.0, h, 0.0);
+	let z = vec3::new(0.0, 0.0, h);
+	let id = grid.field_id;
+	let n = vec3::new(
+		grid_sample(grid, id, at + x, volumes, samplers).w - grid_sample(grid, id, at - x, volumes, samplers).w,
+		grid_sample(grid, id, at + y, volumes, samplers).w - grid_sample(grid, id, at - y, volumes, samplers).w,
+		grid_sample(grid, id, at + z, volumes, samplers).w - grid_sample(grid, id, at - z, volumes, samplers).w,
+	);
+	let len = n.length();
+	if len < grid.cell * 0.05 { ret vec3::splat(0.0); }
+	n / len
+}
+
+fun set_event(events: BufPtr<[Event]>, i: u32, capacity: u32, event: Event) {
+	var out = events;
+	if i < capacity { out[i as usize] = event; }
+}
+
+![compute(64)]
+pub fun simulate(
+	![builtin: global_invocation_id] gid: uvec3,
+	![push_constant] pc: PushConstants,
+	![group = 0, binding = 0] textures: &[Texture2D],
+	![group = 0, binding = 2] samplers: &[Sampler],
+	![group = 0, binding = 3] volumes: &[Texture3D],
+) {
+	let i = gid.x;
+	if i >= pc.count { ret; }
+	let e = pc.emitter.^;
+	var particles = e.particles;
+	var state = e.state;
+	var p = particles[i as usize];
+	if (e.options & CLEAR) != 0 { p.death = 0.0; }
+
+	let seed = hash(i, e.seed);
+	if p.death > 0.0 {
+		if (e.options & WORLD_SPACE) == 0 {
+			p.position = rm_mul_vec4(e.moved, vec4::new(p.position.x, p.position.y, p.position.z, 1.0)).:xyz;
+			p.velocity = rm_mul_mat3_vec3(e.moved, p.velocity);
+		}
+		let from = p.position;
+		p.velocity = accelerate(e, p, e.dt);
+		p.position += p.velocity * e.dt;
+		if (e.options & (BOUNCE | DIE)) != 0 {
+			// The soft edge does not count.
+			let radius = e.size(p) * 0.25;
+			let step = p.velocity.length() * e.dt;
+			var hit = hit_screen(pc.scene, p.position, p.velocity, radius, step, textures[pc.depth_id as usize], samplers);
+			if hit.normal.dot(hit.normal) < 0.5 && has_world_gi(pc.scene) {
+				hit = hit_world(pc.scene, from, p.position, p.velocity, radius, volumes, samplers);
+			}
+			if hit.normal.dot(hit.normal) > 0.5 {
+				p.position = hit.position;
+				let into = -p.velocity.dot(hit.normal);
+				let along = p.velocity + hit.normal * into;
+				p.velocity = along * (1.0 - e.friction) + hit.normal * (into * e.bounciness);
+				let dies = (e.options & DIE) != 0;
+				// Not for a particle that lies there.
+				if e.has.y != 0 && (dies || into > 0.3 + e.gravity.abs() * e.dt * 2.0) {
+					let event = Event { position: p.position, normal: hit.normal, velocity: p.velocity, seed: seed };
+					set_event(e.hits, state.^.hits.atomic_add(1), e.event_capacity, event);
+				}
+				if dies { p.death = e.time; }
+			}
+		}
+		if p.death <= e.time {
+			if e.has.x != 0 {
+				let event = Event { position: p.position, normal: vec3::splat(0.0), velocity: p.velocity, seed: seed };
+				set_event(e.deaths, state.^.deaths.atomic_add(1), e.event_capacity, event);
+			}
+			p.death = 0.0;
+		}
+	}
+
+	var started = false;
+	if (e.options & TRIGGERED) != 0 {
+		let events = e.source_count.^.min(e.source_capacity);
+		let k = (i + e.capacity - state.^.head) % e.capacity;
+		if k / e.burst < events {
+			let event = e.source_events[(k / e.burst) as usize];
+			p = triggered(e, event, hash(event.seed, k));
+			started = true;
+		}
+	}
+	particles[i as usize] = p;
+
+	if e.trail_points > 0 {
+		if started {
+			fill_trail(e, i, p.position);
+		} else {
+			var trails = e.trails;
+			for k in 0..e.trail_new {
+				trails[(i * e.trail_points + (e.trail_tick - k) % e.trail_points) as usize] = Point { at: p.position };
+			}
+		}
+	}
+}
+
+/// A particle that starts because of `event`.
+fun triggered(e: Emitter, event: Event, seed: u32) -> Particle {
+	let lifetime = e.lifetime.x + (e.lifetime.y - e.lifetime.x) * random(seed, 6);
+	var offset = disc(e, seed);
+	var velocity = cone(e, seed) * speed_of(e, seed);
+	if event.normal.dot(event.normal) > 0.5 {
+		offset = around(event.normal, offset);
+		velocity = around(event.normal, velocity);
+	} else {
+		offset = rm_mul_mat3_vec3(e.matrix, offset);
+		velocity = rm_mul_mat3_vec3(e.matrix, velocity);
+	}
+	Particle {
+		position: event.position + offset,
+		death: e.time + lifetime,
+		velocity: velocity + event.velocity * e.inherit_velocity,
+		lifetime: lifetime,
+	}
+}
+
+![compute(64)]
+pub fun spawn(![builtin: global_invocation_id] gid: uvec3, ![push_constant] pc: PushConstants) {
+	if gid.x >= pc.count { ret; }
+	let e = pc.emitter.^;
+	let s = pc.spawns[gid.x as usize];
+	let at = disc(e, s.seed);
+	let at4 = vec4::new(at.x, at.y, at.z, 1.0);
+	let now = rm_mul_vec4(e.matrix, at4).:xyz;
+	let before = rm_mul_vec4(e.last_matrix, at4).:xyz;
+	var p = Particle {
+		position: if (e.options & WORLD_SPACE) != 0 { mix_vec3(before, now, s.part) } else { now },
+		death: s.death,
+		velocity: rm_mul_mat3_vec3(e.matrix, cone(e, s.seed) * speed_of(e, s.seed)),
+		lifetime: s.lifetime,
+	};
+	fill_trail(e, s.slot, p.position);
+	let rest = e.dt * (1.0 - s.part);
+	p.velocity = accelerate(e, p, rest);
+	p.position += p.velocity * rest;
+	var particles = e.particles;
+	particles[s.slot as usize] = p;
+}
+
+/// Before the emitters of a step: forgets the events of the last one.
+![compute(1)]
+pub fun open(![push_constant] pc: PushConstants) {
+	let e = pc.emitter.^;
+	var state = e.state;
+	state.^.deaths = 0;
+	state.^.hits = 0;
+	if (e.options & CLEAR) != 0 { state.^.head = 0; }
+}
+
+/// After a triggered emitter: its next particles go behind the new ones.
+![compute(1)]
+pub fun close(![push_constant] pc: PushConstants) {
+	let e = pc.emitter.^;
+	let events = e.source_count.^.min(e.source_capacity).min(e.capacity / e.burst + 1);
+	var state = e.state;
+	state.^.head = (state.^.head + (events * e.burst).min(e.capacity)) % e.capacity;
+}
+
+![layout: scalar, derive(Copy)]
+pub struct BeginPushConstants {
+	/// The two counts of `Emitter::list_count`.
+	pub counts: BufPtr<[u32]>;
+	pub sorted: BufPtr<[uvec2]>;
+	pub count: u32;
+	pub _pad: u32;
+}
+
+![compute(64)]
+pub fun begin(![builtin: global_invocation_id] gid: uvec3, ![push_constant] pc: BeginPushConstants) {
+	if gid.x < 2 {
+		var counts = pc.counts;
+		counts[gid.x as usize] = 0;
+	}
+	if gid.x < pc.count {
+		var sorted = pc.sorted;
+		sorted[gid.x as usize] = uvec2::new(0, 0);
+	}
+}
+
+/// Lists the particles and the parts of trails that are to be drawn. An entry has the distance from the camera in the upper
+/// 26 bits of x and the part of the trail below, 0 for the particle, and in y the emitter and the particle.
+![compute(64)]
+pub fun list(![builtin: global_invocation_id] gid: uvec3, ![push_constant] pc: PushConstants) {
+	let i = gid.x;
+	if i >= pc.count { ret; }
+	let e = pc.emitter.^;
+	let p = e.particles[i as usize];
+	if p.death <= e.time { ret; }
+	let size = e.size(p);
+	if size <= 0.0 { ret; }
+	let id = (e.index << 20) | i;
+	if in_view(pc.scene, p.position, size) { add_entry(e, pc.scene, p.position, uvec2::new(0, id)); }
+	if e.trail_points == 0 { ret; }
+	var a = p.position;
+	for k in 1..e.trail_points {
+		let b = e.trail_point(p, i, k);
+		let way = b - a;
+		if way.dot(way) > 0.00000001 { add_entry(e, pc.scene, (a + b) * 0.5, uvec2::new(k, id)); }
+		a = b;
+	}
+}
+
+fun in_view(scene: BufPtr<SceneFrameData>, at: vec3, size: f32) -> bool {
+	let c = rm_mul_vec4(scene.view_proj, vec4::new(at.x, at.y, at.z, 1.0));
+	let m = scene.view_proj;
+	let x = vec3::new(m.c0.x, m.c0.y, m.c0.z).length() * size;
+	let y = vec3::new(m.c1.x, m.c1.y, m.c1.z).length() * size;
+	c.w > -size && c.x.abs() < c.w.max(0.0) + x + size && c.y.abs() < c.w.max(0.0) + y + size
+}
+
+fun add_entry(e: Emitter, scene: BufPtr<SceneFrameData>, at: vec3, entry: uvec2) {
+	let depth = -rm_mul_vec4(scene.view, vec4::new(at.x, at.y, at.z, 1.0)).z;
+	let key = depth.max(0.0001).to_bits() & 0xFFFFFFC0;
+	var count = e.list_count;
+	var out = e.list;
+	out[count.^.atomic_add(1) as usize] = uvec2::new(key | entry.x, entry.y);
+}
+
+![layout: scalar, derive(Copy)]
+pub struct SortPushConstants {
+	pub entries: BufPtr<[uvec2]>;
+	/// The size of the groups that the pass brings in order, a power of two.
+	pub size: u32;
+	/// Whether both halves of a group are in order already, and not just one half further from the camera.
+	pub merge: u32;
+}
+
+/// The two entries that invocation `i` compares.
+fun sort_pair(i: u32, size: u32, merge: bool) -> uvec2 {
+	let half = size / 2;
+	let first = i / half * size;
+	let at = i % half;
+	uvec2::new(first + at, if merge { first + size - 1 - at } else { first + at + half })
+}
+
+![compute(256)]
+pub fun sort_far(![builtin: global_invocation_id] gid: uvec3, ![push_constant] pc: SortPushConstants) {
+	let pair = sort_pair(gid.x, pc.size, pc.merge != 0);
+	var entries = pc.entries;
+	let a = entries[pair.x as usize];
+	let b = entries[pair.y as usize];
+	if a.x < b.x {
+		entries[pair.x as usize] = b;
+		entries[pair.y as usize] = a;
+	}
+}
+
+![workgroup] var s_entries: [uvec2; 512];
+
+/// All passes for groups of up to 512 entries, or just those after a `sort_far`.
+![compute(256)]
+pub fun sort_near(
+	![builtin: local_invocation_index] i: u32,
+	![builtin: workgroup_id] group: uvec3,
+	![push_constant] pc: SortPushConstants,
+) {
+	var entries = pc.entries;
+	let first = group.x * 512 + i * 2;
+	s_entries[(i * 2) as usize] = entries[first as usize];
+	s_entries[(i * 2 + 1) as usize] = entries[(first + 1) as usize];
+	barrier();
+
+	var size: u32 = if pc.merge != 0 { 2 } else { 512 };
+	while size <= 512 {
+		var part = size;
+		while part >= 2 {
+			let pair = sort_pair(i, part, part == size && pc.merge != 0);
+			let a = s_entries[pair.x as usize];
+			let b = s_entries[pair.y as usize];
+			if a.x < b.x {
+				s_entries[pair.x as usize] = b;
+				s_entries[pair.y as usize] = a;
+			}
+			barrier();
+			part = part / 2;
+		}
+		size = size * 2;
+	}
+
+	entries[first as usize] = s_entries[(i * 2) as usize];
+	entries[(first + 1) as usize] = s_entries[(i * 2 + 1) as usize];
+}
