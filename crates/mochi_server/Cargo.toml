@@ -16,6 +16,7 @@ mochi_except = { path = "../mochi_except" }
 mochi_files = { path = "../mochi_files" }
 mochi_math = { path = "../mochi_math" }
 mochi_mcp = { path = "../mochi_mcp" }
+mochi_paint = { path = "../mochi_paint" }
 mochi_project = { path = "../mochi_project" }
 mochi_reflect = { path = "../mochi_reflect" }
 ron = "0.8"

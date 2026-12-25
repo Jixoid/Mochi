@@ -2032,6 +2032,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mochi_paint"
+version = "0.8.0"
+dependencies = [
+ "image",
+ "mochi_files",
+ "ron 0.8.1",
+]
+
+[[package]]
 name = "mochi_phi"
 version = "0.8.0"
 dependencies = [
@@ -2222,6 +2231,7 @@ dependencies = [
  "mochi_files",
  "mochi_math",
  "mochi_mcp",
+ "mochi_paint",
  "mochi_project",
  "mochi_reflect",
  "ron 0.8.1",

@@ -329,7 +329,7 @@ fn agents_build_in_bulk_and_see_the_files() {
 	assert!(call("get_entity", json!({ "scene": scene, "entity": "Fine" })).is_err());
 
 	assert!(call("read_file", json!({ "path": "mochi.ron" })).unwrap().as_str().unwrap().contains("start_scene"));
-	for refused in ["write_file", "compile", "run_game"] {
+	for refused in ["write_file", "compile", "run_game", "draw_image", "make_normal_map", "paint_tilemap"] {
 		let args = json!({ "path": "a.qw", "content": "" });
 		assert!(call(refused, args).unwrap_err().contains("server"), "{refused}");
 	}

@@ -28,7 +28,7 @@ const MAX_OUTPUT: usize = 16 * 1024;
 
 
 /// A file an agent may read or write: inside the project, not hidden and not a build product.
-fn file(project_dir: &Path, rel: &str) -> Result<PathBuf, String> {
+pub(crate) fn file(project_dir: &Path, rel: &str) -> Result<PathBuf, String> {
 	let rel = checked_rel(rel)?;
 	if rel.split('/').any(|part| part.starts_with('.')) || rel.starts_with("target/") {
 		return Err(format!("`{rel}` is not a source file of the project"));

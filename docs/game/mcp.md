@@ -50,10 +50,11 @@ that address in Mochi Hub (see [Working together](collaboration.md#connecting-st
 
 - **Read:** `list_projects`, `list_scenes`, `scene_info` (who is in the scene, what is locked, unsaved changes),
   `list_entities`, `get_entity`, `get_selection`, `list_components`, `describe_component`, `list_assets`, `read_file`,
-  `read_activity` (recent edits, saves and people coming and going).
+  `read_image`, `read_tilemap`, `read_activity` (recent edits, saves and people coming and going).
 - **Edit:** `open_scene`, `create_entity`, `create_entities` (many in one step), `delete_entity`, `set_component`, `remove_component`, `set_transform`,
   `rename_entity`, `select_entity`, `save_scene`, `undo`, `redo`.
 - **Files and runs**, only in a Studio on your machine, not on a server: `write_file` (scripts, shaders, materials),
+  `draw_image`, `make_normal_map` and `paint_tilemap` (pixel art and 2D levels; each gives back a picture of the result),
   `compile` (with the errors of scripts, shaders and scenes) and `run_game`, which runs the saved project in a window
   for some frames and gives back a picture of the last one and the log.
 - **Resource:** `mochi://scene/current`, the current scene as text with unsaved edits.

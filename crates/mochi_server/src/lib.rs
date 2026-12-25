@@ -18,6 +18,7 @@ mod host;
 mod link;
 mod mcp;
 mod net;
+mod paint;
 mod programs;
 mod saved;
 #[cfg(test)]

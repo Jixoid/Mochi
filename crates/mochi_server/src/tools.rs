@@ -20,7 +20,7 @@ use mochi_mcp::{Tool, ToolResult};
 use mochi_reflect::{FieldInfo, TypeInfo, Value as RValue, text};
 use serde_json::{Value, json};
 
-use crate::{Host, programs};
+use crate::{Host, paint, programs};
 use crate::wire::SceneKey;
 
 
@@ -32,6 +32,8 @@ pub(crate) fn tools() -> Vec<Tool> {
 	let scene = json!({ "type": "string", "description": "Scene path in the project; default: the current scene" });
 	let project = json!({ "type": "string", "description": "Project name, when the server hosts several" });
 	let vec3 = json!({ "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 });
+	let pair = json!({ "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 });
+	let steps = json!({ "type": "array", "items": { "type": "object", "properties": { "do": { "type": "string" } }, "required": ["do"] } });
 	let new_entity = json!({
 		"name": { "type": "string" },
 		"parent": entity,
@@ -130,6 +132,48 @@ pub(crate) fn tools() -> Vec<Tool> {
 			object(
 				json!({ "project": project, "path": { "type": "string" }, "content": { "type": "string" } }),
 				&["path", "content"],
+				false,
+			),
+			false,
+		),
+		tool(
+			"read_image",
+			"A picture of a project image, enlarged. Small ones with few colors also come as text: `rows` of letters, with the color of each in `palette` (`.` is clear).",
+			object(json!({ "project": project, "path": { "type": "string" } }), &["path"], false),
+			true,
+		),
+		tool(
+			"draw_image",
+			"Draws on a .png, or makes it when `size` is given, and gives a picture of the result. All steps are done, or none. Steps: `rows` (at, rows: texts with a letter of `palette` per pixel, `.` keeps what is there), `dot` (at), `line` (from, to), `rect` and `ellipse` (from, to, filled), `fill` (at), `clear`, `flip_x`, `flip_y`, `turn` (from, to; default all), `copy` (from, to, at), `outline`. Those that paint need a `color`: #rrggbb, #rrggbbaa or a letter of the palette. [0, 0] is the top left pixel. Only in a Studio on the user's machine.",
+			object(
+				json!({ "project": project, "path": { "type": "string" }, "size": pair, "palette": { "type": "object", "additionalProperties": { "type": "string" } }, "steps": steps }),
+				&["path", "steps"],
+				false,
+			),
+			false,
+		),
+		tool(
+			"make_normal_map",
+			"Makes a normal map from the shape and shades of a sprite image, so that lights give it depth. `cell` is the cell size of a sheet, `to` the new file (default: `<image>_n.png`). Only in a Studio on the user's machine.",
+			object(
+				json!({ "project": project, "path": { "type": "string" }, "to": { "type": "string" }, "cell": pair, "strength": { "type": "number" } }),
+				&["path"],
+				false,
+			),
+			false,
+		),
+		tool(
+			"read_tilemap",
+			"A tilemap: its sprite sheet, its rows of tile numbers (`.` is none; flips are not shown) and a picture.",
+			object(json!({ "project": project, "path": { "type": "string" } }), &["path"], false),
+			true,
+		),
+		tool(
+			"paint_tilemap",
+			"Paints on a .mtilemap.ron, or makes it when `size` and `sheet` are given, and gives a picture of the result. All steps are done, or none. The steps are those of draw_image without `outline`, with a `tile` (its number in the sheet from 0, or null for none) in place of a color; `rows` hold tile numbers with spaces between them. Only in a Studio on the user's machine.",
+			object(
+				json!({ "project": project, "path": { "type": "string" }, "size": pair, "sheet": { "type": "string" }, "steps": steps }),
+				&["path", "steps"],
 				false,
 			),
 			false,
@@ -247,6 +291,17 @@ pub(crate) fn call(host: &Host, session: SessionId, name: &str, args: &Value) ->
 				return Err(format!("`{path}` is open; change it with the scene tools"));
 			}
 			programs::write_file(host.project_dir(&project)?, path, str_arg(args, "content")?)
+		}
+		"read_image" => paint::read_image(host.project_dir(&project(host)?)?, str_arg(args, "path")?),
+		"read_tilemap" => paint::read_tilemap(host.project_dir(&project(host)?)?, str_arg(args, "path")?),
+		"draw_image" | "make_normal_map" | "paint_tilemap" => {
+			host.allow_programs(session)?;
+			let draw = match name {
+				"draw_image" => paint::draw_image,
+				"make_normal_map" => paint::make_normal_map,
+				_ => paint::paint_tilemap,
+			};
+			draw(host.project_dir(&project(host)?)?, str_arg(args, "path")?, args)
 		}
 		"compile" => {
 			host.allow_programs(session)?;

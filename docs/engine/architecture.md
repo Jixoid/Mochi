@@ -79,6 +79,7 @@ Lower layers never depend on higher ones; `cargo self-test` checks this ([stage 
 | `mochi_runtime` | `cdylib` that runs exported games (Android) |
 | `mochi_studio` | The editor (`mochi-studio`); UI layouts in `design/*.qdl`. Started without a scene or server, it starts the Hub |
 | `mochi_hub` | Mochi Hub (`mochi-hub`): recent and new projects, saved servers. It starts the editor as another process (on Android, another activity with intent extras) and does not depend on `mochi_studio` |
+| `mochi_paint` | Drawing on images and tilemaps without a UI, shared by Studio and the MCP tools |
 | `mochi_editor` | Editing scenes without a UI: scene documents with prefab views, ops and transactions, per-user history, component locks, actors |
 | `mochi_server` | The session host (projects, open scenes, sessions, broadcast), its wire protocol and TCP listener, Studio's link and scene copy, the MCP tools, and the `mochi-server` binary |
 | `mochi_mcp` | Model Context Protocol (JSON-RPC lines) for any backend, connection files of local Studios, and the stdio bridge behind `mochi mcp` |
