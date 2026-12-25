@@ -21,6 +21,7 @@ pub(crate) struct Image2Inner {
 	allocation: Option<Allocation>,
 	width: u32,
 	height: u32,
+	depth: u32,
 	format: Format,
 	mip_levels: u32,
 	array_layers: u32,
@@ -62,6 +63,7 @@ impl VkImage2 {
 		allocation: Allocation,
 		width: u32,
 		height: u32,
+		depth: u32,
 		format: Format,
 		mip_levels: u32,
 		array_layers: u32,
@@ -75,6 +77,7 @@ impl VkImage2 {
 				allocation: Some(allocation),
 				width,
 				height,
+				depth,
 				format,
 				mip_levels,
 				array_layers,
@@ -96,6 +99,10 @@ impl Image2 for VkImage2 {
 	fn extent(&self) -> (u32, u32) {
 		let inner = self.inner.lock().unwrap();
 		(inner.width, inner.height)
+	}
+
+	fn depth(&self) -> u32 {
+		self.inner.lock().unwrap().depth
 	}
 
 	fn format(&self) -> Format {

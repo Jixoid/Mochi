@@ -23,6 +23,10 @@ pub trait Image2: AsAny + Send + Sync {
 
 
 	fn extent(&self) -> (u32, u32);
+	/// The size of a 3D image along z, 1 for others.
+	fn depth(&self) -> u32 {
+		1
+	}
 	fn format(&self) -> Format;
 	fn mip_levels(&self) -> u32;
 	fn array_layers(&self) -> u32;
@@ -34,6 +38,8 @@ pub trait Image2: AsAny + Send + Sync {
 pub struct Image2Builder {
 	pub width: u32,
 	pub height: u32,
+	/// Set for a 3D image.
+	pub depth: Option<u32>,
 	pub format: Format,
 	pub mip_levels: Option<u32>,
 	pub array_layers: Option<u32>,
@@ -50,6 +56,7 @@ impl Image2Builder {
 		Self {
 			width,
 			height,
+			depth: None,
 			format,
 			mip_levels: None,
 			array_layers: None,
@@ -73,9 +80,16 @@ impl Image2Builder {
 		self
 	}
 
+	/// Makes a 3D image of this many layers along z. Shaders see it through a [`View2Type::D3`](crate::View2Type) view.
+	pub fn volume(mut self, depth: u32) -> Self {
+		debug_assert_matches!(self.array_layers, None);
+		self.depth = Some(depth.max(1));
+		self
+	}
+
 	pub fn mip_levels_auto(mut self) -> Self {
 		debug_assert_matches!(self.mip_levels, None);
-		self.mip_levels = Some(((self.width.max(self.height).max(1) as f32).log2().floor() as u32) + 1);
+		self.mip_levels = Some(((self.width.max(self.height).max(self.depth.unwrap_or(1)).max(1) as f32).log2().floor() as u32) + 1);
 		self
 	}
 

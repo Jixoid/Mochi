@@ -23,7 +23,7 @@ use windows::Win32::Graphics::{
 		D3D12_TEX2DMS_ARRAY_RTV, D3D12_HEAP_FLAG_NONE,
 		D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE, D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_TYPE_READBACK, D3D12_HEAP_TYPE_UPLOAD,
 		D3D12_MEMORY_POOL_UNKNOWN, D3D12_RENDER_TARGET_VIEW_DESC, D3D12_RENDER_TARGET_VIEW_DESC_0,
-		D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+		D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_DIMENSION_TEXTURE3D,
 		D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
 		D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COMMON,
 		D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RTV_DIMENSION_TEXTURE2D,
@@ -169,11 +169,11 @@ impl Allocator for DxAllocator {
 		}
 
 		let res_desc = D3D12_RESOURCE_DESC {
-			Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+			Dimension: if desc.depth.is_some() { D3D12_RESOURCE_DIMENSION_TEXTURE3D } else { D3D12_RESOURCE_DIMENSION_TEXTURE2D },
 			Alignment: 0,
 			Width: desc.width.max(1) as u64,
 			Height: desc.height.max(1),
-			DepthOrArraySize: array_layers as u16,
+			DepthOrArraySize: desc.depth.unwrap_or(array_layers) as u16,
 			MipLevels: mip_levels as u16,
 			Format: dxgi_fmt,
 			SampleDesc: DXGI_SAMPLE_DESC {
@@ -215,6 +215,7 @@ impl Allocator for DxAllocator {
 			format: desc.format,
 			mip_levels,
 			array_layers,
+			depth: desc.depth.unwrap_or(1),
 			samples,
 			states: Arc::new(ImageStates::new(mip_levels, array_layers, is_depth, initial)),
 		}))

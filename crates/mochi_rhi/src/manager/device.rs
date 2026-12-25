@@ -55,6 +55,14 @@ pub trait Device: AsAny + Send + Sync {
 	fn write_cubemap_descriptor(&self, view: &dyn View2) -> u32;
 	fn update_cubemap_descriptor(&self, id: u32, view: &dyn View2);
 
+	/// A 3D image that shaders sample.
+	fn write_volume_descriptor(&self, view: &dyn View2) -> u32;
+	fn update_volume_descriptor(&self, id: u32, view: &dyn View2);
+
+	/// A 3D image that compute shaders write, in the `General` layout.
+	fn write_storage_volume_descriptor(&self, view: &dyn View2) -> u32;
+	fn update_storage_volume_descriptor(&self, id: u32, view: &dyn View2);
+
 	fn write_sampler_descriptor(&self, sampler: &dyn Sampler2) -> u32;
 	fn update_sampler_descriptor(&self, id: u32, sampler: &dyn Sampler2);
 

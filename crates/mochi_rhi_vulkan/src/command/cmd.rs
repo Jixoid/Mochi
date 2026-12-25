@@ -28,6 +28,10 @@ use crate::{FramebufferKey, RenderPassKey};
 use crate::VkRenderTarget;
 
 
+/// The stages that sample images.
+const SAMPLING_STAGES: vk::PipelineStageFlags2 =
+	vk::PipelineStageFlags2::from_raw(vk::PipelineStageFlags2::FRAGMENT_SHADER.as_raw() | vk::PipelineStageFlags2::COMPUTE_SHADER.as_raw());
+
 pub(crate) struct VkCommand {
 	device: ash::Device,
 	handle: vk::CommandBuffer,
@@ -116,7 +120,7 @@ impl Command for VkCommand {
 
 			barriers.push(
 				vk::ImageMemoryBarrier2::default()
-					.src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT | vk::PipelineStageFlags2::FRAGMENT_SHADER)
+					.src_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT | SAMPLING_STAGES)
 					.src_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_WRITE | vk::AccessFlags2::SHADER_READ)
 					.dst_stage_mask(vk::PipelineStageFlags2::COLOR_ATTACHMENT_OUTPUT)
 					.dst_access_mask(vk::AccessFlags2::COLOR_ATTACHMENT_READ | vk::AccessFlags2::COLOR_ATTACHMENT_WRITE)
@@ -171,7 +175,7 @@ impl Command for VkCommand {
 					.src_stage_mask(
 						vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
 							| vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS
-							| vk::PipelineStageFlags2::FRAGMENT_SHADER,
+							| SAMPLING_STAGES,
 					)
 					.src_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE | vk::AccessFlags2::SHADER_READ)
 					.dst_stage_mask(vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS)
@@ -195,7 +199,7 @@ impl Command for VkCommand {
 						.src_stage_mask(
 							vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
 								| vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS
-								| vk::PipelineStageFlags2::FRAGMENT_SHADER,
+								| SAMPLING_STAGES,
 						)
 						.src_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE | vk::AccessFlags2::SHADER_READ)
 						// A resolve writes as a color attachment, also of depth.
@@ -404,7 +408,7 @@ impl Command for VkCommand {
 			};
 
 			let (dst_stage, dst_access) = if target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL {
-				(vk::PipelineStageFlags2::FRAGMENT_SHADER, vk::AccessFlags2::SHADER_READ)
+				(SAMPLING_STAGES, vk::AccessFlags2::SHADER_READ)
 			} else {
 				(vk::PipelineStageFlags2::BOTTOM_OF_PIPE, vk::AccessFlags2::NONE)
 			};
@@ -442,7 +446,7 @@ impl Command for VkCommand {
 				vk::ImageMemoryBarrier2::default()
 					.src_stage_mask(src_stage)
 					.src_access_mask(src_access)
-					.dst_stage_mask(vk::PipelineStageFlags2::FRAGMENT_SHADER)
+					.dst_stage_mask(SAMPLING_STAGES)
 					.dst_access_mask(vk::AccessFlags2::SHADER_READ)
 					.old_layout(depth_layout)
 					.new_layout(target.final_layout)

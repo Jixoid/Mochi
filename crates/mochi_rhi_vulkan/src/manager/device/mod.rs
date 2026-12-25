@@ -265,6 +265,16 @@ impl VkDevice {
 		}
 	}
 
+	pub(crate) fn write_volume(&self, view: &VkView2, storage: bool) -> u32 {
+		self.inner.bindless_heap.as_ref().map_or(0, |heap| heap.write_volume_raw(self.inner.device(), view.handle(), storage))
+	}
+
+	pub(crate) fn update_volume(&self, id: u32, view: &VkView2, storage: bool) {
+		if let Some(heap) = &self.inner.bindless_heap {
+			heap.update_volume_raw(self.inner.device(), id, view.handle(), storage);
+		}
+	}
+
 	pub(crate) fn write_sampler_descriptor(&self, sampler: &VkSampler2) -> u32 {
 		if let Some(heap) = &self.inner.bindless_heap {
 			heap.write_sampler_raw(self.inner.device(), sampler.handle())

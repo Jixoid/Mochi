@@ -184,6 +184,22 @@ impl Device for VkDevice {
 		VkDevice::update_cubemap_descriptor(self, id, vk_view);
 	}
 
+	fn write_volume_descriptor(&self, view: &dyn View2) -> u32 {
+		self.write_volume(view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type"), false)
+	}
+
+	fn update_volume_descriptor(&self, id: u32, view: &dyn View2) {
+		self.update_volume(id, view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type"), false);
+	}
+
+	fn write_storage_volume_descriptor(&self, view: &dyn View2) -> u32 {
+		self.write_volume(view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type"), true)
+	}
+
+	fn update_storage_volume_descriptor(&self, id: u32, view: &dyn View2) {
+		self.update_volume(id, view.as_any().downcast_ref::<VkView2>().expect("Invalid View2 backend type"), true);
+	}
+
 	fn write_sampler_descriptor(&self, sampler: &dyn Sampler2) -> u32 {
 		let vk_sampler = sampler
 			.as_any()

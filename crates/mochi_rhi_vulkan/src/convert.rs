@@ -585,6 +585,7 @@ pub(crate) fn to_vk_view2_type(vt: View2Type) -> vk::ImageViewType {
 		View2Type::D2Array => vk::ImageViewType::TYPE_2D_ARRAY,
 		View2Type::Cube => vk::ImageViewType::CUBE,
 		View2Type::CubeArray => vk::ImageViewType::CUBE_ARRAY,
+		View2Type::D3 => vk::ImageViewType::TYPE_3D,
 	}
 }
 

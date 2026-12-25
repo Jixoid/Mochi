@@ -22,6 +22,7 @@ pub(crate) struct DxImage2 {
 	pub format: Format,
 	pub mip_levels: u32,
 	pub array_layers: u32,
+	pub depth: u32,
 	pub samples: MsaaSamples,
 	pub states: Arc<ImageStates>,
 }
@@ -37,6 +38,10 @@ impl Image2 for DxImage2 {
 
 	fn mip_levels(&self) -> u32 {
 		self.mip_levels
+	}
+
+	fn depth(&self) -> u32 {
+		self.depth
 	}
 
 	fn array_layers(&self) -> u32 {

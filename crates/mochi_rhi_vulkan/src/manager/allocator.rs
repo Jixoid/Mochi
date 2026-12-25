@@ -144,12 +144,12 @@ impl Allocator for VkAllocator {
 		let extent = vk::Extent3D {
 			width: desc.width,
 			height: desc.height,
-			depth: 1,
+			depth: desc.depth.unwrap_or(1),
 		};
 
 		let image_info = vk::ImageCreateInfo::default()
 			.flags(vk_flags)
-			.image_type(vk::ImageType::TYPE_2D)
+			.image_type(if desc.depth.is_some() { vk::ImageType::TYPE_3D } else { vk::ImageType::TYPE_2D })
 			.format(vk_format)
 			.extent(extent)
 			.mip_levels(mip_levels)
@@ -203,6 +203,7 @@ impl Allocator for VkAllocator {
 			allocation,
 			desc.width,
 			desc.height,
+			desc.depth.unwrap_or(1),
 			desc.format,
 			mip_levels,
 			array_layers,

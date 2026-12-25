@@ -115,6 +115,7 @@ pub enum View2Type {
 	D2Array,
 	Cube,
 	CubeArray,
+	D3,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]

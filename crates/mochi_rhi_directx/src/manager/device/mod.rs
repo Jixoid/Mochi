@@ -321,6 +321,26 @@ impl Device for DxDevice {
 		}
 	}
 
+	fn write_volume_descriptor(&self, view: &dyn View2) -> u32 {
+		self.write_texture_descriptor(view)
+	}
+
+	fn update_volume_descriptor(&self, id: u32, view: &dyn View2) {
+		self.update_texture_descriptor(id, view);
+	}
+
+	fn write_storage_volume_descriptor(&self, view: &dyn View2) -> u32 {
+		let slot = self.bindless.alloc_srv_slot();
+		self.update_storage_volume_descriptor(slot, view);
+		slot
+	}
+
+	fn update_storage_volume_descriptor(&self, id: u32, view: &dyn View2) {
+		if let Some(v) = view.as_any().downcast_ref::<DxView2>() {
+			self.bindless.write_volume_uav(&self.device, id, &v.resource, v.format, v.range.base_mip_level);
+		}
+	}
+
 	fn write_sampler_descriptor(&self, sampler: &dyn Sampler2) -> u32 {
 		let slot = self.bindless.alloc_sampler_slot();
 		self.update_sampler_descriptor(slot, sampler);

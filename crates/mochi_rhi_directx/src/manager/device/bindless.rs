@@ -19,9 +19,9 @@ use windows::Win32::Graphics::{
 		D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT, D3D12_FILTER_MIN_MAG_MIP_LINEAR,
 		D3D12_FILTER_MIN_MAG_MIP_POINT, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
 		D3D12_SAMPLER_DESC, D3D12_SHADER_RESOURCE_VIEW_DESC, D3D12_SHADER_RESOURCE_VIEW_DESC_0, D3D12_SRV_DIMENSION_BUFFER,
-		D3D12_SRV_DIMENSION_TEXTURE2D, D3D12_SRV_DIMENSION_TEXTURE2DARRAY, D3D12_SRV_DIMENSION_TEXTURECUBE,
-		D3D12_TEX2D_ARRAY_SRV, D3D12_TEX2D_SRV, D3D12_TEXCUBE_SRV, D3D12_TEXTURE_ADDRESS_MODE_BORDER,
-		D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_WRAP, D3D12_UAV_DIMENSION_BUFFER,
+		D3D12_SRV_DIMENSION_TEXTURE2D, D3D12_SRV_DIMENSION_TEXTURE2DARRAY, D3D12_SRV_DIMENSION_TEXTURE3D, D3D12_SRV_DIMENSION_TEXTURECUBE,
+		D3D12_TEX2D_ARRAY_SRV, D3D12_TEX2D_SRV, D3D12_TEX3D_SRV, D3D12_TEX3D_UAV, D3D12_TEXCUBE_SRV, D3D12_TEXTURE_ADDRESS_MODE_BORDER,
+		D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_WRAP, D3D12_UAV_DIMENSION_BUFFER, D3D12_UAV_DIMENSION_TEXTURE3D,
 		D3D12_UNORDERED_ACCESS_VIEW_DESC, D3D12_UNORDERED_ACCESS_VIEW_DESC_0, ID3D12DescriptorHeap, ID3D12Device,
 		ID3D12Resource,
 	},
@@ -256,7 +256,14 @@ impl BindlessHeaps {
 			Anonymous: Default::default(),
 		};
 
-		if res_desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D {
+		if view_type == View2Type::D3 {
+			srv_desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+			srv_desc.Anonymous.Texture3D = D3D12_TEX3D_SRV {
+				MostDetailedMip: range.base_mip_level,
+				MipLevels: mip_levels.max(1),
+				ResourceMinLODClamp: 0.0,
+			};
+		} else if res_desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D {
 			match view_type {
 				View2Type::Cube | View2Type::CubeArray => {
 					srv_desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
@@ -277,7 +284,7 @@ impl BindlessHeaps {
 						ResourceMinLODClamp: 0.0,
 					};
 				}
-				View2Type::D2 => {
+				View2Type::D2 | View2Type::D3 => {
 					srv_desc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
 					srv_desc.Anonymous.Texture2D = D3D12_TEX2D_SRV {
 						MostDetailedMip: range.base_mip_level,
@@ -291,6 +298,19 @@ impl BindlessHeaps {
 
 		unsafe {
 			device.CreateShaderResourceView(resource, Some(&srv_desc), self.res_cpu(slot));
+		}
+	}
+
+	pub(crate) fn write_volume_uav(&self, device: &ID3D12Device, slot: u32, resource: &ID3D12Resource, format: Format, mip: u32) {
+		let uav_desc = D3D12_UNORDERED_ACCESS_VIEW_DESC {
+			Format: to_dxgi_format(format),
+			ViewDimension: D3D12_UAV_DIMENSION_TEXTURE3D,
+			Anonymous: D3D12_UNORDERED_ACCESS_VIEW_DESC_0 {
+				Texture3D: D3D12_TEX3D_UAV { MipSlice: mip, FirstWSlice: 0, WSize: u32::MAX },
+			},
+		};
+		unsafe {
+			device.CreateUnorderedAccessView(resource, None, Some(&uav_desc), self.res_cpu(slot));
 		}
 	}
 

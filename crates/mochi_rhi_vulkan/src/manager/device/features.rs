@@ -202,6 +202,7 @@ pub(crate) fn create_logical_device(
 			.shader_sampled_image_array_non_uniform_indexing(sup_f12.shader_sampled_image_array_non_uniform_indexing == vk::TRUE)
 			.descriptor_binding_partially_bound(sup_f12.descriptor_binding_partially_bound == vk::TRUE)
 			.descriptor_binding_sampled_image_update_after_bind(sup_f12.descriptor_binding_sampled_image_update_after_bind == vk::TRUE)
+			.descriptor_binding_storage_image_update_after_bind(sup_f12.descriptor_binding_storage_image_update_after_bind == vk::TRUE)
 			.runtime_descriptor_array(sup_f12.runtime_descriptor_array == vk::TRUE)
 			.scalar_block_layout(caps.has_scalar_block_layout);
 	} else {
@@ -217,6 +218,7 @@ pub(crate) fn create_logical_device(
 				.shader_sampled_image_array_non_uniform_indexing(sup_di_ext.shader_sampled_image_array_non_uniform_indexing == vk::TRUE)
 				.descriptor_binding_partially_bound(sup_di_ext.descriptor_binding_partially_bound == vk::TRUE)
 				.descriptor_binding_sampled_image_update_after_bind(sup_di_ext.descriptor_binding_sampled_image_update_after_bind == vk::TRUE)
+				.descriptor_binding_storage_image_update_after_bind(sup_di_ext.descriptor_binding_storage_image_update_after_bind == vk::TRUE)
 				.runtime_descriptor_array(sup_di_ext.runtime_descriptor_array == vk::TRUE);
 		}
 		if has_sbl_ext && sup_sbl_ext.scalar_block_layout == vk::TRUE {
@@ -258,6 +260,7 @@ pub(crate) fn create_logical_device(
 		.sampler_anisotropy(caps.has_sampler_anisotropy)
 		.shader_int64(caps.has_shader_int64)
 		.depth_clamp(caps.has_depth_clamp)
+		.shader_storage_image_array_dynamic_indexing(sup_f10.shader_storage_image_array_dynamic_indexing == vk::TRUE)
 		.texture_compression_bc(sup_f10.texture_compression_bc == vk::TRUE)
 		.texture_compression_astc_ldr(sup_f10.texture_compression_astc_ldr == vk::TRUE);
 
