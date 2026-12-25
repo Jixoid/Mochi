@@ -11,6 +11,7 @@ use std::ffi::CStr;
 use std::sync::Arc;
 use ash::vk;
 
+use mochi_except::mochi_warn;
 use mochi_rhi::{RhiError, RhiResult};
 
 use crate::RenderPassCache;
@@ -82,6 +83,17 @@ impl PipelineCacheHeader {
 			&& word(3) == Some(self.device_id)
 			&& data[16..16 + vk::UUID_SIZE] == self.uuid
 	}
+}
+
+
+/// The names in `features` that the device does not have. `MOCHI_TEST_VK_MISSING=<name,...>` acts as if it had not those.
+fn missing_features(features: &[(&'static str, bool)]) -> Vec<&'static str> {
+	let hidden = if cfg!(feature = "dev_hooks") { std::env::var("MOCHI_TEST_VK_MISSING").unwrap_or_default() } else { String::new() };
+	features
+		.iter()
+		.filter(|(name, supported)| !supported || hidden.split(',').any(|h| h.trim() == *name))
+		.map(|(name, _)| *name)
+		.collect()
 }
 
 
@@ -254,6 +266,58 @@ pub(crate) fn create_logical_device(
 			enabled_dev_extensions.push(ash::khr::synchronization2::NAME.as_ptr());
 			features_sync2_khr = features_sync2_khr.synchronization2(true);
 		}
+	}
+
+	let on = |feature: vk::Bool32| feature == vk::TRUE;
+	let core12 = device_api_version >= vk::API_VERSION_1_2;
+	let (non_uniform, partially_bound, sampled_after_bind, storage_after_bind, runtime_array) = if core12 {
+		(
+			sup_f12.shader_sampled_image_array_non_uniform_indexing,
+			sup_f12.descriptor_binding_partially_bound,
+			sup_f12.descriptor_binding_sampled_image_update_after_bind,
+			sup_f12.descriptor_binding_storage_image_update_after_bind,
+			sup_f12.runtime_descriptor_array,
+		)
+	} else {
+		(
+			sup_di_ext.shader_sampled_image_array_non_uniform_indexing,
+			sup_di_ext.descriptor_binding_partially_bound,
+			sup_di_ext.descriptor_binding_sampled_image_update_after_bind,
+			sup_di_ext.descriptor_binding_storage_image_update_after_bind,
+			sup_di_ext.runtime_descriptor_array,
+		)
+	};
+	let gpu = format!(
+		"{} (Vulkan {}.{})",
+		unsafe { CStr::from_ptr(sel.properties.device_name.as_ptr()) }.to_string_lossy(),
+		vk::api_version_major(device_api_version),
+		vk::api_version_minor(device_api_version)
+	);
+	// What the engine shaders and the bindless heap are built on.
+	let missing = missing_features(&[
+		("shaderInt64", caps.has_shader_int64),
+		("bufferDeviceAddress", caps.has_buffer_device_address_core || caps.has_buffer_device_address_khr),
+		("scalarBlockLayout", caps.has_scalar_block_layout),
+		("runtimeDescriptorArray", on(runtime_array)),
+		("shaderSampledImageArrayNonUniformIndexing", on(non_uniform)),
+		("descriptorBindingPartiallyBound", on(partially_bound)),
+		("descriptorBindingSampledImageUpdateAfterBind", on(sampled_after_bind)),
+		("descriptorBindingStorageImageUpdateAfterBind", on(storage_after_bind)),
+	]);
+	if !missing.is_empty() {
+		return Err(RhiError::Unsupported(format!("{gpu} does not have the Vulkan features that Mochi needs: {}", missing.join(", "))));
+	}
+	let missing = missing_features(&[
+		("dynamicRendering", caps.use_dynamic_rendering()),
+		("synchronization2", caps.use_synchronization2()),
+		("samplerAnisotropy", caps.has_sampler_anisotropy),
+		("depthClamp", caps.has_depth_clamp),
+	]);
+	if !missing.is_empty() {
+		mochi_warn!("{gpu} does not have these Vulkan features, Mochi works around them: {}", missing.join(", "));
+	}
+	if device_api_version < vk::API_VERSION_1_3 {
+		mochi_warn!("{gpu} is older than Vulkan 1.3, its driver may reject the engine shaders (SPIR-V 1.6)");
 	}
 
 	let features10 = vk::PhysicalDeviceFeatures::default()
