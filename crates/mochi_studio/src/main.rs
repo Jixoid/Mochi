@@ -68,6 +68,7 @@ fn main() {
 
 	if let Err(err) = mochi_studio::run(options) {
 		eprintln!("[Mochi Studio] Fatal error: {err}");
+		mochi_nimbus::app::show_error("Mochi Studio could not start", &err.to_string());
 		std::process::exit(1);
 	}
 }

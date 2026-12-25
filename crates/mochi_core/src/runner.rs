@@ -32,6 +32,8 @@ struct WindowedRunner {
 	last_real_fps: u32,
 	last_display_fps: u32,
 	test: TestHooks,
+	/// Why the window could not open.
+	start_error: Option<String>,
 	#[cfg(feature = "dev_hooks")]
 	recorder: Option<crate::capture::Recorder>,
 	#[cfg(feature = "dev_hooks")]
@@ -90,6 +92,7 @@ impl WindowedRunner {
 			last_real_fps: 0,
 			last_display_fps: 0,
 			test: TestHooks::from_env(),
+			start_error: None,
 			#[cfg(feature = "dev_hooks")]
 			recorder: None,
 			#[cfg(feature = "dev_hooks")]
@@ -164,7 +167,7 @@ impl ApplicationHandler for WindowedRunner {
 					mochi_log!("Display and Swapchain attached successfully");
 				}
 				Err(err) => {
-					mochi_error!("Failed to initialize display: {err}");
+					self.start_error = Some(format!("Failed to initialize display: {err}"));
 					event_loop.exit();
 				}
 			}
@@ -351,7 +354,7 @@ pub(crate) fn run_windowed(engine: Engine) -> Result<(), Box<dyn std::error::Err
 	event_loop.set_control_flow(ControlFlow::Poll);
 	let mut runner = WindowedRunner::new(engine);
 	event_loop.run_app(&mut runner)?;
-	Ok(())
+	runner.start_error.map_or(Ok(()), |e| Err(e.into()))
 }
 
 #[cfg(feature = "dev_hooks")]
@@ -361,6 +364,9 @@ pub(crate) fn record(engine: Engine, options: crate::RecordOptions) -> Result<()
 	let mut runner = WindowedRunner::new(engine);
 	runner.recorder = Some(crate::capture::Recorder::new(options));
 	event_loop.run_app(&mut runner)?;
+	if let Some(e) = runner.start_error {
+		return Err(e.into());
+	}
 	if let Some(recorder) = &mut runner.recorder {
 		recorder.finish()?;
 	}
@@ -377,5 +383,5 @@ pub(crate) fn run_android(
 	event_loop.set_control_flow(ControlFlow::Poll);
 	let mut runner = WindowedRunner::new(engine);
 	event_loop.run_app(&mut runner)?;
-	Ok(())
+	runner.start_error.map_or(Ok(()), |e| Err(e.into()))
 }

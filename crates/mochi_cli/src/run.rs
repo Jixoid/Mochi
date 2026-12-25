@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use mochi::core::Engine;
 
-use crate::exit_panic;
+use crate::{exit_panic, exit_start_failed};
 
 
 pub struct RunInfo {
@@ -63,10 +63,10 @@ impl RunInfo {
 				config.phi = Some(phi);
 			}
 		})
-		.unwrap_or_else(|err| exit_panic!("{err}"));
+		.unwrap_or_else(|err| exit_start_failed(&err));
 
 		if let Err(err) = engine.run() {
-			exit_panic!("runtime error: {err}");
+			exit_start_failed(&err.to_string());
 		}
 	}
 }

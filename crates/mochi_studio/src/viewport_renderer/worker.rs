@@ -25,6 +25,7 @@ pub(super) fn mochi_render_thread_main(
 	frame_waiting: Arc<AtomicBool>,
 ) {
 	let mut mochi: Option<MochiGpuContext> = None;
+	let mut told_failure = false;
 	let mut current_size: (u32, u32) = (0, 0);
 	let mut view = crate::editor::state::OrbitCameraState::default().view();
 	let mut selected: Vec<usize> = Vec::new();
@@ -182,6 +183,9 @@ pub(super) fn mochi_render_thread_main(
 				}
 				Err(e) => {
 					mochi_error!("Failed to initialize Mochi GPU context: {e}");
+					if !std::mem::replace(&mut told_failure, true) {
+						thread::spawn(move || crate::ui_kit::app::show_error("The viewport could not start", &e));
+					}
 					continue;
 				}
 			}

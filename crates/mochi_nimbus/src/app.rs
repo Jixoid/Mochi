@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 
 use nimbus::core::{WidgetRegistry, Window, WindowBuilder, WindowIcon};
 use nimbus::math::Color;
+use nimbus::platform::dialog::{MessageDialog, MessageLevel};
 use nimbus::theme::{ElevationTokens, Monet, RadiusTokens, StrokeTokens, Theme};
 
 
@@ -36,6 +37,11 @@ pub fn window_builder(app_id: &str, title: impl Into<String>, width: u32, height
 		builder = builder.icon(icon);
 	}
 	builder
+}
+
+/// Shows an error in a message box of the system and waits until it is closed.
+pub fn show_error(title: &str, text: &str) {
+	MessageDialog::new().level(MessageLevel::Error).title(title).description(text).show();
 }
 
 pub fn register_widgets() {

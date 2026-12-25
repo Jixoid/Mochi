@@ -11,8 +11,6 @@
 
 #[cfg(not(target_os = "android"))]
 fn main() {
-	use mochi::except::mochi_error;
-
 	mochi::except::start();
 	let run = || -> Result<(), String> {
 		let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -20,7 +18,8 @@ fn main() {
 		engine.run().map_err(|e| e.to_string())
 	};
 	if let Err(e) = run() {
-		mochi_error!("{e}");
+		let game = std::env::current_exe().ok().and_then(|p| Some(p.file_stem()?.to_string_lossy().into_owned()));
+		mochi::core::show_error(&format!("{} could not start", game.as_deref().unwrap_or("The game")), &e);
 		std::process::exit(1);
 	}
 }

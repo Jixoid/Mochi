@@ -11,6 +11,7 @@ fn main() {
 	let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
 	if let Err(err) = mochi_hub::run(cwd) {
 		eprintln!("[Mochi Hub] Fatal error: {err}");
+		mochi_nimbus::app::show_error("Mochi Hub could not start", &err);
 		std::process::exit(1);
 	}
 }

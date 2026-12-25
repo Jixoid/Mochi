@@ -27,6 +27,12 @@ macro_rules! exit_panic {
 
 pub(crate) use exit_panic;
 
+/// For a game that cannot open: the reason also goes to a message box, as the terminal may be out of sight.
+pub(crate) fn exit_start_failed(error: &str) -> ! {
+	mochi::core::show_error("Mochi could not start", error);
+	exit(1);
+}
+
 pub(crate) fn exit_panic_impl(args: std::fmt::Arguments) -> ! {
 	eprintln!("{}{} {}", "error".red().bold(), ":".bright_black(), args);
 	exit(1);

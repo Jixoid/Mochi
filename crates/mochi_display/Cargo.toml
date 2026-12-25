@@ -9,5 +9,8 @@ winit = "0.30"
 mochi_rhi = { path = "../mochi_rhi" }
 mochi_except = { path = "../mochi_except" }
 
+[target.'cfg(not(target_os = "android"))'.dependencies]
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+
 [lints]
 workspace = true

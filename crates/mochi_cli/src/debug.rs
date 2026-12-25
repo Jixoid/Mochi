@@ -10,11 +10,11 @@
 use std::path::PathBuf;
 use owo_colors::OwoColorize;
 
-use mochi::core::{Engine, RecordOptions};
+use mochi::core::{Engine, EngineOptions, RecordOptions};
 use mochi::project::ProjectConfig;
 
 use crate::compile::CompileInfo;
-use crate::exit_panic;
+use crate::{exit_panic, exit_start_failed};
 
 
 pub struct DebugInfo {
@@ -102,14 +102,22 @@ impl DebugInfo {
 		if let Some((_, Some((width, height)))) = self.record {
 			(config.window.width, config.window.height) = (width, height);
 		}
-		let engine = Engine::new(config);
+		let recording = self.record.is_some();
+		// Nobody may be there to close a box while a recording runs.
+		let fail = |err: String| -> ! {
+			if recording {
+				exit_panic!("{err}");
+			}
+			exit_start_failed(&err)
+		};
+		let engine = Engine::try_new(config, EngineOptions::default()).unwrap_or_else(|err| fail(err));
 
 		let ended = match self.record {
 			Some((options, _)) => engine.record(options),
 			None => engine.run(),
 		};
 		if let Err(err) = ended {
-			exit_panic!("runtime error: {err}");
+			fail(err.to_string());
 		}
 
 		eprintln!("{:>12}", "Finished".green().bold());

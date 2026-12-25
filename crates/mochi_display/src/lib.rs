@@ -17,6 +17,18 @@ use mochi_rhi::{self as rhi, Command, Device, RenderTarget, RhiResult, Surface, 
 use mochi_except::*;
 
 
+/// Shows an error in a message box of the system and waits until it is closed. Android has none, there it is only logged.
+pub fn show_error(title: &str, text: &str) {
+	mochi_error!("{title}: {text}");
+	#[cfg(not(target_os = "android"))]
+	rfd::MessageDialog::new()
+		.set_level(rfd::MessageLevel::Error)
+		.set_title(title)
+		.set_description(text)
+		.show();
+}
+
+
 pub struct Display {
 	swapchain: Box<dyn Swapchain>,
 	surface: Box<dyn Surface>,

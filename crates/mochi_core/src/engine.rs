@@ -207,10 +207,6 @@ impl Engine {
 		Self::try_from_config_with_assets(config, assets, opts, TOOLS_APP)
 	}
 
-	pub fn new(config: ProjectConfig) -> Self {
-		Self::try_new(config, EngineOptions::default()).unwrap_or_else(|e| mochi_panic!("{e}"))
-	}
-
 	pub fn from_pak(pak_paths: &[std::path::PathBuf], configure: impl FnOnce(&mut ProjectConfig)) -> Result<Self, String> {
 		let assets = AssetManager::from_pak_files(pak_paths).map_err(|e| format!("failed to load mpak archive: {e}"))?;
 		Self::from_pak_assets(assets, configure)
