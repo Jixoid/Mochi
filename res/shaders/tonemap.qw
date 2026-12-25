@@ -28,7 +28,7 @@ pub struct TonemapParams {
 
 ![layout: scalar, derive(Copy)]
 pub struct TonemapPush {
-	pub scene_addr: u64;
+	pub scene_addr: uvec2;
 	pub params: BufPtr<TonemapParams>;
 	pub exposure_addr: BufPtr<ExposureState>;
 	pub inputs: [u32; 8];

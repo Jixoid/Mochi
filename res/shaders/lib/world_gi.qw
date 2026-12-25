@@ -61,9 +61,9 @@ pub struct GiRay {
 	pub distance: f32;
 }
 
-pub fun has_world_gi(scene: BufPtr<SceneFrameData>) -> bool { scene.world_gi_address != 0 }
+pub fun has_world_gi(scene: BufPtr<SceneFrameData>) -> bool { (scene.world_gi_address.x | scene.world_gi_address.y) != 0 }
 
-pub fun world_gi(scene: BufPtr<SceneFrameData>) -> BufPtr<WorldGi> { BufPtr::<WorldGi>::from_addr(scene.world_gi_address) }
+pub fun world_gi(scene: BufPtr<SceneFrameData>) -> BufPtr<WorldGi> { BufPtr::<WorldGi>::from_bits(scene.world_gi_address) }
 
 /// The finest grid from `first` on that has `pos` at least `margin` cells inside, or -1.
 pub fun grid_at(gi: BufPtr<WorldGi>, pos: vec3, first: u32, margin: f32) -> i32 {

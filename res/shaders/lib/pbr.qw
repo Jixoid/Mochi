@@ -367,7 +367,7 @@ pub fun distance_attenuation(distance: f32, radius: f32) -> f32 {
 /// The cluster of a point at `pixel` and `view_z` from the camera's plane.
 fun cluster_at(scene_ptr: BufPtr<SceneFrameData>, pixel: vec2, view_z: f32) -> ClusterRecord {
 	let dims = scene_ptr.cluster_dims;
-	let grid = BufPtr::<[ClusterRecord]>::from_addr(scene_ptr.cluster_grid_address);
+	let grid = scene_ptr.cluster_grid_address;
 
 	var tile_x = (pixel.x * (dims.x as f32) / scene_ptr.cluster_screen_size.x) as u32;
 	var tile_y = (pixel.y * (dims.y as f32) / scene_ptr.cluster_screen_size.y) as u32;
@@ -397,14 +397,14 @@ fun clustered_lights(
 	samplers: &[Sampler],
 ) -> vec3 {
 	var lo = vec3::splat(0.0);
-	if scene_ptr.cluster_grid_address == 0 {
+	if scene_ptr.cluster_grid_address.is_null() {
 		ret lo;
 	}
 	let record = cluster_at(scene_ptr, pixel, view_z);
 
-	if scene_ptr.point_lights_address != 0 && scene_ptr.point_light_index_list_address != 0 {
-		let lights = BufPtr::<[PointLight]>::from_addr(scene_ptr.point_lights_address);
-		let list = BufPtr::<[u32]>::from_addr(scene_ptr.point_light_index_list_address);
+	if !scene_ptr.point_lights_address.is_null() && !scene_ptr.point_light_index_list_address.is_null() {
+		let lights = scene_ptr.point_lights_address;
+		let list = scene_ptr.point_light_index_list_address;
 		let count = record.point_count;
 		var i: u32 = 0;
 		while i < count {
@@ -426,9 +426,9 @@ fun clustered_lights(
 		}
 	}
 
-	if scene_ptr.spot_lights_address != 0 && scene_ptr.spot_light_index_list_address != 0 {
-		let lights = BufPtr::<[SpotLight]>::from_addr(scene_ptr.spot_lights_address);
-		let list = BufPtr::<[u32]>::from_addr(scene_ptr.spot_light_index_list_address);
+	if !scene_ptr.spot_lights_address.is_null() && !scene_ptr.spot_light_index_list_address.is_null() {
+		let lights = scene_ptr.spot_lights_address;
+		let list = scene_ptr.spot_light_index_list_address;
 		let count = if record.spot_count < 64 { record.spot_count } else { 64 };
 		var i: u32 = 0;
 		while i < count {
@@ -489,13 +489,13 @@ pub fun scattered_light(
 		sum += light.color.:xyz * (light.color.w * part * shadow);
 	}
 
-	if scene_ptr.cluster_grid_address == 0 {
+	if scene_ptr.cluster_grid_address.is_null() {
 		ret sum;
 	}
 	let record = cluster_at(scene_ptr, pixel, view_z);
-	if scene_ptr.point_lights_address != 0 && scene_ptr.point_light_index_list_address != 0 {
-		let lights = BufPtr::<[PointLight]>::from_addr(scene_ptr.point_lights_address);
-		let list = BufPtr::<[u32]>::from_addr(scene_ptr.point_light_index_list_address);
+	if !scene_ptr.point_lights_address.is_null() && !scene_ptr.point_light_index_list_address.is_null() {
+		let lights = scene_ptr.point_lights_address;
+		let list = scene_ptr.point_light_index_list_address;
 		for i in 0..record.point_count {
 			let light_idx = list[(record.point_offset + i) as usize];
 			if light_idx >= scene_ptr.point_light_count { continue; }
@@ -518,9 +518,9 @@ pub fun scattered_light(
 		}
 	}
 
-	if scene_ptr.spot_lights_address != 0 && scene_ptr.spot_light_index_list_address != 0 {
-		let lights = BufPtr::<[SpotLight]>::from_addr(scene_ptr.spot_lights_address);
-		let list = BufPtr::<[u32]>::from_addr(scene_ptr.spot_light_index_list_address);
+	if !scene_ptr.spot_lights_address.is_null() && !scene_ptr.spot_light_index_list_address.is_null() {
+		let lights = scene_ptr.spot_lights_address;
+		let list = scene_ptr.spot_light_index_list_address;
 		for i in 0..record.spot_count.min(64) {
 			let light_idx = list[(record.spot_offset + i) as usize];
 			if light_idx >= scene_ptr.spot_light_count { continue; }

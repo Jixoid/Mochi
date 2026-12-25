@@ -55,7 +55,7 @@ pub fun depth(
 	let p = positions[vid as usize];
 	var pos = vec3::new(p.x, p.y, p.z);
 
-	if inst.joint_address.addr() != 0 {
+	if !inst.joint_address.is_null() {
 		let vertices = pc.vertex_addr;
 		let v = vertices[vid as usize];
 		if inst.is_skinned(v) {

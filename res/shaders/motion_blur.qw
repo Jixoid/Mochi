@@ -22,9 +22,9 @@ pub struct MotionBlurParams {
 
 ![layout: scalar, derive(Copy)]
 pub struct MotionBlurPush {
-	pub scene_addr: u64;
+	pub scene_addr: uvec2;
 	pub params: BufPtr<MotionBlurParams>;
-	pub exposure_addr: u64;
+	pub exposure_addr: uvec2;
 	pub inputs: [u32; 8];
 	pub width: u32;
 	pub height: u32;

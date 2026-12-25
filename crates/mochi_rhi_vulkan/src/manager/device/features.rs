@@ -295,7 +295,6 @@ pub(crate) fn create_logical_device(
 	);
 	// What the engine shaders and the bindless heap are built on.
 	let missing = missing_features(&[
-		("shaderInt64", caps.has_shader_int64),
 		("bufferDeviceAddress", caps.has_buffer_device_address_core || caps.has_buffer_device_address_khr),
 		("scalarBlockLayout", caps.has_scalar_block_layout),
 		("runtimeDescriptorArray", on(runtime_array)),
@@ -315,6 +314,10 @@ pub(crate) fn create_logical_device(
 	]);
 	if !missing.is_empty() {
 		mochi_warn!("{gpu} does not have these Vulkan features, Mochi works around them: {}", missing.join(", "));
+	}
+	// The shader compilers of phones crash on it instead of reporting an error.
+	if cfg!(target_os = "android") && device_api_version < vk::API_VERSION_1_3 {
+		return Err(RhiError::Unsupported(format!("{gpu} is older than Vulkan 1.3, which the engine shaders need (SPIR-V 1.6)")));
 	}
 	if device_api_version < vk::API_VERSION_1_3 {
 		mochi_warn!("{gpu} is older than Vulkan 1.3, its driver may reject the engine shaders (SPIR-V 1.6)");

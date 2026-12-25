@@ -36,7 +36,7 @@ pub fun place(![builtin: vertex_index] vid: u32) -> VsOut {
 ![layout: scalar, derive(Copy)]
 pub struct PushConstants {
 	pub scene_address: BufPtr<SceneFrameData>;
-	pub data_address: u64;
+	pub data_address: uvec2;
 }
 
 ![derive(Copy)]

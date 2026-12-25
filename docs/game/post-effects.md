@@ -115,9 +115,9 @@ struct Params {
 
 ![layout: scalar]
 struct Push {
-	pub scene_addr: u64;          // the frame's scene data (camera, lights)
+	pub scene_addr: uvec2;        // the frame's scene data (camera, lights)
 	pub params: BufPtr<Params>;
-	pub exposure_addr: u64;       // auto exposure state (res/shaders/lib/auto_exposure.qw) when auto_exposure != 0
+	pub exposure_addr: uvec2;     // auto exposure state (res/shaders/lib/auto_exposure.qw) when auto_exposure != 0
 	pub inputs: [u32; 8];         // bindless texture ids of the pass's inputs, in order
 	pub width: u32;               // size of the texture (level) being written
 	pub height: u32;

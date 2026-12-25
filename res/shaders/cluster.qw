@@ -182,8 +182,8 @@ pub fun cull(
 	let pt_cluster_offset = cluster_idx * pc.max_point_lights;
 	var pt_visible_count: u32 = 0;
 
-	if scene_ptr.point_lights_address != 0 && scene_ptr.point_light_count > 0 {
-		let pl_buf = BufPtr::<[PointLight]>::from_addr(scene_ptr.point_lights_address);
+	if !scene_ptr.point_lights_address.is_null() && scene_ptr.point_light_count > 0 {
+		let pl_buf = scene_ptr.point_lights_address;
 		var pt_idx_buf = pc.point_index_list_address;
 
 		var i: u32 = 0;
@@ -205,8 +205,8 @@ pub fun cull(
 	let spot_cluster_offset = cluster_idx * pc.max_spot_lights;
 	var spot_visible_count: u32 = 0;
 
-	if scene_ptr.spot_lights_address != 0 && scene_ptr.spot_light_count > 0 {
-		let sl_buf = BufPtr::<[SpotLight]>::from_addr(scene_ptr.spot_lights_address);
+	if !scene_ptr.spot_lights_address.is_null() && scene_ptr.spot_light_count > 0 {
+		let sl_buf = scene_ptr.spot_lights_address;
 		var spot_idx_buf = pc.spot_index_list_address;
 
 		var i: u32 = 0;

@@ -36,7 +36,7 @@ built with the `dev_hooks` feature, which the root crate turns on by default ([f
 | `MOCHI_TEST_CAPTURE=<file.png>` | Step the game with a fixed 1/60 s and save frame `n` (default 60) as a PNG instead of presenting it. |
 | `MOCHI_TEST_AA=<mode>` | Force an anti-aliasing mode (the [`AntiAliasingMode`](../../crates/mochi_rendering/src/aa.rs) number) and ignore the scripts' AA requests. |
 | `MOCHI_TEST_FRAME_GEN=1` | Turn frame generation on. A capture then saves a generated frame. |
-| `MOCHI_TEST_VK_MISSING=<name,...>` | Report these Vulkan features as missing, to see what a weaker GPU (a phone) says, for example `shaderInt64`. The names are in [`features.rs`](../../crates/mochi_rhi_vulkan/src/manager/device/features.rs). |
+| `MOCHI_TEST_VK_MISSING=<name,...>` | Report these Vulkan features as missing, to see what a weaker GPU (a phone) says, for example `runtimeDescriptorArray`. The names are in [`features.rs`](../../crates/mochi_rhi_vulkan/src/manager/device/features.rs). |
 
 A capture goes through the same frame code as the window, so captures before and after a renderer change can be
 compared pixel by pixel. Physics scenes differ slightly from run to run; other scenes are nearly identical.

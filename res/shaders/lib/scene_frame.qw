@@ -8,6 +8,7 @@
 
 
 use core::gpu::*;
+use super::lights::{ClusterRecord, PointLight, SpotLight};
 
 ![layout: scalar, derive(Copy)]
 pub struct DirectionalLight {
@@ -24,11 +25,11 @@ pub struct SceneFrameData {
 	pub inv_view_proj: mat4;
 	pub camera_position: vec4;
 	pub ambient_color: vec4;
-	pub cluster_grid_address: u64;
-	pub point_light_index_list_address: u64;
-	pub spot_light_index_list_address: u64;
-	pub point_lights_address: u64;
-	pub spot_lights_address: u64;
+	pub cluster_grid_address: BufPtr<[ClusterRecord]>;
+	pub point_light_index_list_address: BufPtr<[u32]>;
+	pub spot_light_index_list_address: BufPtr<[u32]>;
+	pub point_lights_address: BufPtr<[PointLight]>;
+	pub spot_lights_address: BufPtr<[SpotLight]>;
 	pub cluster_screen_size: vec2;
 	pub z_near: f32;
 	pub z_far: f32;
@@ -59,7 +60,7 @@ pub struct SceneFrameData {
 	pub point_shadow_ids: [u32; 24];
 	pub point_shadow_light_indices: [u32; 4];
 	/// `lib::world_gi::WorldGi`, 0 without one.
-	pub world_gi_address: u64;
+	pub world_gi_address: uvec2;
 }
 
 impl SceneFrameData {

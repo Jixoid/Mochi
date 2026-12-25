@@ -45,7 +45,7 @@ pub struct JointTransform {
 pub struct Instance {
 	pub model: mat4;
 	pub joint_address: BufPtr<[JointTransform]>;
-	pub _pad: u64;
+	pub _pad: uvec2;
 }
 
 impl Instance {
@@ -56,7 +56,7 @@ impl Instance {
 
 	/// Whether the pose of a skeleton moves `v`.
 	pub fun is_skinned(&self, v: Vertex) -> bool {
-		self.joint_address.addr() != 0 && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001
+		!self.joint_address.is_null() && (v.weights.x + v.weights.y + v.weights.z + v.weights.w) > 0.001
 	}
 
 	/// The movement of `v` by the pose of the skeleton.
@@ -127,7 +127,7 @@ pub struct PbrMaterialData {
 	pub orm_texture_id: u32;
 	pub emissive_texture_id: u32;
 	pub _pad: u32;
-	pub params_address: u64;
+	pub params_address: uvec2;
 }
 
 generic<T> reqs T: Copy {
@@ -135,7 +135,7 @@ generic<T> reqs T: Copy {
 		/// The material's `params`: `T` has a field for each, in their order, with `![layout: scalar]`. What the
 		/// material does not set is zero.
 		pub fun params(&self) -> T {
-			BufPtr::<T>::from_addr(self.params_address).^
+			BufPtr::<T>::from_bits(self.params_address).^
 		}
 	}
 }

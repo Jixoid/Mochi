@@ -37,7 +37,7 @@ pub struct Instance {
 	pub dims: uvec3;
 	pub _pad2: u32;
 	pub data: BufPtr<[u32]>;
-	pub _pad3: u64;
+	pub _pad3: uvec2;
 }
 
 ![layout: scalar, derive(Copy)]
@@ -209,8 +209,8 @@ pub fun light(
 			sum += it.color.:xyz * (it.color.w * n_dot_l);
 		}
 	}
-	if scene.point_lights_address != 0 {
-		let lights = BufPtr::<[PointLight]>::from_addr(scene.point_lights_address);
+	if !scene.point_lights_address.is_null() {
+		let lights = scene.point_lights_address;
 		for i in 0..scene.point_light_count.min(256) {
 			let it = lights[i as usize];
 			let to_light = it.position.:xyz - surface;
@@ -223,8 +223,8 @@ pub fun light(
 			sum += it.color.:xyz * (it.color.w * distance_attenuation(distance, it.position.w) * n_dot_l);
 		}
 	}
-	if scene.spot_lights_address != 0 {
-		let lights = BufPtr::<[SpotLight]>::from_addr(scene.spot_lights_address);
+	if !scene.spot_lights_address.is_null() {
+		let lights = scene.spot_lights_address;
 		for i in 0..scene.spot_light_count.min(256) {
 			let it = lights[i as usize];
 			let to_light = it.position_radius.:xyz - surface;
