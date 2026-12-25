@@ -44,7 +44,7 @@ in it; the console says so when you open one that has some.
 
 | File | What the tab does |
 |---|---|
-| Material (`.mmaterial.ron`) | All values with a live preview on a sphere, cube, cylinder or plane |
+| Material (`.mmaterial.ron`) | All values with a live preview on a sphere, cube, cylinder or plane. **Play** lets the time of a moving shader run |
 | Model (`.glb`, `.gltf`) | Turns the model, plays its clips on a timeline, lists bones, materials and size |
 | Animation graph (`.manimgraph.ron`) | Parameters, layers, states, blends, transitions and events. The graph plays on a model while you edit it, with controls for its parameters |
 | Timeline (`.mtimeline.ron`) | Keys of any field over time, events and sounds, shown in the open scene. Record turns gizmo and Inspector edits into keys. See [Timelines](timelines.md#in-mochi-studio) |

@@ -43,6 +43,8 @@ struct Stage {
 	motion: Motion,
 	/// Of the clip, in seconds.
 	time: f32,
+	/// What the shaders are given; it only goes on while the subject plays.
+	shader_time: f32,
 	info: Info,
 	center: Vec3<f32>,
 	radius: f32,
@@ -63,6 +65,7 @@ impl Stage {
 			target: None,
 			motion: Motion::default(),
 			time: 0.0,
+			shader_time: 0.0,
 			info: Info::default(),
 			center: Vec3::ZERO,
 			radius: 1.0,
@@ -71,7 +74,8 @@ impl Stage {
 	}
 
 	fn moves(&self) -> bool {
-		self.size.0 > 0 && self.motion.playing && (!self.info.clips.is_empty() || !self.info.states.is_empty())
+		let animated = !self.info.clips.is_empty() || !self.info.states.is_empty();
+		self.size.0 > 0 && (self.motion.shaders || self.motion.playing && animated)
 	}
 }
 
@@ -79,8 +83,7 @@ pub(super) fn run(requests: &Receiver<(ObjectID, Request)>, frames: &Frames, tas
 	let mut gpu: Option<MochiGpuContext> = None;
 	let mut assets: Option<ProjectAssets> = None;
 	let mut stages: HashMap<ObjectID, Stage> = HashMap::new();
-	let started = Instant::now();
-	let mut last = started;
+	let mut last = Instant::now();
 
 	loop {
 		let busy = stages.values().any(|s| s.size.0 > 0 && (s.left > 0 || s.moves()));
@@ -130,7 +133,7 @@ pub(super) fn run(requests: &Receiver<(ObjectID, Request)>, frames: &Frames, tas
 					stage.info.error = Some(e);
 				}
 			}
-			let pixels = draw(engine, stage, started.elapsed().as_secs_f32(), dt);
+			let pixels = draw(engine, stage, dt);
 			std::mem::swap(&mut engine.scene, &mut stage.scene);
 			stage.left = stage.left.saturating_sub(1);
 			match pixels {
@@ -289,7 +292,10 @@ fn states(world: &mochi::ecs::World) -> Vec<String> {
 	(0..state.graph().layer_count()).map(|l| state.current_state(l).unwrap_or_default().to_string()).collect()
 }
 
-fn draw(engine: &mut Engine, stage: &mut Stage, time: f32, dt: f32) -> Result<Vec<u8>, String> {
+fn draw(engine: &mut Engine, stage: &mut Stage, dt: f32) -> Result<Vec<u8>, String> {
+	if stage.moves() {
+		stage.shader_time += dt;
+	}
 	animate(engine, stage, dt);
 	let (yaw, pitch, zoom) = stage.look;
 	let angle = |deg: f32| Rad { rad: deg.to_radians() };
@@ -316,7 +322,7 @@ fn draw(engine: &mut Engine, stage: &mut Stage, time: f32, dt: f32) -> Result<Ve
 		Some((size, target)) if *size == stage.size => target,
 		slot => &mut slot.insert((stage.size, engine.image_target(stage.size.0, stage.size.1))).1,
 	};
-	engine.render_image(target, time, dt)
+	engine.render_image(target, stage.shader_time, dt)
 }
 
 fn animate(engine: &mut Engine, stage: &mut Stage, dt: f32) {

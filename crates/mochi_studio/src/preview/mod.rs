@@ -59,11 +59,13 @@ pub struct Motion {
 	pub speed: f32,
 	pub looping: bool,
 	pub bones: bool,
+	/// The time of the shaders goes on without a clip too.
+	pub shaders: bool,
 }
 
 impl Default for Motion {
 	fn default() -> Self {
-		Self { clip: String::new(), playing: true, speed: 1.0, looping: true, bones: false }
+		Self { clip: String::new(), playing: true, speed: 1.0, looping: true, bones: false, shaders: false }
 	}
 }
 

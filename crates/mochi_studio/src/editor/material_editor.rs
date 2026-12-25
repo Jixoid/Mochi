@@ -18,7 +18,7 @@ use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::ui::{Button, ButtonVariant, Choice, ComboBox, HBox, SplitView, Switch, VBox};
 
-use crate::preview::{ImageView, Light, Shape, Subject};
+use crate::preview::{ImageView, Light, Motion, Previews, Shape, Subject};
 use super::asset_tab::{FileEditor, open_tab, ron_file, scroll_box};
 use super::commands::refuse;
 use super::inspector::fields::insert_section;
@@ -56,6 +56,7 @@ pub fn open_material_editor_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState
 			editor.refresh();
 		});
 		tree.insert_child(bar, shapes.build());
+		insert_play_button(tree, bar, view, &previews, tasks);
 		let previews = previews.clone();
 		let lights = Choice::builder().tabs(["Studio", "Daylight"]).on_changed(move |i: i32, _: String| {
 			previews.set_light(view, if i == 0 { Light::Studio } else { Light::Daylight });
@@ -77,6 +78,30 @@ pub fn open_material_editor_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState
 		}
 	});
 	editor.refresh();
+}
+
+/// Lets the time of the shaders go on; it stands still at first, as most materials do not move.
+fn insert_play_button(tree: &mut UiTree, bar: ObjectID, view: ObjectID, previews: &Previews, tasks: &TaskQueue) {
+	let (previews, tasks, motion) = (previews.clone(), tasks.clone(), Mutex::new(Motion::default()));
+	let button = Arc::new(Mutex::new(None));
+	let own = Arc::clone(&button);
+	let toggle = move || {
+		let playing = {
+			let mut motion = motion.lock().unwrap();
+			motion.shaders = !motion.shaders;
+			previews.set_motion(view, motion.clone());
+			motion.shaders
+		};
+		let Some(id) = *own.lock().unwrap() else { return };
+		tasks.push_tree(move |tree| {
+			if let Some(button) = tree.get_widget_mut::<Button>(id) {
+				button.label = if playing { "Pause" } else { "Play" }.to_string();
+			}
+			tree.needs_layout = true;
+		});
+	};
+	let id = tree.insert_child(bar, Button::builder().text("Play").variant(ButtonVariant::Outlined).on_click(toggle).build());
+	*button.lock().unwrap() = Some(id);
 }
 
 fn build_fields(tree: &mut UiTree, parent: ObjectID, editor: &Editor, m: &Material) {
