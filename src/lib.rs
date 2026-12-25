@@ -22,6 +22,7 @@ pub use mochi_rendering as rendering;
 pub use mochi_audio as audio;
 pub use mochi_nav as nav;
 pub use mochi_script as script;
+pub use mochi_input as input;
 
 pub use mochi_asset as asset;
 pub use mochi_animation as animation;

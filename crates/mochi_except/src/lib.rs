@@ -11,7 +11,7 @@ use std::io::Write;
 use std::panic::Location;
 use std::path::Path;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 use std::time::Instant;
 
 use owo_colors::OwoColorize;
@@ -35,6 +35,15 @@ static GLOBAL_LEVEL: AtomicU8 = AtomicU8::new(if cfg!(debug_assertions) {
 } else {
 	LogType::Display as u8
 });
+
+type LogSink = Box<dyn Fn(LogType, &'static str, &str) + Send + Sync>;
+
+static SINK: RwLock<Option<LogSink>> = RwLock::new(None);
+
+/// Also gives every message that is logged to `sink`, with its kind and the tag of its module. The sink must not log.
+pub fn set_log_sink(sink: impl Fn(LogType, &'static str, &str) + Send + Sync + 'static) {
+	*SINK.write().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(sink));
+}
 
 pub fn start() {
 	BOOT.get_or_init(Instant::now);
@@ -128,6 +137,9 @@ pub fn log(typ: LogType, module_path: &'static str, args: std::fmt::Arguments) {
 	let ms = total_ms % 1000;
 
 	let tag = resolve_module_tag(module_path);
+	if let Some(sink) = &*SINK.read().unwrap_or_else(|e| e.into_inner()) {
+		sink(typ, tag, &args.to_string());
+	}
 	let file_name = Path::new(loc.file()).file_name().and_then(|s| s.to_str()).unwrap_or(loc.file());
 
 	let sym = match typ {

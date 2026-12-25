@@ -154,6 +154,12 @@ impl Sprite {
 		}
 	}
 
+	/// Width and height in world units with its loaded image; a sprite without an image has its `size`.
+	pub fn shown_size(&self, texture: Option<&SpriteTexture>) -> [f32; 2] {
+		let [_, _, w, h] = texture.map_or([1.0; 4], |t| self.pixels(t.width as f32, t.height as f32));
+		self.world_size(w.max(1.0), h.max(1.0))
+	}
+
 	/// The shown part of an image of `width` x `height` pixels: x, y, width, height.
 	pub(crate) fn pixels(&self, width: f32, height: f32) -> [f32; 4] {
 		let [_, _, w, h] = self.region;

@@ -1781,6 +1781,7 @@ dependencies = [
  "mochi_core",
  "mochi_ecs",
  "mochi_except",
+ "mochi_input",
  "mochi_material",
  "mochi_math",
  "mochi_nav",

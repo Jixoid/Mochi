@@ -24,6 +24,8 @@ use crate::exit_panic;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum ExportTarget {
 	Android,
+	/// A folder with the game for this platform
+	Desktop,
 }
 
 pub struct ExportInfo {
@@ -47,7 +49,33 @@ impl ExportInfo {
 	pub fn doit(self) {
 		match self.target {
 			ExportTarget::Android => self.export_android(),
+			ExportTarget::Desktop => self.export_desktop(),
 		}
+	}
+
+	/// The runtime and the pak of the game. Scripts are native code, so only the platform it runs on can be exported.
+	fn export_desktop(self) {
+		let runtime = std::env::current_exe()
+			.map(|exe| exe.with_file_name(format!("mochi-game{}", std::env::consts::EXE_SUFFIX)))
+			.unwrap_or_else(|e| exit_panic!("{e}"));
+		if !runtime.is_file() {
+			exit_panic!("the game runtime is missing: '{}' (build it with `cargo build -p mochi_runtime`)", runtime.display());
+		}
+		if self.output.is_file() {
+			exit_panic!("the output of a desktop export is a folder, but '{}' is a file", self.output.display());
+		}
+		let config = ProjectConfig::find_project_root(self.path.canonicalize().unwrap_or_else(|_| self.path.clone()))
+			.ok_or_else(|| format!("cannot find `mochi.ron` in `{}`", self.path.display()))
+			.and_then(|root| ProjectConfig::load(root.join("mochi.ron")))
+			.unwrap_or_else(|e| exit_panic!("{e}"));
+		let output = self.output.join("game.mpak");
+		crate::pack::PackInfo { path: self.path, output, no_compile: self.no_compile, force: self.force }.doit();
+
+		let name: String = config.name.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_')).collect();
+		let name = if name.trim().is_empty() { "game" } else { name.trim() };
+		let game = self.output.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+		fs::copy(&runtime, &game).unwrap_or_else(|e| exit_panic!("could not write `{}`: {e}", game.display()));
+		eprintln!("{:>12} {}", "Exported".green().bold(), game.display());
 	}
 
 	fn export_android(self) {

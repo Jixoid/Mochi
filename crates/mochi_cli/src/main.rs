@@ -194,7 +194,7 @@ pub enum MainCommands {
 		backend_phi: Option<String>,
 	},
 
-	/// Export project to a standalone platform package (e.g. Android APK)
+	/// Export project to a standalone platform package (Android APK or a desktop folder)
 	Export(ExportArgs),
 
 	/// Connect an MCP client (on stdin/stdout) to a running Mochi Studio started with `--mcp`
@@ -281,7 +281,7 @@ pub struct ExportArgs {
 	#[arg(short, long, value_enum, default_value_t = export::ExportTarget::Android)]
 	target: export::ExportTarget,
 
-	/// Output file (e.g. `game.apk`)
+	/// Output file (e.g. `game.apk`), or a folder for `desktop`
 	#[arg(short, long)]
 	output: PathBuf,
 

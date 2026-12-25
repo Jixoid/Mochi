@@ -273,6 +273,7 @@ impl AssetManager {
 		self.materials.remove(path);
 		self.post_effects.retain(|p, e| p != path && !e.0.effect.passes.iter().any(|pass| split_label(&pass.shader).0 == path));
 		self.prefabs.remove(path);
+		self.anim_graphs.remove(path);
 		self.sprite_sheets.retain(|p, s| p != path && s.texture() != path);
 		// Materials hold the pipelines of their shaders.
 		if self.shaders.write().is_ok_and(|mut cache| cache.remove(path).is_some()) {
@@ -312,6 +313,7 @@ impl AssetManager {
 			.chain(self.prefabs.keys())
 			.chain(self.post_effects.keys())
 			.chain(self.sprite_sheets.keys())
+			.chain(self.anim_graphs.keys())
 			.chain(self.textures.keys().map(|(p, _)| p))
 			.filter(|p| !p.starts_with(SHAPE_KEY))
 			.cloned()

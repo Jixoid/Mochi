@@ -22,6 +22,7 @@ package() {
   install -Dm755 mochi-studio "${pkgdir}/usr/bin/mochi-studio"
   install -Dm755 mochi-hub "${pkgdir}/usr/bin/mochi-hub"
   install -Dm755 mochi-server "${pkgdir}/usr/bin/mochi-server"
+  install -Dm755 mochi-game "${pkgdir}/usr/bin/mochi-game"
   install -Dm644 org.qaos.mochi.studio.desktop "${pkgdir}/usr/share/applications/org.qaos.mochi.studio.desktop"
   install -Dm644 org.qaos.mochi.hub.desktop "${pkgdir}/usr/share/applications/org.qaos.mochi.hub.desktop"
   install -Dm644 org.qaos.mochi.studio.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/org.qaos.mochi.studio.png"

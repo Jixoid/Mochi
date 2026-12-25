@@ -100,6 +100,9 @@ impl WindowedRunner {
 	}
 
 	fn format_title(&self) -> String {
+		if self.engine.packed {
+			return self.title.clone();
+		}
 		if self.engine.rendering.frame_gen_enabled() {
 			format!(
 				"{} - [{}/{} FPS] Frame: {} (FG: ON) | AA: {}",

@@ -107,6 +107,9 @@ fn save_png(path: &Path, pixels: &[u8], width: u32, height: u32) -> Result<(), S
 }
 
 
+/// What [`Engine::render_image`] draws into. Drop it before the engine.
+pub struct ImageTarget(CaptureSurface);
+
 /// A stand-in for the window's swapchain: one ordinary color + depth target with the swapchain's formats, read back
 /// after the frame. The frame is recorded exactly as for the window; only presentation differs.
 struct CaptureSurface {
@@ -236,6 +239,17 @@ impl Engine {
 		let mut surface = CaptureSurface::for_display(self, display)?;
 		let pixels = self.draw_into(&mut surface, time, dt)?;
 		save_png(path, &pixels, surface.width, surface.height)
+	}
+
+	/// An image of `width` x `height` pixels for [`render_image`](Self::render_image).
+	pub fn image_target(&self, width: u32, height: u32) -> ImageTarget {
+		let gpu = Arc::clone(self.rendering.gpu());
+		ImageTarget(CaptureSurface::new(gpu, width.max(1), height.max(1), Format::V4Norm8U, Format::Depth32f))
+	}
+
+	/// Draws the scene as its camera sees it and returns the RGBA8 pixels, row by row. It waits for the GPU.
+	pub fn render_image(&mut self, target: &mut ImageTarget, time: f32, dt: f32) -> Result<Vec<u8>, String> {
+		self.draw_into(&mut target.0, time, dt)
 	}
 
 	fn draw_into(&mut self, surface: &mut CaptureSurface, time: f32, dt: f32) -> Result<Vec<u8>, String> {

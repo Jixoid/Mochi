@@ -219,6 +219,13 @@ impl Input {
 		self.touch_look_delta
 	}
 
+	/// Lets go of all keys and buttons, for when the window or viewport loses the keyboard.
+	pub fn release_all(&mut self) {
+		self.keys_just_released.extend(self.keys_down.drain());
+		self.mouse_buttons_just_released.extend(self.mouse_buttons_down.drain());
+		self.last_mouse_position = None;
+	}
+
 	pub fn reset_frame(&mut self) {
 		let down = self.actions.0.keys().filter(|name| self.is_action_down(name)).cloned().collect();
 		self.actions_were_down = down;

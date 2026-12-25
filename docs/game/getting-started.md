@@ -213,6 +213,7 @@ are the best place to see the API in use.
 | `mochi mv <from> <to>` | Move or rename a project file or folder and update every reference to it (scenes, prefabs, materials, sidecars, scripts). |
 | `mochi eject <name>` | Copy an engine post effect (`bloom`) into `post/` or an engine shader (`pbr`) into `shaders/`, to change it. See [Post effects](post-effects.md#changing-a-built-in-effect) and [Surface shaders](surface-shaders.md#replacing-the-pbr-shader). |
 | `mochi export -o game.apk [path]` | Build an Android APK. |
+| `mochi export --target desktop -o dist [path]` | Make a folder with the game for the platform you are on, ready to share. |
 | `mochi hub` | Open Mochi Hub: recent projects, new projects and saved servers. |
 | `mochi studio` | Open the editor (the Hub without a scene or `--server`). `--mcp` lets AI agents edit the open scene, see [AI agents in Studio](mcp.md); `--server <host:port>` edits a project on a `mochi-server`, see [Working together](collaboration.md). |
 | `mochi mcp` | Connect an MCP client to a running Studio, or with `--server` to a `mochi-server` (register it as the client's server command). |

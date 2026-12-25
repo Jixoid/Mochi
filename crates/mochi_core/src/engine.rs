@@ -187,6 +187,8 @@ pub struct Engine {
 	idle_cb: Option<Box<dyn FnMut(f32)>>,
 	setup_cb: Option<SetupSceneFn>,
 	pipeline_initialized: bool,
+	/// Runs a packed game, not a project of the tools.
+	pub(crate) packed: bool,
 	pso_cache: Option<PsoCache>,
 }
 
@@ -336,8 +338,36 @@ impl Engine {
 			idle_cb: None,
 			setup_cb: None,
 			pipeline_initialized: false,
+			packed: user_app != TOOLS_APP,
 			pso_cache,
 		})
+	}
+
+	/// Makes this engine run a game of its own, such as Play in an editor: new scripts, input, clock and sound, for the
+	/// scene that is loaded. [`Engine::end_game`] stops it.
+	pub fn begin_game(&mut self, config: ProjectConfig) {
+		self.end_game();
+		let ahi = backends::select_ahi_builder(config.ahi.as_deref());
+		let audio = AudioSystem::new(ahi.builder.as_ref(), "Mochi Audio", 0, 1, 0, config.audio.clone());
+		self.audio = audio.inspect_err(|e| mochi_warn!("The game has no sound: {e}")).ok();
+		let (files, project) = (self.assets.share_source(), config.root_dir.clone());
+		self.script.link_mut().fonts = HudFonts::new(move |path| files.read(path).ok().or_else(|| std::fs::read(project.join(path)).ok()));
+		self.input.set_actions(config.input.clone());
+		self.config = config;
+		self.start_time = Instant::now();
+		self.apply_scene_physics();
+	}
+
+	/// Ends the scripts and sounds of the game. What it changed in the scene stays.
+	pub fn end_game(&mut self) {
+		let time = self.elapsed_time();
+		self.script.shutdown_scene(&mut self.scene, &mut self.physics, &self.input, time);
+		self.script = ScriptSystem::new();
+		self.input = Input::new();
+		self.audio = None;
+		self.audio_sync = AudioSync::default();
+		self.physics.clear();
+		(self.hitstop_remaining, self.fixed_accumulator) = (0.0, 0.0);
 	}
 
 	pub fn set_idle<F: FnMut(f32) + 'static>(&mut self, cb: F) {

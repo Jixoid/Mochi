@@ -194,16 +194,16 @@ impl Vfs {
 
 	pub fn create_folder(&self, vfs_path: &VfsPath) -> Result<(), String> {
 		let os = self.resolve(vfs_path);
-		fs::create_dir_all(&os).map_err(|e| format!("Klasör oluşturulamadı ({}): {e}", vfs_path.to_uri()))
+		fs::create_dir_all(&os).map_err(|e| format!("Cannot create the folder {}: {e}", vfs_path.to_uri()))
 	}
 
 	pub fn rename(&mut self, from: &VfsPath, to: &VfsPath) -> Result<(), String> {
 		let src = self.resolve(from);
 		let dst = self.resolve(to);
 		if let Some(parent) = dst.parent() {
-			fs::create_dir_all(parent).map_err(|e| format!("Hedef klasör oluşturulamadı: {e}"))?;
+			fs::create_dir_all(parent).map_err(|e| format!("Cannot create the target folder: {e}"))?;
 		}
-		fs::rename(&src, &dst).map_err(|e| format!("Yeniden adlandırma hatası: {e}"))?;
+		fs::rename(&src, &dst).map_err(|e| format!("Cannot rename: {e}"))?;
 
 		let src_meta = meta_path_for(&src);
 		let dst_meta = meta_path_for(&dst);
@@ -221,9 +221,9 @@ impl Vfs {
 	pub fn delete(&mut self, vfs_path: &VfsPath) -> Result<(), String> {
 		let os = self.resolve(vfs_path);
 		if os.is_dir() {
-			fs::remove_dir_all(&os).map_err(|e| format!("Klasör silinemedi: {e}"))?;
+			fs::remove_dir_all(&os).map_err(|e| format!("Cannot delete the folder: {e}"))?;
 		} else if os.is_file() {
-			fs::remove_file(&os).map_err(|e| format!("Dosya silinemedi: {e}"))?;
+			fs::remove_file(&os).map_err(|e| format!("Cannot delete the file: {e}"))?;
 		}
 		let meta = meta_path_for(&os);
 		if meta.is_file() {
@@ -237,12 +237,12 @@ impl Vfs {
 
 	pub fn import_external_file(&mut self, external_os_path: &Path, target_dir_vfs: &VfsPath) -> Result<(VfsPath, AssetId), String> {
 		if !external_os_path.is_file() {
-			return Err(format!("İçe aktarılacak dosya bulunamadı: {}", external_os_path.display()));
+			return Err(format!("The file to import does not exist: {}", external_os_path.display()));
 		}
 		let file_name = external_os_path
 			.file_name()
 			.and_then(|s| s.to_str())
-			.ok_or_else(|| "Geçersiz dosya adı".to_string())?;
+			.ok_or_else(|| "Invalid file name".to_string())?;
 		let dst_uri = if target_dir_vfs.rel.is_empty() {
 			format!("{}{file_name}", target_dir_vfs.mount.scheme())
 		} else {
@@ -251,9 +251,9 @@ impl Vfs {
 		let dst_vfs = VfsPath::parse(&dst_uri)?;
 		let dst_os = self.resolve(&dst_vfs);
 		if let Some(parent) = dst_os.parent() {
-			fs::create_dir_all(parent).map_err(|e| format!("Hedef klasör oluşturulamadı: {e}"))?;
+			fs::create_dir_all(parent).map_err(|e| format!("Cannot create the target folder: {e}"))?;
 		}
-		fs::copy(external_os_path, &dst_os).map_err(|e| format!("Dosya kopyalanamadı: {e}"))?;
+		fs::copy(external_os_path, &dst_os).map_err(|e| format!("Cannot copy the file: {e}"))?;
 		let id = self.ensure_asset_id(&dst_vfs)?;
 		Ok((dst_vfs, id))
 	}
