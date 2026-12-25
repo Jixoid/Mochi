@@ -50,6 +50,7 @@ const TEMPLATES: &[Template] = &[
 	Template { id: "NewShader", title: "Surface Shader", dir: "shaders", ext: ".qw", content: include_str!("../../templates/surface.qw") },
 	Template { id: "NewSheet", title: "Sprite Sheet", dir: "sprites", ext: ".msprite.ron", content: "SpriteSheet(\n\ttexture: \"\",\n\tgrid: (cell: (16, 16)),\n)\n" },
 	Template { id: "NewGraph", title: "Animation Graph", dir: "anims", ext: ".manimgraph.ron", content: "AnimGraph(\n\tlayers: [\n\t\t(name: \"Base\", states: [(name: \"Idle\", motion: Clip(\"Idle\"))]),\n\t],\n)\n" },
+	Template { id: "NewTimeline", title: "Timeline", dir: "anims", ext: ".mtimeline.ron", content: "Timeline(\n\tduration: 2.0,\n)\n" },
 	Template { id: "NewImage", title: "Pixel Image", dir: "textures", ext: ".png", content: "" },
 	Template { id: "NewTilemap", title: "Tilemap", dir: "maps", ext: ".mtilemap.ron", content: "Tilemap(\n\tsheet: \"\",\n\trows: [\n\t\t\".\",\n\t],\n)\n" },
 ];
@@ -201,6 +202,7 @@ impl EditorState {
 			AssetKind::Tilemap => with(vec![component(Sprite { size: [1.0, 1.0], ..Default::default() }), component(Tilemap { map: path })]),
 			AssetKind::Script => with(vec![component(mochi::script::ScriptComponent::new(path))]),
 			AssetKind::Audio => with(vec![component(mochi::audio::AudioSource { clip: path, ..Default::default() })]),
+			AssetKind::Timeline => with(vec![component(mochi::animation::TimelinePlayer { timeline: path, ..Default::default() })]),
 			_ => return Err(format!("{rel} is not something to put into a scene")),
 		})
 	}
@@ -238,7 +240,7 @@ fn default_dir(kind: AssetKind) -> &'static str {
 		AssetKind::Shader | AssetKind::PostEffect => "shaders",
 		AssetKind::SpriteSheet => "sprites",
 		AssetKind::Tilemap => "maps",
-		AssetKind::AnimGraph => "anims",
+		AssetKind::AnimGraph | AssetKind::Timeline => "anims",
 		AssetKind::Script => "scripts",
 		AssetKind::Audio => "audio",
 		AssetKind::Other => "files",
@@ -271,6 +273,7 @@ pub fn open_file(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, rel: &str) 
 		AssetKind::SpriteSheet => tasks.push_tree(move |tree| super::sheet_editor::open_sheet_tab(tree, &st, &tk, path)),
 		AssetKind::Tilemap => tasks.push_tree(move |tree| super::tile_editor::open_tile_tab(tree, &st, &tk, path)),
 		AssetKind::AnimGraph => tasks.push_tree(move |tree| super::graph_editor::open_graph_tab(tree, &st, &tk, path)),
+		AssetKind::Timeline => tasks.push_tree(move |tree| super::timeline_editor::open_timeline_tab(tree, &st, &tk, path)),
 		AssetKind::Model => tasks.push_tree(move |tree| super::model_viewer::open_model_tab(tree, &st, &tk, path)),
 		_ => match open_outside(&path) {
 			Ok(()) => show(state, tasks, Ok(format!("Opened {rel}"))),
@@ -539,6 +542,7 @@ mod tests {
 				"NewScene" => assert!(Document::from_text(t.content).is_ok()),
 				"NewMaterial" => assert!(ron::from_str::<mochi_files::mmaterial::Material>(t.content).is_ok()),
 				"NewSheet" => assert!(ron::from_str::<mochi_files::msprite::SpriteSheet>(t.content).is_ok()),
+				"NewTimeline" => assert!(ron::from_str::<mochi_files::mtimeline::Timeline>(t.content).is_ok()),
 				"NewTilemap" => assert!(ron::from_str::<mochi_files::mtilemap::TilemapSource>(t.content).is_ok()),
 				_ => assert!(!t.content.is_empty() || t.ext == ".png"),
 			}

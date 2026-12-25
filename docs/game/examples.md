@@ -26,6 +26,7 @@ Shift to go faster, mouse wheel to change speed, Esc to release the cursor (pres
 | [`sprite_test`](../../examples/sprite_test) | 2D: a ruined courtyard at night with an orthographic camera, pixel art lit by torches and the moon, a sprite sheet with animations, a tilemap with collisions that can be changed in the game, jumping and one-way platforms, normal maps, shadows, layers that pass by at their own speed, fog and particles | `scenes/main.mscene.ron`, `scripts/game.qw` |
 | [`skinning_test`](../../examples/skinning_test) | GPU skinning, animation playback speed and restart | `models/`, `scenes/` |
 | [`anim_graph_test`](../../examples/anim_graph_test) | Animation state machines: blend spaces, triggers, masked and additive layers, clip events | `anims/rusher.manimgraph.ron` |
+| [`timeline_test`](../../examples/timeline_test) | A cutscene from one timeline: doors, a camera, a light and its color, sounds and events for a script | `anims/gate.mtimeline.ron`, `scripts/cutscene.qw` |
 | [`physics_test`](../../examples/physics_test) | Rigid bodies and colliders, throwing bodies, a heavy stress scene | `scenes/` |
 | [`physics_joints_test`](../../examples/physics_joints_test) | Spring, distance, fixed and revolute joints; kinematic moving platforms | `scripts/platform.qw` |
 | [`character_test`](../../examples/character_test) | Kinematic character controller: slopes, steps, ground snapping; input actions with a gamepad | `mochi.ron` (`input`), `scripts/player.qw` |

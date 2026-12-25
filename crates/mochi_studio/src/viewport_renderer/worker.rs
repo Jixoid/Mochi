@@ -43,6 +43,7 @@ pub(super) fn mochi_render_thread_main(
 	let mut vram_mb = [0.0f32; 4];
 	let mut project_assets: Option<ProjectAssets> = None;
 	let mut masks = picking::Masks::default();
+	let mut posed = super::pose::Posed::default();
 
 	loop {
 		let exposure_settling = exposure_settle_until.is_some_and(|t| Instant::now() < t);
@@ -77,6 +78,7 @@ pub(super) fn mochi_render_thread_main(
 		let mut delta_cmds: Vec<RenderCommand> = Vec::new();
 		let mut needs_render = animating && !frame_waiting.load(Ordering::Acquire);
 		let mut shutdown = false;
+		let mut repose = false;
 
 		for cmd in batch {
 			match cmd {
@@ -134,6 +136,11 @@ pub(super) fn mochi_render_thread_main(
 				}
 				RenderCommand::SetFreeView(free) => {
 					free_view = free;
+					needs_render = true;
+				}
+				RenderCommand::PoseTimeline(pose) => {
+					posed.wanted = pose.map(|p| *p);
+					repose = true;
 					needs_render = true;
 				}
 				RenderCommand::GameInput(input) => {
@@ -209,11 +216,16 @@ pub(super) fn mochi_render_thread_main(
 			}
 		}
 
+		if repose || pending_scene.is_some() || pending_play.is_some() || delta_cmds.iter().any(|c| !matches!(c, RenderCommand::Pick { .. })) {
+			posed.restore(ctx.engine.scene.world_mut());
+		}
+
 		// Full scene load (only when opening a new .mscene.ron file)
 		if let Some((doc, root)) = pending_scene {
 			ctx.engine.device.wait_idle();
 			ctx.engine.physics.clear();
 			ctx.engine.scene = Scene::new();
+			posed.forget();
 			ctx.entity_map.clear();
 
 			if project_assets.as_ref().is_some_and(|pa| pa.root() != root)
@@ -375,6 +387,17 @@ pub(super) fn mochi_render_thread_main(
 			game = Some(Game { scripts, on_exit: Some(on_exit), gamepads: Gamepads::new() });
 			last_frame_time = Instant::now();
 			needs_render = true;
+		}
+
+		if game.is_none()
+			&& posed.show(ctx.engine.scene.world_mut())
+			&& let (Some(pa), Some(pose)) = (project_assets.as_mut(), &posed.wanted)
+		{
+			let files = pose.timeline.files();
+			files.iter().for_each(|f| pa.cook_source(f));
+			if !files.is_empty() {
+				pa.resolve(&mut ctx.engine);
+			}
 		}
 
 		if !needs_render || current_size.0 < 2 || current_size.1 < 2 {

@@ -34,9 +34,11 @@ pub mod shader_builder;
 pub mod scene;
 pub mod selection;
 pub mod session;
+pub mod posing;
 pub mod sheet_editor;
 pub mod state;
 pub mod tile_editor;
+pub mod timeline_editor;
 pub mod viewport;
 pub mod viewport_modes;
 
@@ -142,6 +144,7 @@ pub fn open_editor(
 		active_scene_tab: 0,
 		asset_tabs: Vec::new(),
 		active_asset: None,
+		posing: None,
 		profiler: Default::default(),
 		previews,
 		console: Default::default(),
@@ -480,6 +483,7 @@ pub(crate) fn test_state(project_dir: std::path::PathBuf, scene: mochi_files::do
 		active_scene_tab: 0,
 		asset_tabs: Vec::new(),
 		active_asset: None,
+		posing: None,
 		profiler: Default::default(),
 		previews: crate::preview::Previews::new(nimbus::core::TaskQueue::default()),
 		console: Default::default(),

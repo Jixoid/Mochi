@@ -108,7 +108,7 @@ fn asset_kind_color(kind: AssetKind) -> DColor {
 		AssetKind::Shader => DColor::from(Color::rgb(0.98, 0.82, 0.38)),
 		AssetKind::PostEffect => DColor::from(Color::rgb(0.98, 0.62, 0.30)),
 		AssetKind::SpriteSheet | AssetKind::Tilemap => DColor::from(Color::rgb(0.93, 0.48, 0.67)),
-		AssetKind::AnimGraph => DColor::from(Color::rgb(0.55, 0.62, 0.98)),
+		AssetKind::AnimGraph | AssetKind::Timeline => DColor::from(Color::rgb(0.55, 0.62, 0.98)),
 		AssetKind::Script => DColor::from(Color::rgb(0.76, 0.58, 0.96)),
 		AssetKind::Audio => DColor::from(Color::rgb(0.95, 0.52, 0.62)),
 		AssetKind::Other => DColor::from(MonetRole::OnSurfaceVariant),

@@ -41,9 +41,11 @@ use crate::scene_overlays::{ViewportOverlayOptions, populate_scene_overlays};
 pub(crate) mod assets;
 mod gpu_context;
 pub(crate) mod picking;
+mod pose;
 mod worker;
 
 pub(crate) use gpu_context::MochiGpuContext;
+pub use pose::TimelinePose;
 use worker::mochi_render_thread_main;
 
 
@@ -136,6 +138,8 @@ pub enum RenderCommand {
 	GameInput(GameInput),
 	SetPlayPaused(bool),
 	StepPlayFrame,
+	/// Shows the scene as a timeline leaves it, until `None`.
+	PoseTimeline(Option<Box<TimelinePose>>),
 	/// Whether the editor window has the focus. Without it only changes are drawn, and nothing moves on its own.
 	SetFocused(bool),
 	Deactivate,
@@ -196,6 +200,10 @@ pub struct ViewportController {
 }
 
 impl ViewportController {
+	pub fn pose_timeline(&self, pose: Option<TimelinePose>) {
+		let _ = self.cmd_tx.send(RenderCommand::PoseTimeline(pose.map(Box::new)));
+	}
+
 	pub fn take_frame_stats(&self) -> Option<ViewportFrameStats> {
 		self.frame_stats.lock().unwrap().take()
 	}

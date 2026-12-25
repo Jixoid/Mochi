@@ -158,6 +158,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 			insert_label(tree, ids.inspector_content, &title_case(name));
 			continue;
 		}
+		let value = &info.complete(value).map_or_else(|_| value.clone(), |full| state.lock().unwrap().shown_value(&source, name, full));
 		let overridden = node.overridden.contains(name);
 		let section = build_component_section(tree, ids.inspector_content, &source, info, value, overridden, state, tasks);
 		if name == NavigationSettings::NAME {

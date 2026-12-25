@@ -94,6 +94,7 @@ impl Target {
 			let Ok(mut full) = info.complete(&saved) else {
 				return;
 			};
+			full = guard.shown_value(&self.source, self.component, full);
 			edit(&mut full);
 			// Normalizes the edit (clamps, variant defaults) through the type itself.
 			let Ok(full) = info.complete(&full) else {
@@ -534,7 +535,7 @@ fn range_f32(attrs: FieldAttrs) -> (Option<f32>, Option<f32>) {
 }
 
 /// The drop field kind for an asset kind named in `#[reflect(asset = "...")]`.
-fn asset_kind(kind: &str) -> mochi_nimbus::AssetKind {
+pub fn asset_kind(kind: &str) -> mochi_nimbus::AssetKind {
 	use mochi_nimbus::AssetKind;
 	match kind {
 		"scene" => AssetKind::Scene,
@@ -546,6 +547,10 @@ fn asset_kind(kind: &str) -> mochi_nimbus::AssetKind {
 		"post" => AssetKind::PostEffect,
 		"script" => AssetKind::Script,
 		"audio" => AssetKind::Audio,
+		"spritesheet" => AssetKind::SpriteSheet,
+		"tilemap" => AssetKind::Tilemap,
+		"animgraph" => AssetKind::AnimGraph,
+		"timeline" => AssetKind::Timeline,
 		_ => AssetKind::Other,
 	}
 }

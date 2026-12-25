@@ -1,0 +1,346 @@
+(
+	entities: [
+		(
+			id: Entity(2733073800989720573),
+			components: {
+				"Name": "Environment",
+				"Environment": (),
+				"AmbientLight": (0.02, 0.025, 0.05, 1.0),
+				"Sky": (mode: SolidColor),
+				"Fog": (enabled: true, color: (0.02, 0.03, 0.07), density: 0.03, height_falloff: 0.2, start_distance: 8.0, max_opacity: 0.9, sun_scattering: 0.0),
+				"PostProcess": (),
+			},
+		),
+		(
+			id: Entity(601468983405878090),
+			components: {
+				"Name": "Moon",
+				"Transform": (),
+				"DirectionalLight": (color: (0.5, 0.62, 1.0), intensity: 0.5, direction: (0.5, -1.0, -0.6)),
+			},
+		),
+		(
+			id: Entity(4224049884224119204),
+			components: {
+				"Name": "Floor",
+				"Transform": (scale: (15.0, 1.0, 18.0)),
+				"Model": (mesh: Plane(size: (2.0, 2.0), double_sided: true), materials: ["materials/floor.mmaterial.ron"], cast_shadows: false),
+			},
+		),
+		(
+			id: Entity(2186186077639442685),
+			components: {
+				"Name": "Gate",
+				"Transform": (),
+			},
+			children: [
+				(
+					id: Entity(2678707466672223398),
+					components: {
+						"Name": "WallLeft",
+						"Transform": (translation: (-7.0, 2.5, 0.0)),
+						"Model": (mesh: Box(size: (10.0, 5.0, 1.0)), materials: ["materials/stone.mmaterial.ron"]),
+					},
+				),
+				(
+					id: Entity(2792834915803496409),
+					components: {
+						"Name": "WallRight",
+						"Transform": (translation: (7.0, 2.5, 0.0)),
+						"Model": (mesh: Box(size: (10.0, 5.0, 1.0)), materials: ["materials/stone.mmaterial.ron"]),
+					},
+				),
+				(
+					id: Entity(4191185110770317861),
+					components: {
+						"Name": "Lintel",
+						"Transform": (translation: (0.0, 4.25, 0.0)),
+						"Model": (mesh: Box(size: (4.0, 1.5, 1.0)), materials: ["materials/stone.mmaterial.ron"]),
+					},
+				),
+				(
+					id: Entity(2163952231247011753),
+					components: {
+						"Name": "Column1",
+						"Transform": (translation: (-3.0, 2.0, -3.0)),
+						"Model": (mesh: Box(size: (0.7, 4.0, 0.7)), materials: ["materials/stone.mmaterial.ron"]),
+					},
+				),
+				(
+					id: Entity(2540045837516736068),
+					components: {
+						"Name": "Column2",
+						"Transform": (translation: (3.0, 2.0, -3.0)),
+						"Model": (mesh: Box(size: (0.7, 4.0, 0.7)), materials: ["materials/stone.mmaterial.ron"]),
+					},
+				),
+				(
+					id: Entity(884263574602325299),
+					components: {
+						"Name": "Column3",
+						"Transform": (translation: (-3.0, 2.0, -6.0)),
+						"Model": (mesh: Box(size: (0.7, 4.0, 0.7)), materials: ["materials/stone.mmaterial.ron"]),
+					},
+				),
+				(
+					id: Entity(3307261578249933942),
+					components: {
+						"Name": "Column4",
+						"Transform": (translation: (3.0, 2.0, -6.0)),
+						"Model": (mesh: Box(size: (0.7, 4.0, 0.7)), materials: ["materials/stone.mmaterial.ron"]),
+					},
+				),
+				(
+					id: Entity(2494801699443781748),
+					components: {
+						"Name": "Column5",
+						"Transform": (translation: (-3.0, 2.0, -9.0)),
+						"Model": (mesh: Box(size: (0.7, 4.0, 0.7)), materials: ["materials/stone.mmaterial.ron"]),
+					},
+				),
+				(
+					id: Entity(2534726376970409589),
+					components: {
+						"Name": "Column6",
+						"Transform": (translation: (3.0, 2.0, -9.0)),
+						"Model": (mesh: Box(size: (0.7, 4.0, 0.7)), materials: ["materials/stone.mmaterial.ron"]),
+					},
+				),
+			],
+		),
+		(
+			id: Entity(1831459956406241456),
+			components: {
+				"Name": "BrazierLeft",
+				"Transform": (translation: (-3.4, 0.0, 2.2)),
+			},
+			children: [
+				(
+					id: Entity(3970763616551565354),
+					components: {
+						"Name": "Stand",
+						"Transform": (translation: (0.0, 0.6, 0.0)),
+						"Model": (mesh: Box(size: (0.5, 1.2, 0.5)), materials: ["materials/stone.mmaterial.ron"]),
+					},
+				),
+				(
+					id: Entity(1069551452689452101),
+					components: {
+						"Name": "Fire",
+						"Transform": (translation: (0.0, 1.35, 0.0)),
+						"Model": (mesh: Box(size: (0.35, 0.25, 0.35)), materials: ["materials/ember.mmaterial.ron"]),
+					},
+				),
+				(
+					id: Entity(699234770303203967),
+					components: {
+						"Name": "Light",
+						"Transform": (translation: (0.0, 2.0, 0.3)),
+						"PointLight": (color: (1.0, 0.55, 0.22), intensity: 7.0, radius: 11.0),
+					},
+				),
+			],
+		),
+		(
+			id: Entity(4269662507766396804),
+			components: {
+				"Name": "BrazierRight",
+				"Transform": (translation: (3.4, 0.0, 2.2)),
+			},
+			children: [
+				(
+					id: Entity(1798265717744677936),
+					components: {
+						"Name": "Stand",
+						"Transform": (translation: (0.0, 0.6, 0.0)),
+						"Model": (mesh: Box(size: (0.5, 1.2, 0.5)), materials: ["materials/stone.mmaterial.ron"]),
+					},
+				),
+				(
+					id: Entity(69851994076130969),
+					components: {
+						"Name": "Fire",
+						"Transform": (translation: (0.0, 1.35, 0.0)),
+						"Model": (mesh: Box(size: (0.35, 0.25, 0.35)), materials: ["materials/ember.mmaterial.ron"]),
+					},
+				),
+				(
+					id: Entity(3584362344125407064),
+					components: {
+						"Name": "Light",
+						"Transform": (translation: (0.0, 2.0, 0.3)),
+						"PointLight": (color: (1.0, 0.55, 0.22), intensity: 7.0, radius: 11.0),
+					},
+				),
+			],
+		),
+		(
+			id: Entity(735102452057267537),
+			components: {
+				"Name": "Pedestal",
+				"Transform": (translation: (0.0, 0.4, -7.0)),
+				"Model": (mesh: Box(size: (1.2, 0.8, 1.2)), materials: ["materials/stone.mmaterial.ron"]),
+			},
+		),
+		(
+			id: Entity(4415675843282165906),
+			components: {
+				"Name": "Cutscene",
+				"Transform": (),
+				"TimelinePlayer": (timeline: "anims/gate.mtimeline.ron"),
+				"Scripts": (slots: [(path: "scripts/cutscene.qw", is_active: true)]),
+			},
+			children: [
+				(
+					id: Entity(197329577714011498),
+					components: {
+						"Name": "Camera",
+						"Transform": (translation: (-5.0, 2.2, 13.0)),
+						"Camera": (clear_color: (0.01, 0.012, 0.03, 1.0)),
+					},
+				),
+				(
+					id: Entity(3597467864008745119),
+					components: {
+						"Name": "LeftDoor",
+						"Transform": (translation: (-2.0, 0.0, 0.0)),
+					},
+					children: [
+						(
+							id: Entity(3798048582237446862),
+							components: {
+								"Name": "Panel",
+								"Transform": (translation: (1.0, 1.75, 0.0)),
+								"Model": (mesh: Box(size: (2.0, 3.5, 0.18)), materials: ["materials/wood.mmaterial.ron"]),
+							},
+						),
+						(
+							id: Entity(1242534261493543264),
+							components: {
+								"Name": "Band",
+								"Transform": (translation: (1.0, 1.1, 0.0)),
+								"Model": (mesh: Box(size: (1.9, 0.12, 0.24)), materials: ["materials/gold.mmaterial.ron"]),
+							},
+						),
+						(
+							id: Entity(2742798024568083862),
+							components: {
+								"Name": "Band2",
+								"Transform": (translation: (1.0, 2.5, 0.0)),
+								"Model": (mesh: Box(size: (1.9, 0.12, 0.24)), materials: ["materials/gold.mmaterial.ron"]),
+							},
+						),
+					],
+				),
+				(
+					id: Entity(4243473402872256544),
+					components: {
+						"Name": "RightDoor",
+						"Transform": (translation: (2.0, 0.0, 0.0)),
+					},
+					children: [
+						(
+							id: Entity(1787529087011119160),
+							components: {
+								"Name": "Panel",
+								"Transform": (translation: (-1.0, 1.75, 0.0)),
+								"Model": (mesh: Box(size: (2.0, 3.5, 0.18)), materials: ["materials/wood.mmaterial.ron"]),
+							},
+						),
+						(
+							id: Entity(3634510575730503817),
+							components: {
+								"Name": "Band",
+								"Transform": (translation: (-1.0, 1.1, 0.0)),
+								"Model": (mesh: Box(size: (1.9, 0.12, 0.24)), materials: ["materials/gold.mmaterial.ron"]),
+							},
+						),
+						(
+							id: Entity(1968889660428853086),
+							components: {
+								"Name": "Band2",
+								"Transform": (translation: (-1.0, 2.5, 0.0)),
+								"Model": (mesh: Box(size: (1.9, 0.12, 0.24)), materials: ["materials/gold.mmaterial.ron"]),
+							},
+						),
+					],
+				),
+				(
+					id: Entity(3357888360937706067),
+					components: {
+						"Name": "Relic",
+						"Transform": (translation: (0.0, 1.3, -7.0)),
+						"Model": (mesh: Sphere(radius: 0.45), materials: ["materials/gold.mmaterial.ron"]),
+					},
+					children: [
+						(
+							id: Entity(2660526226615589745),
+							components: {
+								"Name": "Crown",
+								"Transform": (),
+							},
+							children: [
+								(
+									id: Entity(4446097653638541170),
+									components: {
+										"Name": "Shard1",
+										"Transform": (translation: (1.1, 0.0, 0.0)),
+										"Model": (mesh: Box(size: (0.12, 0.5, 0.12)), materials: ["materials/crystal.mmaterial.ron"]),
+									},
+								),
+								(
+									id: Entity(618653583029738632),
+									components: {
+										"Name": "Shard2",
+										"Transform": (translation: (0.5500000000000002, 0.0, 0.9526279441628825)),
+										"Model": (mesh: Box(size: (0.12, 0.5, 0.12)), materials: ["materials/crystal.mmaterial.ron"]),
+									},
+								),
+								(
+									id: Entity(1685661898793379805),
+									components: {
+										"Name": "Shard3",
+										"Transform": (translation: (-0.5499999999999998, 0.0, 0.9526279441628827)),
+										"Model": (mesh: Box(size: (0.12, 0.5, 0.12)), materials: ["materials/crystal.mmaterial.ron"]),
+									},
+								),
+								(
+									id: Entity(165497902220887068),
+									components: {
+										"Name": "Shard4",
+										"Transform": (translation: (-1.1, 0.0, 1.3471114790620887e-16)),
+										"Model": (mesh: Box(size: (0.12, 0.5, 0.12)), materials: ["materials/crystal.mmaterial.ron"]),
+									},
+								),
+								(
+									id: Entity(2282246927624887035),
+									components: {
+										"Name": "Shard5",
+										"Transform": (translation: (-0.5500000000000005, 0.0, -0.9526279441628823)),
+										"Model": (mesh: Box(size: (0.12, 0.5, 0.12)), materials: ["materials/crystal.mmaterial.ron"]),
+									},
+								),
+								(
+									id: Entity(1189728408897877212),
+									components: {
+										"Name": "Shard6",
+										"Transform": (translation: (0.5500000000000002, 0.0, -0.9526279441628825)),
+										"Model": (mesh: Box(size: (0.12, 0.5, 0.12)), materials: ["materials/crystal.mmaterial.ron"]),
+									},
+								),
+							],
+						),
+					],
+				),
+				(
+					id: Entity(3099243147900335304),
+					components: {
+						"Name": "RelicLight",
+						"Transform": (translation: (0.0, 3.2, -5.4)),
+						"PointLight": (color: (0.3, 0.5, 1.0), intensity: 0.0, radius: 12.0),
+					},
+				),
+			],
+		),
+	],
+)

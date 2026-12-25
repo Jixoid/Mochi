@@ -64,7 +64,7 @@ Lower layers never depend on higher ones; `cargo self-test` checks this ([stage 
 | `mochi_ahi_cpal` | Audio backend on `cpal` |
 | `mochi_files` | File formats: cooked binaries and, behind `raw`, their RON/glTF sources; texture compression behind `compress` |
 | `mochi_material` | Material templates, instances, textures |
-| `mochi_animation` | Skeletal animation: rigs, clips, clip player, animation graphs (`Animator`), IK, the `Skeleton` pose |
+| `mochi_animation` | Skeletal animation: rigs, clips, clip player, animation graphs (`Animator`), IK, the `Skeleton` pose; timelines over any component (`TimelinePlayer`) |
 | `mochi_physics` | Physics components (`RigidBody`, shape colliders, joints, `CharacterController`) and `Physics`, which keeps a `mochi_phi` world in step with them |
 | `mochi_nav` | Navmesh baking and queries (Recast/Detour); nav agent, obstacle and off-mesh link components and the `Navigation` resource |
 | `mochi_rendering` | The renderer: render passes, post-processing, HUD, GPU profiler; mesh, sprite, camera, light and particle components and the environment settings |
@@ -174,7 +174,7 @@ references between entities in files.
    *.mmaterial.ron, *.mshader.ron                           ──►  *.mmaterial, *.mshader
    *.mscene.ron                                             ──►  *.mscene   (+ *.mnav when the scene has navigation)
    *.mprefab.ron, *.manimgraph.ron                          ──►  *.mprefab, *.manimgraph
-   *.msprite.ron, *.mtilemap.ron                            ──►  *.msprite, *.mtilemap
+   *.msprite.ron, *.mtilemap.ron, *.mtimeline.ron           ──►  *.msprite, *.mtilemap, *.mtimeline
    *.qw (scripts)                 qw compiler               ──►  native shared library per script
                                                                        │
                                               mochi pack ──►  game.mpak (one archive)

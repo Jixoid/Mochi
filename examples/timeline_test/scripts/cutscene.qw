@@ -1,0 +1,35 @@
+use mochi::*;
+
+
+/// Follows the events of the timeline on its entity, and lets the player control it.
+pub struct Cutscene {
+	pub line: i32 = 0;
+	pub paused: bool = false;
+}
+
+![C, export]
+pub fun mochi_script(slot: &uniq Slot) {
+	slot.fill(Cutscene {});
+}
+
+
+impl Cutscene: Script {
+	fun update(&uniq self, me: Entity, dt: f32) {
+		if me.timeline_event("opens") { self.line = 1; }
+		if me.timeline_event("wakes") { self.line = 2; }
+		if key_pressed(Key::Space) {
+			me.play_timeline();
+			self.line = 0;
+			self.paused = false;
+		}
+		if key_pressed(Key::P) {
+			self.paused = !self.paused;
+			me.pause_timeline(self.paused);
+		}
+
+		let white = Color::rgb(0.95, 0.93, 0.88);
+		if self.line == 1 { hud_text_shadow(40.0, 40.0, 2.0, white, "The gate has not moved for a hundred years."); }
+		if self.line == 2 { hud_text_shadow(40.0, 40.0, 2.0, white, "Something inside is awake."); }
+		if me.timeline_finished() { hud_text_shadow(40.0, 76.0, 1.4, white, "Space: play again"); }
+	}
+}

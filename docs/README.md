@@ -17,6 +17,7 @@ instead of copying it.
 | [Examples](game/examples.md) | The sample projects in `examples/` and what each one demonstrates |
 | [Input](game/input.md) | Actions driven by keys, mouse buttons and gamepads |
 | [2D sprites](game/sprites.md) | Orthographic cameras, sprites, sprite sheets and their animations, tilemaps, light on sprites, pixel art |
+| [Timelines](game/timelines.md) | Moving entities, lights and cameras with keys, sounds and events over time |
 | [HUD](game/hud.md) | Text, shapes and images over the scene |
 | [Post effects](game/post-effects.md) | The post-process effect list, `.mpost.ron` files and pass shaders |
 | [Global illumination](game/global-illumination.md) | Light that goes on from surface to surface |

@@ -81,13 +81,15 @@ impl EditorState {
 	/// The placement of the parent of the node at a hierarchy position, its own local one, and where it is stored.
 	pub fn node_placement(&mut self, path: &[usize]) -> Option<(Transform<f32>, Transform<f32>, NodeSource)> {
 		let (&root, rest) = path.split_first()?;
+		let posing = self.posing.as_ref().filter(|_| self.posing_here().is_some());
+		let shown = |path: &[usize], own: Transform<f32>| posing.map_or(own, |p| p.transform(path, own));
 		let mut node = &self.scene.doc_mut().root_view(root)?;
 		let mut parent = Transform::default();
-		for &i in rest {
-			parent = parent * transform(&node.entity).0;
+		for (depth, &i) in rest.iter().enumerate() {
+			parent = parent * shown(&path[..=depth], transform(&node.entity).0);
 			node = node.children.get(i)?;
 		}
-		Some((parent, transform(&node.entity).0, node.source.clone()))
+		Some((parent, shown(path, transform(&node.entity).0), node.source.clone()))
 	}
 
 	pub fn ensure_editable(&self) -> Result<(), String> {
@@ -100,6 +102,7 @@ impl EditorState {
 	/// Changes the open scene. Edits with the same `merge` key in a short while share one undo step.
 	pub fn edit<R>(&mut self, label: &str, merge: Option<String>, f: impl FnOnce(&mut Tx) -> Result<R, String>) -> Result<R, String> {
 		self.ensure_editable()?;
+		self.active_asset = None;
 		let selected = self.selected_ref();
 		let (result, changes) = self.scene.edit(self.session.link(), label, merge, f)?;
 		self.show_changes(&changes, selected);
@@ -121,6 +124,7 @@ impl EditorState {
 			_ => {
 				self.reload_viewport_scene();
 				self.reselect(selected);
+				self.refresh_posing();
 				return;
 			}
 		}
@@ -151,6 +155,7 @@ impl EditorState {
 		if !structural.is_empty() {
 			self.reselect(selected);
 		}
+		self.refresh_posing();
 	}
 
 	/// Spawns a scene entity again in the viewport.
@@ -195,6 +200,7 @@ impl EditorState {
 		name: &str,
 		full: Value,
 	) -> Result<(), String> {
+		let Some(full) = self.take_keys(source, name, full)? else { return Ok(()) };
 		self.edit(label, merge, |tx| tx.set_node_component(source, name, full))
 	}
 

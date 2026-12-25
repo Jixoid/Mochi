@@ -30,6 +30,8 @@ pub struct AssetTab {
 	pub pane: ObjectID,
 	command: Option<Command>,
 	is_changed: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+	/// Called when the tab is closed.
+	pub on_close: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl EditorState {
@@ -56,11 +58,17 @@ impl EditorState {
 
 /// Opens a tab for `path` beside the scene, or shows the one it has. `None` if it was open already.
 pub fn open_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, path: &Path) -> Option<ObjectID> {
-	let (dock_id, beside, open) = {
+	let beside = state.lock().unwrap().ids?.initial_scene_pane;
+	open_tab_beside(tree, state, path, beside)
+}
+
+/// [`open_tab`] with the pane whose group it joins.
+pub fn open_tab_beside(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, path: &Path, beside: ObjectID) -> Option<ObjectID> {
+	let (dock_id, open) = {
 		let mut guard = state.lock().unwrap();
 		let ids = guard.ids?;
 		guard.asset_tabs.retain(|t| tree.get_widget::<DockPane>(t.pane).is_some());
-		(ids.dock_area, ids.initial_scene_pane, guard.asset_tabs.iter().find(|t| t.path == path).map(|t| t.pane))
+		(ids.dock_area, guard.asset_tabs.iter().find(|t| t.path == path).map(|t| t.pane))
 	};
 	if let Some(pane) = open {
 		state.lock().unwrap().active_asset = Some(pane);
@@ -82,7 +90,7 @@ pub fn open_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, path: &Path)
 		dock.activate_pane(pane);
 	}
 	let mut guard = state.lock().unwrap();
-	guard.asset_tabs.push(AssetTab { path: path.to_path_buf(), title, pane, command: None, is_changed: None });
+	guard.asset_tabs.push(AssetTab { path: path.to_path_buf(), title, pane, command: None, is_changed: None, on_close: None });
 	guard.active_asset = Some(pane);
 	tree.needs_layout = true;
 	tree.needs_redraw = true;
@@ -92,7 +100,7 @@ pub fn open_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, path: &Path)
 /// Forgets a closed tab and asks what to do with its changes. False if `title` is not an asset tab.
 pub fn tab_closed(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, title: &str) -> bool {
 	let title = title.trim_end_matches(" *");
-	let tab = {
+	let mut tab = {
 		let mut guard = state.lock().unwrap();
 		let Some(i) = guard.asset_tabs.iter().position(|t| t.title == title) else { return false };
 		let tab = guard.asset_tabs.remove(i);
@@ -102,6 +110,9 @@ pub fn tab_closed(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &Ta
 		tab
 	};
 	tree.remove(tab.pane);
+	if let Some(on_close) = tab.on_close.take() {
+		on_close();
+	}
 	if tab.is_changed.is_some_and(|f| f())
 		&& let Some(command) = tab.command
 	{

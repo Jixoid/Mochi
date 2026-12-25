@@ -94,8 +94,17 @@ impl EditorState {
 			.filter_map(|p| self.node_placement(p))
 			.map(|(parent, local, source)| (source, parent.inverse() * if one { placed } else { change * (parent * local) }))
 			.collect();
+		let mut kept = Vec::new();
+		for (source, t) in moved {
+			if let Some(value) = self.take_keys(&source, LocalTransform::NAME, LocalTransform(t).to_value())? {
+				kept.push((source, value));
+			}
+		}
+		if kept.is_empty() {
+			return Ok(());
+		}
 		self.edit("Move Entity", Some(format!("gizmo:{paths:?}")), |tx| {
-			moved.iter().try_for_each(|(source, t)| tx.set_node_component(source, LocalTransform::NAME, LocalTransform(*t).to_value()))
+			kept.into_iter().try_for_each(|(source, value)| tx.set_node_component(&source, LocalTransform::NAME, value))
 		})
 	}
 

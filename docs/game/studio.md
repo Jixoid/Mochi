@@ -47,6 +47,7 @@ in it; the console says so when you open one that has some.
 | Material (`.mmaterial.ron`) | All values with a live preview on a sphere, cube, cylinder or plane |
 | Model (`.glb`, `.gltf`) | Turns the model, plays its clips on a timeline, lists bones, materials and size |
 | Animation graph (`.manimgraph.ron`) | Parameters, layers, states, blends, transitions and events. The graph plays on a model while you edit it, with controls for its parameters |
+| Timeline (`.mtimeline.ron`) | Keys of any field over time, events and sounds, shown in the open scene. Record turns gizmo and Inspector edits into keys. See [Timelines](timelines.md#in-mochi-studio) |
 | Image (`.png`, `.bmp`, `.tga`) | Pixel drawing, see below |
 | Sprite sheet (`.msprite.ron`) | Grid, clips (click the cells in order), events, points and the shapes of tiles, with the clip playing |
 | Tilemap (`.mtilemap.ron`) | Painting with the tiles of a sheet |

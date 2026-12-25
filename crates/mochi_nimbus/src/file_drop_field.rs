@@ -70,6 +70,7 @@ fn kind_filter(kind: AssetKind) -> (&'static str, &'static [&'static str]) {
 		AssetKind::SpriteSheet => ("Sprite Sheet", &["ron"]),
 		AssetKind::Tilemap => ("Tilemap", &["ron"]),
 		AssetKind::AnimGraph => ("Animation Graph", &["ron"]),
+		AssetKind::Timeline => ("Timeline", &["ron"]),
 		AssetKind::Script => ("QW Script", &["qw"]),
 		AssetKind::Audio => ("Audio", &["wav", "ogg", "flac", "mp3"]),
 		AssetKind::Other => ("All Files", &[]),

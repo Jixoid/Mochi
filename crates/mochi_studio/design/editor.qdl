@@ -267,6 +267,7 @@ root qstd::vbox {
           mode: "translate"
           space: "world"
           on_changed: "GizmoTransformChanged"
+          on_commit: "GizmoTransformDone"
         }
 
         node gizmo::orientation "viewport_orientation_gizmo" {

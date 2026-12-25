@@ -30,6 +30,7 @@ pub enum AssetKind {
 	SpriteSheet,
 	Tilemap,
 	AnimGraph,
+	Timeline,
 	Script,
 	Audio,
 	Other,
@@ -53,6 +54,7 @@ impl AssetKind {
 			(".msprite.ron", Self::SpriteSheet),
 			(".mtilemap.ron", Self::Tilemap),
 			(".manimgraph.ron", Self::AnimGraph),
+			(".mtimeline.ron", Self::Timeline),
 		];
 		if let Some((_, kind)) = suffixes.iter().find(|(suffix, _)| name.ends_with(suffix)) {
 			return *kind;
@@ -87,6 +89,7 @@ impl AssetKind {
 			Self::SpriteSheet => "SPR",
 			Self::Tilemap => "TILE",
 			Self::AnimGraph => "ANIM",
+			Self::Timeline => "TIME",
 			Self::Script => "QW",
 			Self::Audio => "AUD",
 			Self::Other => "FILE",

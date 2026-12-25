@@ -456,6 +456,8 @@ pub struct EditorState {
 	pub asset_tabs: Vec<super::asset_tab::AssetTab>,
 	/// The pane of the asset tab in front; `None` while a scene is.
 	pub active_asset: Option<ObjectID>,
+	/// The timeline that the viewport shows the scene with.
+	pub posing: Option<super::posing::Posing>,
 	pub profiler: super::profiler::FrameProfiler,
 	pub previews: crate::preview::Previews,
 	pub console: super::console::ConsoleBuffer,

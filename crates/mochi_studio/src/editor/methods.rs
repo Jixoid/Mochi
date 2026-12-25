@@ -876,6 +876,14 @@ pub(super) fn build_editor_methods(
 		});
 	}
 
+	{
+		let (state, tasks) = (Arc::clone(&state), tasks.clone());
+		methods.register("GizmoTransformDone", move || {
+			let (st, tk) = (Arc::clone(&state), tasks.clone());
+			tasks.push_tree(move |tree| rebuild_inspector(tree, &st, &tk));
+		});
+	}
+
 	// Gizmo 3D manipulation -> live in-memory ECS delta update
 	{
 		let state = Arc::clone(&state);
