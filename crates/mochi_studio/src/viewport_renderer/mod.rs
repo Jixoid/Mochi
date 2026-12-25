@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use mochi::asset::AssetManager;
 use mochi::core::{Engine, EngineOptions, ExportableSurface, StepOptions};
+#[cfg(not(target_os = "android"))]
 use mochi::input::Gamepads;
 use mochi::project::ProjectConfig;
 use mochi::except::mochi_error;

@@ -391,7 +391,12 @@ pub(super) fn mochi_render_thread_main(
 			(config.rhi, config.phi, config.ahi) = (ctx.engine.config.rhi.clone(), ctx.engine.config.phi.clone(), ctx.engine.config.ahi.clone());
 			ctx.engine.begin_game(config);
 			reset_scene_particles(&mut ctx.engine.scene);
-			game = Some(Game { scripts, on_exit: Some(on_exit), gamepads: Gamepads::new() });
+			game = Some(Game {
+				scripts,
+				on_exit: Some(on_exit),
+				#[cfg(not(target_os = "android"))]
+				gamepads: Gamepads::new(),
+			});
 			last_frame_time = Instant::now();
 			needs_render = true;
 		}
@@ -423,6 +428,7 @@ pub(super) fn mochi_render_thread_main(
 		if let Some(game) = game.as_mut().filter(|_| !is_paused || step_once) {
 			let step_dt = if step_once { ctx.engine.physics.config().fixed_timestep.max(1.0 / 60.0) } else { dt };
 			step_once = false;
+			#[cfg(not(target_os = "android"))]
 			game.gamepads.poll(&mut ctx.engine.input);
 			let size = (current_size.0 as f32, current_size.1 as f32);
 			ctx.engine.script.link_mut().status.screen_size = size;
@@ -558,6 +564,7 @@ pub(super) fn mochi_render_thread_main(
 struct Game {
 	scripts: bool,
 	on_exit: Option<Box<dyn FnOnce() + Send>>,
+	#[cfg(not(target_os = "android"))]
 	gamepads: Gamepads,
 }
 

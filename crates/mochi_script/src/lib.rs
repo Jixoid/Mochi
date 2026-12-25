@@ -118,6 +118,7 @@ impl ScriptSystem {
 
 	fn load_module(path_str: &str, read_asset: &impl Fn(&str) -> Option<Vec<u8>>) -> ModuleEntry {
 		let compiled_rel = Self::compiled_script_key(path_str);
+		#[cfg(not(target_os = "android"))]
 		let path = Path::new(path_str);
 		let mut watch = None;
 
