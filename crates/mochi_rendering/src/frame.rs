@@ -87,10 +87,12 @@ pub struct SceneFrameData {
 	pub point_shadow_view_proj: [[[f32; 16]; 6]; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
 	pub point_shadow_ids: [[u32; 6]; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
 	pub point_shadow_light_indices: [u32; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
+	/// The grids of the world's global illumination, 0 without them.
+	pub world_gi_address: u64,
 }
 
 const _: () = {
-	assert!(std::mem::size_of::<SceneFrameData>() == 3456);
+	assert!(std::mem::size_of::<SceneFrameData>() == 3472);
 	assert!(std::mem::offset_of!(SceneFrameData, cluster_grid_address) == 288);
 	assert!(std::mem::offset_of!(SceneFrameData, point_light_index_list_address) == 296);
 	assert!(std::mem::offset_of!(SceneFrameData, spot_light_index_list_address) == 304);
@@ -116,6 +118,7 @@ const _: () = {
 	assert!(std::mem::offset_of!(SceneFrameData, point_shadow_view_proj) == 1808);
 	assert!(std::mem::offset_of!(SceneFrameData, point_shadow_ids) == 3344);
 	assert!(std::mem::offset_of!(SceneFrameData, point_shadow_light_indices) == 3440);
+	assert!(std::mem::offset_of!(SceneFrameData, world_gi_address) == 3456);
 };
 
 impl Default for SceneFrameData {
@@ -133,6 +136,7 @@ impl Default for SceneFrameData {
 			spot_light_index_list_address: 0,
 			point_lights_address: 0,
 			spot_lights_address: 0,
+			world_gi_address: 0,
 			cluster_screen_size: [1.0, 1.0],
 			z_near: 0.1,
 			z_far: 1000.0,
@@ -249,6 +253,7 @@ impl SceneFrameBuffer {
 		ibl_params: [f32; 4],
 		ssao_data: [u32; 4],
 		fog_volume_id: u32,
+		world_gi_address: u64,
 	) -> ([f32; 16], [f32; 2]) {
 		let view = camera.view_matrix(camera_transform);
 		let mut proj = camera.projection_matrix(aspect);
@@ -438,6 +443,7 @@ impl SceneFrameBuffer {
 			spot_light_count: self.spot_light_count,
 			mip_bias,
 			fog_volume_id,
+			world_gi_address,
 			_pad1: 0,
 			dir_lights,
 			cascade_view_proj,

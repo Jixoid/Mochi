@@ -156,20 +156,59 @@ impl Default for AmbientOcclusionSettings {
 	}
 }
 
-/// Light that surfaces on the screen throw at each other, on the `Environment` entity.
+/// Where the light comes from that surfaces throw at each other.
+#[derive(Reflect, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[repr(i32)]
+pub enum GiMode {
+	#[default]
+	Off = 0,
+	/// From the surfaces on the screen only. Cheap; what is not in the image gives no light.
+	ScreenSpace = 1,
+	/// From everything in a [`VoxelGiVolume`](crate::VoxelGiVolume), for rooms and small levels. Smooth and even.
+	Voxel = 2,
+	/// From everything around the camera, for worlds of any size.
+	Sdf = 3,
+}
+
+impl GiMode {
+	pub fn from_i32(mode: i32) -> Self {
+		match mode {
+			1 => Self::ScreenSpace,
+			2 => Self::Voxel,
+			3 => Self::Sdf,
+			_ => Self::Off,
+		}
+	}
+}
+
+/// Light that surfaces throw at each other, on the `Environment` entity.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 #[component(name = "GlobalIllumination", scene_setting)]
 pub struct GlobalIlluminationSettings {
-	pub enabled: bool,
+	pub mode: GiMode,
 	/// 1 is as bright as the surfaces are.
 	pub intensity: f32,
-	/// How far light goes, in meters.
+	/// How far away rays look for surfaces on the screen, in meters.
 	pub radius: f32,
+	/// The size of the finest cells of mode `Sdf` in meters. The cells reach 256 times as far from the camera; walls should
+	/// be at least as thick as one.
+	pub cell_size: f32,
+	/// Smooth surfaces reflect the world around them, in the modes `Voxel` and `Sdf`.
+	pub reflections: bool,
+	/// Shows the cells and their light instead of the scene.
+	pub show_cells: bool,
 }
 
 impl Default for GlobalIlluminationSettings {
 	fn default() -> Self {
-		Self { enabled: false, intensity: 1.0, radius: 6.0 }
+		Self {
+			mode: GiMode::Off,
+			intensity: 1.0,
+			radius: 6.0,
+			cell_size: 0.2,
+			reflections: true,
+			show_cells: false,
+		}
 	}
 }
 

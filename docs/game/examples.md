@@ -19,7 +19,7 @@ Shift to go faster, mouse wheel to change speed, Esc to release the cursor (pres
 | [`khronos_test`](../../examples/khronos_test) | PBR materials on glTF sample models, image-based lighting, sky rotation, exposure | `materials/`, `models/toy_car.glb.meta.ron` |
 | [`lights_test`](../../examples/lights_test) | Many point and spot lights (clustered Forward+), local shadows, light tweens | `scripts/pulse.qw`, `scripts/sweep.qw` |
 | [`instancing_test`](../../examples/instancing_test) | Automatic GPU instancing of many identical meshes, shadows, SSAO | `scripts/hud.qw` |
-| [`gi_test`](../../examples/gi_test) | Global illumination: a room lit by one lamp and a glowing bar | `scenes/main.mscene.ron` (`GlobalIllumination`) |
+| [`gi_test`](../../examples/gi_test) | Global illumination of each kind: a room lit by one lamp, a house in the sun with a moving light | `scenes/main.mscene.ron`, `scenes/house.mscene.ron` (`GlobalIllumination`, `VoxelGiVolume`) |
 | [`fog_test`](../../examples/fog_test) | Volumetric fog: sun through windows, a lamp behind a turning fan, ground mist, glowing smoke, clear air around a ball | `scenes/main.mscene.ron` (`Fog`, `FogVolume`) |
 | [`shader_test`](../../examples/shader_test) | Custom surface shaders and post effects, written in QW and as node graphs | `shaders/`, `post/` |
 | [`post_fx_test`](../../examples/post_fx_test) | Anti-aliasing modes, motion blur, depth of field, frame generation; three scene variants | `scenes/*.mscene.ron` |

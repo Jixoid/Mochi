@@ -178,6 +178,16 @@ impl TexturePool {
 		Arc::new(TextureObjects { image, view, descriptor_id, storage_id: 0 })
 	}
 
+	/// A volume that lives until [`Self::free`] and is not part of a graph.
+	pub(crate) fn lasting_volume(&mut self, gpu: &rhi::GpuContext, desc: TextureDesc) -> GraphTexture {
+		GraphTexture { objects: self.create_volume(gpu, desc), desc, has_history: false }
+	}
+
+	/// Frees a lasting volume once no frame in flight reads it.
+	pub(crate) fn free(&mut self, texture: GraphTexture) {
+		self.release(texture.objects);
+	}
+
 	fn create_volume(&mut self, gpu: &rhi::GpuContext, desc: TextureDesc) -> Arc<TextureObjects> {
 		let (alloc, device) = (gpu.allocator.as_ref(), gpu.device.as_ref());
 		let image = Image2Builder::new(desc.width.max(1), desc.height.max(1), desc.format)

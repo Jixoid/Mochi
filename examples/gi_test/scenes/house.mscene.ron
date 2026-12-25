@@ -1,0 +1,177 @@
+(
+    entities: [
+        (
+            id: Entity(1000000000000000001),
+            components: {
+                "Name": "Environment",
+                "Environment": (),
+                "Sky": (mode: Procedural),
+                "GlobalIllumination": (mode: Sdf),
+                "AmbientOcclusion": (radius: 0.5),
+                "Exposure": (auto: true),
+            },
+        ),
+        (
+            id: Entity(1000000000000000002),
+            components: {
+                "Name": "Camera",
+                "Transform": (translation: (3.2, 1.7, 3.4), rotation: (0.0, 0.264, 0.0, 0.9646)),
+                "Camera": (fov_deg: 65.0, far: 300.0),
+                "Scripts": (slots: [(path: "scripts/free_cam.qw", is_active: true), (path: "scripts/hud.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000003),
+            components: {
+                "Name": "Sun",
+                "Transform": (),
+                "DirectionalLight": (color: (1.0, 0.93, 0.82), intensity: 8.0, direction: (0.25, -0.6, 0.75), cast_shadows: true),
+            },
+        ),
+        (
+            id: Entity(1000000000000000004),
+            components: {
+                "Name": "Ground",
+                "Transform": (translation: (0.0, -0.25, 0.0)),
+                "Model": (mesh: Box(size: (120.0, 0.5, 120.0)), materials: ["materials/grass.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000005),
+            components: {
+                "Name": "House Floor",
+                "Transform": (translation: (0.0, 0.0, 0.0)),
+                "Model": (mesh: Box(size: (9.0, 0.2, 9.0)), materials: ["materials/white.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000006),
+            components: {
+                "Name": "Roof",
+                "Transform": (translation: (0.0, 3.65, 0.0)),
+                "Model": (mesh: Box(size: (9.4, 0.3, 9.4)), materials: ["materials/white.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000007),
+            components: {
+                "Name": "West Wall",
+                "Transform": (translation: (-4.35, 1.8, 0.0)),
+                "Model": (mesh: Box(size: (0.3, 3.4, 9.0)), materials: ["materials/red.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000008),
+            components: {
+                "Name": "East Wall",
+                "Transform": (translation: (4.35, 1.8, 0.0)),
+                "Model": (mesh: Box(size: (0.3, 3.4, 9.0)), materials: ["materials/green.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000009),
+            components: {
+                "Name": "South Wall",
+                "Transform": (translation: (0.0, 1.8, 4.35)),
+                "Model": (mesh: Box(size: (8.4, 3.4, 0.3)), materials: ["materials/white.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000010),
+            components: {
+                "Name": "North Wall Left",
+                "Transform": (translation: (-2.9, 1.8, -4.35)),
+                "Model": (mesh: Box(size: (2.6, 3.4, 0.3)), materials: ["materials/white.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000011),
+            components: {
+                "Name": "North Wall Right",
+                "Transform": (translation: (2.9, 1.8, -4.35)),
+                "Model": (mesh: Box(size: (2.6, 3.4, 0.3)), materials: ["materials/white.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000012),
+            components: {
+                "Name": "Lintel",
+                "Transform": (translation: (0.0, 3.1, -4.35)),
+                "Model": (mesh: Box(size: (3.2, 0.8, 0.3)), materials: ["materials/white.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000013),
+            components: {
+                "Name": "Inner Wall",
+                "Transform": (translation: (-1.6, 1.8, 1.2)),
+                "Model": (mesh: Box(size: (0.3, 3.4, 6.0)), materials: ["materials/white.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000014),
+            components: {
+                "Name": "Table",
+                "Transform": (translation: (1.6, 0.5, 0.2)),
+                "Model": (mesh: Box(size: (1.4, 0.8, 1.0)), materials: ["materials/white.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000015),
+            components: {
+                "Name": "Mirror Ball",
+                "Transform": (translation: (1.6, 1.4, 0.2)),
+                "Model": (mesh: Sphere(radius: 0.45, segments: 48, rings: 32), materials: ["materials/chrome.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000016),
+            components: {
+                "Name": "Glowing Bar",
+                "Transform": (translation: (-0.2, 0.45, 2.9)),
+                "Model": (mesh: Box(size: (0.9, 0.5, 0.4)), materials: ["materials/glow.mmaterial.ron"]),
+                "Scripts": (slots: [(path: "scripts/slide.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000017),
+            components: {
+                "Name": "Tower 1",
+                "Transform": (translation: (-9.0, 2.5, -14.0)),
+                "Model": (mesh: Box(size: (3.0, 5.0, 3.0)), materials: ["materials/red.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000018),
+            components: {
+                "Name": "Tower 2",
+                "Transform": (translation: (6.0, 4.0, -18.0)),
+                "Model": (mesh: Box(size: (3.0, 8.0, 3.0)), materials: ["materials/white.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000019),
+            components: {
+                "Name": "Tower 3",
+                "Transform": (translation: (15.0, 2.0, -6.0)),
+                "Model": (mesh: Box(size: (3.0, 4.0, 3.0)), materials: ["materials/green.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000020),
+            components: {
+                "Name": "Tower 4",
+                "Transform": (translation: (-16.0, 3.0, 4.0)),
+                "Model": (mesh: Box(size: (3.0, 6.0, 3.0)), materials: ["materials/white.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1000000000000000100),
+            components: {
+                "Name": "Voxel GI Volume",
+                "Transform": (translation: (0.0, 2.0, 0.0)),
+                "VoxelGiVolume": (size: (14.0, 5.0, 14.0), resolution: 96),
+            },
+        ),
+    ],
+)

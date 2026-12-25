@@ -456,7 +456,7 @@ pub(super) fn mochi_render_thread_main(
 		effects_animating = world.query::<&ParticleEmitter>().iter().any(|(_, e)| e.is_alive())
 			|| (volumetric && world.query::<&FogVolume>().iter().any(|(_, v)| v.noise_strength > 0.0 && v.wind != Vec3::ZERO));
 		if had_commands {
-			let lit = volumetric || mochi::ecs::environment::<GlobalIlluminationSettings>(world).enabled;
+			let lit = volumetric || mochi::ecs::environment::<GlobalIlluminationSettings>(world).mode != GiMode::Off;
 			let exposed = mochi::ecs::environment::<mochi::rendering::ExposureSettings>(world).auto;
 			settle_until = match (exposed, lit) {
 				(true, _) => Some(now + EXPOSURE_SETTLE_TIME),

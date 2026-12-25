@@ -9,7 +9,7 @@
 
 use mochi::math::{Quat, Vec3};
 use mochi::rendering::{DebugDraw, DebugIconKind};
-use mochi::rendering::{Camera, DirectionalLight, FogVolume, FogVolumeShape, ParticleEmitter, PointLight, SpotLight};
+use mochi::rendering::{Camera, DirectionalLight, FogVolume, FogVolumeShape, ParticleEmitter, PointLight, SpotLight, VoxelGiVolume};
 use mochi::physics::{BoxCollider, CapsuleCollider, CharacterController, CylinderCollider, SphereCollider};
 use mochi::ecs::{Entity, WorldTransform, Scene, LocalTransform};
 
@@ -224,6 +224,23 @@ pub(crate) fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity
 						}
 					}
 				}
+			}
+		}
+	}
+
+	if options.show_gizmos {
+		for (entity, (volume, global)) in scene.world().query::<(&VoxelGiVolume, &WorldTransform)>().iter() {
+			let sel = is_selected(entity);
+			let origin = global.translation();
+			let color = if sel { [0.70, 0.95, 0.62, 1.0] } else { [0.56, 0.80, 0.50, 0.85] };
+			debug.billboard(origin, icon_size(origin, sel), color, DebugIconKind::VoxelGiVolume);
+			if sel {
+				// The cells do not turn with the entity.
+				let m = global.matrix();
+				let half = |j: usize, size: f32| Vec3::new(m.rows[0][j], m.rows[1][j], m.rows[2][j]).length() * size.abs() * 0.5;
+				let (x, y, z) = (half(0, volume.size.x), half(1, volume.size.y), half(2, volume.size.z));
+				let axes = [Vec3::new(x, 0.0, 0.0), Vec3::new(0.0, y, 0.0), Vec3::new(0.0, 0.0, z)];
+				wire_axes_box(debug, origin, axes, [0.70, 0.95, 0.62, 0.8]);
 			}
 		}
 	}

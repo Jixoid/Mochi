@@ -23,7 +23,7 @@ use mochi::except::mochi_error;
 use mochi::math::{Quat, Rad, Transform, Vec3, Vec4};
 use mochi::rendering::{DrawStats, GpuPassTimings, RenderingSystem};
 use mochi::rhi::{Device as MochiDevice, ExternalMemoryHandle as MochiExternalMemoryHandle, Format as MochiFormat, MsaaSamples};
-use mochi::rendering::{Camera, FogSettings, FogVolume, GlobalIlluminationSettings, ParticleEmitter};
+use mochi::rendering::{Camera, FogSettings, FogVolume, GiMode, GlobalIlluminationSettings, ParticleEmitter};
 use mochi::ecs::{Component, Entity, LocalTransform, Scene};
 use mochi::reflect::{Reflect, Value};
 use mochi_files::asset_path::{AssetKind, cooked_path, split_label};

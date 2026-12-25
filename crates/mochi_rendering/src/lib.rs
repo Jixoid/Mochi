@@ -35,6 +35,7 @@ pub mod system;
 pub mod taa;
 pub mod velocity;
 pub mod volumetric_fog;
+pub mod world_gi;
 
 
 pub use aa::*;
@@ -61,5 +62,6 @@ pub use system::*;
 pub use taa::*;
 pub use velocity::*;
 pub use volumetric_fog::*;
+pub use world_gi::*;
 
 pub(crate) type HistoryTargetPair = ([Box<dyn mochi_rhi::Image2>; 2], [Box<dyn mochi_rhi::View2>; 2], [u32; 2]);

@@ -1,9 +1,9 @@
 use mochi::*;
 
 
-// I switches the indirect light, the arrow keys change its strength.
+// I goes through the kinds of indirect light, the arrow keys change its strength. H and R load the house and the room.
 struct GiHud {
-	enabled: bool = true;
+	mode: Gi = Gi::Sdf;
 	intensity: f32 = 1.0;
 }
 
@@ -13,21 +13,36 @@ pub fun mochi_script(slot: &uniq Slot) { slot.fill(GiHud {}); }
 
 impl GiHud: Script {
 	fun update(&uniq self, me: Entity, dt: f32) {
-		let before = (self.enabled, self.intensity);
-		if key_pressed(Key::I) { self.enabled = !self.enabled; }
+		if key_pressed(Key::H) { load_scene("scenes/house.mscene.ron"); }
+		if key_pressed(Key::R) { load_scene("scenes/main.mscene.ron"); }
+
+		let before = (self.mode, self.intensity);
+		if key_pressed(Key::I) {
+			self.mode = match self.mode {
+				Off         => Gi::ScreenSpace,
+				ScreenSpace => Gi::Voxel,
+				Voxel       => Gi::Sdf,
+				Sdf         => Gi::Off,
+			};
+		}
 		self.intensity = (self.intensity + key_axis(Key::Down, Key::Up) * dt).clamp(0.0, 4.0);
-		if before.0 != self.enabled || before.1 != self.intensity {
-			set_global_illumination(self.enabled, self.intensity, 6.0);
+		if before.0 != self.mode || before.1 != self.intensity {
+			set_global_illumination(self.mode, self.intensity, 6.0);
 		}
 
-		hud_rect(12.0, 12.0, 620.0, 72.0, Color::BLACK.with_alpha(0.55));
+		hud_rect(12.0, 12.0, 840.0, 72.0, Color::BLACK.with_alpha(0.55));
 		hud_text_shadow(22.0, 22.0, 2.0, Color::rgb(1.0, 0.85, 0.3), "GLOBAL ILLUMINATION TEST");
 		hud_text(
 			22.0,
 			50.0,
 			1.4,
 			Color::WHITE,
-			if self.enabled { "I: indirect light ON" } else { "I: indirect light OFF" },
+			match self.mode {
+				Off         => "I: indirect light OFF",
+				ScreenSpace => "I: SCREEN SPACE",
+				Voxel       => "I: VOXEL",
+				Sdf         => "I: SDF",
+			},
 		);
 		hud_label_int(
 			300.0,
@@ -37,5 +52,6 @@ impl GiHud: Script {
 			"Up/Down: strength % ",
 			(self.intensity * 100.0) as i32,
 		);
+		hud_text(600.0, 50.0, 1.4, Color::WHITE, "H: house, R: room");
 	}
 }

@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+// The world around the camera as grids of cells, for light that comes from outside of the image. Each grid has the
+// distance to the nearest surface (`field`, with the emitted light) and the light that surfaces send out (`light`).
+// `GlobalIllumination` in mode `Sdf` has four grids around the camera, each twice as large as the last, with light
+// probes in them. Mode `Voxel` has one grid, a `VoxelGiVolume`, and smaller copies of its light for cone tracing.
+
+use core::gpu::*;
+use super::math::{clamp_f32, mix_vec4};
+use super::scene_frame::SceneFrameData;
+
+/// Rays stop this many cells in front of a surface: a wall between two cell centers is never closer than half a cell.
+pub let HIT_DISTANCE: f32 = 0.6;
+
+/// How much wider rays get per meter. It is what picks the grid.
+pub let SPREAD: f32 = 0.04;
+
+let STEPS: i32 = 48;
+let CONE_STEPS: i32 = 40;
+
+![layout: scalar, derive(Copy)]
+pub struct GiGrid {
+	/// The corner with the lowest coordinates.
+	pub origin: vec3;
+	/// The size of a cell in meters.
+	pub cell: f32;
+	/// Cells along each axis.
+	pub size: vec3;
+	pub field_id: u32;
+	pub light_id: u32;
+	/// 0 without probes.
+	pub probes_id: u32;
+	pub _pad: uvec2;
+}
+
+![layout: scalar, derive(Copy)]
+pub struct WorldGi {
+	pub grids: [GiGrid; 4];
+	pub grid_count: u32;
+	/// Trace cones instead of rays.
+	pub cones: u32;
+	pub intensity: f32;
+	pub reflections: u32;
+	/// The light of the grid with cells 2, 4 and 8 times the size.
+	pub mip_ids: uvec4;
+}
+
+/// What a ray met.
+![derive(Copy)]
+pub struct GiRay {
+	pub light: vec3;
+	/// The part that goes on to the sky.
+	pub sky: f32;
+	pub distance: f32;
+}
+
+pub fun has_world_gi(scene: BufPtr<SceneFrameData>) -> bool { scene.world_gi_address != 0 }
+
+pub fun world_gi(scene: BufPtr<SceneFrameData>) -> BufPtr<WorldGi> { BufPtr::<WorldGi>::from_addr(scene.world_gi_address) }
+
+/// The finest grid from `first` on that has `pos` at least `margin` cells inside, or -1.
+pub fun grid_at(gi: BufPtr<WorldGi>, pos: vec3, first: u32, margin: f32) -> i32 {
+	for g in first..gi.grid_count {
+		let grid = gi.grids[g as usize];
+		let at = (pos - grid.origin) / grid.cell;
+		let edge = at.min(grid.size - at);
+		if edge.x.min(edge.y).min(edge.z) >= margin { ret g as i32; }
+	}
+	-1
+}
+
+/// A volume of the grid at `pos`.
+pub fun grid_sample(grid: GiGrid, id: u32, pos: vec3, volumes: &[Texture3D], samplers: &[Sampler]) -> vec4 {
+	volumes[id.nonuniform() as usize].sample_lod(samplers[0], (pos - grid.origin) / (grid.size * grid.cell), 0.0)
+}
+
+/// The light of the sky from around `dir`, or the ambient color.
+pub fun sky_from(scene: BufPtr<SceneFrameData>, dir: vec3, cubemaps: &[TextureCube], samplers: &[Sampler]) -> vec3 {
+	if (scene.ibl_ids.w & 1) == 0 { ret scene.ambient_color.:xyz; }
+	let c = scene.ibl_params.z.cos();
+	let s = scene.ibl_params.z.sin();
+	let turned = vec3::new(c * dir.x + s * dir.z, dir.y, -s * dir.x + c * dir.z);
+	let sky = cubemaps[scene.ibl_ids.y as usize].sample_lod(samplers[0], turned, scene.ibl_params.y * 0.75);
+	sky.:xyz.max(vec3::splat(0.0)) * scene.ibl_params.x
+}
+
+/// How far a ray gets before a surface, and the grid it met it in + 1 or 0. A ray that gets `spread` meters wider per meter
+/// goes on in coarser grids.
+pub fun trace_field(
+	gi: BufPtr<WorldGi>,
+	from: vec3,
+	dir: vec3,
+	far: f32,
+	spread: f32,
+	volumes: &[Texture3D],
+	samplers: &[Sampler],
+) -> vec2 {
+	var t = 0.0;
+	var finest: u32 = 0;
+	var last = 0.0;
+	for i in 0..STEPS {
+		let pos = from + dir * t;
+		let g = grid_at(gi, pos, finest, 0.5);
+		if g < 0 { ret vec2::new(t, 0.0); }
+		let grid = gi.grids[g as usize];
+		let d = grid_sample(grid, grid.field_id, pos, volumes, samplers).w;
+		// A ray that starts close to a surface may leave it.
+		if d < grid.cell * HIT_DISTANCE && (d < last || d < grid.cell * 0.1) { ret vec2::new(t, (g + 1) as f32); }
+		last = d;
+		t += d.max(grid.cell * 0.3);
+		if t >= far { ret vec2::new(far, 0.0); }
+		if finest + 1 < gi.grid_count && gi.grids[finest as usize].cell < t * spread { finest += 1; }
+	}
+	vec2::new(t, 0.0)
+}
+
+/// The light of the cells `width` meters large around `pos`, and how much they cover.
+fun cone_sample(gi: BufPtr<WorldGi>, grid: GiGrid, pos: vec3, width: f32, volumes: &[Texture3D], samplers: &[Sampler]) -> vec4 {
+	let level = clamp_f32((width / grid.cell).log2(), 0.0, 3.0);
+	let low = level.min(2.0) as u32;
+	var fine_id = grid.light_id;
+	var coarse_id = gi.mip_ids.x;
+	if low == 1 { fine_id = gi.mip_ids.x; coarse_id = gi.mip_ids.y; }
+	if low == 2 { fine_id = gi.mip_ids.y; coarse_id = gi.mip_ids.z; }
+	let fine = grid_sample(grid, fine_id, pos, volumes, samplers);
+	mix_vec4(fine, grid_sample(grid, coarse_id, pos, volumes, samplers), level - (low as f32))
+}
+
+/// Adds up the light in a cone that gets `aperture` meters wider per meter.
+fun trace_cone(
+	gi: BufPtr<WorldGi>,
+	from: vec3,
+	dir: vec3,
+	aperture: f32,
+	least_width: f32,
+	volumes: &[Texture3D],
+	samplers: &[Sampler],
+) -> GiRay {
+	let grid = gi.grids[0];
+	var light = vec3::splat(0.0);
+	var through = 1.0;
+	var t = 0.0;
+	for i in 0..CONE_STEPS {
+		let pos = from + dir * t;
+		if through < 0.03 || grid_at(gi, pos, 0, 0.0) < 0 { break; }
+		let width = (t * aperture).max(least_width);
+		let free = grid_sample(grid, grid.field_id, pos, volumes, samplers).w - width;
+		if free > grid.cell {
+			t += free;
+			continue;
+		}
+		let it = cone_sample(gi, grid, pos, width, volumes, samplers);
+		if it.w > 0.001 {
+			// Half a width further each time, so each sample counts for half.
+			let covered = 1.0 - (1.0 - it.w).max(0.0).sqrt();
+			light += it.:xyz * (through * covered / it.w);
+			through *= 1.0 - covered;
+		}
+		t += width * 0.5;
+	}
+	GiRay { light: light, sky: if through < 0.03 { 0.0 } else { through }, distance: t }
+}
+
+/// The light that comes to `from` out of direction `dir`, without that of the sky.
+pub fun trace_world(
+	gi: BufPtr<WorldGi>,
+	from: vec3,
+	dir: vec3,
+	aperture: f32,
+	volumes: &[Texture3D],
+	samplers: &[Sampler],
+) -> GiRay {
+	if gi.cones != 0 { ret trace_cone(gi, from, dir, aperture, gi.grids[0].cell, volumes, samplers); }
+	let hit = trace_field(gi, from, dir, 100000.0, SPREAD, volumes, samplers);
+	if hit.y < 0.5 { ret GiRay { light: vec3::splat(0.0), sky: 1.0, distance: hit.x }; }
+	let grid = gi.grids[(hit.y - 0.5) as usize];
+	// A little in front, where the other side of a thin wall is further away.
+	let it = grid_sample(grid, grid.light_id, from + dir * (hit.x - grid.cell * 0.5).max(0.0), volumes, samplers);
+	GiRay { light: it.:xyz / it.w.max(0.001), sky: 0.0, distance: hit.x }
+}
+
+/// The light on a surface with normal `n`, from the probes in `id` of a grid whose corner is at `origin`.
+pub fun probe_light(grid: GiGrid, id: u32, origin: vec3, pos: vec3, n: vec3, volumes: &[Texture3D], samplers: &[Sampler]) -> vec3 {
+	let probes = volumes[id.nonuniform() as usize];
+	let half = 0.5 / (probes.size(0).x as f32);
+	let at = ((pos - origin) / (grid.size * grid.cell)).clamp(vec3::splat(half), vec3::splat(1.0 - half));
+	let r = probes.sample_lod(samplers[0], vec3::new(at.x, at.y, at.z / 3.0), 0.0);
+	let g = probes.sample_lod(samplers[0], vec3::new(at.x, at.y, (at.z + 1.0) / 3.0), 0.0);
+	let b = probes.sample_lod(samplers[0], vec3::new(at.x, at.y, (at.z + 2.0) / 3.0), 0.0);
+	vec3::new(r.w + 2.0 * r.:xyz.dot(n), g.w + 2.0 * g.:xyz.dot(n), b.w + 2.0 * b.:xyz.dot(n)).max(vec3::splat(0.0))
+}
+
+/// The light from all sides at `pos` on a surface with normal `n`, with that of the sky, for what is not in the image of
+/// the indirect light: see-through surfaces, sprites and fog. A zero normal takes the mean.
+pub fun world_diffuse(
+	scene: BufPtr<SceneFrameData>,
+	pos: vec3,
+	n: vec3,
+	cubemaps: &[TextureCube],
+	volumes: &[Texture3D],
+	samplers: &[Sampler],
+) -> vec3 {
+	let gi = world_gi(scene);
+	let g = grid_at(gi, pos, 0, 1.0);
+	if g < 0 { ret sky_from(scene, n, cubemaps, samplers); }
+	let grid = gi.grids[g as usize];
+	if gi.cones == 0 { ret probe_light(grid, grid.probes_id, grid.origin, pos + n * (grid.cell * 2.0), n, volumes, samplers); }
+	cone_diffuse(scene, pos + n * (grid.cell * 1.5), n, grid.cell, cubemaps, volumes, samplers)
+}
+
+/// The light on a surface from five wide cones.
+pub fun cone_diffuse(
+	scene: BufPtr<SceneFrameData>,
+	from: vec3,
+	n: vec3,
+	least_width: f32,
+	cubemaps: &[TextureCube],
+	volumes: &[Texture3D],
+	samplers: &[Sampler],
+) -> vec3 {
+	let gi = world_gi(scene);
+	let up = if n.y.abs() < 0.9 { vec3::new(0.0, 1.0, 0.0) } else { vec3::new(1.0, 0.0, 0.0) };
+	let t = up.cross(n).normalize();
+	let b = n.cross(t);
+	var sum = vec3::splat(0.0);
+	for i in 0..5 {
+		var dir = n;
+		var weight = 0.28;
+		if i > 0 {
+			let side = if (i & 1) == 0 { t } else { b };
+			dir = n * 0.5 + side * (if i < 3 { 0.866 } else { -0.866 });
+			weight = 0.18;
+		}
+		let ray = trace_cone(gi, from, dir, 1.0, least_width, volumes, samplers);
+		sum += (ray.light + sky_from(scene, dir, cubemaps, samplers) * ray.sky) * weight;
+	}
+	sum
+}

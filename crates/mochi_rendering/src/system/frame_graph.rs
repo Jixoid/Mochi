@@ -84,6 +84,8 @@ struct FrameGraphInputs<'g> {
 	clear_color: [f32; 4],
 	ssao: bool,
 	gi: bool,
+	/// The grids of the world's light are there.
+	world_gi: bool,
 	fog: bool,
 	velocity: bool,
 	debug: bool,
@@ -263,12 +265,17 @@ impl RenderingSystem {
 			clear_color: srgb_to_linear_rgba([clear.x, clear.y, clear.z, clear.w]),
 			ssao: SsaoManager::active(&ao) && r.ssao.is_some(),
 			gi: GiManager::active(&gi_settings) && r.gi.is_some(),
+			world_gi: false,
 			fog: VolumetricFog::active(&mochi_ecs::environment::<FogSettings>(scene.world())) && r.fog.is_some(),
 			velocity: self.aa_mode.needs_velocity() || frame_gen.is_some() || effects.iter().any(|e| e.reads(INPUT_VELOCITY)),
 			debug,
 			hud: !r.hud_draw.is_empty(),
 			frame_gen,
 		};
+		let world_gi = self.renderers.world_gi.as_mut().map_or(0, |m| {
+			m.update(&gpu, &mut self.graph_pool, &mut self.material_storage, frame, scene, cam_transform.translation, &gi_settings)
+		});
+		let inputs = FrameGraphInputs { world_gi: world_gi != 0, ..inputs };
 		let (velocity, volumetric) = (inputs.velocity, inputs.fog);
 		let (graph, handles) = build_frame_graph(&inputs);
 		let graph = graph.compile(&gpu, &mut self.graph_pool, frame);
@@ -305,6 +312,7 @@ impl RenderingSystem {
 			ibl_params,
 			ssao_data,
 			handles.fog.map_or(0, id),
+			world_gi,
 		);
 		self.prev_view_proj = Some(curr_vp);
 		self.prev_jitter = curr_jitter;
@@ -629,6 +637,17 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		(half_depth, ao)
 	});
 
+	let world_gi = g.marker("world gi");
+	if i.world_gi {
+		g.add_pass("world gi", |p| {
+			p.read(environment).write(world_gi);
+		}, |ctx, s| {
+			if let Some(m) = &mut s.r.world_gi {
+				m.record(ctx.cmd, s.addresses.scene, s.addresses.materials);
+			}
+		});
+	}
+
 	// The lit image of this frame, for the next one, and the indirect light.
 	let gi = half_depth.filter(|_| i.gi).map(|half_depth| {
 		let desc = TextureDesc::new(half_w, half_h, HDR_COLOR_FORMAT);
@@ -637,7 +656,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		let (half, out) = (g.texture("gi blur", desc), g.texture("gi blurred", desc));
 		let (settings, frame) = (i.gi_settings, i.frame_index as u32);
 		g.add_pass("global illumination", |p| {
-			p.read(half_depth).read(last_light).read(last_traced).write(traced).write(half).write(out);
+			p.read(world_gi).read(environment).read(half_depth).read(last_light).read(last_traced).write(traced).write(half).write(out);
 		}, move |ctx, s| {
 			if let Some(m) = &s.r.gi {
 				let device = ctx.res.device();
@@ -655,7 +674,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		let out = g.texture("volumetric fog", VolumetricFog::texture_desc());
 		let frame = i.frame_index as u32;
 		g.add_pass("volumetric fog", |p| {
-			p.read(shadow_maps).read(light_clusters).read(environment).read(depth).read(last).write(cells).write(out);
+			p.read(world_gi).read(shadow_maps).read(light_clusters).read(environment).read(depth).read(last).write(cells).write(out);
 		}, move |ctx, s| {
 			if let Some(m) = &s.r.fog {
 				m.record(ctx.cmd, s.slot, s.addresses.scene, frame, ctx.res.texture(depth), ctx.res.texture(last), ctx.res.texture(cells), ctx.res.texture(out));
@@ -666,7 +685,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 
 	let clear_color = i.clear_color;
 	g.add_pass("forward", |p| {
-		p.read(shadow_maps).read(light_clusters).read(environment).write(color).modify(depth);
+		p.read(world_gi).read(shadow_maps).read(light_clusters).read(environment).write(color).modify(depth);
 		if let Some((_, ao)) = ssao {
 			p.read(ao);
 		}
@@ -734,6 +753,16 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		}, move |ctx, s| {
 			if let Some(m) = &s.r.gi {
 				m.record_keep_light(ctx.cmd, ctx.res.device(), ctx.res.texture(color), ctx.res.texture(light));
+			}
+		});
+	}
+
+	if i.world_gi && i.gi_settings.show_cells {
+		g.add_pass("gi cells", |p| {
+			p.read(world_gi).read(environment).modify(color);
+		}, move |ctx, s| {
+			if let Some(m) = &mut s.r.world_gi {
+				m.record_debug(ctx.cmd, ctx.res.gpu, ctx.res.texture(color), s.addresses.scene);
 			}
 		});
 	}

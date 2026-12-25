@@ -1,0 +1,22 @@
+use mochi::*;
+
+
+// Moves to and fro along x.
+struct Slide {
+	reach: f32 = 2.0;
+	time: f32 = 0.0;
+	start: Vec3 = Vec3::ZERO;
+}
+
+![C, export]
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Slide {}); }
+
+
+impl Slide: Script {
+	fun start(&uniq self, me: Entity) { self.start = me.pos(); }
+
+	fun update(&uniq self, me: Entity, dt: f32) {
+		self.time += dt;
+		me.set_pos(self.start + Vec3::new((self.time * 0.8).sin() * self.reach, 0.0, 0.0));
+	}
+}

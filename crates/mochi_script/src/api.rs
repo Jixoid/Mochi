@@ -541,7 +541,7 @@ pub enum PostProcessRequest {
 		intensity: f32,
 	},
 	GlobalIllumination {
-		enabled: bool,
+		mode: i32,
 		intensity: f32,
 		radius: f32,
 	},
@@ -627,9 +627,9 @@ pub extern "C" fn mochi_set_ssao(enabled: bool, radius: f32, intensity: f32) {
 	});
 }
 
-pub extern "C" fn mochi_set_global_illumination(enabled: bool, intensity: f32, radius: f32) {
+pub extern "C" fn mochi_set_global_illumination(mode: i32, intensity: f32, radius: f32) {
 	push_post_process(PostProcessRequest::GlobalIllumination {
-		enabled,
+		mode,
 		intensity: intensity.max(0.0),
 		radius: radius.max(0.1),
 	});

@@ -13,6 +13,7 @@ use core::gpu::*;
 use lib::math::{fract, luminance, mix_vec3, rm_mul_vec4, tau};
 use lib::scene_frame::SceneFrameData;
 use lib::screen::{clip_distance, eye_position, interleaved_gradient_noise, linear_depth, reconstruct_normal, reconstruct_world_pos};
+use lib::world_gi::{grid_at, has_world_gi, sky_from, trace_world, world_gi};
 
 let RAYS: i32 = 2;
 let STEPS: i32 = 14;
@@ -48,7 +49,7 @@ fun to_uv(clip: vec4) -> vec2 {
 
 fun on_screen(uv: vec2) -> bool { uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 }
 
-/// The light that comes to `pos` from direction `dir`, black if the ray meets nothing on the screen.
+/// The light that comes to `pos` from direction `dir`, and 1 if the ray meets something on the screen.
 fun trace(
 	pc: GiPushConstants,
 	pos: vec3,
@@ -57,7 +58,7 @@ fun trace(
 	depth_tex: Texture2D,
 	light_tex: Texture2D,
 	samplers: &[Sampler],
-) -> vec3 {
+) -> vec4 {
 	let scene = pc.scene_address;
 	let from = rm_mul_vec4(scene.view_proj, vec4::new(pos.x, pos.y, pos.z, 1.0));
 	let end = pos + dir * pc.radius;
@@ -86,21 +87,25 @@ fun trace(
 			let before_uv = to_uv(before);
 			if before.w <= 0.0 || !on_screen(before_uv) { break; }
 			let light = light_tex.sample_lod(samplers[0], before_uv, 0.0).: xyz.max(vec3::splat(0.0));
-			ret light * (MAX_LIGHT / luminance(light).max(MAX_LIGHT));
+			let part = MAX_LIGHT / luminance(light).max(MAX_LIGHT);
+			ret vec4::new(light.x * part, light.y * part, light.z * part, 1.0);
 		}
 		last = s;
 	}
-	vec3::splat(0.0)
+	vec4::splat(0.0)
 }
 
-/// The light that surfaces on the screen throw at each pixel. The alpha is the distance of the pixel.
+/// The light that comes to each pixel from the surfaces on the screen and, with a world GI, from the world behind them and
+/// the sky. The alpha is the distance of the pixel.
 ![fragment]
 pub fun gather(
 	![builtin: frag_coord] fc: vec4,
 	![loc = 0] uv: vec2,
 	![push_constant] pc: GiPushConstants,
 	![group = 0, binding = 0] u_textures: &[Texture2D],
+	![group = 0, binding = 1] u_cubemaps: &[TextureCube],
 	![group = 0, binding = 2] u_samplers: &[Sampler],
+	![group = 0, binding = 3] u_volumes: &[Texture3D],
 ) -> ![loc = 0] vec4 {
 	let depth_tex = u_textures[pc.depth_tex_id.nonuniform() as usize];
 	let depth = depth_tex.sample_lod(u_samplers[1], uv, 0.0).x;
@@ -124,22 +129,50 @@ pub fun gather(
 	let b = n.cross(t);
 
 	var light = vec3::splat(0.0);
-	if pc.has_light != 0 {
+	let world = has_world_gi(scene);
+	if pc.has_light != 0 || world {
 		let light_tex = u_textures[pc.light_tex_id.nonuniform() as usize];
 		let start = pos + n * (0.01 + distance * 0.003);
+		var world_start = pos;
+		var outside = false;
 		let noise = interleaved_gradient_noise(vec2::new(fc.x, fc.y));
 		let noise2 = interleaved_gradient_noise(vec2::new(fc.y + 37.0, fc.x + 113.0));
-		for ray in 0..RAYS {
+		if world {
+			// Grids meet in a noisy line instead of a sharp one.
+			let gi = world_gi(scene);
+			let edge = if gi.cones != 0 { 1.5 } else { 1.0 + fract(noise + (pc.frame % 1024) as f32 * 0.618033989) * 6.0 };
+			let g = grid_at(gi, pos, 0, edge);
+			if g >= 0 { world_start = pos + n * (gi.grids[g as usize].cell * 1.1); } else { outside = true; }
+		}
+		// Rays through the world cost more and find light everywhere, so that one is enough.
+		let rays = if world { 1 } else { RAYS };
+		for ray in 0..rays {
 			// Each frame and ray goes on in low-discrepancy sequences.
-			let k = ((pc.frame % 1024) as i32 * RAYS + ray) as f32;
+			let k = ((pc.frame % 1024) as i32 * rays + ray) as f32;
 			let angle = fract(noise + k * 0.754877666) * tau();
 			let u = fract(noise2 + k * 0.569840291);
 			let r = u.sqrt();
 			let dir = t * (angle.cos() * r) + b * (angle.sin() * r) + n * (1.0 - u).max(0.0).sqrt();
 			let jitter = fract(noise + noise2 + k * 0.618033989).max(0.05);
-			light += trace(pc, start, dir, jitter, depth_tex, light_tex, u_samplers);
+			var it = vec4::splat(0.0);
+			if pc.has_light != 0 { it = trace(pc, start, dir, jitter, depth_tex, light_tex, u_samplers); }
+			if world {
+				let gi = world_gi(scene);
+				if it.w > 0.5 {
+					light += it.:xyz * gi.intensity;
+				} else {
+					var more = sky_from(scene, dir, u_cubemaps, u_samplers);
+					if !outside {
+						let far = trace_world(gi, world_start, dir, 0.4, u_volumes, u_samplers);
+						more = far.light * gi.intensity + more * far.sky;
+					}
+					light += more * (MAX_LIGHT / luminance(more).max(MAX_LIGHT));
+				}
+			} else {
+				light += it.:xyz;
+			}
 		}
-		light /= RAYS as f32;
+		light /= rays as f32;
 	}
 
 	if pc.has_history != 0 {

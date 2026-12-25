@@ -159,6 +159,7 @@ pub(super) fn build_editor_methods(
 				add_entity_preset(&state, &tasks, EntityPreset::ParticleEmitter);
 			}
 			"CreateFogVolume" => add_entity_preset(&state, &tasks, EntityPreset::FogVolume),
+			"CreateVoxelGiVolume" => add_entity_preset(&state, &tasks, EntityPreset::VoxelGiVolume),
 			"EditCut" | "EditCopy" | "EditPaste" | "EditPasteChild" | "EditDuplicateEntity" | "EditDeleteEntity" | "EditGroup" | "EditUnparent"
 			| "EditSelectAll" | "EditSavePrefab" | "CreateChild" => super::selection::run(&state, &tasks, action),
 			"EditRenameEntity" => {

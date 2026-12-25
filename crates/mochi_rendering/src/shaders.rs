@@ -221,6 +221,11 @@ pub const PBR_VERT: BuiltinShader = BuiltinShader::new("mesh", "surface", Shader
 pub const PBR_FRAG: BuiltinShader = BuiltinShader::new("pbr", "pbr", ShaderStage::Pixel);
 
 pub const GI_FRAG: BuiltinShader = BuiltinShader::new("gi", "gather", ShaderStage::Pixel);
+pub const WORLD_GI_VOXELIZE_COMP: BuiltinShader = BuiltinShader::new("world_gi", "voxelize", ShaderStage::Compute);
+pub const WORLD_GI_LIGHT_COMP: BuiltinShader = BuiltinShader::new("world_gi", "light", ShaderStage::Compute);
+pub const WORLD_GI_PROBES_COMP: BuiltinShader = BuiltinShader::new("world_gi", "probes", ShaderStage::Compute);
+pub const WORLD_GI_DOWNSAMPLE_COMP: BuiltinShader = BuiltinShader::new("world_gi", "downsample", ShaderStage::Compute);
+pub const WORLD_GI_DEBUG_FRAG: BuiltinShader = BuiltinShader::new("world_gi", "debug_view", ShaderStage::Pixel);
 pub const GI_BLUR_FRAG: BuiltinShader = BuiltinShader::new("gi", "blur", ShaderStage::Pixel);
 pub const SSAO_FRAG: BuiltinShader = BuiltinShader::new("ssao", "occlusion", ShaderStage::Pixel);
 pub const SSAO_BLUR_FRAG: BuiltinShader = BuiltinShader::new("ssao", "blur", ShaderStage::Pixel);

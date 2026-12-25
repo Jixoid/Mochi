@@ -19,7 +19,7 @@ use mochi_input::Input;
 use mochi_math::Vec3;
 use mochi_physics::{ColliderShape, Physics, TilemapCollider, TilemapColliderShapes};
 use mochi_rendering::{
-	AmbientLight, AmbientOcclusionSettings, ExposureSettings, FogSettings, GlobalIlluminationSettings, PostParamValue, PostProcessSettings, RenderingSystem,
+	AmbientLight, AmbientOcclusionSettings, ExposureSettings, FogSettings, GiMode, GlobalIlluminationSettings, PostParamValue, PostProcessSettings, RenderingSystem,
 	SkySettings, Sprite, TilemapState,
 };
 use mochi_rhi as rhi;
@@ -324,9 +324,9 @@ fn apply_post_process(scene: &mut Scene, request: PostProcessRequest) {
 			let ao = environment_mut::<AmbientOcclusionSettings>(world);
 			(ao.enabled, ao.radius, ao.intensity) = (enabled, radius, intensity);
 		}
-		PostProcessRequest::GlobalIllumination { enabled, intensity, radius } => {
+		PostProcessRequest::GlobalIllumination { mode, intensity, radius } => {
 			let gi = environment_mut::<GlobalIlluminationSettings>(world);
-			(gi.enabled, gi.intensity, gi.radius) = (enabled, intensity, radius);
+			(gi.mode, gi.intensity, gi.radius) = (GiMode::from_i32(mode), intensity, radius);
 		}
 		PostProcessRequest::Fog { enabled, density, height_falloff, base_height } => {
 			let fog = environment_mut::<FogSettings>(world);

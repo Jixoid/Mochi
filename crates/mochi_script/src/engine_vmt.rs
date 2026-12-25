@@ -246,7 +246,7 @@ engine_vmt! {
 	is_action_just_released => mochi_is_action_just_released(name_ptr: *const u8, name_len: usize) -> bool;
 	bind_action => mochi_bind_action(name_ptr: *const u8, name_len: usize, binding_ptr: *const u8, binding_len: usize) -> bool;
 	clear_action => mochi_clear_action(name_ptr: *const u8, name_len: usize);
-	set_global_illumination => mochi_set_global_illumination(enabled: bool, intensity: f32, radius: f32);
+	set_global_illumination => mochi_set_global_illumination(mode: i32, intensity: f32, radius: f32);
 	hud_write => mochi_hud_write(font_ptr: *const u8, font_len: usize, x: f32, y: f32, size: f32, align: f32, shadow: bool, r: f32, g: f32, b: f32, a: f32, text_ptr: *const u8, text_len: usize);
 	hud_text_size => mochi_hud_text_size(font_ptr: *const u8, font_len: usize, size: f32, text_ptr: *const u8, text_len: usize, out_width: *mut f32, out_height: *mut f32);
 	hud_image => mochi_hud_image(path_ptr: *const u8, path_len: usize, x: f32, y: f32, w: f32, h: f32, r: f32, g: f32, b: f32, a: f32);

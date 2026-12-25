@@ -16,3 +16,4 @@ pub mod mesh;
 pub mod lights;
 pub mod pbr;
 pub mod screen;
+pub mod world_gi;

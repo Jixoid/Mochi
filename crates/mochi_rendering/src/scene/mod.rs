@@ -12,6 +12,7 @@
 mod components;
 mod emitter;
 mod fog_volume;
+mod voxel_gi_volume;
 mod mesh;
 mod settings;
 mod skin;
@@ -23,6 +24,7 @@ mod tilemap;
 pub use components::*;
 pub use emitter::*;
 pub use fog_volume::*;
+pub use voxel_gi_volume::*;
 pub use mesh::*;
 pub use settings::*;
 pub use mochi_files::primitive::MeshSource;
@@ -48,6 +50,7 @@ pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
 	registry.register::<ExposureSettings>();
 	registry.register::<AmbientOcclusionSettings>();
 	registry.register::<GlobalIlluminationSettings>();
+	registry.register::<VoxelGiVolume>();
 	registry.register::<SkySettings>();
 	registry.register::<FogSettings>();
 	registry.register::<FogVolume>();

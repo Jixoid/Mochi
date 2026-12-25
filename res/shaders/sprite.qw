@@ -205,7 +205,7 @@ pub fun paint(
 
 	var rgb = vec3::new(color.x * tex.x, color.y * tex.y, color.z * tex.z);
 	if s.lit != 0 {
-		rgb = light_sprite(pc.scene_address, s, rgb, uv, fc.:xy, u_textures, u_cubemaps, u_samplers);
+		rgb = light_sprite(pc.scene_address, s, rgb, uv, fc.:xy, u_textures, u_cubemaps, u_samplers, volumes);
 	}
 	let out_rgb = apply_fog(pc.scene_address, world_pos, rgb, u_cubemaps, u_samplers, volumes);
 	vec4::new(out_rgb.x, out_rgb.y, out_rgb.z, alpha)
@@ -221,6 +221,7 @@ fun light_sprite(
 	textures: &[Texture2D],
 	cubemaps: &[TextureCube],
 	samplers: &[Sampler],
+	volumes: &[Texture3D],
 ) -> vec3 {
 	// Pixel art is lit once per pixel of the image, so that light has the same hard pixels.
 	var uv = uv_at;
@@ -273,7 +274,7 @@ fun light_sprite(
 	let world_pos = on_sprite + front * 0.03;
 	let view_z = -rm_mul_vec4(scene.view, vec4::new(world_pos.x, world_pos.y, world_pos.z, 1.0)).z;
 	var color = direct_light(scene, surface, v, screen, world_pos, view_z, textures, samplers)
-		+ ambient_light(scene, surface, v, occlusion, textures, cubemaps, samplers);
+		+ ambient_light(scene, surface, v, occlusion, world_pos, textures, cubemaps, samplers, volumes);
 
 	if s.tones > 0.0 {
 		// The light is stepped and not the color, so that the shades that the artist drew stay.

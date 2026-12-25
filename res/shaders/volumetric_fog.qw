@@ -16,6 +16,7 @@ use lib::fog::{fog_inscatter, fog_height_density, volume_slice, volume_slice_dep
 use lib::math::{fract, radical_inverse_vdc, rm_mul_vec4, smoothstep};
 use lib::pbr::scattered_light;
 use lib::scene_frame::SceneFrameData;
+use lib::world_gi::{has_world_gi, world_diffuse, world_gi};
 use lib::screen::{clip_distance, eye_position, is_orthographic, linear_depth, reconstruct_world_pos};
 
 /// The part of this frame in the result while the last frames are usable.
@@ -140,8 +141,13 @@ pub fun scatter(
 	if density > 0.00001 {
 		// A volume of negative density takes fog away.
 		let kept = (density / added).min(1.0);
-		let ambient = fog_inscatter(scene, view_dir, cubemaps, samplers) * base
-			+ sky_light(scene, cubemaps, samplers) * (albedo - scene.fog_params1.:xyz * base);
+		var ambient = vec3::splat(0.0);
+		if scene.fog_params2.y > 0.5 && has_world_gi(scene) && world_gi(scene).cones == 0 {
+			ambient = world_diffuse(scene, pos, vec3::splat(0.0), cubemaps, volumes, samplers) * albedo;
+		} else {
+			ambient = fog_inscatter(scene, view_dir, cubemaps, samplers) * base
+				+ sky_light(scene, cubemaps, samplers) * (albedo - scene.fog_params1.:xyz * base);
+		}
 		let pixel = uvw.:xy * scene.cluster_screen_size;
 		let lights = scattered_light(scene, pos, view_dir, pixel, view_z, scene.fog_params3.y, textures, samplers);
 		light = (glow + ambient + lights * albedo * scene.fog_params3.z) * kept;

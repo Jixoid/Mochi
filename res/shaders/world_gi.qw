@@ -1,0 +1,421 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+
+// Fills the grids of `lib::world_gi`: `voxelize` finds the distance to the nearest mesh and its color for each cell,
+// `light` the light that the surfaces send out, `probes` the light that arrives at the probes and `downsample` the light
+// in larger cells for cones. `debug_view` draws the grids.
+
+mod lib;
+
+use core::gpu::*;
+use lib::lights::{PointLight, SpotLight};
+use lib::math::{fract, luminance, pi, rm_mul_vec4, tau};
+use lib::mesh::{NO_TEXTURE, PbrMaterialData};
+use lib::pbr::{distance_attenuation, spot_cone};
+use lib::scene_frame::SceneFrameData;
+use lib::screen::{eye_position, reconstruct_world_pos};
+use lib::world_gi::*;
+
+/// A mesh in the world with its distance field, see `mochi_files::sdf`.
+![layout: scalar, derive(Copy)]
+pub struct Instance {
+	pub world_to_local: mat4;
+	/// The size of the mesh's axes in the world.
+	pub scale: vec3;
+	pub range: f32;
+	/// The middle of the first cell.
+	pub origin: vec3;
+	pub material: u32;
+	pub cell: vec3;
+	pub _pad: u32;
+	pub dims: uvec3;
+	pub _pad2: u32;
+	pub data: BufPtr<[u32]>;
+	pub _pad3: u64;
+}
+
+![layout: scalar, derive(Copy)]
+pub struct VoxelizePushConstants {
+	pub instances: BufPtr<[Instance]>;
+	/// For each block of 8x8x8 cells where its list starts, then the lists.
+	pub blocks: BufPtr<[u32]>;
+	pub materials: BufPtr<[PbrMaterialData]>;
+	pub origin: vec3;
+	pub cell: f32;
+	pub size: uvec3;
+	/// The distance where there is no mesh near.
+	pub reach: f32;
+	pub field_id: u32;
+	pub albedo_id: u32;
+}
+
+fun field_byte(data: BufPtr<[u32]>, i: u32) -> f32 {
+	((data[(i >> 2) as usize] >> ((i & 3) * 8)) & 0xFF) as f32
+}
+
+/// The distance from `world` to the mesh in meters, or `best` if it is not nearer.
+fun mesh_distance(it: Instance, world: vec3, best: f32) -> f32 {
+	let p = rm_mul_vec4(it.world_to_local, vec4::new(world.x, world.y, world.z, 1.0)).:xyz;
+	let last = vec3::new((it.dims.x - 1) as f32, (it.dims.y - 1) as f32, (it.dims.z - 1) as f32);
+	let at = (p - it.origin) / it.cell;
+	let inside = at.clamp(vec3::splat(0.0), last);
+	let away = ((at - inside) * it.cell * it.scale).length();
+	if away >= best { ret best; }
+
+	let base = inside.floor().min(last - vec3::splat(1.0));
+	let part = inside - base;
+	let bx = base.x as u32;
+	let by = base.y as u32;
+	let bz = base.z as u32;
+	var sum = 0.0;
+	for corner in 0..8 {
+		let x = (corner & 1) as u32;
+		let y = ((corner >> 1) & 1) as u32;
+		let z = (corner >> 2) as u32;
+		let wx = if x == 1 { part.x } else { 1.0 - part.x };
+		let wy = if y == 1 { part.y } else { 1.0 - part.y };
+		let wz = if z == 1 { part.z } else { 1.0 - part.z };
+		sum += field_byte(it.data, bx + x + it.dims.x * (by + y + it.dims.y * (bz + z))) * (wx * wy * wz);
+	}
+	let least = it.scale.x.min(it.scale.y).min(it.scale.z);
+	let inner = (sum / 255.0 * 2.0 - 1.0) * it.range * least;
+	let d = if away > 0.0 { away.max(inner) } else { inner };
+	d.min(best)
+}
+
+/// The mean color of a texture, white without one.
+fun mean_color(id: u32, textures: &[Texture2D], samplers: &[Sampler]) -> vec3 {
+	if id == NO_TEXTURE { ret vec3::splat(1.0); }
+	let texture = textures[id.nonuniform() as usize];
+	var sum = vec3::splat(0.0);
+	for i in 0..4 {
+		let uv = vec2::new(if (i & 1) == 0 { 0.25 } else { 0.75 }, if i < 2 { 0.25 } else { 0.75 });
+		sum += texture.sample_lod(samplers[2], uv, 20.0).:xyz;
+	}
+	sum * 0.25
+}
+
+![compute(8, 8, 8)]
+pub fun voxelize(
+	![builtin: global_invocation_id] gid: uvec3,
+	![push_constant] pc: VoxelizePushConstants,
+	![group = 0, binding = 0] textures: &[Texture2D],
+	![group = 0, binding = 2] samplers: &[Sampler],
+	![group = 0, binding = 4] targets: &[RWTexture3D<format::rgba16f>],
+) {
+	if gid.x >= pc.size.x || gid.y >= pc.size.y || gid.z >= pc.size.z { ret; }
+	let cell = ivec3::new(gid.x as i32, gid.y as i32, gid.z as i32);
+	let pos = pc.origin + vec3::new(gid.x as f32 + 0.5, gid.y as f32 + 0.5, gid.z as f32 + 0.5) * pc.cell;
+	let blocks = pc.blocks;
+	let block = gid.x / 8 + pc.size.x / 8 * (gid.y / 8 + pc.size.y / 8 * (gid.z / 8));
+
+	var best = pc.reach;
+	var nearest: u32 = 0xFFFFFFFF;
+	for i in blocks[block as usize]..blocks[(block + 1) as usize] {
+		let index = blocks[i as usize];
+		let d = mesh_distance(pc.instances[index as usize], pos, best);
+		if d < best {
+			best = d;
+			nearest = index;
+		}
+	}
+
+	var albedo = vec3::splat(0.0);
+	var glow = vec3::splat(0.0);
+	if nearest != 0xFFFFFFFF && best.abs() < pc.cell * 2.0 {
+		let it = pc.instances[nearest as usize];
+		let material = pc.materials[it.material as usize];
+		albedo = material.base_color.:xyz * mean_color(material.albedo_texture_id, textures, samplers);
+		// Cells make a mesh larger, which must not make it a stronger light.
+		let size = vec3::new(it.dims.x as f32 - 2.0, it.dims.y as f32 - 2.0, it.dims.z as f32 - 2.0) * it.cell * it.scale;
+		let part = size / (size + vec3::splat(pc.cell * 1.2));
+		let area = (part.x * part.y).max(part.y * part.z).max(part.x * part.z);
+		glow = material.emissive.:xyz * mean_color(material.emissive_texture_id, textures, samplers) * (material.emissive.w * area);
+	}
+	targets[pc.field_id as usize].store(cell, vec4::new(glow.x, glow.y, glow.z, best));
+	targets[pc.albedo_id as usize].store(cell, vec4::new(albedo.x, albedo.y, albedo.z, 1.0));
+}
+
+![layout: scalar, derive(Copy)]
+pub struct LightPushConstants {
+	pub scene: BufPtr<SceneFrameData>;
+	pub grid: u32;
+	pub albedo_id: u32;
+	pub out_id: u32;
+	/// The probes of the last update, 0 without. With cones: whether there is light from the last update.
+	pub probes_id: u32;
+	pub probes_origin: vec3;
+	pub first_slice: u32;
+}
+
+/// Whether light from direction `l` gets to `from`, `far` meters away.
+fun lit(gi: BufPtr<WorldGi>, from: vec3, l: vec3, far: f32, volumes: &[Texture3D], samplers: &[Sampler]) -> bool {
+	trace_field(gi, from, l, far, SPREAD, volumes, samplers).y < 0.5
+}
+
+![compute(4, 4, 4)]
+pub fun light(
+	![builtin: global_invocation_id] id: uvec3,
+	![push_constant] pc: LightPushConstants,
+	![group = 0, binding = 1] cubemaps: &[TextureCube],
+	![group = 0, binding = 2] samplers: &[Sampler],
+	![group = 0, binding = 3] volumes: &[Texture3D],
+	![group = 0, binding = 4] targets: &[RWTexture3D<format::rgba16f>],
+) {
+	let out = targets[pc.out_id as usize];
+	let gid = uvec3::new(id.x, id.y, id.z + pc.first_slice);
+	let size = out.size();
+	if gid.x >= size.x || gid.y >= size.y || gid.z >= size.z { ret; }
+	let scene = pc.scene;
+	let gi = world_gi(scene);
+	let grid = gi.grids[pc.grid as usize];
+	let cell = ivec3::new(gid.x as i32, gid.y as i32, gid.z as i32);
+	let field = volumes[grid.field_id as usize].fetch(cell, 0);
+
+	let far = field.w.abs() / grid.cell;
+	// Cones take the light as a wall of cells, rays read it around the point where they stop.
+	let covered = if gi.cones != 0 { (2.0 - 2.0 * far).clamp(0.0, 1.0) } else if far < 1.6 && field.w > -0.3 * grid.cell { 1.0 } else { 0.0 };
+	if covered <= 0.0 {
+		out.store(cell, vec4::splat(0.0));
+		ret;
+	}
+
+	let pos = grid.origin + vec3::new(gid.x as f32 + 0.5, gid.y as f32 + 0.5, gid.z as f32 + 0.5) * grid.cell;
+	let x = vec3::new(grid.cell, 0.0, 0.0);
+	let y = vec3::new(0.0, grid.cell, 0.0);
+	let z = vec3::new(0.0, 0.0, grid.cell);
+	let slope = vec3::new(
+		grid_sample(grid, grid.field_id, pos + x, volumes, samplers).w - grid_sample(grid, grid.field_id, pos - x, volumes, samplers).w,
+		grid_sample(grid, grid.field_id, pos + y, volumes, samplers).w - grid_sample(grid, grid.field_id, pos - y, volumes, samplers).w,
+		grid_sample(grid, grid.field_id, pos + z, volumes, samplers).w - grid_sample(grid, grid.field_id, pos - z, volumes, samplers).w,
+	);
+	let steep = slope.length();
+	let n = if steep > grid.cell * 0.05 { slope / steep } else { vec3::new(0.0, 1.0, 0.0) };
+	let surface = pos - n * field.w;
+	let start = surface + n * (grid.cell * 1.1);
+
+	var sum = vec3::splat(0.0);
+	for i in 0..scene.dir_light_count.min(4) {
+		let it = scene.dir_lights[i as usize];
+		let l = -(it.direction.:xyz.normalize());
+		let n_dot_l = n.dot(l);
+		if n_dot_l > 0.0 && lit(gi, start, l, 100000.0, volumes, samplers) {
+			sum += it.color.:xyz * (it.color.w * n_dot_l);
+		}
+	}
+	if scene.point_lights_address != 0 {
+		let lights = BufPtr::<[PointLight]>::from_addr(scene.point_lights_address);
+		for i in 0..scene.point_light_count.min(256) {
+			let it = lights[i as usize];
+			let to_light = it.position.:xyz - surface;
+			let distance = to_light.length().max(0.0001);
+			let n_dot_l = n.dot(to_light) / distance;
+			if distance > it.position.w || n_dot_l <= 0.0 { continue; }
+			let way = it.position.:xyz - start;
+			let length = way.length().max(0.0001);
+			if !lit(gi, start, way / length, length - grid.cell, volumes, samplers) { continue; }
+			sum += it.color.:xyz * (it.color.w * distance_attenuation(distance, it.position.w) * n_dot_l);
+		}
+	}
+	if scene.spot_lights_address != 0 {
+		let lights = BufPtr::<[SpotLight]>::from_addr(scene.spot_lights_address);
+		for i in 0..scene.spot_light_count.min(256) {
+			let it = lights[i as usize];
+			let to_light = it.position_radius.:xyz - surface;
+			let distance = to_light.length().max(0.0001);
+			let l = to_light / distance;
+			let n_dot_l = n.dot(l);
+			if distance > it.position_radius.w || n_dot_l <= 0.0 { continue; }
+			let cone = spot_cone(it, l);
+			if cone <= 0.0 { continue; }
+			let way = it.position_radius.:xyz - start;
+			let length = way.length().max(0.0001);
+			if !lit(gi, start, way / length, length - grid.cell, volumes, samplers) { continue; }
+			sum += it.color_intensity.:xyz * (it.color_intensity.w * distance_attenuation(distance, it.position_radius.w) * cone * n_dot_l);
+		}
+	}
+	sum = sum / pi();
+	// Light goes on from surface to surface, one more with each update.
+	if pc.probes_id == 0 {
+		// The first light.
+	} else if gi.cones != 0 {
+		sum += cone_diffuse(scene, surface + n * (grid.cell * 2.0), n, grid.cell * 2.01, cubemaps, volumes, samplers);
+	} else {
+		sum += probe_light(grid, pc.probes_id, pc.probes_origin, surface + n * (grid.cell * 2.0), n, volumes, samplers);
+	}
+
+	let albedo = volumes[pc.albedo_id as usize].fetch(cell, 0).:xyz.min(vec3::splat(0.95));
+	let light = (sum * albedo + field.:xyz) * covered;
+	out.store(cell, vec4::new(light.x, light.y, light.z, covered));
+}
+
+![layout: scalar, derive(Copy)]
+pub struct ProbesPushConstants {
+	pub scene: BufPtr<SceneFrameData>;
+	pub grid: u32;
+	pub out_id: u32;
+	/// The probes of the last update, 0 without.
+	pub before_id: u32;
+	pub frame: u32;
+	/// How many probes the grid has moved since then.
+	pub moved: ivec3;
+}
+
+let PROBE_RAYS: i32 = 32;
+/// The part of an update in the probes.
+let PROBE_BLEND: f32 = 0.2;
+/// How bright one ray may be, so that small bright things do not flicker.
+let MAX_LIGHT: f32 = 16.0;
+
+/// Each probe has the mean light and its direction in the texels at z, z + size and z + 2 size: red, green, blue.
+![compute(4, 4, 4)]
+pub fun probes(
+	![builtin: global_invocation_id] gid: uvec3,
+	![push_constant] pc: ProbesPushConstants,
+	![group = 0, binding = 1] cubemaps: &[TextureCube],
+	![group = 0, binding = 2] samplers: &[Sampler],
+	![group = 0, binding = 3] volumes: &[Texture3D],
+	![group = 0, binding = 4] targets: &[RWTexture3D<format::rgba16f>],
+) {
+	let out = targets[pc.out_id as usize];
+	let count = out.size().x as i32;
+	let probe = ivec3::new(gid.x as i32, gid.y as i32, gid.z as i32);
+	if probe.x >= count || probe.y >= count || probe.z >= count { ret; }
+	let scene = pc.scene;
+	let gi = world_gi(scene);
+	let grid = gi.grids[pc.grid as usize];
+
+	let spacing = grid.size.x * grid.cell / (count as f32);
+	var pos = grid.origin + vec3::new(gid.x as f32 + 0.5, gid.y as f32 + 0.5, gid.z as f32 + 0.5) * spacing;
+	let e = grid.cell * 0.5;
+	// Out of the surface that it is in or at.
+	for i in 0..2 {
+		let d = grid_sample(grid, grid.field_id, pos, volumes, samplers).w;
+		if d > grid.cell { break; }
+		let slope = vec3::new(
+			grid_sample(grid, grid.field_id, pos + vec3::new(e, 0.0, 0.0), volumes, samplers).w - d,
+			grid_sample(grid, grid.field_id, pos + vec3::new(0.0, e, 0.0), volumes, samplers).w - d,
+			grid_sample(grid, grid.field_id, pos + vec3::new(0.0, 0.0, e), volumes, samplers).w - d,
+		);
+		let steep = slope.length();
+		if steep < grid.cell * 0.01 { break; }
+		pos += slope * ((grid.cell * 1.1 - d).min(spacing * 0.5) / steep);
+	}
+
+	var r = vec4::splat(0.0);
+	var g = vec4::splat(0.0);
+	var b = vec4::splat(0.0);
+	let turn = fract(pc.frame as f32 * 0.754877666);
+	let tilt = fract(pc.frame as f32 * 0.569840291);
+	for i in 0..PROBE_RAYS {
+		let h = 1.0 - 2.0 * fract((i as f32 + 0.5) / (PROBE_RAYS as f32) + tilt);
+		let angle = fract(i as f32 * 0.618033989 + turn) * tau();
+		let flat = (1.0 - h * h).max(0.0).sqrt();
+		let dir = vec3::new(angle.cos() * flat, h, angle.sin() * flat);
+		let ray = trace_world(gi, pos, dir, 0.0, volumes, samplers);
+		var light = ray.light;
+		if ray.sky > 0.0 { light += sky_from(scene, dir, cubemaps, samplers) * ray.sky; }
+		light = light * (MAX_LIGHT / luminance(light).max(MAX_LIGHT));
+		let it = vec4::new(dir.x, dir.y, dir.z, 1.0);
+		r += it * light.x;
+		g += it * light.y;
+		b += it * light.z;
+	}
+	let part = 1.0 / (PROBE_RAYS as f32);
+	r = r * part;
+	g = g * part;
+	b = b * part;
+
+	let green = ivec3::new(0, 0, count);
+	let blue = ivec3::new(0, 0, count * 2);
+	if pc.before_id != 0 {
+		let from = probe + pc.moved;
+		if from.x >= 0 && from.y >= 0 && from.z >= 0 && from.x < count && from.y < count && from.z < count {
+			let before = volumes[pc.before_id as usize];
+			let last = before.fetch(from, 0);
+			r = last + (r - last) * PROBE_BLEND;
+			let last_g = before.fetch(from + green, 0);
+			g = last_g + (g - last_g) * PROBE_BLEND;
+			let last_b = before.fetch(from + blue, 0);
+			b = last_b + (b - last_b) * PROBE_BLEND;
+		}
+	}
+	out.store(probe, r);
+	out.store(probe + green, g);
+	out.store(probe + blue, b);
+}
+
+![layout: scalar, derive(Copy)]
+pub struct DownsamplePushConstants {
+	pub in_id: u32;
+	pub out_id: u32;
+}
+
+![compute(4, 4, 4)]
+pub fun downsample(
+	![builtin: global_invocation_id] gid: uvec3,
+	![push_constant] pc: DownsamplePushConstants,
+	![group = 0, binding = 3] volumes: &[Texture3D],
+	![group = 0, binding = 4] targets: &[RWTexture3D<format::rgba16f>],
+) {
+	let out = targets[pc.out_id as usize];
+	let size = out.size();
+	if gid.x >= size.x || gid.y >= size.y || gid.z >= size.z { ret; }
+	let from = volumes[pc.in_id as usize];
+	let cell = ivec3::new(gid.x as i32, gid.y as i32, gid.z as i32);
+	var sum = vec4::splat(0.0);
+	for i in 0..8 {
+		sum += from.fetch(cell * 2 + ivec3::new(i & 1, (i >> 1) & 1, i >> 2), 0);
+	}
+	sum = sum / 8.0;
+	// Half of the cells are enough for a wall.
+	let covered = (sum.w * 2.0).min(1.0);
+	out.store(cell, sum * (covered / sum.w.max(0.0001)));
+}
+
+![layout: scalar, derive(Copy)]
+pub struct DebugPushConstants {
+	pub scene: BufPtr<SceneFrameData>;
+}
+
+![fragment]
+pub fun debug_view(
+	![loc = 0] uv: vec2,
+	![push_constant] pc: DebugPushConstants,
+	![group = 0, binding = 1] cubemaps: &[TextureCube],
+	![group = 0, binding = 2] samplers: &[Sampler],
+	![group = 0, binding = 3] volumes: &[Texture3D],
+) -> ![loc = 0] vec4 {
+	let scene = pc.scene;
+	let gi = world_gi(scene);
+	let far = reconstruct_world_pos(scene, uv, 1.0);
+	var from = eye_position(scene, far);
+	let dir = (far - from).normalize();
+	// From outside of a grid: up to its side.
+	if grid_at(gi, from, 0, 0.5) < 0 {
+		let grid = gi.grids[(gi.grid_count - 1) as usize];
+		let a = (grid.origin + vec3::splat(grid.cell * 0.6) - from) / dir;
+		let b = (grid.origin + (grid.size - vec3::splat(0.6)) * grid.cell - from) / dir;
+		let near = a.min(b);
+		let t = near.x.max(near.y).max(near.z);
+		if t > 0.0 { from = from + dir * t; }
+	}
+	let hit = trace_field(gi, from, dir, 100000.0, 0.0, volumes, samplers);
+	var color = sky_from(scene, dir, cubemaps, samplers);
+	if hit.y > 0.5 {
+		let grid = gi.grids[(hit.y - 0.5) as usize];
+		let it = volumes[grid.light_id.nonuniform() as usize].sample_lod(
+			samplers[1],
+			(from + dir * (hit.x - grid.cell * 0.5) - grid.origin) / (grid.size * grid.cell),
+			0.0,
+		);
+		color = it.:xyz / it.w.max(0.001);
+	}
+	vec4::new(color.x, color.y, color.z, 1.0)
+}

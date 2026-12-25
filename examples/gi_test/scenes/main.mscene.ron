@@ -7,9 +7,17 @@
                 "Environment": (),
                 "AmbientLight": (0.004, 0.004, 0.004, 1.0),
                 "Sky": (mode: SolidColor, ibl_intensity: 0.0),
-                "GlobalIllumination": (enabled: true),
+                "GlobalIllumination": (mode: Sdf),
                 "AmbientOcclusion": (radius: 0.6),
                 "Fog": (),
+            },
+        ),
+        (
+            id: Entity(5160927701385044213),
+            components: {
+                "Name": "Voxel GI Volume",
+                "Transform": (translation: (0.0, 2.0, 0.0)),
+                "VoxelGiVolume": (size: (6.6, 4.6, 6.6), resolution: 64),
             },
         ),
         (

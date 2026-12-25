@@ -58,6 +58,8 @@ pub struct SceneFrameData {
 	pub point_shadow_view_proj: [mat4; 24];
 	pub point_shadow_ids: [u32; 24];
 	pub point_shadow_light_indices: [u32; 4];
+	/// `lib::world_gi::WorldGi`, 0 without one.
+	pub world_gi_address: u64;
 }
 
 impl SceneFrameData {

@@ -66,6 +66,7 @@ pub const COMMANDS: &[Command] = &[
 	command("CreateSpotLight", "Create: Spot Light", ""),
 	command("CreateParticleEmitter", "Create: Particle Emitter", ""),
 	command("CreateFogVolume", "Create: Fog Volume", ""),
+	command("CreateVoxelGiVolume", "Create: Voxel GI Volume", ""),
 	command("CreateCharacter", "Create: Character", ""),
 	command("ViewFocusSelected", "Focus on the Selection", "F"),
 	command("ViewToggle2d", "2D View", "Ctrl+2"),

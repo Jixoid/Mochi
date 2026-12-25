@@ -14,6 +14,7 @@ use super::math::{clamp_f32, clamp_ivec2, mix_f32, mix_vec3, pi, pow_f32, rm_mul
 use super::mesh::{NO_TEXTURE, ObjectPushConstants};
 use super::scene_frame::SceneFrameData;
 use super::screen::eye_position;
+use super::world_gi::{grid_at, has_world_gi, sky_from, trace_world, world_diffuse, world_gi};
 
 /// What the vertex shader hands to a surface shader.
 ![derive(Copy)]
@@ -149,12 +150,20 @@ pub fun shade(
 		occlusion = occlusion * sample_ssao_upsampled(scene_ptr.cluster_screen_size, frag.coord.:xyz, frag.depth_slope, ao_tex, depth_tex);
 	}
 
-	let ambient = ambient_light(scene_ptr, surface, v, occlusion, textures, cubemaps, samplers);
-
 	var bounced = vec3::splat(0.0);
-	if scene_ptr.ssao_data.w != 0 && is_trans < 0.5 {
+	var ambient = vec3::splat(0.0);
+	let has_gi = scene_ptr.ssao_data.w != 0 && is_trans < 0.5;
+	if has_gi {
 		let gi_tex = textures[(scene_ptr.ssao_data.w - 1).nonuniform() as usize];
-		bounced = sample_gi_upsampled(scene_ptr.cluster_screen_size, frag.coord.:xyz, view_z, gi_tex) * surface.albedo * (1.0 - surface.metallic);
+		bounced = sample_gi_upsampled(scene_ptr.cluster_screen_size, frag.coord.:xyz, view_z, gi_tex);
+	}
+	if has_gi && has_world_gi(scene_ptr) {
+		// It has the light of the sky too.
+		ambient = world_ambient(scene_ptr, surface, v, occlusion, world_pos, bounced, textures, cubemaps, samplers, volumes);
+		bounced = vec3::splat(0.0);
+	} else {
+		ambient = ambient_light(scene_ptr, surface, v, occlusion, world_pos, textures, cubemaps, samplers, volumes);
+		bounced = bounced * surface.albedo * (1.0 - surface.metallic);
 	}
 
 	var color = (ambient + bounced + lo + surface.emissive).max(vec3::splat(0.0));
@@ -181,17 +190,23 @@ pub fun direct_light(
 		+ clustered_lights(scene_ptr, surface, v, pixel, world_pos, view_z, textures, samplers)
 }
 
-/// The light of the sky, or the ambient color, that a surface sends towards `v`.
+/// The light of the sky and of the world around, or the ambient color, that a surface sends towards `v`.
 pub fun ambient_light(
 	scene_ptr: BufPtr<SceneFrameData>,
 	surface: Surface,
 	v: vec3,
 	occlusion: f32,
+	world_pos: vec3,
 	textures: &[Texture2D],
 	cubemaps: &[TextureCube],
 	samplers: &[Sampler],
+	volumes: &[Texture3D],
 ) -> vec3 {
 	let n = surface.normal;
+	if has_world_gi(scene_ptr) {
+		let around = world_diffuse(scene_ptr, world_pos, n, cubemaps, volumes, samplers);
+		ret world_ambient(scene_ptr, surface, v, occlusion, world_pos, around, textures, cubemaps, samplers, volumes);
+	}
 	let n_dot_v = n.dot(v).max(0.0);
 	let alpha = surface.alpha;
 	let is_trans = step_f32(alpha, 0.999);
@@ -218,6 +233,53 @@ pub fun ambient_light(
 	} else {
 		scene_ptr.ambient_color.:xyz * surface.albedo * (occlusion * mix_f32(1.0, alpha, is_trans))
 	}
+}
+
+/// Surfaces rougher than this reflect the light around them without a ray.
+let ROUGH: f32 = 0.6;
+
+/// What a surface sends towards `v` of the light `around` it, which has that of the sky.
+fun world_ambient(
+	scene_ptr: BufPtr<SceneFrameData>,
+	surface: Surface,
+	v: vec3,
+	occlusion: f32,
+	world_pos: vec3,
+	around: vec3,
+	textures: &[Texture2D],
+	cubemaps: &[TextureCube],
+	samplers: &[Sampler],
+	volumes: &[Texture3D],
+) -> vec3 {
+	let n = surface.normal;
+	let is_trans = step_f32(surface.alpha, 0.999);
+	if (scene_ptr.ibl_ids.w & 1) == 0 {
+		ret around * surface.albedo * (occlusion * mix_f32(1.0, surface.alpha, is_trans));
+	}
+	let n_dot_v = n.dot(v).max(0.0);
+	let f = fresnel_schlick_roughness(n_dot_v, reflectance(surface), surface.roughness);
+	let k_d = (vec3::splat(1.0) - f) * ((1.0 - surface.metallic) * mix_f32(1.0, surface.alpha, is_trans));
+
+	var mirrored = around;
+	let gi = world_gi(scene_ptr);
+	let r = (-v).reflect(n);
+	let env = cubemaps[scene_ptr.ibl_ids.y.nonuniform() as usize]
+		.sample_lod(samplers[0], rotate_y(r, scene_ptr.ibl_params.z), surface.roughness * scene_ptr.ibl_params.y)
+		.:xyz.max(vec3::splat(0.0)) * scene_ptr.ibl_params.x;
+	let g = grid_at(gi, world_pos, 0, 1.0);
+	if gi.reflections == 0 || g < 0 {
+		// As much of the reflected sky as there is light here.
+		let open = sky_from(scene_ptr, n, cubemaps, samplers);
+		let sum = open.x + open.y + open.z;
+		mirrored = env * clamp_f32((around.x + around.y + around.z) / sum.max(0.0001), 0.0, 1.0);
+	} else if surface.roughness < ROUGH {
+		let cell = gi.grids[g as usize].cell;
+		let ray = trace_world(gi, world_pos + n * (cell * 1.2), r, surface.roughness.max(0.1), volumes, samplers);
+		let traced = ray.light * gi.intensity + env * ray.sky;
+		mirrored = mix_vec3(traced, around, clamp_f32((surface.roughness - ROUGH * 0.6) / (ROUGH * 0.4), 0.0, 1.0));
+	}
+	let brdf = textures[scene_ptr.ibl_ids.z.nonuniform() as usize].sample_lod(samplers[0], vec2::new(n_dot_v, surface.roughness), 0.0);
+	(k_d * surface.albedo * around + mirrored * (f * brdf.x + vec3::splat(brdf.y))) * occlusion
 }
 
 /// The part of the light from direction `l` that the surface sends towards `v`.
@@ -295,7 +357,7 @@ fun cascade_shadow(
 }
 
 /// How much light is left at `distance`, down to none at `radius`.
-fun distance_attenuation(distance: f32, radius: f32) -> f32 {
+pub fun distance_attenuation(distance: f32, radius: f32) -> f32 {
 	let r = distance / radius;
 	let r2 = r * r;
 	let falloff = clamp_f32(1.0 - r2 * r2, 0.0, 1.0);
@@ -482,7 +544,7 @@ pub fun scattered_light(
 }
 
 /// How much of its light a spot light sends in the direction `-l`.
-fun spot_cone(light: SpotLight, l: vec3) -> f32 {
+pub fun spot_cone(light: SpotLight, l: vec3) -> f32 {
 	let cos_theta = (-l).dot(light.direction_cos_inner.:xyz);
 	let cos_outer = light.params.x;
 	let epsilon = (light.direction_cos_inner.w - cos_outer).max(0.0001);

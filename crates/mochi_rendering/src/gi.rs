@@ -11,7 +11,7 @@ use mochi_rhi::{
 	self as rhi, BlendState, Format, PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineLayoutBuilder, PushConstantSlot,
 	ShaderStage, VT,
 };
-use crate::{GlobalIlluminationSettings, HDR_COLOR_FORMAT};
+use crate::{GiMode, GlobalIlluminationSettings, HDR_COLOR_FORMAT};
 use crate::graph::GraphTexture;
 use crate::shaders::{BuiltinShader, FULLSCREEN_BLIT_FRAG, FULLSCREEN_VERT, GI_BLUR_FRAG, GI_FRAG};
 
@@ -110,7 +110,7 @@ impl GiManager {
 	}
 
 	pub fn active(settings: &GlobalIlluminationSettings) -> bool {
-		settings.enabled && settings.intensity > 0.0
+		settings.mode != GiMode::Off && settings.intensity > 0.0
 	}
 
 	/// Traces into `out`, mixed with the history.
@@ -156,7 +156,8 @@ impl GiManager {
 		let down = GiBlurPushConstants {
 			direction_texel: [0.0, texel[1]],
 			gi_tex_id: half.descriptor_id(),
-			intensity: settings.intensity.max(0.0),
+			// The world's light comes with its intensity in it, next to that of the sky.
+			intensity: if settings.mode == GiMode::ScreenSpace { settings.intensity.max(0.0) } else { 1.0 },
 		};
 		self.blur.draw(cmd, device, out, &down);
 	}
