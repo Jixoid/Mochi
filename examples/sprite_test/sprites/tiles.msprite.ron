@@ -9,7 +9,7 @@ SpriteSheet(
         5: (shape: Full), 6: (shape: Full), 7: (shape: Full), 8: (shape: Full),
         9: (shape: Polygon([(0, 16), (16, 0), (16, 16)])),
         // Planks.
-        10: (shape: Box((0, 0, 16, 5)), tags: ["wood"]),
-        11: (shape: Box((0, 0, 14, 5)), tags: ["wood"]),
+        10: (shape: Box((0, 0, 16, 5)), one_way: true, tags: ["wood"]),
+        11: (shape: Box((0, 0, 14, 5)), one_way: true, tags: ["wood"]),
     },
 )

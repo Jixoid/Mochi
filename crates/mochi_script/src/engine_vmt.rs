@@ -220,6 +220,7 @@ engine_vmt! {
 	ik_clear => mochi_ik_clear(entity_id: u64) -> bool;
 	has_character_controller => mochi_has_character_controller(entity_id: u64) -> bool;
 	cc_move => mochi_cc_move(entity_id: u64, dx: f32, dy: f32, dz: f32) -> bool;
+	cc_drop_down => mochi_cc_drop_down(entity_id: u64);
 	cc_set_height => mochi_cc_set_height(entity_id: u64, height: f32) -> bool;
 	cc_is_grounded => mochi_cc_is_grounded(entity_id: u64) -> bool;
 	cc_get_ground_normal => mochi_cc_get_ground_normal(entity_id: u64, out_normal: *mut CVec3) -> bool;

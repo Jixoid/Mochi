@@ -125,6 +125,10 @@ gets caught between two tiles. Like other colliders, those of a map ignore the s
 the sprite instead. Let 2D bodies move and turn only in the plane: see
 [`prefabs/urn.mprefab.ron`](../../examples/sprite_test/prefabs/urn.mprefab.ron).
 
+With `one_way: true`, characters jump through the tile from below and stand on it. Other bodies collide with it from
+every side. One-way tiles are on collision layer 31 only, so a `raycast` mask needs that bit to hit them. The box,
+sphere, capsule and cylinder colliders have the same `one_way` field, for platforms that are not part of a map.
+
 ## What is in front
 
 Sprites are drawn by `layer`, then by `order`, then from the farthest to the nearest. 3D objects hide the sprites behind
@@ -183,6 +187,37 @@ and for palettes.
 ```
 
 With `SolidColor`, the background is the `clear_color` of the camera.
+
+## Walking and jumping
+
+Give the character an entity with a `CharacterController` whose `lock_z` is on, and move it with a `Platformer`:
+
+```qw
+pub struct Player {
+	motion: Platformer = Platformer::DEFAULT;
+}
+
+impl Player: Script {
+	fun start(&uniq self, me: Entity) { self.motion.jump_height = 3.0; }
+
+	fun update(&uniq self, me: Entity, dt: f32) {
+		let walk = key_axis(Key::A, Key::D);
+		self.motion.step(me, walk, key_pressed(Key::Space), key_down(Key::Space), key_down(Key::S), dt);
+		if self.motion.landed { play_sound("audio/land.ogg", 1.0); }
+	}
+}
+```
+
+It has the parts that make a jump feel good: the jump is as high as `jump_height` says, shorter if the button is let go
+early, and it still happens if the button was pressed just before landing (`buffer_time`) or just after an edge
+(`edge_time`). `air_jumps` allows more jumps in the air. Jump with `down` held falls through a one-way platform; without
+a `Platformer`, `cc_drop_down` does that. All fields are in [`mochi.qw`](../../crates/mochi_script/src/mochi.qw).
+
+The origin of the character is its middle, that of a sprite is usually at the feet. Make the sprite a child, or let the
+script move it, as [`sprite_test`](../../examples/sprite_test/scripts/game.qw) does.
+
+For bodies that the simulation moves, lock `RigidBody` axes: `lock_translation: (z: true)` and
+`lock_rotation: (x: true, y: true)`.
 
 ## Scripts
 

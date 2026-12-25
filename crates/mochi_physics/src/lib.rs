@@ -21,7 +21,7 @@ pub use body::{AxisLock, BodyKind, PhysicsSettings, RigidBody};
 pub use character::CharacterController;
 pub use collider::{BoxCollider, CapsuleCollider, ColliderMaterial, CollisionLayers, CylinderCollider, SphereCollider, TilemapCollider, TilemapColliderShapes};
 pub use joint::{DistanceJoint, FixedJoint, HingeJoint, SpringJoint};
-pub use mochi_phi::{BodyHandle, ColliderHandle, ColliderShape, JointHandle, PhysicsConfig, PhysicsEvent, PhysicsWorld};
+pub use mochi_phi::{BodyHandle, ColliderHandle, ColliderShape, JointHandle, ONE_WAY_LAYER, PhysicsConfig, PhysicsEvent, PhysicsWorld};
 pub use physics::Physics;
 
 

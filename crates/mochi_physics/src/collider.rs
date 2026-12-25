@@ -9,7 +9,7 @@
 
 use mochi_ecs::Component;
 use mochi_math::Vec3;
-use mochi_phi::{ColliderShape, CollisionFilter, PhysicsMaterial};
+use mochi_phi::{ColliderShape, CollisionFilter, ONE_WAY_LAYER, PhysicsMaterial};
 use mochi_reflect::Reflect;
 
 
@@ -58,12 +58,19 @@ impl Default for CollisionLayers {
 	}
 }
 
+impl CollisionLayers {
+	pub(crate) fn filter(self, one_way: bool) -> CollisionFilter {
+		CollisionFilter::new(if one_way { ONE_WAY_LAYER } else { self.layer }, self.mask)
+	}
+}
+
 
 /// What every collider shares; the shape is the only difference between the collider components.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub(crate) struct ColliderParams {
 	pub(crate) center: Vec3<f32>,
 	pub(crate) is_trigger: bool,
+	pub(crate) one_way: bool,
 	pub(crate) material: ColliderMaterial,
 	pub(crate) layers: CollisionLayers,
 }
@@ -83,6 +90,9 @@ macro_rules! collider {
 			pub center: Vec3<f32>,
 			/// Reports overlaps to scripts instead of colliding.
 			pub is_trigger: bool,
+			/// A platform that characters jump through from below and stand on. It is on layer 31 instead of its own
+			/// layers, and other bodies collide with it from every side.
+			pub one_way: bool,
 			pub material: ColliderMaterial,
 			pub layers: CollisionLayers,
 		}
@@ -93,6 +103,7 @@ macro_rules! collider {
 					$($field: $default,)*
 					center: Vec3::ZERO,
 					is_trigger: false,
+					one_way: false,
 					material: ColliderMaterial::default(),
 					layers: CollisionLayers::default(),
 				}
@@ -109,6 +120,7 @@ macro_rules! collider {
 				ColliderParams {
 					center: self.center,
 					is_trigger: self.is_trigger,
+					one_way: self.one_way,
 					material: self.material,
 					layers: self.layers,
 				}
@@ -182,4 +194,6 @@ pub struct TilemapColliderShapes {
 	/// Differs whenever `shapes` does.
 	pub version: u64,
 	pub shapes: Vec<(Vec3<f32>, ColliderShape)>,
+	/// Platforms that characters jump through from below.
+	pub one_way: Vec<(Vec3<f32>, ColliderShape)>,
 }

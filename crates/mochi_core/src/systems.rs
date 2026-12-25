@@ -120,13 +120,16 @@ fn tilemap_shapes(world: &mut World) {
 			continue;
 		}
 		let half_depth = collider.depth * 0.5;
-		let solid = state.shapes(sprite);
-		let boxes = solid.boxes.iter().map(|([x, y], [w, h])| (Vec3::new(*x, *y, 0.0), ColliderShape::box_shape(*w, *h, half_depth)));
-		let polygons = solid.polygons.iter().map(|corners| {
-			let vertices = corners.iter().flat_map(|[x, y]| [-half_depth, half_depth].map(|z| Vec3::new(*x, *y, z))).collect();
-			(Vec3::ZERO, ColliderShape::ConvexHull { vertices })
+		let [shapes, one_way] = [false, true].map(|one_way| {
+			let solid = state.shapes(sprite, one_way);
+			let boxes = solid.boxes.iter().map(|([x, y], [w, h])| (Vec3::new(*x, *y, 0.0), ColliderShape::box_shape(*w, *h, half_depth)));
+			let polygons = solid.polygons.iter().map(|corners| {
+				let vertices = corners.iter().flat_map(|[x, y]| [-half_depth, half_depth].map(|z| Vec3::new(*x, *y, z))).collect();
+				(Vec3::ZERO, ColliderShape::ConvexHull { vertices })
+			});
+			boxes.chain(polygons).collect()
 		});
-		changed.push((entity, TilemapColliderShapes { version, shapes: boxes.chain(polygons).collect() }));
+		changed.push((entity, TilemapColliderShapes { version, shapes, one_way }));
 	}
 	for (entity, shapes) in changed {
 		let _ = world.insert_one(entity, shapes);
@@ -370,7 +373,7 @@ mod tests {
 		let sheet = SpriteSheet {
 			texture: "a.png".into(),
 			grid: SpriteGrid { cell: [8, 8], ..Default::default() },
-			tiles: [(0, tile(TileShape::Full)), (1, tile(slope))].into(),
+			tiles: [(0, tile(TileShape::Full)), (1, SpriteTile { one_way: true, ..tile(slope) })].into(),
 			..Default::default()
 		};
 		let map = TilemapSource { sheet: String::new(), rows: vec!["1 0 0".into()] }.parse().unwrap();
@@ -381,7 +384,7 @@ mod tests {
 		tilemap_shapes(&mut world);
 		let first = TilemapColliderShapes::clone(&world.get::<&TilemapColliderShapes>(entity).unwrap());
 		assert_eq!(first.shapes[0], (Vec3::new(0.5, 0.0, 0.0), ColliderShape::box_shape(1.0, 0.5, 1.0)));
-		assert!(matches!(&first.shapes[1].1, ColliderShape::ConvexHull { vertices } if vertices.len() == 6));
+		assert!(matches!(&first.one_way[0].1, ColliderShape::ConvexHull { vertices } if vertices.len() == 6));
 		tilemap_shapes(&mut world);
 		assert_eq!(*world.get::<&TilemapColliderShapes>(entity).unwrap(), first);
 		assert!(world.get::<&mut TilemapState>(entity).unwrap().set_tile(2, 0, None));

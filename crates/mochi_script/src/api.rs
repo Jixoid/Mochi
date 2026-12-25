@@ -1912,6 +1912,18 @@ pub extern "C" fn mochi_cc_move(entity_id: u64, dx: f32, dy: f32, dz: f32) -> bo
 	})
 }
 
+pub extern "C" fn mochi_cc_drop_down(entity_id: u64) {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else { return };
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref()
+			&& let world = unsafe { &mut *ctx.world.as_ptr() }
+			&& let Ok((transform, cc)) = world.query_one_mut::<(&LocalTransform, &mut CharacterController)>(entity)
+		{
+			cc.drop_down(transform.translation);
+		}
+	});
+}
+
 pub extern "C" fn mochi_cc_set_height(entity_id: u64, height: f32) -> bool {
 	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
 		return false;

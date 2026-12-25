@@ -192,7 +192,7 @@ fn bodies_rest_on_the_tiles_of_a_tilemap() {
 	let ramp = |z: f32| [[2.0, 0.0], [6.0, 4.0], [6.0, 0.0]].map(|[x, y]: [f32; 2]| Vec3::new(x, y, z));
 	let ramp = ColliderShape::ConvexHull { vertices: ramp(-1.0).into_iter().chain(ramp(1.0)).collect() };
 	let floor = (Vec3::new(0.0, -0.5, 0.0), ColliderShape::box_shape(8.0, 0.5, 1.0));
-	let shapes = TilemapColliderShapes { version: 1, shapes: vec![floor, (Vec3::ZERO, ramp)] };
+	let shapes = TilemapColliderShapes { version: 1, shapes: vec![floor], one_way: vec![(Vec3::ZERO, ramp)] };
 	let map = world.spawn((at(0.0, 1.0, 0.0), TilemapCollider::default(), shapes));
 	let body = || (RigidBody::new(BodyKind::Dynamic), SphereCollider::default());
 	let on_floor = world.spawn((at(-4.0, 3.0, 0.0), body().0, body().1));
@@ -203,7 +203,7 @@ fn bodies_rest_on_the_tiles_of_a_tilemap() {
 	assert!((y(&world, on_floor).y - 1.5).abs() < 0.05, "{:?}", y(&world, on_floor));
 	assert!(y(&world, on_ramp).x < 3.0, "it rolls down: {:?}", y(&world, on_ramp));
 
-	*world.get::<&mut TilemapColliderShapes>(map).unwrap() = TilemapColliderShapes { version: 2, shapes: Vec::new() };
+	*world.get::<&mut TilemapColliderShapes>(map).unwrap() = TilemapColliderShapes { version: 2, shapes: Vec::new(), one_way: Vec::new() };
 	step(&mut physics, &mut world, 60);
 	assert_eq!(physics.collider_count(), 2);
 	assert!(y(&world, on_floor).y < 0.0, "the floor is gone");

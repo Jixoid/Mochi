@@ -14,7 +14,7 @@ use mochi_ecs::{InactiveInHierarchy, Entity, LocalTransform, Parent, World, worl
 use mochi_except::{mochi_verb, mochi_warn};
 use mochi_math::{Quat, Transform, Vec3};
 use mochi_phi::{
-	BodyHandle, ColliderDef, ColliderHandle, CollisionFilter, DistanceJointDef, FixedJointDef, JointHandle, PhysicsWorld,
+	BodyHandle, ColliderDef, ColliderHandle, DistanceJointDef, FixedJointDef, JointHandle, PhysicsWorld,
 	RevoluteJointDef, SpringJointDef,
 };
 
@@ -70,6 +70,10 @@ struct ColliderBinding {
 
 struct TilemapBinding {
 	handles: Vec<ColliderHandle>,
+	/// One-way tiles have a body of their own: some backends have the layers of a body, not of each collider.
+	one_way: Option<BodyHandle>,
+	/// Of `one_way`.
+	one_way_pose: (Vec3<f32>, Quat<f32>),
 	owner: Entity,
 	collider: TilemapCollider,
 	version: u64,
@@ -389,6 +393,15 @@ impl Physics {
 		let Some((collider, shapes)) = query.get() else { return 0 };
 		let rel = unscaled(&world_pose(world, owner)).inverse() * unscaled(&world_pose(world, entity));
 		let pose = (rel.translation, rel.rotation);
+		let at = unscaled(&world_pose(world, entity));
+		let one_way_pose = (at.translation, at.rotation);
+		if let Some(tilemap) = self.tilemaps.get_mut(&entity)
+			&& let Some(body) = tilemap.one_way
+			&& !same_pose(tilemap.one_way_pose, one_way_pose)
+		{
+			let _ = self.world.set_body_transform(body, at.translation, at.rotation);
+			tilemap.one_way_pose = one_way_pose;
+		}
 		if self
 			.tilemaps
 			.get(&entity)
@@ -397,15 +410,29 @@ impl Physics {
 			return 0;
 		}
 		self.remove_tilemap(entity);
-		let mut handles = Vec::with_capacity(shapes.shapes.len());
-		for (center, shape) in &shapes.shapes {
+		let mut one_way = None;
+		if !shapes.one_way.is_empty() {
+			let fixed = self.bodies.get(&owner).is_some_and(|b| b.settings.kind == BodyKind::Static);
+			let kind = if fixed { BodyKind::Static } else { BodyKind::Kinematic };
+			match self.world.create_body(&RigidBody::new(kind).to_def(at.translation, at.rotation, entity.to_bits().get())) {
+				Ok(handle) => {
+					self.body_entities.insert(handle, entity);
+					one_way = Some(handle);
+				}
+				Err(e) => mochi_warn!("Failed to create the body of one-way tiles: {e:?}"),
+			}
+		}
+		let mut handles = Vec::with_capacity(shapes.shapes.len() + shapes.one_way.len());
+		let solid = shapes.shapes.iter().map(|s| (body, rel, s, false));
+		let platforms = one_way.into_iter().flat_map(|body| shapes.one_way.iter().map(move |s| (body, Transform::default(), s, true)));
+		for (body, rel, (center, shape), one_way) in solid.chain(platforms) {
 			let def = ColliderDef {
 				shape: shape.clone(),
 				material: collider.material.into(),
 				offset_position: rel.translation + rel.rotation * *center,
 				offset_rotation: rel.rotation,
 				is_trigger: collider.is_trigger,
-				filter: CollisionFilter::new(collider.layers.layer, collider.layers.mask),
+				filter: collider.layers.filter(one_way),
 			};
 			match self.world.add_collider(body, &def) {
 				Ok(handle) => {
@@ -416,14 +443,19 @@ impl Physics {
 			}
 		}
 		let created = handles.len();
-		self.tilemaps.insert(entity, TilemapBinding { handles, owner, collider: *collider, version: shapes.version, pose });
+		self.tilemaps.insert(entity, TilemapBinding { handles, one_way, one_way_pose, owner, collider: *collider, version: shapes.version, pose });
 		created
 	}
 
 	fn remove_tilemap(&mut self, entity: Entity) {
-		for handle in self.tilemaps.remove(&entity).into_iter().flat_map(|t| t.handles) {
+		let Some(tilemap) = self.tilemaps.remove(&entity) else { return };
+		for handle in tilemap.handles {
 			self.collider_entities.remove(&handle);
 			let _ = self.world.remove_collider(handle);
+		}
+		if let Some(body) = tilemap.one_way {
+			self.body_entities.remove(&body);
+			let _ = self.world.destroy_body(body);
 		}
 	}
 
@@ -546,7 +578,7 @@ impl ColliderRequest {
 				offset_position: Vec3::ZERO,
 				offset_rotation: Quat::IDENTITY,
 				is_trigger: p.is_trigger,
-				filter: CollisionFilter::new(p.layers.layer, p.layers.mask),
+				filter: p.layers.filter(p.one_way),
 			},
 			center: p.center,
 		}

@@ -3,6 +3,8 @@ use mochi::*;
 
 let WALK_SPEED: f32 = 3.0;
 let RUN_SPEED: f32 = 5.4;
+/// Half of the character's height: its origin is in its middle, the knight's image at its feet.
+let HALF_HEIGHT: f32 = 0.8;
 /// A tile of `sprites/tiles.msprite.ron`.
 let STONE: i32 = 5;
 let WORLD_EDGE: f32 = 21.0;
@@ -10,12 +12,16 @@ let CAMERA_EDGE: f32 = 14.0;
 
 pub struct Game {
 	knight: Entity = Entity::NULL;
+	/// What collides; the knight's image follows it.
+	body: Entity = Entity::NULL;
+	motion: Platformer = Platformer::DEFAULT;
 	lantern: Entity = Entity::NULL;
 	light: Entity = Entity::NULL;
 	/// From the hand to the lantern.
 	away: Vec3 = Vec3::ZERO;
 	time: f32 = 0.0;
 	left: bool = false;
+	camera_y: f32 = 0.0;
 }
 
 ![C, export]
@@ -26,17 +32,22 @@ impl Game {
 	fun walk(&uniq self, dt: f32) {
 		let run = key_down(Key::Shift);
 		let walk = (key_axis(Key::A, Key::D) + key_axis(Key::Left, Key::Right)).max(-1.0).min(1.0);
-		if walk == 0.0 {
-			self.knight.play_sprite("idle");
-			ret;
+		let down = key_down(Key::S) || key_down(Key::Down);
+		self.motion.speed = if run { RUN_SPEED } else { WALK_SPEED };
+		self.motion.step(self.body, walk, key_pressed(Key::Space), key_down(Key::Space), down, dt);
+		var p = self.body.pos();
+		if p.x.abs() > WORLD_EDGE || p.y < -8.0 {
+			p = if p.y < -8.0 { Vec3::new(0.0, 3.0, 0.0) } else { Vec3::new(p.x.max(-WORLD_EDGE).min(WORLD_EDGE), p.y, p.z) };
+			self.body.set_pos(p);
 		}
-		self.knight.play_sprite(if run { "run" } else { "walk" });
-		self.left = walk < 0.0;
+		self.knight.set_pos(Vec3::new(p.x, p.y - HALF_HEIGHT, 0.0));
+
+		let still = self.motion.grounded && walk == 0.0;
+		self.knight.play_sprite(if still { "idle" } else if run { "run" } else { "walk" });
+		// In the air, the legs hang where they were.
+		self.knight.set_sprite_speed(if self.motion.grounded { 1.0 } else { 0.2 });
+		if walk != 0.0 { self.left = walk < 0.0; }
 		self.knight.set_sprite_flip(self.left, false);
-		var p = self.knight.pos();
-		let speed = if run { RUN_SPEED } else { WALK_SPEED };
-		p.x = (p.x + walk * speed * dt).max(-WORLD_EDGE).min(WORLD_EDGE);
-		self.knight.set_pos(p);
 	}
 
 	/// The lantern hangs from the hand, or follows the cursor while the right mouse button is held.
@@ -62,6 +73,8 @@ impl Game {
 		let ahead = if self.left { -1.0 } else { 1.0 };
 		let to = (self.knight.pos().x + ahead).max(-CAMERA_EDGE).min(CAMERA_EDGE);
 		p.x = lerp(p.x, to, (dt * 2.5).min(1.0));
+		let height = (self.knight.pos().y * 0.6).max(0.0) + self.camera_y;
+		p.y = lerp(p.y, height, (dt * 3.0).min(1.0));
 		camera.set_pos(p);
 
 		follow("Sky", p.x);
@@ -103,6 +116,10 @@ impl Game: Script {
 		// Temporal anti-aliasing and upscaling would blur the pixels.
 		set_aa_mode(Aa::Off);
 		self.knight = Entity::find("Knight");
+		self.body = Entity::find("KnightBody");
+		self.camera_y = me.pos().y;
+		self.motion.jump_height = 3.4;
+		self.motion.gravity = 30.0;
 		self.lantern = Entity::find("Lantern");
 		self.light = Entity::find("LanternLight");
 	}
@@ -123,7 +140,7 @@ impl Game: Script {
 		let fade = (6.0 - self.time).max(0.0).min(1.0);
 		if fade > 0.0 {
 			let color = Color::rgba(0.8, 0.87, 1.0, fade);
-			hud_write(24.0, 16.0, 18.0, color, "A/D: walk   Shift: run   Click: torch   Right button: move the lantern   E: drop an urn   Q: put or take a stone   Wheel: zoom");
+			hud_write(24.0, 16.0, 18.0, color, "A/D: walk   Shift: run   Space: jump   S + Space: down from a platform   Click: torch   Right button: move the lantern   E: drop an urn   Q: put or take a stone   Wheel: zoom");
 		}
 		if key_pressed(Key::Escape) { quit(); }
 	}

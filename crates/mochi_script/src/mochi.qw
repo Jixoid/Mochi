@@ -504,6 +504,7 @@ trait Engine {
 	fun ik_clear(&self, entity: Entity) -> bool;
 	fun has_character_controller(&self, entity: Entity) -> bool;
 	fun cc_move(&self, entity: Entity, dx: f32, dy: f32, dz: f32) -> bool;
+	fun cc_drop_down(&self, entity: Entity);
 	fun cc_set_height(&self, entity: Entity, height: f32) -> bool;
 	fun cc_is_grounded(&self, entity: Entity) -> bool;
 	fun cc_get_ground_normal(&self, entity: Entity, out_normal: &uniq Vec3) -> bool;
@@ -1173,6 +1174,8 @@ impl Entity {
 
 	pub fun has_character_controller(self) -> bool { engine().has_character_controller(self) }
 	pub fun cc_move(self, delta: Vec3) -> bool { engine().cc_move(self, delta.x, delta.y, delta.z) }
+	/// Lets the character fall through the one-way platform it stands on.
+	pub fun cc_drop_down(self) { engine().cc_drop_down(self); }
 	/// Makes the character taller or shorter with its feet where they are, to crouch and to stand up again; false if
 	/// there is no room above.
 	pub fun cc_set_height(self, height: f32) -> bool { engine().cc_set_height(self, height) }
@@ -1181,6 +1184,84 @@ impl Entity {
 	pub fun cc_ground_normal(self) -> ?Vec3 {
 		var n = Vec3::UP;
 		if engine().cc_get_ground_normal(self, n.&uniq) { n }
+	}
+}
+
+/// Walking and jumping for games seen from the side, on an entity with a `CharacterController`. Set the fields to
+/// taste, starting from `Platformer::DEFAULT`, then call `step` once a frame.
+///
+/// The jump height is exact whatever the gravity. A jump asked for shortly before landing, or shortly after leaving
+/// an edge, still happens.
+pub struct Platformer {
+	pub speed: f32 = 4.0;
+	/// How fast the speed changes, in m/s per second.
+	pub acceleration: f32 = 40.0;
+	pub air_acceleration: f32 = 24.0;
+	pub jump_height: f32 = 2.2;
+	pub gravity: f32 = 26.0;
+	/// How much stronger the gravity is once the jump button is let go.
+	pub cut: f32 = 2.2;
+	pub max_fall: f32 = 16.0;
+	/// Jumps in the air after the first one.
+	pub air_jumps: i32 = 0;
+	pub edge_time: f32 = 0.1;
+	pub buffer_time: f32 = 0.12;
+	/// Set by `step`.
+	pub velocity: Vec3 = Vec3::ZERO;
+	pub grounded: bool = false;
+	/// Whether this step started a jump, or landed.
+	pub jumped: bool = false;
+	pub landed: bool = false;
+	since_ground: f32 = 1.0;
+	since_press: f32 = 1.0;
+	jumps_left: i32 = 0;
+}
+
+impl Platformer {
+	pub let DEFAULT: Platformer = Platformer {};
+
+	/// `walk` is -1 to 1. With `down`, a jump falls through the one-way platform below instead.
+	pub fun step(&uniq self, me: Entity, walk: f32, jump_pressed: bool, jump_held: bool, down: bool, dt: f32) {
+		if dt <= 0.0 { ret; }
+		self.jumped = false;
+		self.since_press = if jump_pressed { 0.0 } else { self.since_press + dt };
+		self.since_ground = if self.grounded { 0.0 } else { self.since_ground + dt };
+		if self.grounded { self.jumps_left = self.air_jumps; }
+
+		let change = (if self.grounded { self.acceleration } else { self.air_acceleration }) * dt;
+		let missing = walk * self.speed - self.velocity.x;
+		self.velocity.x = self.velocity.x + missing.max(-change).min(change);
+
+		if self.since_press <= self.buffer_time {
+			if down && self.grounded {
+				me.cc_drop_down();
+				self.since_press = 1.0;
+				self.since_ground = 1.0;
+			} else if self.since_ground <= self.edge_time || self.jumps_left > 0 {
+				if self.since_ground > self.edge_time { self.jumps_left -= 1; }
+				self.velocity.y = (2.0 * self.gravity * self.jump_height).sqrt();
+				self.jumped = true;
+				self.since_press = 1.0;
+				self.since_ground = 1.0;
+			}
+		}
+
+		let rising = self.velocity.y > 0.0;
+		let pull = if rising && !jump_held { self.gravity * self.cut } else { self.gravity };
+		// The middle of the step, so that the height does not depend on the frame rate.
+		let fall = (self.velocity.y - pull * dt * 0.5).max(-self.max_fall);
+		self.velocity.y = (self.velocity.y - pull * dt).max(-self.max_fall);
+
+		let from = me.pos();
+		let was_grounded = self.grounded;
+		let speed = -self.velocity.y;
+		self.grounded = me.cc_move(Vec3::new(self.velocity.x * dt, fall * dt, 0.0)) && fall <= 0.0;
+		self.landed = self.grounded && !was_grounded && speed > 1.0;
+		let to = me.pos();
+		if self.grounded { self.velocity.y = -1.0; }
+		// A ceiling ends the jump, a wall the run.
+		if rising && !self.grounded && to.y - from.y < fall * dt * 0.5 { self.velocity.y = self.velocity.y.min(0.0); }
+		if ((to.x - from.x) - self.velocity.x * dt).abs() > (self.velocity.x * dt).abs() * 0.7 { self.velocity.x = 0.0; }
 	}
 }
 

@@ -41,6 +41,8 @@ pub struct SpriteSheet {
 #[serde(default, deny_unknown_fields)]
 pub struct SpriteTile {
 	pub shape: TileShape,
+	/// Characters jump through it from below and stand on it.
+	pub one_way: bool,
 	/// Names that scripts ask for, such as "ladder".
 	pub tags: Vec<String>,
 }

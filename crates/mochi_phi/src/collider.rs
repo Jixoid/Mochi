@@ -82,6 +82,9 @@ impl ColliderShape {
 }
 
 
+/// The layer of one-way platforms: characters sweep it only on their way down.
+pub const ONE_WAY_LAYER: u32 = 1 << 31;
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CollisionFilter {
 	pub layer: u32,

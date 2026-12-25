@@ -9,7 +9,7 @@
 
 use mochi_ecs::Component;
 use mochi_math::{Quat, Vec3};
-use mochi_phi::{BodyHandle, PhysicsWorld, Ray, SweepHit};
+use mochi_phi::{BodyHandle, ONE_WAY_LAYER, PhysicsWorld, Ray, SweepHit};
 
 
 const MAX_SLIDE_ITERATIONS: usize = 4;
@@ -30,12 +30,17 @@ pub struct CharacterController {
 	pub max_slope_deg: f32,
 	pub step_height: f32,
 	pub skin_width: f32,
+	/// Keeps the character on its Z, for games seen from the side.
+	pub lock_z: bool,
 	#[reflect(skip)]
 	grounded: bool,
 	#[reflect(skip)]
 	ground_normal: Vec3<f32>,
 	#[reflect(skip)]
 	last_displacement: Vec3<f32>,
+	/// Platforms above this height do not hold the character, which is dropping through them.
+	#[reflect(skip)]
+	drop_below: Option<f32>,
 }
 
 impl Default for CharacterController {
@@ -58,9 +63,11 @@ impl CharacterController {
 			max_slope_deg,
 			step_height,
 			skin_width,
+			lock_z: false,
 			grounded: false,
 			ground_normal: UP,
 			last_displacement: Vec3::ZERO,
+			drop_below: None,
 		}
 	}
 
@@ -74,6 +81,15 @@ impl CharacterController {
 
 	pub fn last_displacement(&self) -> Vec3<f32> {
 		self.last_displacement
+	}
+
+	/// Lets the character fall through the one-way platform it stands on, with the next moves.
+	pub fn drop_down(&mut self, position: Vec3<f32>) {
+		self.drop_below = Some(self.feet(position) - self.skin() * 4.0);
+	}
+
+	fn feet(&self, center: Vec3<f32>) -> f32 {
+		center.y - (self.segment_height() * 0.5 + self.effective_radius())
 	}
 
 	/// Makes the capsule taller or shorter with its feet where they are: to crouch, and to stand up again. Gives the
@@ -117,23 +133,33 @@ impl CharacterController {
 		distance: f32,
 		ignore: Option<BodyHandle>,
 	) -> Option<SweepHit> {
-		let sweep = |radius: f32| {
+		let sweep = |radius: f32, mask: u32| {
 			let height = self.segment_height();
-			physics.sweep_capsule_filtered(origin, radius, height, Quat::IDENTITY, dir, distance, u32::MAX, ignore)
+			physics.sweep_capsule_filtered(origin, radius, height, Quat::IDENTITY, dir, distance, mask, ignore)
 		};
-		let hit = sweep(self.effective_radius())?;
-		if hit.distance > 0.0 {
-			return Some(hit);
+		let solid = match sweep(self.effective_radius(), !ONE_WAY_LAYER) {
+			// A sweep that starts on a surface is stopped by it on every way, even off it; a thinner one is not.
+			Some(hit) if hit.distance <= 0.0 => sweep(self.effective_radius() - self.skin() * 0.5, !ONE_WAY_LAYER),
+			hit => hit,
+		};
+		if dir.y > -0.7 {
+			return solid;
 		}
-		// A sweep that starts on a surface is stopped by it on every way, even off it; a thinner one is not.
-		sweep(self.effective_radius() - self.skin() * 0.5)
+		let platform = sweep(self.effective_radius() - self.skin() * 0.5, ONE_WAY_LAYER).filter(|hit| {
+			let above = hit.distance > 0.0 && hit.normal.y.abs() >= self.min_ground_dot();
+			above && self.drop_below.is_none_or(|y| hit.point.y < y)
+		});
+		match (solid, platform) {
+			(Some(s), Some(p)) => Some(if p.distance < s.distance { p } else { s }),
+			(s, p) => s.or(p),
+		}
 	}
 
 	/// Out of what is nearer than half of the skin: something moved into it, or many ways that graze a surface wore the
 	/// skin off.
 	fn push_out(&self, physics: &PhysicsWorld, center: Vec3<f32>, ignore: Option<BodyHandle>) -> Vec3<f32> {
 		let radius = self.effective_radius() + self.skin() * 0.5;
-		physics.push_out_capsule(center, radius, self.segment_height(), Quat::IDENTITY, u32::MAX, ignore)
+		physics.push_out_capsule(center, radius, self.segment_height(), Quat::IDENTITY, !ONE_WAY_LAYER, ignore)
 	}
 
 	fn support_normal(&self, physics: &PhysicsWorld, hit: &SweepHit, center: Vec3<f32>, ignore: Option<BodyHandle>) -> Vec3<f32> {
@@ -156,7 +182,7 @@ impl CharacterController {
 		delta: Vec3<f32>,
 		ignore_body: Option<BodyHandle>,
 	) -> Vec3<f32> {
-		let was_grounded = self.grounded;
+		let was_grounded = self.grounded && self.drop_below.is_none();
 		let min_ground_dot = self.min_ground_dot();
 		let skin = self.skin();
 		let start = position + self.push_out(physics, position, ignore_body);
@@ -187,11 +213,18 @@ impl CharacterController {
 			self.grounded = true;
 			self.ground_normal = normal;
 			let gap = hit.distance - skin;
-			if gap > 0.0 {
+			// The first move of a jump may be shorter than the probe.
+			if gap > 0.0 && delta.y <= MIN_MOVE {
 				pos += DOWN * gap;
 			}
 		}
 
+		if self.lock_z {
+			pos.z = position.z;
+		}
+		if self.grounded || delta.y > 0.0 {
+			self.drop_below = None;
+		}
 		self.last_displacement = pos - position;
 		pos
 	}

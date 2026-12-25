@@ -12,11 +12,11 @@ use std::collections::HashMap;
 use mochi_math::{Quat as MQuat, Vec3 as MVec3};
 use mochi_phi::{
 	BodyDef, BodyHandle, BodyType, ColliderDef, ColliderHandle, ColliderShape, ContactManifold, ContactPoint, DistanceJointDef,
-	FixedJointDef, JointHandle, PhiBackend, PhiError, PhiResult, PhiWorld, PhysicsConfig, PhysicsEvent, Ray, RaycastHit, RevoluteJointDef,
+	FixedJointDef, JointHandle, LockAxis, PhiBackend, PhiError, PhiResult, PhiWorld, PhysicsConfig, PhysicsEvent, Ray, RaycastHit, RevoluteJointDef,
 	SpringJointDef, SweepHit,
 };
 use oxijolt::{
-	Activation, AnyConstraintId, BodyId, BodySettings, CollideShape, CompoundChild, ContactEvent, DistanceConstraintSettings, DistanceRange,
+	Activation, AllowedDofs, AnyConstraintId, BodyId, BodySettings, CollideShape, CompoundChild, ContactEvent, DistanceConstraintSettings, DistanceRange,
 	EventSettings, FixedConstraintSettings, HingeConstraintSettings, MotionQuality, ObjectLayer, PhysicsWorld as JoltPhysicsWorld,
 	Quat as JQuat, QueryFilter, RVec3 as JRVec3, RayCast, Shape, ShapeCast, SpringSettings, Vec3 as JVec3, WorldSettings,
 };
@@ -51,6 +51,21 @@ fn to_jquat(q: MQuat<f32>) -> JQuat {
 #[inline]
 fn from_jquat(q: JQuat) -> MQuat<f32> {
 	MQuat::new(q.x, q.y, q.z, q.w)
+}
+
+/// `None` when no translation is left.
+fn allowed_dofs(lock: LockAxis) -> Option<AllowedDofs> {
+	let axes = [
+		(LockAxis::TranslationX, AllowedDofs::TRANSLATION_X),
+		(LockAxis::TranslationY, AllowedDofs::TRANSLATION_Y),
+		(LockAxis::TranslationZ, AllowedDofs::TRANSLATION_Z),
+		(LockAxis::RotationX, AllowedDofs::ROTATION_X),
+		(LockAxis::RotationY, AllowedDofs::ROTATION_Y),
+		(LockAxis::RotationZ, AllowedDofs::ROTATION_Z),
+	];
+	let mut free = axes.iter().filter(|(axis, _)| !lock.contains(*axis)).map(|(_, dof)| *dof);
+	let first = free.next().filter(|_| !lock.contains(LockAxis::TranslationX | LockAxis::TranslationY | LockAxis::TranslationZ))?;
+	Some(free.fold(first, |all, dof| all | dof))
 }
 
 fn ortho_normal(axis: MVec3<f32>) -> MVec3<f32> {
@@ -400,6 +415,15 @@ impl PhiWorld for JoltWorld {
 				s
 			}
 		};
+
+		if def.body_type == BodyType::Dynamic && !def.lock_axes.is_empty() {
+			let free = allowed_dofs(def.lock_axes);
+			match free {
+				Some(free) => settings = settings.allowed_dofs(free),
+				// Jolt has no body that only turns.
+				None => return Err(PhiError::SimulationError("Jolt cannot lock every translation axis; use a kinematic body".into())),
+			}
+		}
 
 		settings = settings
 			.position(to_jrvec3(def.position))
@@ -820,5 +844,29 @@ impl PhiWorld for JoltWorld {
 	fn clear_contacts(&mut self) {
 		self.manifolds.clear();
 		self.events.clear();
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn locked_axes_stay_where_they_are() {
+		let mut world = JoltWorld::new_with_threads(&PhysicsConfig::default(), Some(1)).unwrap();
+		let lock = LockAxis::TranslationZ | LockAxis::RotationX | LockAxis::RotationY;
+		let body = world.create_body(&BodyDef::dynamic().with_lock_axes(lock)).unwrap();
+		world.add_collider(body, &ColliderDef::new(ColliderShape::box_shape(0.5, 0.5, 0.5))).unwrap();
+		world.apply_impulse_at_point(body, MVec3::new(2.0, 0.0, 3.0), MVec3::new(0.0, 0.5, 0.5)).unwrap();
+		for _ in 0..60 {
+			world.step(1.0 / 60.0);
+		}
+		let (p, r) = world.body_transform(body).unwrap();
+		assert!(p.x > 1.0 && p.y < -4.0 && p.z.abs() < 1e-4, "{p:?}");
+		assert!(r.x.abs() < 1e-4 && r.y.abs() < 1e-4 && r.z.abs() > 0.1, "{r:?}");
+
+		let all = LockAxis::TranslationX | LockAxis::TranslationY | LockAxis::TranslationZ;
+		assert!(world.create_body(&BodyDef::dynamic().with_lock_axes(all)).is_err());
 	}
 }

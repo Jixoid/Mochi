@@ -133,8 +133,9 @@ impl TilemapState {
 		Some(Vec3::new(left + (x as f32 + 0.5) * w, top - (y as f32 + 0.5) * h, 0.0))
 	}
 
-	/// What is solid. Neighboring boxes are joined, so that nothing gets caught between two tiles.
-	pub fn shapes(&self, sprite: &Sprite) -> TilemapShapes {
+	/// What is solid: the one-way tiles, or the others. Neighboring boxes are joined, so that nothing gets caught
+	/// between two tiles.
+	pub fn shapes(&self, sprite: &Sprite, one_way: bool) -> TilemapShapes {
 		let (Some((map, sheet)), Some(([left, top], [w, h]))) = (self.map(), self.layout(sprite)) else {
 			return TilemapShapes::default();
 		};
@@ -143,7 +144,9 @@ impl TilemapState {
 		let mut boxes: Vec<[u32; 4]> = Vec::new();
 		let mut polygons = Vec::new();
 		for (i, &cell) in map.cells.iter().enumerate() {
-			let Some(tile) = tile_of(cell).and_then(|t| sheet.sheet().tiles.get(&t)) else { continue };
+			let Some(tile) = tile_of(cell).and_then(|t| sheet.sheet().tiles.get(&t)).filter(|t| t.one_way == one_way) else {
+				continue;
+			};
 			let corner = [i as u32 % map.columns * cell_px[0], i as u32 / map.columns * cell_px[1]];
 			let place = |p: [f32; 2]| {
 				let p = turned(p, cell, cell_px.map(|v| v as f32));
@@ -202,13 +205,14 @@ mod tests {
 	use super::*;
 
 	fn state(rows: &[&str]) -> TilemapState {
-		let tile = |shape, tags: &[&str]| SpriteTile { shape, tags: tags.iter().map(|t| t.to_string()).collect() };
+		let tile = |shape, tags: &[&str]| SpriteTile { shape, one_way: false, tags: tags.iter().map(|t| t.to_string()).collect() };
 		let sheet = SpriteSheet {
 			texture: "a.png".into(),
 			grid: SpriteGrid { cell: [8, 8], ..Default::default() },
 			tiles: [
 				(0, tile(TileShape::Full, &["grass"])),
 				(1, tile(TileShape::Box([0, 6, 8, 2]), &[])),
+				(3, SpriteTile { one_way: true, ..tile(TileShape::Full, &[]) }),
 				(2, tile(TileShape::Polygon(vec![[0.0, 8.0], [8.0, 0.0], [8.0, 8.0]]), &[])),
 			]
 			.into(),
@@ -239,16 +243,18 @@ mod tests {
 
 	#[test]
 	fn solid_tiles_are_joined() {
-		let shapes = state(&["0 0 . 1 1", "0 0 . . ."]).shapes(&sprite());
+		let shapes = state(&["0 0 . 1 1", "0 0 . . ."]).shapes(&sprite(), false);
 		assert_eq!(shapes.boxes, [([2.0, 2.0], [2.0, 2.0]), ([8.0, 2.25], [2.0, 0.25])]);
 		assert!(shapes.polygons.is_empty());
+		let map = state(&["3 3 0"]);
+		assert_eq!([true, false].map(|one_way| map.shapes(&sprite(), one_way).boxes.len()), [1, 1]);
 	}
 
 	#[test]
 	fn shapes_turn_with_their_tile() {
-		assert_eq!(state(&["1r"]).shapes(&sprite()).boxes, [([0.25, 1.0], [0.25, 1.0])]);
-		assert_eq!(state(&["1y"]).shapes(&sprite()).boxes, [([1.0, 1.75], [1.0, 0.25])]);
-		assert_eq!(state(&["2"]).shapes(&sprite()).polygons, [[[0.0, 0.0], [2.0, 2.0], [2.0, 0.0]]]);
-		assert_eq!(state(&["2x"]).shapes(&sprite()).polygons, [[[2.0, 0.0], [0.0, 2.0], [0.0, 0.0]]]);
+		assert_eq!(state(&["1r"]).shapes(&sprite(), false).boxes, [([0.25, 1.0], [0.25, 1.0])]);
+		assert_eq!(state(&["1y"]).shapes(&sprite(), false).boxes, [([1.0, 1.75], [1.0, 0.25])]);
+		assert_eq!(state(&["2"]).shapes(&sprite(), false).polygons, [[[0.0, 0.0], [2.0, 2.0], [2.0, 0.0]]]);
+		assert_eq!(state(&["2x"]).shapes(&sprite(), false).polygons, [[[2.0, 0.0], [0.0, 2.0], [0.0, 0.0]]]);
 	}
 }
