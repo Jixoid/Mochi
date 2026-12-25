@@ -132,7 +132,7 @@ pub(crate) fn qw_target(format: ShaderFormat) -> QwShaderTarget {
 }
 
 fn compile_into(source: &Path, format: ShaderFormat, path: &Path) -> Result<ShaderCode, String> {
-	let code = qw::compile_shader(source, qw_target(format))?;
+	let code = qw::compile_shader(source, qw_target(format), None)?;
 	write_atomic(path, &to_file(&code, format))?;
 	if let (Some(dir), Some(stem)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) {
 		let prefix = stem.rsplit_once('-').map_or(stem, |(p, _)| p);

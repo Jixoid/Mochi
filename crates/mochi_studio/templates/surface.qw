@@ -1,6 +1,4 @@
 // A surface of your own with the engine's lighting. Set it as the `shader` of a material.
-mod mochi;
-
 use core::gpu::*;
 use mochi::mesh::ObjectPushConstants;
 use mochi::pbr::{Fragment, material_surface, shade};

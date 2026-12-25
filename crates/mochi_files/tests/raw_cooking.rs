@@ -290,6 +290,21 @@ fn a_shader_file_cooks_with_all_its_entry_points() {
 }
 
 #[test]
+fn a_shader_uses_the_engine_library_as_a_crate() {
+	if !qw_available() {
+		return;
+	}
+	let tmp = TempDir::new("mochi_shader_library");
+	fs::create_dir_all(tmp.path().join("shaders")).unwrap();
+	let text = "use core::gpu::*;\nuse mochi::math::clamp_f32;\n\
+		![fragment]\npub fun paint(![loc = 0] uv: vec2) -> ![loc = 0] vec4 { vec4::splat(clamp_f32(uv.x, 0.1, 0.9)) }\n";
+	fs::write(tmp.path().join("shaders/a.qw"), text).unwrap();
+	let shader = ShaderFile::load(&single(cook(tmp.path(), "shaders/a.qw", TextureCompression::None).unwrap())).unwrap();
+	assert_eq!(shader.spirv.entries()[0].name, "paint");
+	assert!(tmp.path().join("target/shader_library/spv/out.qwu").is_file());
+}
+
+#[test]
 fn shader_graph_generates_valid_qw_and_cooks_to_spirv() {
 	use mochi_files::shader_graph::{ShaderGraph, ShaderGraphLink, ShaderGraphNode, ShaderKind, ShaderNodeKind};
 

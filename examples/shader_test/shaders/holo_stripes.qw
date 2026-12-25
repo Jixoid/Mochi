@@ -1,5 +1,3 @@
-mod mochi;
-
 use core::gpu::*;
 use mochi::mesh::ObjectPushConstants;
 

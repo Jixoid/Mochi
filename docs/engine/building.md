@@ -90,10 +90,9 @@ shader after a change in `lib/`; a new QW version clears the cache. With a warm 
 Mochi finds QW's libraries next to the `qw` binary when the `QW_*` variables do not name existing folders.
 
 `lib/` is also the shader library of projects: the `mochi_files` build script embeds it, and the asset pipeline
-compiles a project shader that declares `mod mochi;` from a work folder holding the shader's folder and `lib/` as
-`mochi/` ([`import/shader.rs`](../../crates/mochi_files/src/import/shader.rs)). QW's `--dep` libraries cannot give
-shader targets function bodies, hence the copy. `lib/mesh.qw` is the surface shader contract
-([Surface shaders](../game/surface-shaders.md)): change it together with `ObjectPushConstants`
+compiles it once for each shader target to a QW unit (`.qwu`, kept in the project's `target/shader_library/`). Project
+shaders that use `mochi::` are compiled against that unit ([`qw.rs`](../../crates/mochi_files/src/qw.rs)).
+`lib/mesh.qw` is the surface shader contract ([Surface shaders](../game/surface-shaders.md)): change it together with `ObjectPushConstants`
 ([`system/mod.rs`](../../crates/mochi_rendering/src/system/mod.rs)) and `PbrProperties`
 ([`types.rs`](../../crates/mochi_material/src/types.rs)).
 

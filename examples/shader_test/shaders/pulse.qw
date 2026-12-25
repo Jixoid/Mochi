@@ -1,6 +1,4 @@
 // The engine's lighting on a surface of our own: glowing lines that climb the object.
-mod mochi;
-
 use core::gpu::*;
 use mochi::mesh::ObjectPushConstants;
 use mochi::pbr::{Fragment, material_surface, shade};

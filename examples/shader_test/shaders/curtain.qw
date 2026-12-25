@@ -1,6 +1,4 @@
 // A curtain in the wind. The vertex shader moves the mesh; the engine's PBR shader draws it.
-mod mochi;
-
 use core::gpu::*;
 use mochi::mesh::{ObjectPushConstants, VsOut};
 

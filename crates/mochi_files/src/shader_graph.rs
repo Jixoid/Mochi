@@ -585,8 +585,7 @@ impl ShaderGraph {
 			}
 			ShaderKind::ObjectSurface => {
 				out.push_str(
-					"// Auto-generated Object Surface shader by Mochi Shader Builder (PurplePrint)\n\
-					mod mochi;\n\n\
+					"// Auto-generated Object Surface shader by Mochi Shader Builder (PurplePrint)\n\n\
 					use core::gpu::*;\n\
 					use mochi::mesh::ObjectPushConstants;\n\n\
 					![fragment]\n\

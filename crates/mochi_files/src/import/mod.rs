@@ -210,7 +210,7 @@ pub fn cook(project_dir: &Path, source: &str, compression: TextureCompression) -
 	let single = |bytes| Ok(vec![CookedFile { path: cooked_path(source), bytes }]);
 	match AssetKind::of(source) {
 		Some(AssetKind::Texture) => single(texture::cook_image(&path, &settings, compression)?),
-		Some(AssetKind::Shader) => single(shader::cook_shader(&path, source)?),
+		Some(AssetKind::Shader) => single(shader::cook_shader(&path, source, &root.join("target/shader_library"))?),
 		Some(AssetKind::Material) => single(read_material(&root, source)?.cooked().to_bytes()),
 		Some(AssetKind::PostEffect) => single(read_post_effect(&root, source)?.cooked().to_bytes()),
 		Some(AssetKind::SpriteSheet) => single(read_sprite_sheet(&root, source)?.to_bytes()),
@@ -255,7 +255,7 @@ pub fn is_cooked_current(project_dir: &Path, target_dir: &Path, source: &str, co
 			}
 			Some(AssetKind::Shader) => {
 				let sources = cooked_bytes().and_then(|bytes| ShaderFile::load(&bytes).ok()).map(|shader| shader.sources);
-				qw::changed().is_none_or(|t| t <= cooked) && sources == Some(shader::source_hash(&project_dir.join(source)))
+				qw::changed().is_none_or(|t| t <= cooked) && sources == Some(shader::Sources::of(&project_dir.join(source)).hash)
 			}
 			Some(AssetKind::Material) => cooked_bytes().is_some_and(|bytes| Material::from_bytes(&bytes).is_ok()),
 			Some(AssetKind::PostEffect) => cooked_bytes().is_some_and(|bytes| PostEffect::from_bytes(&bytes).is_ok()),

@@ -79,12 +79,11 @@ fn source(shader: &str) -> Option<&'static str> {
 	shaders::sources().iter().find(|(p, _)| *p == shader).map(|(_, s)| *s)
 }
 
-/// Engine shaders declare `mod lib;`; a project copy imports the same library as `mochi` (see `mochi_files::qw`).
+/// Engine shaders declare `mod lib;`; for a project the same library is the crate `mochi` (see `mochi_files::qw`).
 fn use_engine_module(source: &str) -> String {
 	let mut out = String::with_capacity(source.len());
 	for line in source.split_inclusive('\n') {
 		if line.trim() == "mod lib;" {
-			out.push_str("mod mochi;\n");
 			continue;
 		}
 		let mut rest = line;

@@ -74,13 +74,11 @@ fn server_of(state: &Shared, tasks: &TaskQueue) -> Option<Arc<Server>> {
 
 /// What scripts and shaders of the engine are compiled with.
 fn options() -> Result<Value, String> {
-	let modules = crate::projects::studio_dirs(&std::env::temp_dir().join("mochi"))
-		.cache()
-		.join("qw_modules");
-	mochi_files::qw::write_engine_library(&modules).map_err(|e| e.to_string())?;
+	let shaders = crate::projects::studio_dirs(&std::env::temp_dir().join("mochi")).cache().join("shader_library");
+	mochi_files::qw::write_engine_library(&shaders).map_err(|e| e.to_string())?;
 	Ok(json!({
 		"deps": { "mochi": mochi::script::qw::library_dir()?, "std": "default" },
-		"modules": [modules],
+		"gpu_deps": { "mochi": shaders },
 	}))
 }
 

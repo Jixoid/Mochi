@@ -33,12 +33,10 @@ shader: Some("shaders/cloth.qw#silk"),
 
 ## The engine shader library
 
-A project shader that declares `mod mochi;` can import the engine's shader library, the same modules the engine's
-shaders use ([`res/shaders/lib`](../../res/shaders/lib)):
+A project shader can use the engine's shader library as the crate `mochi`, the same modules the engine's shaders use
+([`res/shaders/lib`](../../res/shaders/lib)):
 
 ```qw
-mod mochi;
-
 use core::gpu::*;
 use mochi::mesh::ObjectPushConstants;
 use mochi::math::clamp_f32;
@@ -52,7 +50,7 @@ use mochi::math::clamp_f32;
 
 [`lib/scene_frame.qw`](../../res/shaders/lib/scene_frame.qw) has the frame's camera, lights and clock
 (`pc.scene_address.time()`, `delta_time()`). Use these types instead of copying them, so a shader keeps working when
-the engine changes them. A project folder named `mochi` next to the shader replaces the engine's library.
+the engine changes them.
 
 ## The engine's lighting
 
@@ -61,8 +59,6 @@ its textures, and `shade` lights the result with the scene's lights, shadows, sk
 of your own changes the `Surface` between them:
 
 ```qw
-mod mochi;
-
 use core::gpu::*;
 use mochi::mesh::ObjectPushConstants;
 use mochi::pbr::{Fragment, material_surface, shade};
@@ -96,8 +92,6 @@ A `![vertex]` function moves the vertices of the object. `pc.vertex(vid, iid)` g
 pose of its skeleton, and `pc.project(v)` turns it into the output that the fragment shader reads:
 
 ```qw
-mod mochi;
-
 use core::gpu::*;
 use mochi::mesh::{ObjectPushConstants, VsOut};
 

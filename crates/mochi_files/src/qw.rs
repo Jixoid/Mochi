@@ -9,6 +9,7 @@
 
 
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -114,18 +115,49 @@ fn library_env() -> Vec<(&'static str, PathBuf)> {
 	env
 }
 
-/// Writes the shader library into `dir`, as the module that `mod mochi;` in a shader means. For tools that read
-/// shaders, such as a language server.
+/// Writes the source of the shader library into `dir`, as the crate `mochi` that shaders use.
 pub fn write_engine_library(dir: &Path) -> std::io::Result<()> {
-	let dir = dir.join(ENGINE_MODULE);
+	let dir = dir.join("src");
 	fs::create_dir_all(&dir)?;
 	for (name, source) in ENGINE_LIBRARY {
-		let file = dir.join(name);
+		let file = dir.join(if *name == "mod.qw" { "lib.qw" } else { name });
 		if fs::read_to_string(&file).ok().as_deref() != Some(*source) {
 			fs::write(file, source)?;
 		}
 	}
 	Ok(())
+}
+
+/// The folder with the shader library compiled for `target`; `cache` keeps it for the next shaders.
+pub fn engine_library(cache: &Path, target: QwShaderTarget) -> Result<PathBuf, String> {
+	let failed = |e: std::io::Error| format!("could not prepare the shader library in '{}': {e}", cache.display());
+	fs::create_dir_all(cache).map_err(failed)?;
+	// Shaders are compiled side by side, also by several programs, and the first one makes what all need.
+	let lock = fs::File::create(cache.join("lock")).map_err(failed)?;
+	lock.lock().map_err(failed)?;
+
+	let mut hasher = std::hash::DefaultHasher::new();
+	ENGINE_LIBRARY.hash(&mut hasher);
+	let stamp = format!("{:016x}", hasher.finish());
+	let dir = cache.join(target.extension());
+	let stamp_file = dir.join("stamp");
+	let compiled = fs::metadata(&stamp_file).and_then(|m| m.modified()).ok();
+	let is_current = compiled.is_some_and(|at| changed().is_none_or(|t| t <= at));
+	if is_current && fs::read_to_string(&stamp_file).is_ok_and(|s| s == stamp) {
+		return Ok(dir);
+	}
+	let source = cache.join("source");
+	write_engine_library(&source).map_err(failed)?;
+	fs::create_dir_all(&dir).map_err(failed)?;
+	let mut cmd = command();
+	cmd.args(["compile", "--target", target.triple(), "--krate-name", ENGINE_CRATE, "--outdir"]).arg(&dir);
+	let output = cmd.arg("--path").arg(source.join("src/lib.qw")).output();
+	let output = output.map_err(|e| format!("could not run the QW compiler (`qw`): {e}"))?;
+	if !output.status.success() {
+		return Err(format!("QW could not compile the shader library for {}: {}", target.triple(), output_text(&output)));
+	}
+	fs::write(&stamp_file, stamp).map_err(failed)?;
+	Ok(dir)
 }
 
 /// The version line of the `qw` compiler in `PATH`.
@@ -137,11 +169,15 @@ pub fn version() -> Result<String, String> {
 	Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-/// Compiles the QW shader at `source` and returns its entry points.
-pub fn compile_shader(source: &Path, target: QwShaderTarget) -> Result<ShaderCode, String> {
+/// Compiles the QW shader at `source` and returns its entry points. `library` is the folder of [`engine_library`], for a
+/// shader that uses it.
+pub fn compile_shader(source: &Path, target: QwShaderTarget, library: Option<&Path>) -> Result<ShaderCode, String> {
 	let work = WorkDir::new()?;
+	let dep = library.map(|dir| format!("--dep={ENGINE_CRATE}={}", dir.display()));
 	let output = command()
-		.args(["compile", "--target", target.triple(), "--outdir"])
+		.args(["compile", "--target", target.triple()])
+		.args(dep)
+		.arg("--outdir")
 		.arg(&work.0)
 		.arg("--path")
 		.arg(source)
@@ -185,8 +221,8 @@ fn output_text(out: &Output) -> String {
 
 include!(concat!(env!("OUT_DIR"), "/engine_library.rs"));
 
-/// The module name under which project shaders import the engine library (`mod mochi; use mochi::math::...`).
-pub const ENGINE_MODULE: &str = "mochi";
+/// The crate name of the engine library in project shaders (`use mochi::math::...`).
+pub const ENGINE_CRATE: &str = "mochi";
 
 /// A temporary directory removed on drop.
 pub struct WorkDir(pub PathBuf);
