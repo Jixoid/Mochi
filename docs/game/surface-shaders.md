@@ -79,11 +79,12 @@ pub fun wet(
 	![group = 0, binding = 0] textures: &[Texture2D],
 	![group = 0, binding = 1] cubemaps: &[TextureCube],
 	![group = 0, binding = 2] samplers: &[Sampler],
+	![group = 0, binding = 3] volumes: &[Texture3D],
 ) -> ![loc = 0] vec4 {
 	let frag = Fragment::new(coord, world_pos, normal, color, uv, tangent);
 	var surface = material_surface(pc, frag, textures, samplers);
 	surface.roughness = 0.1; // wet
-	shade(pc, frag, surface, textures, cubemaps, samplers)
+	shade(pc, frag, surface, textures, cubemaps, samplers, volumes)
 }
 ```
 

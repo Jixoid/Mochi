@@ -37,7 +37,8 @@ pub struct SceneFrameData {
 	pub point_light_count: u32;
 	pub spot_light_count: u32;
 	pub mip_bias: f32;
-	pub _pad1_0: u32;
+	/// The 3D texture of the volumetric fog, 0 without one.
+	pub fog_volume_id: u32;
 	pub _pad1_1: u32;
 	pub dir_lights: [DirectionalLight; 4];
 	pub cascade_view_proj: [mat4; 16];
@@ -52,6 +53,8 @@ pub struct SceneFrameData {
 	pub fog_params0: vec4;
 	pub fog_params1: vec4;
 	pub fog_params2: vec4;
+	/// Volumetric: distance, anisotropy, light scattering.
+	pub fog_params3: vec4;
 	pub point_shadow_view_proj: [mat4; 24];
 	pub point_shadow_ids: [u32; 24];
 	pub point_shadow_light_indices: [u32; 4];

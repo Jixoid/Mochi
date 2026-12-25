@@ -1,0 +1,223 @@
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+//
+// Copyright Kadir Aydın
+
+// Volumetric fog: the space in front of the camera as a grid of cells ("froxels"). `scatter` finds the fog and the light
+// in each cell, `integrate` adds the cells up from the camera outwards for `lib::fog` to read.
+
+mod lib;
+
+use core::gpu::*;
+use lib::fog::{fog_inscatter, fog_height_density, volume_slice, volume_slice_depth};
+use lib::math::{fract, radical_inverse_vdc, rm_mul_vec4, smoothstep};
+use lib::pbr::scattered_light;
+use lib::scene_frame::SceneFrameData;
+use lib::screen::{clip_distance, eye_position, is_orthographic, linear_depth, reconstruct_world_pos};
+
+/// The part of this frame in the result while the last frames are usable.
+let BLEND: f32 = 0.08;
+
+/// A `FogVolume` of the scene. Its space goes from -1 to 1.
+![layout: scalar, derive(Copy)]
+pub struct Volume {
+	pub world_to_local: mat4;
+	/// Color and density.
+	pub color: vec4;
+	/// Emitted light, and 1 for an ellipsoid.
+	pub emission: vec4;
+	/// Edge fade, height falloff over the whole height, noise strength, noise scale.
+	pub params: vec4;
+	/// How far the noise has moved.
+	pub noise_offset: vec4;
+}
+
+![layout: scalar, derive(Copy)]
+pub struct ScatterPushConstants {
+	pub scene_address: BufPtr<SceneFrameData>;
+	pub volumes_address: BufPtr<[Volume]>;
+	pub volume_count: u32;
+	pub out_id: u32;
+	/// The result of the last frame.
+	pub history_id: u32;
+	pub has_history: u32;
+	pub frame: u32;
+	/// Depth of the scene.
+	pub depth_tex_id: u32;
+}
+
+fun hash(p: vec3) -> f32 {
+	var q = vec3::new(fract(p.x * 0.1031), fract(p.y * 0.1031), fract(p.z * 0.1031));
+	q += vec3::splat(q.dot(vec3::new(q.z, q.y, q.x) + vec3::splat(31.32)));
+	fract((q.x + q.y) * q.z)
+}
+
+fun noise(p: vec3) -> f32 {
+	let i = p.floor();
+	let f = p - i;
+	let u = f * f * (vec3::splat(3.0) - f * 2.0);
+	var sum = 0.0;
+	for corner in 0..8 {
+		let c = vec3::new((corner & 1) as f32, ((corner >> 1) & 1) as f32, ((corner >> 2) & 1) as f32);
+		let w = (vec3::splat(1.0) - c) + (c * 2.0 - vec3::splat(1.0)) * u;
+		sum += hash(i + c) * (w.x * w.y * w.z);
+	}
+	sum
+}
+
+/// Clouds from 0 to 1.
+fun clouds(p: vec3) -> f32 {
+	let n = noise(p) * 0.57 + noise(p * 2.03) * 0.29 + noise(p * 4.11) * 0.14;
+	smoothstep(0.25, 0.75, n)
+}
+
+/// The density of a volume at `pos`.
+fun volume_density(volume: Volume, pos: vec3) -> f32 {
+	let local = rm_mul_vec4(volume.world_to_local, vec4::new(pos.x, pos.y, pos.z, 1.0)).:xyz;
+	let a = local.abs();
+	let edge = if volume.emission.w > 0.5 { local.length() } else { a.x.max(a.y).max(a.z) };
+	if edge >= 1.0 { ret 0.0; }
+	var density = volume.color.w * (1.0 - smoothstep(1.0 - volume.params.x.max(0.001), 1.0, edge));
+	density *= (-(local.y * 0.5 + 0.5) * volume.params.y).exp();
+	if volume.params.z > 0.0 {
+		let n = clouds(pos * volume.params.w - volume.noise_offset.:xyz);
+		density *= 1.0 - volume.params.z * (1.0 - n);
+	}
+	density
+}
+
+![compute(4, 4, 4)]
+pub fun scatter(
+	![builtin: global_invocation_id] gid: uvec3,
+	![push_constant] pc: ScatterPushConstants,
+	![group = 0, binding = 0] textures: &[Texture2D],
+	![group = 0, binding = 1] cubemaps: &[TextureCube],
+	![group = 0, binding = 2] samplers: &[Sampler],
+	![group = 0, binding = 3] volumes: &[Texture3D],
+	![group = 0, binding = 4] targets: &[RWTexture3D<format::rgba16f>],
+) {
+	let out = targets[pc.out_id as usize];
+	let size = out.size();
+	if gid.x >= size.x || gid.y >= size.y || gid.z >= size.z { ret; }
+	let scene = pc.scene_address;
+	let cell = ivec3::new(gid.x as i32, gid.y as i32, gid.z as i32);
+	let step = vec3::new(1.0 / (size.x as f32), 1.0 / (size.y as f32), 1.0 / (size.z as f32));
+	let at = vec3::new(gid.x as f32, gid.y as f32, gid.z as f32);
+
+	// Another point of the cell in each frame; the history joins them.
+	let k = pc.frame % 64;
+	let jitter = vec3::new(fract(k as f32 * 0.754877666 + 0.5), fract(k as f32 * 0.569840291 + 0.5), radical_inverse_vdc(k + 1));
+	var uvw = (at + jitter) * step;
+	// A cell that a surface goes through looks at its front only: the light behind a wall must not shine through it.
+	let surface = linear_depth(scene, textures[pc.depth_tex_id as usize].sample_lod(samplers[1], uvw.:xy, 0.0).x);
+	let front = volume_slice(scene, surface * 0.985);
+	if uvw.z > front && uvw.z - front < step.z * 2.5 { uvw.z = front; }
+	let pos = froxel_position(scene, uvw);
+	let view_z = volume_slice_depth(scene, uvw.z);
+	let eye = eye_position(scene, pos);
+	let view_dir = (pos - eye).normalize();
+
+	let base = if (pos - eye).length() < scene.fog_params0.w { 0.0 } else { fog_height_density(scene, pos.y) };
+	var density = base;
+	var added = base;
+	var albedo = scene.fog_params1.:xyz * base;
+	var glow = vec3::splat(0.0);
+	for i in 0..pc.volume_count {
+		let volume = pc.volumes_address[i as usize];
+		let d = volume_density(volume, pos);
+		density += d;
+		if d > 0.0 {
+			added += d;
+			albedo += volume.color.:xyz * d;
+			glow += volume.emission.:xyz * d;
+		}
+	}
+
+	var light = vec3::splat(0.0);
+	if density > 0.00001 {
+		// A volume of negative density takes fog away.
+		let kept = (density / added).min(1.0);
+		let ambient = fog_inscatter(scene, view_dir, cubemaps, samplers) * base
+			+ sky_light(scene, cubemaps, samplers) * (albedo - scene.fog_params1.:xyz * base);
+		let pixel = uvw.:xy * scene.cluster_screen_size;
+		let lights = scattered_light(scene, pos, view_dir, pixel, view_z, scene.fog_params3.y, textures, samplers);
+		light = (glow + ambient + lights * albedo * scene.fog_params3.z) * kept;
+	}
+	var result = vec4::new(light.x, light.y, light.z, density.max(0.0));
+
+	if pc.has_history != 0 {
+		let center = froxel_position(scene, (at + vec3::splat(0.5)) * step);
+		let clip = rm_mul_vec4(scene.prev_view_proj, vec4::new(center.x, center.y, center.z, 1.0));
+		let before = vec3::new(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5, volume_slice(scene, clip_distance(scene, clip)));
+		let inside = before.x >= 0.0 && before.x <= 1.0 && before.y >= 0.0 && before.y <= 1.0 && before.z <= 1.0;
+		if clip.w > 0.0 && inside {
+			let last = volumes[pc.history_id as usize].sample_lod(samplers[0], before, 0.0);
+			result = last + (result - last) * BLEND;
+		}
+	}
+	out.store(cell, result);
+}
+
+/// Where the point `uvw` of the grid is in the world.
+fun froxel_position(scene: BufPtr<SceneFrameData>, uvw: vec3) -> vec3 {
+	let near = reconstruct_world_pos(scene, uvw.:xy, 0.0);
+	let far = reconstruct_world_pos(scene, uvw.:xy, 1.0);
+	near + (far - near) * ((volume_slice_depth(scene, uvw.z) - scene.z_near) / (scene.z_far - scene.z_near))
+}
+
+/// The light of the sky from all sides, or the ambient color.
+fun sky_light(scene: BufPtr<SceneFrameData>, cubemaps: &[TextureCube], samplers: &[Sampler]) -> vec3 {
+	if (scene.ibl_ids.w & 1) == 0 { ret scene.ambient_color.:xyz; }
+	let irradiance = cubemaps[scene.ibl_ids.x as usize];
+	let up = irradiance.sample_lod(samplers[0], vec3::new(0.0, 1.0, 0.0), 0.0).:xyz;
+	let down = irradiance.sample_lod(samplers[0], vec3::new(0.0, -1.0, 0.0), 0.0).:xyz;
+	(up + down).max(vec3::splat(0.0)) * (0.5 * scene.ibl_params.x)
+}
+
+![layout: scalar, derive(Copy)]
+pub struct IntegratePushConstants {
+	pub scene_address: BufPtr<SceneFrameData>;
+	pub in_id: u32;
+	pub out_id: u32;
+}
+
+/// The light and the transmittance from the camera to the far side of each cell.
+![compute(8, 8, 1)]
+pub fun integrate(
+	![builtin: global_invocation_id] gid: uvec3,
+	![push_constant] pc: IntegratePushConstants,
+	![group = 0, binding = 3] volumes: &[Texture3D],
+	![group = 0, binding = 4] targets: &[RWTexture3D<format::rgba16f>],
+) {
+	let out = targets[pc.out_id as usize];
+	let cells = volumes[pc.in_id as usize];
+	let size = out.size();
+	if gid.x >= size.x || gid.y >= size.y { ret; }
+	let scene = pc.scene_address;
+
+	let uv = vec2::new((gid.x as f32 + 0.5) / (size.x as f32), (gid.y as f32 + 0.5) / (size.y as f32));
+	var slant = 1.0;
+	if !is_orthographic(scene) {
+		let far = reconstruct_world_pos(scene, uv, 1.0);
+		slant = (far - eye_position(scene, far)).length() / scene.z_far;
+	}
+
+	var light = vec3::splat(0.0);
+	var through = 1.0;
+	var last = 0.0;
+	for z in 0..(size.z as i32) {
+		let cell = ivec3::new(gid.x as i32, gid.y as i32, z);
+		let fog = cells.fetch(cell, 0);
+		let depth = volume_slice_depth(scene, ((z + 1) as f32) / (size.z as f32));
+		let t = (-fog.w * (depth - last) * slant).exp();
+		last = depth;
+		if fog.w > 0.000001 {
+			light += fog.:xyz * (through * (1.0 - t) / fog.w);
+		}
+		through *= t;
+		out.store(cell, vec4::new(light.x, light.y, light.z, through));
+	}
+}

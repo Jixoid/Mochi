@@ -32,6 +32,8 @@ pub struct Handle(u32);
 pub struct TextureDesc {
 	pub width: u32,
 	pub height: u32,
+	/// Layers of a 3D texture, which compute shaders write; 0 for a 2D one.
+	pub depth: u32,
 	pub format: Format,
 	pub samples: MsaaSamples,
 	/// Also usable as a storage image (compute writes).
@@ -40,7 +42,16 @@ pub struct TextureDesc {
 
 impl TextureDesc {
 	pub fn new(width: u32, height: u32, format: Format) -> Self {
-		Self { width, height, format, samples: MsaaSamples::Off, storage: false }
+		Self { width, height, depth: 0, format, samples: MsaaSamples::Off, storage: false }
+	}
+
+	/// A 3D texture that compute shaders write.
+	pub fn volume(width: u32, height: u32, depth: u32, format: Format) -> Self {
+		Self { depth: depth.max(1), storage: true, ..Self::new(width, height, format) }
+	}
+
+	pub fn is_volume(&self) -> bool {
+		self.depth != 0
 	}
 
 	pub fn samples(mut self, samples: MsaaSamples) -> Self {

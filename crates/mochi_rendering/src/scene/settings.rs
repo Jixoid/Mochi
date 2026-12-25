@@ -252,6 +252,16 @@ pub struct FogSettings {
 	pub max_opacity: f32,
 	pub use_sky_color: bool,
 	pub sun_scattering: f32,
+	/// Lights and their shadows show in the fog, and [`FogVolume`](crate::FogVolume)s add fog in places. Costs more.
+	pub volumetric: bool,
+	/// How far from the camera the fog is volumetric; behind it the plain height fog goes on.
+	pub volume_distance: f32,
+	/// How much of the light goes on in its direction: 0 turns it evenly to all sides, towards 1 lights glare when the
+	/// camera looks at them, below 0 light comes back.
+	#[reflect(range(-0.9, 0.9))]
+	pub anisotropy: f32,
+	/// How strongly lights show in volumetric fog, instead of `sun_scattering`.
+	pub light_scattering: f32,
 }
 
 impl Default for FogSettings {
@@ -266,6 +276,10 @@ impl Default for FogSettings {
 			max_opacity: 1.0,
 			use_sky_color: false,
 			sun_scattering: 0.5,
+			volumetric: false,
+			volume_distance: 64.0,
+			anisotropy: 0.4,
+			light_scattering: 1.0,
 		}
 	}
 }

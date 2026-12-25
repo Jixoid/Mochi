@@ -12,7 +12,7 @@ mod lib;
 use core::gpu::*;
 use lib::math::{rm_mul_vec4, clamp_f32, smoothstep};
 use lib::scene_frame::SceneFrameData;
-use lib::fog::{apply_fog, fog_enabled, fog_transmittance};
+use lib::fog::fog_between;
 use lib::screen::linear_depth;
 
 ![layout: scalar, derive(Copy)]
@@ -99,6 +99,7 @@ pub fun paint(
 	![group = 0, binding = 0] u_textures: &[Texture2D],
 	![group = 0, binding = 1] u_cubemaps: &[TextureCube],
 	![group = 0, binding = 2] u_samplers: &[Sampler],
+	![group = 0, binding = 3] volumes: &[Texture3D],
 ) -> ![loc = 0] vec4 {
 	let scene_ptr = pc.scene_address;
 
@@ -125,12 +126,12 @@ pub fun paint(
 		discard();
 	}
 
+	let fog = fog_between(scene_ptr, world_pos, u_cubemaps, u_samplers, volumes);
 	if (pc.p_flags & 1) != 0 {
-		let t = if fog_enabled(scene_ptr) { fog_transmittance(scene_ptr, world_pos) } else { 1.0 };
-		let out_rgb = c_rgb * (c_a * t);
+		let out_rgb = c_rgb * (c_a * fog.w);
 		vec4::new(out_rgb.x, out_rgb.y, out_rgb.z, 0.0)
 	} else {
-		let out_rgb = apply_fog(scene_ptr, world_pos, c_rgb, u_cubemaps, u_samplers);
+		let out_rgb = c_rgb * fog.w + fog.:xyz;
 		vec4::new(out_rgb.x, out_rgb.y, out_rgb.z, c_a)
 	}
 }

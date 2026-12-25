@@ -12,7 +12,7 @@ use super::effects::{EffectInputs, PreparedEffect, add_effects};
 use super::nodes::{FrameInfo, NodeFrame, NodeGraph, NodeStage, RenderNode};
 use mochi_files::mpost::{INPUT_VELOCITY, PostStage};
 use crate::graph::{GraphTexture, Handle, PassContext, RenderGraph, TextureDesc};
-use crate::{AmbientOcclusionSettings, GiInputs, GlobalIlluminationSettings, ExposureSettings, PostProcessSettings, SkySettings, SsaoTextures};
+use crate::{AmbientOcclusionSettings, GiInputs, GlobalIlluminationSettings, ExposureSettings, FogSettings, PostProcessSettings, SkySettings, SsaoTextures};
 
 
 /// The camera a frame is rendered from.
@@ -84,6 +84,7 @@ struct FrameGraphInputs<'g> {
 	clear_color: [f32; 4],
 	ssao: bool,
 	gi: bool,
+	fog: bool,
 	velocity: bool,
 	debug: bool,
 	hud: bool,
@@ -96,6 +97,8 @@ struct FrameHandles {
 	ssao: Option<(Handle, Handle)>,
 	/// The indirect light.
 	gi: Option<Handle>,
+	/// The volumetric fog.
+	fog: Option<Handle>,
 }
 
 #[derive(Default)]
@@ -260,12 +263,13 @@ impl RenderingSystem {
 			clear_color: srgb_to_linear_rgba([clear.x, clear.y, clear.z, clear.w]),
 			ssao: SsaoManager::active(&ao) && r.ssao.is_some(),
 			gi: GiManager::active(&gi_settings) && r.gi.is_some(),
+			fog: VolumetricFog::active(&mochi_ecs::environment::<FogSettings>(scene.world())) && r.fog.is_some(),
 			velocity: self.aa_mode.needs_velocity() || frame_gen.is_some() || effects.iter().any(|e| e.reads(INPUT_VELOCITY)),
 			debug,
 			hud: !r.hud_draw.is_empty(),
 			frame_gen,
 		};
-		let velocity = inputs.velocity;
+		let (velocity, volumetric) = (inputs.velocity, inputs.fog);
 		let (graph, handles) = build_frame_graph(&inputs);
 		let graph = graph.compile(&gpu, &mut self.graph_pool, frame);
 
@@ -300,6 +304,7 @@ impl RenderingSystem {
 			ibl_ids,
 			ibl_params,
 			ssao_data,
+			handles.fog.map_or(0, id),
 		);
 		self.prev_view_proj = Some(curr_vp);
 		self.prev_jitter = curr_jitter;
@@ -309,6 +314,9 @@ impl RenderingSystem {
 		let r = &mut self.renderers;
 		if let Some(sprites) = &mut r.sprite_renderer {
 			sprites.upload(alloc, uploader, frame, scene, &camera.view_matrix(cam_transform), &camera_frustum);
+		}
+		if volumetric && let Some(fog) = &mut r.fog {
+			fog.upload(alloc, uploader, frame, scene, cam_transform.translation, &camera_frustum, time);
 		}
 		// Shadow casters are not culled by the camera: off-screen casters still cast shadows.
 		r.shadow_queue
@@ -642,6 +650,20 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		(light, out)
 	});
 
+	let fog = i.fog.then(|| {
+		let (last, cells) = g.history("fog cells", VolumetricFog::texture_desc());
+		let out = g.texture("volumetric fog", VolumetricFog::texture_desc());
+		let frame = i.frame_index as u32;
+		g.add_pass("volumetric fog", |p| {
+			p.read(shadow_maps).read(light_clusters).read(environment).read(depth).read(last).write(cells).write(out);
+		}, move |ctx, s| {
+			if let Some(m) = &s.r.fog {
+				m.record(ctx.cmd, s.slot, s.addresses.scene, frame, ctx.res.texture(depth), ctx.res.texture(last), ctx.res.texture(cells), ctx.res.texture(out));
+			}
+		});
+		out
+	});
+
 	let clear_color = i.clear_color;
 	g.add_pass("forward", |p| {
 		p.read(shadow_maps).read(light_clusters).read(environment).write(color).modify(depth);
@@ -650,6 +672,9 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		}
 		if let Some((_, gi)) = gi {
 			p.read(gi);
+		}
+		if let Some(fog) = fog {
+			p.read(fog);
 		}
 		if let Some((msaa_color, msaa_depth)) = msaa {
 			p.write(msaa_color).modify(msaa_depth);
@@ -683,6 +708,9 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 
 	g.add_pass("sprites", |p| {
 		p.modify(color).read(depth);
+		if let Some(fog) = fog {
+			p.read(fog);
+		}
 	}, move |ctx, s| {
 		if let Some(sprites) = &s.r.sprite_renderer {
 			sprites.record(ctx.cmd, ctx.res.device(), s.slot, ctx.res.texture(color), ctx.res.texture(depth).descriptor_id(), s.addresses.scene);
@@ -691,6 +719,9 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 
 	g.add_pass("particles", |p| {
 		p.modify(color).read(depth);
+		if let Some(fog) = fog {
+			p.read(fog);
+		}
 	}, move |ctx, s| {
 		if let Some(pr) = &s.r.particle_renderer {
 			pr.record(ctx.cmd, ctx.res.device(), s.slot, ctx.res.texture(color), ctx.res.texture(depth).descriptor_id(), s.addresses.scene);
@@ -910,7 +941,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		});
 	}
 
-	(g, FrameHandles { ssao, gi: gi.map(|(_, out)| out) })
+	(g, FrameHandles { ssao, gi: gi.map(|(_, out)| out), fog })
 }
 
 /// A fullscreen pass from the LDR image to the output: (cmd, renderers, mode, LDR texture id, target, width, height).

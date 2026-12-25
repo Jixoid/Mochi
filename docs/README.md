@@ -21,6 +21,7 @@ instead of copying it.
 | [HUD](game/hud.md) | Text, shapes and images over the scene |
 | [Post effects](game/post-effects.md) | The post-process effect list, `.mpost.ron` files and pass shaders |
 | [Global illumination](game/global-illumination.md) | Light that goes on from surface to surface |
+| [Fog](game/fog.md) | Height fog, volumetric fog with light shafts, fog in one place |
 | [Surface shaders](game/surface-shaders.md) | Material shaders, the engine shader library, replacing the PBR shader |
 | [Mochi Studio](game/studio.md) | The editor: scenes, Play, and the editors for materials, animation, sprites, tiles and pixels |
 | [AI agents in Studio (MCP)](game/mcp.md) | Letting MCP clients such as Claude Code read and edit scenes |

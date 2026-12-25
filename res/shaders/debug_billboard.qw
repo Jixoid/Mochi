@@ -130,6 +130,16 @@ fun sd_spot_light_icon(p: vec2) -> f32 {
 	head.min(inner_ray).min(left_edge.min(right_edge).min(base_arc))
 }
 
+fun sd_fog_icon(p: vec2) -> f32 {
+	let wave = (p.x * 9.0).sin() * 0.05;
+	let y = p.y - wave;
+	let q = vec2::new(p.x, y);
+	let top = sd_segment(q, vec2::new(-0.24, 0.26), vec2::new(0.36, 0.26));
+	let middle = sd_segment(q, vec2::new(-0.40, 0.0), vec2::new(0.40, 0.0));
+	let bottom = sd_segment(q, vec2::new(-0.36, -0.26), vec2::new(0.22, -0.26));
+	top.min(middle).min(bottom) - 0.05
+}
+
 fun sd_particle_emitter_icon(p: vec2) -> f32 {
 	let base = sd_segment(p, vec2::new(-0.30, -0.36), vec2::new(0.30, -0.36)) - 0.045;
 	let nozzle = sd_box(p - vec2::new(0.0, -0.26), vec2::new(0.09, 0.07)) - 0.02;
@@ -178,6 +188,8 @@ pub fun paint(
 			} else {
 				if icon_kind == 3 {
 					icon_d = sd_spot_light_icon(uv);
+				} else if icon_kind == 5 {
+					icon_d = sd_fog_icon(uv);
 				} else {
 					icon_d = sd_particle_emitter_icon(uv);
 				}

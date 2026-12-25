@@ -34,6 +34,7 @@ pub mod ssao;
 pub mod system;
 pub mod taa;
 pub mod velocity;
+pub mod volumetric_fog;
 
 
 pub use aa::*;
@@ -59,5 +60,6 @@ pub use depth_prepass::DepthPrepass;
 pub use system::*;
 pub use taa::*;
 pub use velocity::*;
+pub use volumetric_fog::*;
 
 pub(crate) type HistoryTargetPair = ([Box<dyn mochi_rhi::Image2>; 2], [Box<dyn mochi_rhi::View2>; 2], [u32; 2]);

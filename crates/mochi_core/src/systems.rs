@@ -332,6 +332,10 @@ fn apply_post_process(scene: &mut Scene, request: PostProcessRequest) {
 			let fog = environment_mut::<FogSettings>(world);
 			(fog.enabled, fog.density, fog.height_falloff, fog.base_height) = (enabled, density, height_falloff, base_height);
 		}
+		PostProcessRequest::VolumetricFog { enabled, distance, anisotropy, light_scattering } => {
+			let fog = environment_mut::<FogSettings>(world);
+			(fog.volumetric, fog.volume_distance, fog.anisotropy, fog.light_scattering) = (enabled, distance, anisotropy, light_scattering);
+		}
 		PostProcessRequest::FogColor(color) => environment_mut::<FogSettings>(world).color = color,
 		PostProcessRequest::AmbientLight([r, g, b]) => environment_mut::<AmbientLight>(world).0 = [r, g, b, 1.0],
 		PostProcessRequest::AutoExposure { enabled, min_ev, max_ev } => {

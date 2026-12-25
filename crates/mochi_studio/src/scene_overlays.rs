@@ -9,7 +9,7 @@
 
 use mochi::math::{Quat, Vec3};
 use mochi::rendering::{DebugDraw, DebugIconKind};
-use mochi::rendering::{Camera, DirectionalLight, ParticleEmitter, PointLight, SpotLight};
+use mochi::rendering::{Camera, DirectionalLight, FogVolume, FogVolumeShape, ParticleEmitter, PointLight, SpotLight};
 use mochi::physics::{BoxCollider, CapsuleCollider, CharacterController, CylinderCollider, SphereCollider};
 use mochi::ecs::{Entity, WorldTransform, Scene, LocalTransform};
 
@@ -205,6 +205,29 @@ pub(crate) fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity
 		}
 	}
 
+	if options.show_gizmos {
+		for (entity, (volume, global)) in scene.world().query::<(&FogVolume, &WorldTransform)>().iter() {
+			let sel = is_selected(entity);
+			let origin = global.translation();
+			let color = if sel { [0.80, 0.88, 0.95, 1.0] } else { [0.66, 0.75, 0.83, 0.85] };
+			debug.billboard(origin, icon_size(origin, sel), color, DebugIconKind::FogVolume);
+			if sel {
+				let m = global.matrix();
+				let axis = |j: usize, size: f32| Vec3::new(m.rows[0][j], m.rows[1][j], m.rows[2][j]) * (size * 0.5);
+				let axes = [axis(0, volume.size.x), axis(1, volume.size.y), axis(2, volume.size.z)];
+				let line = [0.80, 0.88, 0.95, 0.8];
+				match volume.shape {
+					FogVolumeShape::Box => wire_axes_box(debug, origin, axes, line),
+					FogVolumeShape::Ellipsoid => {
+						for (a, b) in [(0, 1), (0, 2), (1, 2)] {
+							debug.wire_circle(origin, axes[a], axes[b], 1.0, 32, line);
+						}
+					}
+				}
+			}
+		}
+	}
+
 	// Character Controllers
 	for (entity, (gt, cc)) in scene.world().query::<(&WorldTransform, &CharacterController)>().iter() {
 		let sel = is_selected(entity);
@@ -289,6 +312,16 @@ pub(crate) fn flat_grid(target: [f32; 3], view_height: f32, (width, height): (u3
 	}
 }
 
+
+/// The edges of the box that reaches `axes` far from `center` to both sides.
+fn wire_axes_box(debug: &mut DebugDraw, center: Vec3<f32>, axes: [Vec3<f32>; 3], color: [f32; 4]) {
+	for along in 0..3 {
+		let (u, v) = (axes[(along + 1) % 3], axes[(along + 2) % 3]);
+		for edge in [u + v, u - v, -u + v, -u - v] {
+			debug.line(center + edge - axes[along], center + edge + axes[along], color);
+		}
+	}
+}
 
 fn light_tint(c: Vec3<f32>, alpha: f32) -> [f32; 4] {
 	let max_c = c.x.max(c.y).max(c.z).max(0.001);

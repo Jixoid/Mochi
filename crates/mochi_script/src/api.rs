@@ -552,6 +552,12 @@ pub enum PostProcessRequest {
 		base_height: f32,
 	},
 	FogColor([f32; 3]),
+	VolumetricFog {
+		enabled: bool,
+		distance: f32,
+		anisotropy: f32,
+		light_scattering: f32,
+	},
 	AmbientLight([f32; 3]),
 	AutoExposure {
 		enabled: bool,
@@ -640,6 +646,15 @@ pub extern "C" fn mochi_set_fog(enabled: bool, density: f32, height_falloff: f32
 
 pub extern "C" fn mochi_set_fog_color(r: f32, g: f32, b: f32) {
 	push_post_process(PostProcessRequest::FogColor([r.max(0.0), g.max(0.0), b.max(0.0)]));
+}
+
+pub extern "C" fn mochi_set_volumetric_fog(enabled: bool, distance: f32, anisotropy: f32, light_scattering: f32) {
+	push_post_process(PostProcessRequest::VolumetricFog {
+		enabled,
+		distance: distance.max(1.0),
+		anisotropy: anisotropy.clamp(-0.9, 0.9),
+		light_scattering: light_scattering.max(0.0),
+	});
 }
 
 pub extern "C" fn mochi_set_auto_exposure(enabled: bool, min_ev: f32, max_ev: f32) {

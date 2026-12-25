@@ -13,7 +13,7 @@ use mochi::project::ProjectConfig;
 use mochi::math::{Quat, Rad, Vec3};
 use mochi::ecs::Component;
 use mochi::physics::{BodyKind, BoxCollider, RigidBody};
-use mochi::rendering::{Camera, DirectionalLight, MeshSource, Model, ParticleEmitter, PointLight, SpotLight, Sprite, SpriteAnimator, Tilemap};
+use mochi::rendering::{Camera, DirectionalLight, MeshSource, Model, FogVolume, ParticleEmitter, PointLight, SpotLight, Sprite, SpriteAnimator, Tilemap};
 use mochi_editor::scene_doc::{component, new_entity};
 use mochi_files::document::EntityDocument;
 use mochi_server::ClientScene;
@@ -308,6 +308,7 @@ pub enum EntityPreset {
 	Camera,
 	PhysicsCube,
 	ParticleEmitter,
+	FogVolume,
 	Cube,
 	Sphere,
 	Plane,
@@ -364,6 +365,7 @@ impl EntityPreset {
 				Vec3::new(0.0, 0.5, 0.0),
 				vec![component(ParticleEmitter::default())],
 			),
+			Self::FogVolume => new_entity(format!("FogVolume_{index:02}"), Vec3::new(0.0, 2.0, 0.0), vec![component(FogVolume::default())]),
 			Self::Cube => new_entity(format!("Cube_{index:02}"), Vec3::new(0.0, 0.5, 0.0), vec![component(Model::new(MeshSource::cube(1.0)))]),
 			Self::Sphere => {
 				let ball = MeshSource::Sphere { radius: 0.5, segments: 48, rings: 24 };
@@ -653,7 +655,7 @@ pub fn entity_badge_and_color(entity: &EntityDocument) -> (&'static str, DColor)
 		("Cam", DColor::from(Color::new(0.73, 0.53, 0.98, 1.0)))
 	} else if [DirectionalLight::NAME, PointLight::NAME, SpotLight::NAME].iter().any(|n| entity.has(n)) {
 		("Light", DColor::from(Color::new(0.95, 0.79, 0.30, 1.0)))
-	} else if entity.has(ParticleEmitter::NAME) {
+	} else if entity.has(ParticleEmitter::NAME) || entity.has(FogVolume::NAME) {
 		("FX", DColor::from(Color::new(0.98, 0.56, 0.24, 1.0)))
 	} else if entity.has(Tilemap::NAME) {
 		("Tiles", DColor::from(Color::new(0.93, 0.48, 0.67, 1.0)))

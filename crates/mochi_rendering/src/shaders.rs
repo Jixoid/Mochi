@@ -213,6 +213,9 @@ pub const LUMINANCE_AVG_COMP: BuiltinShader = BuiltinShader::new("luminance", "a
 pub const CLUSTER_BUILD_COMP: BuiltinShader = BuiltinShader::new("cluster", "build", ShaderStage::Compute);
 pub const CLUSTER_CULL_COMP: BuiltinShader = BuiltinShader::new("cluster", "cull", ShaderStage::Compute);
 
+pub const FOG_SCATTER_COMP: BuiltinShader = BuiltinShader::new("volumetric_fog", "scatter", ShaderStage::Compute);
+pub const FOG_INTEGRATE_COMP: BuiltinShader = BuiltinShader::new("volumetric_fog", "integrate", ShaderStage::Compute);
+
 pub const SHADOW_VERT: BuiltinShader = BuiltinShader::new("mesh", "depth", ShaderStage::Vertex);
 pub const PBR_VERT: BuiltinShader = BuiltinShader::new("mesh", "surface", ShaderStage::Vertex);
 pub const PBR_FRAG: BuiltinShader = BuiltinShader::new("pbr", "pbr", ShaderStage::Pixel);

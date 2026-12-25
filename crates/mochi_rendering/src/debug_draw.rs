@@ -69,6 +69,7 @@ pub enum DebugIconKind {
 	PointLight = 2,
 	SpotLight = 3,
 	ParticleEmitter = 4,
+	FogVolume = 5,
 }
 
 

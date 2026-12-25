@@ -241,6 +241,7 @@ trait Engine {
 	fun set_ssao(&self, enabled: bool, radius: f32, intensity: f32);
 	fun set_fog(&self, enabled: bool, density: f32, height_falloff: f32, base_height: f32);
 	fun set_fog_color(&self, r: f32, g: f32, b: f32);
+	fun set_volumetric_fog(&self, enabled: bool, distance: f32, anisotropy: f32, light_scattering: f32);
 	fun set_auto_exposure(&self, enabled: bool, min_ev: f32, max_ev: f32);
 	fun spawn_prefab(
 		&self,
@@ -900,6 +901,10 @@ pub fun set_fog(enabled: bool, density, height_falloff, base_height: f32) {
 	engine().set_fog(enabled, density, height_falloff, base_height);
 }
 pub fun set_fog_color(color: Color) { engine().set_fog_color(color.r, color.g, color.b); }
+/// Lets lights and fog volumes show in the fog up to `distance`. `anisotropy` is from -0.9 to 0.9; the fog itself must be on.
+pub fun set_volumetric_fog(enabled: bool, distance, anisotropy, light_scattering: f32) {
+	engine().set_volumetric_fog(enabled, distance, anisotropy, light_scattering);
+}
 
 
 // Entities

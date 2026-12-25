@@ -1,0 +1,305 @@
+(
+    entities: [
+        (
+            id: Entity(8742514861359412280),
+            components: {
+                "Name": "Environment",
+                "Environment": (),
+                "Sky": (mode: Procedural, ibl_intensity: 0.12, sky_intensity: 1.0),
+                "AmbientLight": (0.01, 0.01, 0.012, 1.0),
+                "AmbientOcclusion": (),
+                "Fog": (enabled: true, color: (0.8, 0.82, 0.86), density: 0.04, height_falloff: 0.05, use_sky_color: true, volumetric: true, volume_distance: 50.0, anisotropy: 0.45, light_scattering: 2.5),
+            },
+        ),
+        (
+            id: Entity(3641603982383516983),
+            components: {
+                "Name": "Camera",
+                "Transform": (translation: (2.40, 1.90, 11.50), rotation: (0.0255, 0.2249, -0.0059, 0.9740)),
+                "Camera": (fov_deg: 60.0, far: 300.0),
+                "Scripts": (slots: [(path: "scripts/free_cam.qw", is_active: true), (path: "scripts/hud.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(445363681616962640),
+            components: {
+                "Name": "Sun",
+                "Transform": (translation: (-10.00, 12.00, 0.00)),
+                "DirectionalLight": (color: (1.0, 0.86, 0.68), intensity: 8.0, direction: (0.70, -0.52, 0.42), cast_shadows: true),
+            },
+        ),
+        (
+            id: Entity(7574918311415852851),
+            components: {
+                "Name": "Floor",
+                "Transform": (translation: (0.00, -0.10, 0.00)),
+                "Model": (mesh: Box(size: (12.00, 0.20, 32.00)), materials: ["materials/floor.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(868196408185819179),
+            components: {
+                "Name": "Roof",
+                "Transform": (translation: (0.00, 7.20, 0.00)),
+                "Model": (mesh: Box(size: (12.80, 0.40, 32.00)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(5375270654777870840),
+            components: {
+                "Name": "Right Wall",
+                "Transform": (translation: (6.20, 3.50, 0.00)),
+                "Model": (mesh: Box(size: (0.40, 7.20, 32.00)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(8390539026135319669),
+            components: {
+                "Name": "Back Wall",
+                "Transform": (translation: (0.00, 3.50, -16.20)),
+                "Model": (mesh: Box(size: (12.80, 7.20, 0.40)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1980241222855773941),
+            components: {
+                "Name": "Left Wall Below",
+                "Transform": (translation: (-6.20, 0.50, 0.00)),
+                "Model": (mesh: Box(size: (0.40, 1.20, 32.00)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(792723338049442008),
+            components: {
+                "Name": "Left Wall Above",
+                "Transform": (translation: (-6.20, 6.40, 0.00)),
+                "Model": (mesh: Box(size: (0.40, 1.40, 32.00)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(3856957380441106266),
+            components: {
+                "Name": "Left Pier 1",
+                "Transform": (translation: (-6.20, 3.40, -14.00)),
+                "Model": (mesh: Box(size: (0.40, 4.80, 1.90)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(2219724388333390735),
+            components: {
+                "Name": "Left Pier 2",
+                "Transform": (translation: (-6.20, 3.40, -10.50)),
+                "Model": (mesh: Box(size: (0.40, 4.80, 1.90)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(5082513832886728665),
+            components: {
+                "Name": "Left Pier 3",
+                "Transform": (translation: (-6.20, 3.40, -7.00)),
+                "Model": (mesh: Box(size: (0.40, 4.80, 1.90)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(545198181100374566),
+            components: {
+                "Name": "Left Pier 4",
+                "Transform": (translation: (-6.20, 3.40, -3.50)),
+                "Model": (mesh: Box(size: (0.40, 4.80, 1.90)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(5215389816265151663),
+            components: {
+                "Name": "Left Pier 5",
+                "Transform": (translation: (-6.20, 3.40, 0.00)),
+                "Model": (mesh: Box(size: (0.40, 4.80, 1.90)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(8738681121152269347),
+            components: {
+                "Name": "Left Pier 6",
+                "Transform": (translation: (-6.20, 3.40, 3.50)),
+                "Model": (mesh: Box(size: (0.40, 4.80, 1.90)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(5816497446257569881),
+            components: {
+                "Name": "Left Pier 7",
+                "Transform": (translation: (-6.20, 3.40, 7.00)),
+                "Model": (mesh: Box(size: (0.40, 4.80, 1.90)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(5377197318101497525),
+            components: {
+                "Name": "Left Pier 8",
+                "Transform": (translation: (-6.20, 3.40, 10.50)),
+                "Model": (mesh: Box(size: (0.40, 4.80, 1.90)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(570576685538020777),
+            components: {
+                "Name": "Left Pier 9",
+                "Transform": (translation: (-6.20, 3.40, 14.00)),
+                "Model": (mesh: Box(size: (0.40, 4.80, 1.90)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(5400666402170143951),
+            components: {
+                "Name": "Left Column 1",
+                "Transform": (translation: (-3.60, 3.50, -12.00)),
+                "Model": (mesh: Cylinder(radius: 0.38, height: 7.0, segments: 32), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(457380681191578132),
+            components: {
+                "Name": "Right Column 1",
+                "Transform": (translation: (3.60, 3.50, -12.00)),
+                "Model": (mesh: Cylinder(radius: 0.38, height: 7.0, segments: 32), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(2039119943687723724),
+            components: {
+                "Name": "Left Column 2",
+                "Transform": (translation: (-3.60, 3.50, -6.80)),
+                "Model": (mesh: Cylinder(radius: 0.38, height: 7.0, segments: 32), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(5134327459162675120),
+            components: {
+                "Name": "Right Column 2",
+                "Transform": (translation: (3.60, 3.50, -6.80)),
+                "Model": (mesh: Cylinder(radius: 0.38, height: 7.0, segments: 32), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1228320887535867595),
+            components: {
+                "Name": "Left Column 3",
+                "Transform": (translation: (-3.60, 3.50, -1.60)),
+                "Model": (mesh: Cylinder(radius: 0.38, height: 7.0, segments: 32), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(3865875329656804758),
+            components: {
+                "Name": "Right Column 3",
+                "Transform": (translation: (3.60, 3.50, -1.60)),
+                "Model": (mesh: Cylinder(radius: 0.38, height: 7.0, segments: 32), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(4986947095633979044),
+            components: {
+                "Name": "Left Column 4",
+                "Transform": (translation: (-3.60, 3.50, 3.60)),
+                "Model": (mesh: Cylinder(radius: 0.38, height: 7.0, segments: 32), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(5265749391392088512),
+            components: {
+                "Name": "Right Column 4",
+                "Transform": (translation: (3.60, 3.50, 3.60)),
+                "Model": (mesh: Cylinder(radius: 0.38, height: 7.0, segments: 32), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(5167461299025127992),
+            components: {
+                "Name": "Left Column 5",
+                "Transform": (translation: (-3.60, 3.50, 8.80)),
+                "Model": (mesh: Cylinder(radius: 0.38, height: 7.0, segments: 32), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(6290364617955584047),
+            components: {
+                "Name": "Right Column 5",
+                "Transform": (translation: (3.60, 3.50, 8.80)),
+                "Model": (mesh: Cylinder(radius: 0.38, height: 7.0, segments: 32), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(950521141494289803),
+            components: {
+                "Name": "Ground Mist",
+                "Transform": (translation: (0.00, 0.80, 0.00)),
+                "FogVolume": (size: (12.0, 1.6, 32.0), density: 0.45, color: (0.9, 0.93, 1.0), edge_fade: 0.1, height_falloff: 1.6, noise_strength: 0.95, noise_size: 1.8, wind: (0.35, 0.05, 0.2)),
+            },
+        ),
+        (
+            id: Entity(5268430586848198545),
+            components: {
+                "Name": "Brazier",
+                "Transform": (translation: (4.60, 0.45, 3.00)),
+                "Model": (mesh: Box(size: (0.70, 0.90, 0.70)), materials: ["materials/dark.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1732804360746816839),
+            components: {
+                "Name": "Embers",
+                "Transform": (translation: (4.60, 0.93, 3.00)),
+                "Model": (mesh: Box(size: (0.50, 0.08, 0.50)), materials: ["materials/ember.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(898638452777906691),
+            components: {
+                "Name": "Fire Light",
+                "Transform": (translation: (4.60, 1.50, 3.00)),
+                "PointLight": (color: (1.0, 0.45, 0.15), intensity: 7.0, radius: 9.0, cast_shadows: true),
+            },
+        ),
+        (
+            id: Entity(6568062526259002153),
+            components: {
+                "Name": "Glowing Smoke",
+                "Transform": (translation: (4.60, 2.00, 3.00)),
+                "FogVolume": (shape: Ellipsoid, size: (1.1, 2.4, 1.1), density: 0.9, color: (0.35, 0.3, 0.28), emission: (1.0, 0.32, 0.06), emission_intensity: 1.2, edge_fade: 0.9, height_falloff: 0.9, noise_strength: 0.9, noise_size: 0.6, wind: (0.0, 1.1, 0.0)),
+            },
+        ),
+        (
+            id: Entity(5205378733842821175),
+            components: {
+                "Name": "Pale Ball",
+                "Transform": (translation: (-0.80, 0.90, -1.00)),
+                "Model": (mesh: Sphere(radius: 0.9, segments: 48, rings: 24), materials: ["materials/ball.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(5709355792684156340),
+            components: {
+                "Name": "Clear Air",
+                "Transform": (translation: (-0.80, 0.90, -1.00)),
+                "FogVolume": (shape: Ellipsoid, size: (4.6, 4.6, 4.6), density: -3.0, edge_fade: 0.25),
+            },
+        ),
+        (
+            id: Entity(4578615535636952543),
+            components: {
+                "Name": "Blue Lamp",
+                "Transform": (translation: (0.00, 6.60, -13.00), rotation: (-0.5, 0.0, 0.0, 0.866)),
+                "SpotLight": (color: (0.35, 0.6, 1.0), intensity: 160.0, radius: 22.0, inner_cone_angle_deg: 30.0, outer_cone_angle_deg: 46.0, cast_shadows: true),
+            },
+        ),
+        (
+            id: Entity(4904253631570555220),
+            components: {
+                "Name": "Fan",
+                "Transform": (translation: (0.00, 5.00, -13.00)),
+                "Scripts": (slots: [(path: "scripts/spin.qw", is_active: true)]),
+                "Model": (mesh: Box(size: (3.0, 0.08, 0.35)), materials: ["materials/dark.mmaterial.ron"]),
+            },
+        ),
+    ],
+)

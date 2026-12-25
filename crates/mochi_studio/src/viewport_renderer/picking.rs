@@ -95,7 +95,8 @@ fn hit(world: &World, entity: Entity, origin: Vec3<f32>, dir: Vec3<f32>, is_soli
 		|| entry.has::<mochi::rendering::PointLight>()
 		|| entry.has::<mochi::rendering::SpotLight>()
 		|| entry.has::<mochi::rendering::DirectionalLight>()
-		|| entry.has::<ParticleEmitter>();
+		|| entry.has::<ParticleEmitter>()
+		|| entry.has::<mochi::rendering::FogVolume>();
 	if !icon {
 		return None;
 	}

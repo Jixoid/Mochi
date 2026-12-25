@@ -11,8 +11,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use mochi_rhi::{
-	self as rhi, ColorAttachmentBuilder, DepthAttachmentBuilder, Image2, Image2Builder, ImageUsage, LoadOp, MsaaSamples, RenderTarget,
-	RenderTargetBuilder, StoreOp, View2, View2Builder,
+	self as rhi, AccessFlags, ColorAttachmentBuilder, DepthAttachmentBuilder, Image2, Image2Builder, ImageBarrier, ImageLayout, ImageUsage,
+	LoadOp, MsaaSamples, PipelineStage, RenderTarget, RenderTargetBuilder, StoreOp, View2, View2Builder, View2Type,
 };
 
 use super::{Plan, Resource, ResourceKind, TextureDesc};
@@ -28,6 +28,7 @@ struct TextureObjects {
 	image: Box<dyn Image2>,
 	view: Box<dyn View2>,
 	descriptor_id: u32,
+	storage_id: u32,
 }
 
 /// A texture as a pass sees it.
@@ -48,9 +49,37 @@ impl GraphTexture {
 		self.objects.view.as_ref()
 	}
 
-	/// The bindless index shaders sample it with (0 for multisampled textures, which are not sampled).
+	/// The bindless index shaders sample it with, among the 3D textures for a volume (0 for multisampled textures, which
+	/// are not sampled).
 	pub fn descriptor_id(&self) -> u32 {
 		self.objects.descriptor_id
+	}
+
+	/// The bindless index compute shaders write a volume with.
+	pub fn storage_id(&self) -> u32 {
+		self.objects.storage_id
+	}
+
+	/// Records writes of all of a volume between the transitions they need; its old content is lost.
+	pub fn record_storage(&self, cmd: &mut dyn rhi::Command, write: impl FnOnce(&mut dyn rhi::Command)) {
+		let readers = PipelineStage::ComputeShader | PipelineStage::FragmentShader;
+		let barrier = |old_layout, new_layout| {
+			let writing = new_layout == ImageLayout::General;
+			ImageBarrier {
+				image: self.image(),
+				src_stage: if writing { readers } else { PipelineStage::ComputeShader },
+				src_access: if writing { AccessFlags::empty() } else { AccessFlags::ShaderWrite },
+				dst_stage: if writing { PipelineStage::ComputeShader } else { readers },
+				dst_access: if writing { AccessFlags::ShaderWrite } else { AccessFlags::ShaderRead },
+				old_layout,
+				new_layout,
+				range: rhi::ImageSubresourceRange::default(),
+				aspect: None,
+			}
+		};
+		cmd.pipeline_barrier(&[], &[barrier(ImageLayout::Undefined, ImageLayout::General)]);
+		write(cmd);
+		cmd.pipeline_barrier(&[], &[barrier(ImageLayout::General, ImageLayout::ShaderReadOnly)]);
 	}
 
 	pub fn color_attachment(&self) -> ColorAttachmentBuilder<'_> {
@@ -103,6 +132,8 @@ pub struct TexturePool {
 	slots: Vec<Vec<PoolEntry>>,
 	histories: HashMap<String, HistoryEntry>,
 	free_descriptors: Vec<u32>,
+	free_volumes: Vec<u32>,
+	free_storage: Vec<u32>,
 	released: Vec<(u64, Arc<TextureObjects>)>,
 	frame: u64,
 }
@@ -122,6 +153,9 @@ impl TexturePool {
 	}
 
 	fn create(&mut self, gpu: &rhi::GpuContext, desc: TextureDesc) -> Arc<TextureObjects> {
+		if desc.is_volume() {
+			return self.create_volume(gpu, desc);
+		}
 		let alloc = gpu.allocator.as_ref();
 		let mut usage = if desc.is_depth() { ImageUsage::DepthStencilAttachment } else { ImageUsage::ColorAttachment | ImageUsage::TransferSrc };
 		let sampled = desc.samples == MsaaSamples::Off;
@@ -141,7 +175,31 @@ impl TexturePool {
 		} else {
 			gpu.device.write_texture_descriptor(view.as_ref())
 		};
-		Arc::new(TextureObjects { image, view, descriptor_id })
+		Arc::new(TextureObjects { image, view, descriptor_id, storage_id: 0 })
+	}
+
+	fn create_volume(&mut self, gpu: &rhi::GpuContext, desc: TextureDesc) -> Arc<TextureObjects> {
+		let (alloc, device) = (gpu.allocator.as_ref(), gpu.device.as_ref());
+		let image = Image2Builder::new(desc.width.max(1), desc.height.max(1), desc.format)
+			.volume(desc.depth)
+			.usage(ImageUsage::Sampled | ImageUsage::Storage)
+			.build(alloc);
+		let view = View2Builder::new(image.as_ref(), desc.format).view_type(View2Type::D3).build(alloc);
+		let descriptor_id = match self.free_volumes.pop() {
+			Some(id) => {
+				device.update_volume_descriptor(id, view.as_ref());
+				id
+			}
+			None => device.write_volume_descriptor(view.as_ref()),
+		};
+		let storage_id = match self.free_storage.pop() {
+			Some(id) => {
+				device.update_storage_volume_descriptor(id, view.as_ref());
+				id
+			}
+			None => device.write_storage_volume_descriptor(view.as_ref()),
+		};
+		Arc::new(TextureObjects { image, view, descriptor_id, storage_id })
 	}
 
 	fn release(&mut self, objects: Arc<TextureObjects>) {
@@ -153,7 +211,10 @@ impl TexturePool {
 		let (due, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.released).into_iter().partition(|(at, _)| frame >= at + RELEASE_DELAY_FRAMES);
 		self.released = waiting;
 		for (_, objects) in due {
-			if objects.descriptor_id != 0 {
+			if objects.storage_id != 0 {
+				self.free_volumes.push(objects.descriptor_id);
+				self.free_storage.push(objects.storage_id);
+			} else if objects.descriptor_id != 0 {
 				self.free_descriptors.push(objects.descriptor_id);
 			}
 		}

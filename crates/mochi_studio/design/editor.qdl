@@ -95,7 +95,8 @@ root qstd::vbox {
             { text: "Directional Light", action: "CreateDirLight" },
             { text: "Point Light", action: "CreatePointLight" },
             { text: "Spot Light", action: "CreateSpotLight" },
-            { text: "Particle Emitter", action: "CreateParticleEmitter" }
+            { text: "Particle Emitter", action: "CreateParticleEmitter" },
+            { text: "Fog Volume", action: "CreateFogVolume" }
           ]
         },
         {

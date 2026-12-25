@@ -167,6 +167,7 @@ pub fun paint(
 	![group = 0, binding = 0] u_textures: &[Texture2D],
 	![group = 0, binding = 1] u_cubemaps: &[TextureCube],
 	![group = 0, binding = 2] u_samplers: &[Sampler],
+	![group = 0, binding = 3] volumes: &[Texture3D],
 ) -> ![loc = 0] vec4 {
 	let sprites = pc.data_address;
 	var s = sprites[index as usize];
@@ -206,7 +207,7 @@ pub fun paint(
 	if s.lit != 0 {
 		rgb = light_sprite(pc.scene_address, s, rgb, uv, fc.:xy, u_textures, u_cubemaps, u_samplers);
 	}
-	let out_rgb = apply_fog(pc.scene_address, world_pos, rgb, u_cubemaps, u_samplers);
+	let out_rgb = apply_fog(pc.scene_address, world_pos, rgb, u_cubemaps, u_samplers, volumes);
 	vec4::new(out_rgb.x, out_rgb.y, out_rgb.z, alpha)
 }
 

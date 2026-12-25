@@ -17,7 +17,7 @@ use crate::ClusterManager;
 use crate::Fsr3FrameGenPushConstants;
 use crate::FsrFrameGenManager;
 use crate::FullscreenBlitPushConstants;
-use crate::{DebugDraw, DebugDrawRenderer, EnvironmentManager, GiManager, HDR_COLOR_FORMAT, HudDraw, HudRenderer, ParticleRenderer, PostProcessManager, SsaoManager, srgb_to_linear_rgba};
+use crate::{DebugDraw, DebugDrawRenderer, EnvironmentManager, GiManager, VolumetricFog, HDR_COLOR_FORMAT, HudDraw, HudRenderer, ParticleRenderer, PostProcessManager, SsaoManager, srgb_to_linear_rgba};
 use crate::{MAX_DIRECTIONAL_LIGHTS, SceneFrameBuffer};
 use crate::{DepthPrepass, GpuPassTimings, GpuProfiler, RenderQueue};
 use crate::graph::TexturePool;
@@ -106,6 +106,7 @@ struct Renderers {
 	environment: Option<EnvironmentManager>,
 	ssao: Option<SsaoManager>,
 	gi: Option<GiManager>,
+	fog: Option<VolumetricFog>,
 	depth_prepass: Option<DepthPrepass>,
 	particle_renderer: Option<ParticleRenderer>,
 	sprite_renderer: Option<crate::SpriteRenderer>,
@@ -204,6 +205,7 @@ impl RenderingSystem {
 				environment: None,
 				ssao: None,
 				gi: None,
+				fog: None,
 				depth_prepass: None,
 				particle_renderer: None,
 				sprite_renderer: None,
@@ -348,6 +350,7 @@ impl RenderingSystem {
 		let ssao = SsaoManager::new(pipemng, alloc);
 		self.renderers.ssao = Some(ssao);
 		self.renderers.gi = Some(GiManager::new(pipemng));
+		self.renderers.fog = Some(VolumetricFog::new(pipemng));
 		self.renderers.depth_prepass = Some(DepthPrepass::new(pipemng));
 		self.renderers.particle_renderer = Some(ParticleRenderer::new(pipemng));
 		self.renderers.sprite_renderer = Some(crate::SpriteRenderer::new(pipemng));

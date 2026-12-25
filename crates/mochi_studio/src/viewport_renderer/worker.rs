@@ -13,6 +13,8 @@ use crate::editor::inspector::reflect_ui::registry;
 
 
 const EXPOSURE_SETTLE_TIME: Duration = Duration::from_secs(4);
+/// Indirect light and volumetric fog are the average of several frames.
+const LIGHT_SETTLE_TIME: Duration = Duration::from_millis(1500);
 
 
 pub(super) fn mochi_render_thread_main(
@@ -35,10 +37,10 @@ pub(super) fn mochi_render_thread_main(
 	let mut step_once = false;
 	let start_time = Instant::now();
 	let mut last_frame_time = start_time;
-	// Live particles keep the viewport animating even outside Play-in-Editor.
-	let mut particles_animating = false;
-	// Auto-exposure adapts over time: keep redrawing for a while after the last change in edit mode.
-	let mut exposure_settle_until: Option<Instant> = None;
+	// Live particles and drifting fog keep the viewport animating even outside Play-in-Editor.
+	let mut effects_animating = false;
+	// Some of the image adapts over several frames: keep redrawing for a while after the last change in edit mode.
+	let mut settle_until: Option<Instant> = None;
 	let mut vram_sampled_at: Option<Instant> = None;
 	let mut vram_mb = [0.0f32; 4];
 	let mut project_assets: Option<ProjectAssets> = None;
@@ -46,8 +48,8 @@ pub(super) fn mochi_render_thread_main(
 	let mut posed = super::pose::Posed::default();
 
 	loop {
-		let exposure_settling = exposure_settle_until.is_some_and(|t| Instant::now() < t);
-		let animating = active && focused && ((game.is_some() && !is_paused) || particles_animating || exposure_settling);
+		let settling = settle_until.is_some_and(|t| Instant::now() < t);
+		let animating = active && focused && ((game.is_some() && !is_paused) || effects_animating || settling);
 		let first_cmd = if animating {
 			match cmd_rx.recv_timeout(Duration::from_millis(16)) {
 				Ok(cmd) => Some(cmd),
@@ -448,20 +450,20 @@ pub(super) fn mochi_render_thread_main(
 			loop_finished_particle_previews(&mut ctx.engine.scene);
 			mochi::rendering::update_particles(ctx.engine.scene.world_mut(), dt);
 		}
-		particles_animating = ctx
-			.engine
-			.scene
-			.world()
-			.query::<&ParticleEmitter>()
-			.iter()
-			.any(|(_, e)| e.is_alive());
-		exposure_settle_until = if !mochi::ecs::environment::<mochi::rendering::ExposureSettings>(ctx.engine.scene.world()).auto {
-			None
-		} else if had_commands {
-			Some(now + EXPOSURE_SETTLE_TIME)
-		} else {
-			exposure_settle_until
-		};
+		let world = ctx.engine.scene.world();
+		let fog = mochi::ecs::environment::<FogSettings>(world);
+		let volumetric = fog.enabled && fog.volumetric;
+		effects_animating = world.query::<&ParticleEmitter>().iter().any(|(_, e)| e.is_alive())
+			|| (volumetric && world.query::<&FogVolume>().iter().any(|(_, v)| v.noise_strength > 0.0 && v.wind != Vec3::ZERO));
+		if had_commands {
+			let lit = volumetric || mochi::ecs::environment::<GlobalIlluminationSettings>(world).enabled;
+			let exposed = mochi::ecs::environment::<mochi::rendering::ExposureSettings>(world).auto;
+			settle_until = match (exposed, lit) {
+				(true, _) => Some(now + EXPOSURE_SETTLE_TIME),
+				(false, true) => Some(now + LIGHT_SETTLE_TIME),
+				(false, false) => None,
+			};
+		}
 		let selected_entities: Vec<Entity> = selected
 			.iter()
 			.filter_map(|&i| ctx.entity_map.get(i))

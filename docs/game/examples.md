@@ -20,6 +20,7 @@ Shift to go faster, mouse wheel to change speed, Esc to release the cursor (pres
 | [`lights_test`](../../examples/lights_test) | Many point and spot lights (clustered Forward+), local shadows, light tweens | `scripts/pulse.qw`, `scripts/sweep.qw` |
 | [`instancing_test`](../../examples/instancing_test) | Automatic GPU instancing of many identical meshes, shadows, SSAO | `scripts/hud.qw` |
 | [`gi_test`](../../examples/gi_test) | Global illumination: a room lit by one lamp and a glowing bar | `scenes/main.mscene.ron` (`GlobalIllumination`) |
+| [`fog_test`](../../examples/fog_test) | Volumetric fog: sun through windows, a lamp behind a turning fan, ground mist, glowing smoke, clear air around a ball | `scenes/main.mscene.ron` (`Fog`, `FogVolume`) |
 | [`shader_test`](../../examples/shader_test) | Custom surface shaders and post effects, written in QW and as node graphs | `shaders/`, `post/` |
 | [`post_fx_test`](../../examples/post_fx_test) | Anti-aliasing modes, motion blur, depth of field, frame generation; three scene variants | `scenes/*.mscene.ron` |
 | [`particles_test`](../../examples/particles_test) | HDR particles: bursts, fire, smoke, emission rate | `scripts/particle_control.qw` |

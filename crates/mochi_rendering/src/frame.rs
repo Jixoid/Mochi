@@ -66,7 +66,9 @@ pub struct SceneFrameData {
 	pub point_light_count: u32,
 	pub spot_light_count: u32,
 	pub mip_bias: f32,
-	pub _pad1: [u32; 2],
+	/// The 3D texture of the volumetric fog, 0 without one.
+	pub fog_volume_id: u32,
+	pub _pad1: u32,
 	pub dir_lights: [DirectionalLightGpuData; MAX_DIRECTIONAL_LIGHTS],
 	pub cascade_view_proj: [[[f32; 16]; 4]; MAX_DIRECTIONAL_LIGHTS],
 	pub cascade_split_depths: [f32; 4],
@@ -81,14 +83,14 @@ pub struct SceneFrameData {
 	/// `[0]` = (density, height_falloff, base_height, start_distance),
 	/// `[1]` = (color.rgb, max_opacity),
 	/// `[2]` = (enabled, use_sky_color, sun_scattering, unused)
-	pub fog_params: [[f32; 4]; 3],
+	pub fog_params: [[f32; 4]; 4],
 	pub point_shadow_view_proj: [[[f32; 16]; 6]; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
 	pub point_shadow_ids: [[u32; 6]; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
 	pub point_shadow_light_indices: [u32; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
 }
 
 const _: () = {
-	assert!(std::mem::size_of::<SceneFrameData>() == 3440);
+	assert!(std::mem::size_of::<SceneFrameData>() == 3456);
 	assert!(std::mem::offset_of!(SceneFrameData, cluster_grid_address) == 288);
 	assert!(std::mem::offset_of!(SceneFrameData, point_light_index_list_address) == 296);
 	assert!(std::mem::offset_of!(SceneFrameData, spot_light_index_list_address) == 304);
@@ -111,9 +113,9 @@ const _: () = {
 	assert!(std::mem::offset_of!(SceneFrameData, ibl_params) == 1712);
 	assert!(std::mem::offset_of!(SceneFrameData, ssao_data) == 1728);
 	assert!(std::mem::offset_of!(SceneFrameData, fog_params) == 1744);
-	assert!(std::mem::offset_of!(SceneFrameData, point_shadow_view_proj) == 1792);
-	assert!(std::mem::offset_of!(SceneFrameData, point_shadow_ids) == 3328);
-	assert!(std::mem::offset_of!(SceneFrameData, point_shadow_light_indices) == 3424);
+	assert!(std::mem::offset_of!(SceneFrameData, point_shadow_view_proj) == 1808);
+	assert!(std::mem::offset_of!(SceneFrameData, point_shadow_ids) == 3344);
+	assert!(std::mem::offset_of!(SceneFrameData, point_shadow_light_indices) == 3440);
 };
 
 impl Default for SceneFrameData {
@@ -139,7 +141,8 @@ impl Default for SceneFrameData {
 			point_light_count: 0,
 			spot_light_count: 0,
 			mip_bias: 0.0,
-			_pad1: [0; 2],
+			fog_volume_id: 0,
+			_pad1: 0,
 			dir_lights: [DirectionalLightGpuData::default(); MAX_DIRECTIONAL_LIGHTS],
 			cascade_view_proj: [[identity_mat; 4]; MAX_DIRECTIONAL_LIGHTS],
 			cascade_split_depths: [2.5, 8.0, 24.0, 80.0],
@@ -149,7 +152,7 @@ impl Default for SceneFrameData {
 			ibl_ids: [0; 4],
 			ibl_params: [1.0, 4.0, 0.0, 0.0],
 			ssao_data: [0; 4],
-			fog_params: [[0.0; 4]; 3],
+			fog_params: [[0.0; 4]; 4],
 			point_shadow_view_proj: [[identity_mat; 6]; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
 			point_shadow_ids: [[0; 6]; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
 			point_shadow_light_indices: [u32::MAX; crate::shadow::MAX_SHADOW_CASTING_POINT_LIGHTS],
@@ -157,14 +160,14 @@ impl Default for SceneFrameData {
 	}
 }
 
-/// Packs fog settings into the three `SceneFrameData::fog_params` vectors (all zero when disabled).
-pub fn fog_gpu_params(fog: &FogSettings) -> [[f32; 4]; 3] {
-	if !fog.enabled || fog.density <= 0.0 {
-		return [[0.0; 4]; 3];
+/// Packs fog settings into the four `SceneFrameData::fog_params` vectors (all zero when disabled).
+pub fn fog_gpu_params(fog: &FogSettings, camera: &Camera) -> [[f32; 4]; 4] {
+	if !fog.enabled || (fog.density <= 0.0 && !fog.volumetric) {
+		return [[0.0; 4]; 4];
 	}
 	[
 		[
-			fog.density,
+			fog.density.max(0.0),
 			fog.height_falloff.max(0.0),
 			fog.base_height,
 			fog.start_distance.max(0.0),
@@ -176,6 +179,12 @@ pub fn fog_gpu_params(fog: &FogSettings) -> [[f32; 4]; 3] {
 			fog.max_opacity.clamp(0.0, 1.0),
 		],
 		[1.0, if fog.use_sky_color { 1.0 } else { 0.0 }, fog.sun_scattering.max(0.0), 0.0],
+		[
+			fog.volume_distance.min(camera.far).max(camera.near + 0.1),
+			fog.anisotropy.clamp(-0.9, 0.9),
+			fog.light_scattering.max(0.0),
+			0.0,
+		],
 	]
 }
 
@@ -239,6 +248,7 @@ impl SceneFrameBuffer {
 		ibl_ids: [u32; 4],
 		ibl_params: [f32; 4],
 		ssao_data: [u32; 4],
+		fog_volume_id: u32,
 	) -> ([f32; 16], [f32; 2]) {
 		let view = camera.view_matrix(camera_transform);
 		let mut proj = camera.projection_matrix(aspect);
@@ -427,7 +437,8 @@ impl SceneFrameBuffer {
 			point_light_count: self.point_light_count,
 			spot_light_count: self.spot_light_count,
 			mip_bias,
-			_pad1: [0; 2],
+			fog_volume_id,
+			_pad1: 0,
 			dir_lights,
 			cascade_view_proj,
 			cascade_split_depths,
@@ -437,7 +448,7 @@ impl SceneFrameBuffer {
 			ibl_ids,
 			ibl_params,
 			ssao_data,
-			fog_params: fog_gpu_params(&mochi_ecs::environment::<crate::FogSettings>(scene.world())),
+			fog_params: fog_gpu_params(&mochi_ecs::environment::<crate::FogSettings>(scene.world()), camera),
 			point_shadow_view_proj,
 			point_shadow_ids,
 			point_shadow_light_indices,

@@ -87,6 +87,7 @@ engine_vmt! {
 	set_ssao => mochi_set_ssao(enabled: bool, radius: f32, intensity: f32);
 	set_fog => mochi_set_fog(enabled: bool, density: f32, height_falloff: f32, base_height: f32);
 	set_fog_color => mochi_set_fog_color(r: f32, g: f32, b: f32);
+	set_volumetric_fog => mochi_set_volumetric_fog(enabled: bool, distance: f32, anisotropy: f32, light_scattering: f32);
 	set_auto_exposure => mochi_set_auto_exposure(enabled: bool, min_ev: f32, max_ev: f32);
 	spawn_prefab => mochi_spawn_prefab(path_ptr: *const u8, path_len: usize, px: f32, py: f32, pz: f32, rx: f32, ry: f32, rz: f32, rw: f32);
 	load_scene => mochi_load_scene(path_ptr: *const u8, path_len: usize);

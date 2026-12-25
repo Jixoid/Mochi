@@ -11,6 +11,7 @@
 
 mod components;
 mod emitter;
+mod fog_volume;
 mod mesh;
 mod settings;
 mod skin;
@@ -21,6 +22,7 @@ mod tilemap;
 
 pub use components::*;
 pub use emitter::*;
+pub use fog_volume::*;
 pub use mesh::*;
 pub use settings::*;
 pub use mochi_files::primitive::MeshSource;
@@ -48,5 +50,6 @@ pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
 	registry.register::<GlobalIlluminationSettings>();
 	registry.register::<SkySettings>();
 	registry.register::<FogSettings>();
+	registry.register::<FogVolume>();
 	registry.register::<AmbientLight>();
 }
