@@ -11,6 +11,7 @@ pub mod actions;
 pub mod asset_browser;
 pub mod asset_tab;
 mod audio_buses;
+pub mod code_tab;
 pub mod commands;
 pub mod console;
 pub mod export;
@@ -18,6 +19,7 @@ pub mod files;
 pub mod graph_editor;
 pub mod hdri_import;
 pub mod hierarchy;
+pub mod highlight;
 pub mod hot_reload;
 mod input_actions;
 pub mod inspector;
@@ -134,6 +136,7 @@ pub fn open_editor(
 		open_scenes: Vec::new(),
 		active_scene_tab: 0,
 		asset_tabs: Vec::new(),
+		code_tabs: Vec::new(),
 		active_asset: None,
 		posing: None,
 		profiler: Default::default(),
@@ -467,6 +470,7 @@ pub(crate) fn test_state(project_dir: std::path::PathBuf, scene: mochi_files::do
 		open_scenes: Vec::new(),
 		active_scene_tab: 0,
 		asset_tabs: Vec::new(),
+		code_tabs: Vec::new(),
 		active_asset: None,
 		posing: None,
 		profiler: Default::default(),

@@ -364,6 +364,7 @@ pub(super) fn build_editor_methods(
 				tasks.push_tree(move |tree| {
 					let label = if dark { "Dark" } else { "Light" };
 					push_console_log(tree, &state_log, "UI", &format!("Theme changed: {label}"));
+					super::code_tab::recolour(tree, &state_log);
 				});
 			}
 			"ViewRadiusCompact" | "ViewRadiusRounded" => {

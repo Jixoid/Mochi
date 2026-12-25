@@ -40,8 +40,8 @@ the unsaved scene before each run and offers it the next time you open the scene
 
 ## Editors for files
 
-Each file opens in a tab with its own undo history and `Ctrl+S`. Saving writes the file again, which drops the comments
-in it; the console says so when you open one that has some.
+Each file opens in a tab with its own undo history and `Ctrl+S`. Saving in an editor with fields
+writes the file again, which drops the comments in it; the console says so when you open one that has some.
 
 | File | What the tab does |
 |---|---|
@@ -52,6 +52,7 @@ in it; the console says so when you open one that has some.
 | Image (`.png`, `.bmp`, `.tga`) | Pixel drawing, see below |
 | Sprite sheet (`.msprite.ron`) | Grid, clips (click the cells in order), events, points and the shapes of tiles, with the clip playing |
 | Tilemap (`.mtilemap.ron`) | Painting with the tiles of a sheet |
+| Script and shader (`.qw`), other text | A code editor, see below |
 
 **Drawing pixels:** pencil, eraser, line, rectangle, ellipse, fill, color picker and selection, each with a key shown on
 its button. The right button erases, Ctrl picks the color under the pointer, `[` and `]` change the size of the brush.
@@ -60,6 +61,18 @@ map from the shape and shades of the sprite, so that lights give it depth.
 
 **Painting tiles:** drag over the sheet to pick one tile or a block of them, then paint, or fill a rectangle or an area
 with it. `X`, `Y` and `R` flip and turn what is painted, and **Pick** takes a block from the map.
+
+**Writing code:** scripts, shaders, `mochi.ron` and other text files open in the code editor. **Open as Text** in the
+right-click menu opens any `.ron` file there, and keeps its comments. A saved shader shows in the scene at once, a saved
+script with the next Play.
+
+| Key | In the code editor |
+|---|---|
+| `Ctrl+F` / `Ctrl+H` | Find / replace; `F3` and `Shift+F3` go to the next and the previous match |
+| `Tab` / `Shift+Tab` | Indent the selected lines / take the indent back |
+| `Ctrl+/` | Turn the selected lines into comments and back |
+| `Alt+Up` / `Alt+Down` | Move the selected lines |
+| `Ctrl+Shift+D` / `Ctrl+Shift+K` | Duplicate / delete the selected lines |
 
 AI agents can draw images and paint tilemaps as well, see [AI agents in Studio](mcp.md).
 

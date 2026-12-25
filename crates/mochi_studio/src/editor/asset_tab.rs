@@ -51,6 +51,14 @@ impl EditorState {
 		}
 	}
 
+	/// Says what the menu commands do in a tab, and whether it has changes.
+	pub fn bind_asset_tab(&mut self, pane: ObjectID, command: impl Fn(&str) -> bool + Send + Sync + 'static, is_changed: impl Fn() -> bool + Send + Sync + 'static) {
+		if let Some(tab) = self.asset_tabs.iter_mut().find(|t| t.pane == pane) {
+			tab.command = Some(Arc::new(command));
+			tab.is_changed = Some(Arc::new(is_changed));
+		}
+	}
+
 	pub fn path_of(&self, path: &Path) -> String {
 		path.strip_prefix(&self.entry.project_dir).unwrap_or(path).to_string_lossy().replace('\\', "/")
 	}

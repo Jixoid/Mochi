@@ -466,6 +466,7 @@ pub struct EditorState {
 	pub settings_window: Option<WindowHandle>,
 	pub open_scenes: Vec<OpenSceneTab>,
 	pub active_scene_tab: usize,
+	pub code_tabs: Vec<super::code_tab::CodeTab>,
 	pub asset_tabs: Vec<super::asset_tab::AssetTab>,
 	/// The pane of the asset tab in front; `None` while a scene is.
 	pub active_asset: Option<ObjectID>,

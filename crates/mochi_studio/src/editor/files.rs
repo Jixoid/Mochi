@@ -276,6 +276,9 @@ pub fn open_file(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, rel: &str) 
 		AssetKind::AnimGraph => tasks.push_tree(move |tree| super::graph_editor::open_graph_tab(tree, &st, &tk, path)),
 		AssetKind::Timeline => tasks.push_tree(move |tree| super::timeline_editor::open_timeline_tab(tree, &st, &tk, path)),
 		AssetKind::Model => tasks.push_tree(move |tree| super::model_viewer::open_model_tab(tree, &st, &tk, path)),
+		kind if kind == AssetKind::Script || is_text(&rel) => {
+			tasks.push_tree(move |tree| super::code_tab::open_code_tab(tree, &st, &tk, path, None));
+		}
 		_ => match open_outside(&path) {
 			Ok(()) => show(state, tasks, Ok(format!("Opened {rel}"))),
 			Err(e) => refuse(state, tasks, format!("Cannot open {rel}: {e}")),
@@ -343,6 +346,10 @@ pub fn show_file(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &Tas
 	tree.set_anchor(open, Some(Anchor::TopFill));
 	tree.needs_layout = true;
 	tree.needs_redraw = true;
+}
+
+fn is_text(rel: &str) -> bool {
+	["qw", "ron", "txt", "md", "toml", "json", "conf", "csv", "gitignore"].iter().any(|e| rel.to_ascii_lowercase().ends_with(&format!(".{e}")))
 }
 
 fn open_outside(path: &Path) -> Result<(), String> {
@@ -464,6 +471,9 @@ pub fn open_file_menu(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks:
 	let mut items = Vec::new();
 	if !is_dir {
 		items.push(menu_item("Open", "Open"));
+		if is_text(&rel) && kind != AssetKind::Script {
+			items.push(menu_item("Open as Text", "OpenText"));
+		}
 		if !matches!(kind, AssetKind::Scene | AssetKind::Material | AssetKind::Shader | AssetKind::PostEffect | AssetKind::AnimGraph | AssetKind::Other) {
 			items.push(menu_item("Add to Scene", "AddToScene"));
 		}
@@ -490,6 +500,10 @@ pub fn open_file_menu(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks:
 		let (st, tk, rel, dir) = (Arc::clone(&state), tasks.clone(), rel.clone(), dir.clone());
 		match id.as_str() {
 			"Open" => open_file(&st, &tk, &rel),
+			"OpenText" => tasks.push_tree(move |tree| {
+				let path = st.lock().unwrap().project_dir().join(&rel);
+				super::code_tab::open_code_tab(tree, &st, &tk, path, None);
+			}),
 			"AddToScene" => {
 				let result = st.lock().unwrap().add_file_to_scene(&rel, Vec3::ZERO);
 				show(&st, &tk, result);

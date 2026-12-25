@@ -118,6 +118,7 @@ pub fn spawn_watcher(state: Weak<Mutex<EditorState>>, tasks: TaskQueue) {
 		loop {
 			std::thread::sleep(POLL_INTERVAL);
 			let Some(state) = state.upgrade() else { return };
+			super::code_tab::check_disk(&state, &tasks);
 			let root = state.lock().unwrap().entry.project_dir.clone();
 			let watcher = match &mut watcher {
 				Some(w) if w.root() == root => w,
