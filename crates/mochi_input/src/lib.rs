@@ -16,7 +16,7 @@ pub use action::{ActionMap, Binding, PadInput};
 pub use gamepad::Gamepads;
 pub use winit;
 use std::collections::HashSet;
-use winit::event::{ElementState, KeyEvent, MouseButton, Touch, TouchPhase, WindowEvent};
+use winit::event::{ElementState, Force, KeyEvent, MouseButton, Pen, PenPhase, Touch, TouchPhase, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
 
@@ -31,6 +31,20 @@ struct TouchStick {
 struct TouchLook {
 	id: u64,
 	last: (f32, f32),
+}
+
+/// A pen on the screen acts as a finger. One that hovers does nothing.
+fn as_touch(pen: &Pen) -> Option<Touch> {
+	let phase = match pen.phase {
+		PenPhase::Started => TouchPhase::Started,
+		PenPhase::Moved => TouchPhase::Moved,
+		PenPhase::Ended => TouchPhase::Ended,
+		PenPhase::Cancelled => TouchPhase::Cancelled,
+		PenPhase::Hovered | PenPhase::Left | PenPhase::Buttons => return None,
+	};
+	let now = pen.samples.last()?;
+	let force = Some(Force::Normalized(f64::from(now.pressure)));
+	Some(Touch { device_id: pen.device_id, phase, location: now.location, force, id: u64::MAX })
 }
 
 #[derive(Default, Debug, Clone)]
@@ -323,6 +337,11 @@ impl Input {
 			}
 			WindowEvent::Touch(touch) => {
 				self.handle_touch(*touch);
+			}
+			WindowEvent::Pen(pen) => {
+				if let Some(touch) = as_touch(pen) {
+					self.handle_touch(touch);
+				}
 			}
 			_ => {}
 		}

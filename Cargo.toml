@@ -50,7 +50,8 @@ mochi_physics = { path = "crates/mochi_physics" }
 mochi_material = { path = "crates/mochi_material" }
 
 [patch.crates-io]
-winit = { git = "https://github.com/Jixoid/winit", branch = "nimbus-csd" }
+# Local until its pen events are pushed.
+winit = { path = "../winit" }
 
 [lints]
 workspace = true
