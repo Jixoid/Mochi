@@ -27,6 +27,9 @@ pub enum AssetKind {
 	Texture,
 	Shader,
 	PostEffect,
+	SpriteSheet,
+	Tilemap,
+	AnimGraph,
 	Script,
 	Audio,
 	Other,
@@ -47,6 +50,9 @@ impl AssetKind {
 			(".mmaterial.ron", Self::Material),
 			(".mshader.ron", Self::Shader),
 			(".mpost.ron", Self::PostEffect),
+			(".msprite.ron", Self::SpriteSheet),
+			(".mtilemap.ron", Self::Tilemap),
+			(".manimgraph.ron", Self::AnimGraph),
 		];
 		if let Some((_, kind)) = suffixes.iter().find(|(suffix, _)| name.ends_with(suffix)) {
 			return *kind;
@@ -78,6 +84,9 @@ impl AssetKind {
 			Self::Texture => "TEX",
 			Self::Shader => "SHD",
 			Self::PostEffect => "PFX",
+			Self::SpriteSheet => "SPR",
+			Self::Tilemap => "TILE",
+			Self::AnimGraph => "ANIM",
 			Self::Script => "QW",
 			Self::Audio => "AUD",
 			Self::Other => "FILE",

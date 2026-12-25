@@ -23,7 +23,6 @@ use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::theme::{DColor, MonetRole};
 use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, Text};
 
-use super::commands::duplicate_selected_entity;
 use super::console::push_console_log;
 use super::hierarchy::rebuild_hierarchy;
 use super::scene::NodeSource;
@@ -124,8 +123,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	}
 	if top_level && !environment {
 		let state_dup = Arc::clone(state);
-		let tasks_dup = tasks.clone();
-		insert_button(tree, gen_sec, "Duplicate Entity", move || duplicate_selected_entity(&state_dup, &tasks_dup));
+		insert_button(tree, gen_sec, "Duplicate Entity", move || super::actions::run(&state_dup, "EditDuplicateEntity"));
 		clipboard::build_clipboard_row(tree, gen_sec, idx, state, tasks);
 	}
 

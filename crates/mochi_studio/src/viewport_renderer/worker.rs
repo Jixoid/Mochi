@@ -8,140 +8,12 @@
 
 
 use super::*;
+use super::assets::ProjectAssets;
 use crate::editor::inspector::reflect_ui::registry;
 
 
 const EXPOSURE_SETTLE_TIME: Duration = Duration::from_secs(4);
 
-
-/// Assets stay loaded across scene reloads of the same project; uploading every texture again on each
-/// edit would leak the previous copies
-struct ProjectAssets {
-	root: PathBuf,
-	manager: AssetManager,
-	cooked_at: HashMap<String, SystemTime>,
-	surface_shader: Option<String>,
-}
-
-impl ProjectAssets {
-	fn new(root: &Path) -> Self {
-		Self {
-			root: root.to_path_buf(),
-			manager: AssetManager::from_dir(root.join("target")),
-			cooked_at: HashMap::new(),
-			surface_shader: None,
-		}
-	}
-
-	/// Follows `rendering.default_surface_shader` of the project's `mochi.ron`, cooking it when stale.
-	fn sync_surface_shader(&mut self) {
-		let shader = mochi::project::ProjectConfig::load(&self.root).ok().and_then(|c| c.rendering.default_surface_shader);
-		if let Some(shader) = &shader {
-			self.cook_source(shader);
-		}
-		if shader != self.surface_shader {
-			self.manager.set_default_surface_shader(shader.clone());
-			self.surface_shader = shader;
-		}
-	}
-
-	fn target_dir(&self) -> PathBuf {
-		self.root.join("target")
-	}
-
-	fn cooked_mtime(&self, rel: &str) -> Option<SystemTime> {
-		std::fs::metadata(self.target_dir().join(rel)).and_then(|m| m.modified()).ok()
-	}
-
-	/// Cooks a project file a scene refers to (`models/car.glb`, `prefabs/door.mprefab.ron`) and what it needs, when
-	/// stale. Prefabs are cooked with the files they refer to.
-	fn cook_source(&self, source: &str) {
-		let source = split_label(source).0;
-		if source.starts_with("engine://") {
-			return;
-		}
-		if AssetKind::of(source) == Some(AssetKind::Prefab) {
-			let Ok(text) = std::fs::read_to_string(self.root.join(source)) else {
-				return;
-			};
-			match Document::from_text(&text) {
-				Ok(doc) => {
-					self.cook_document_files(&doc);
-					self.write(&cooked_path(source), &doc.to_bytes(DocumentKind::Prefab));
-				}
-				Err(e) => mochi_error!("{source}: {e}"),
-			}
-			return;
-		}
-		if !import::is_cookable(source) {
-			return;
-		}
-		for dependency in import::dependencies(&self.root, source) {
-			self.cook_source(&dependency);
-		}
-		let compression = TextureCompression::default();
-		if import::is_cooked_current(&self.root, &self.target_dir(), source, compression) {
-			return;
-		}
-		match import::cook(&self.root, source, compression) {
-			Ok(files) => files.iter().for_each(|f| self.write(&f.path, &f.bytes)),
-			Err(e) => mochi_error!("Failed to cook '{source}': {e}"),
-		}
-	}
-
-	fn write(&self, cooked: &str, bytes: &[u8]) {
-		let out = self.target_dir().join(cooked);
-		if let Some(p) = out.parent() {
-			let _ = std::fs::create_dir_all(p);
-		}
-		if let Err(e) = std::fs::write(&out, bytes) {
-			mochi_error!("Failed to write {}: {e}", out.display());
-		}
-	}
-
-	fn cook_document_files(&self, doc: &Document) {
-		for (path, _) in mochi::asset::document_files(registry(), doc) {
-			self.cook_source(&path);
-		}
-	}
-
-	/// Builds the runtime parts of new or changed components.
-	fn resolve(&mut self, ctx: &mut MochiGpuContext) {
-		ctx.engine.device.wait_idle();
-		self.manager.resolve(
-			ctx.engine.device.as_ref(),
-			ctx.engine.alloca.as_ref(),
-			ctx.engine.uploader.as_ref(),
-			&mut ctx.engine.rendering,
-			&mut ctx.engine.scene,
-		);
-		self.record_loaded();
-	}
-
-	/// Frees cached assets whose cooked file changed since they were loaded. The GPU must be idle.
-	fn release_changed(&mut self, device: &dyn MochiDevice, rendering: &mut RenderingSystem) {
-		let changed: Vec<String> = self
-			.manager
-			.loaded_paths()
-			.into_iter()
-			.filter(|p| self.cooked_at.get(p) != self.cooked_mtime(p).as_ref())
-			.collect();
-		for path in changed {
-			self.manager.release(&path, device, rendering);
-			self.cooked_at.remove(&path);
-		}
-	}
-
-	fn record_loaded(&mut self) {
-		for path in self.manager.loaded_paths() {
-			if !self.cooked_at.contains_key(&path)
-				&& let Some(t) = self.cooked_mtime(&path)
-			{
-				self.cooked_at.insert(path, t);
-			}
-		}
-	}
-}
 
 pub(super) fn mochi_render_thread_main(
 	cmd_rx: Receiver<RenderCommand>,
@@ -152,18 +24,15 @@ pub(super) fn mochi_render_thread_main(
 ) {
 	let mut mochi: Option<MochiGpuContext> = None;
 	let mut current_size: (u32, u32) = (0, 0);
-	let mut yaw_deg: f32 = 25.0;
-	let mut pitch_deg: f32 = 20.0;
-	let mut distance: f32 = 10.0;
-	let mut target: [f32; 3] = [0.0, 0.0, 0.0];
-	let mut selected_index: Option<usize> = None;
+	let mut view = crate::editor::state::OrbitCameraState::default().view();
+	let mut selected: Vec<usize> = Vec::new();
 	let mut overlays = ViewportOverlayOptions::default();
 	let mut active = false;
 	let mut focused = true;
-	let mut is_playing = false;
+	let mut game: Option<Game> = None;
+	let mut free_view = false;
 	let mut is_paused = false;
 	let mut step_once = false;
-	let mut pie_snapshot: Vec<(Entity, Transform<f32>)> = Vec::new();
 	let start_time = Instant::now();
 	let mut last_frame_time = start_time;
 	// Live particles keep the viewport animating even outside Play-in-Editor.
@@ -173,10 +42,11 @@ pub(super) fn mochi_render_thread_main(
 	let mut vram_sampled_at: Option<Instant> = None;
 	let mut vram_mb = [0.0f32; 4];
 	let mut project_assets: Option<ProjectAssets> = None;
+	let mut masks = picking::Masks::default();
 
 	loop {
 		let exposure_settling = exposure_settle_until.is_some_and(|t| Instant::now() < t);
-		let animating = active && focused && ((is_playing && !is_paused) || particles_animating || exposure_settling);
+		let animating = active && focused && ((game.is_some() && !is_paused) || particles_animating || exposure_settling);
 		let first_cmd = if animating {
 			match cmd_rx.recv_timeout(Duration::from_millis(16)) {
 				Ok(cmd) => Some(cmd),
@@ -202,7 +72,8 @@ pub(super) fn mochi_render_thread_main(
 		let mut pending_resize: Option<(u32, u32)> = None;
 		let mut pending_scene: Option<(Document, PathBuf)> = None;
 		let mut pending_navmesh: Option<Option<Vec<u8>>> = None;
-		let mut pending_playing: Option<bool> = None;
+		let mut pending_play: Option<(bool, Box<dyn FnOnce() + Send>)> = None;
+		let mut stop = false;
 		let mut delta_cmds: Vec<RenderCommand> = Vec::new();
 		let mut needs_render = animating && !frame_waiting.load(Ordering::Acquire);
 		let mut shutdown = false;
@@ -216,9 +87,7 @@ pub(super) fn mochi_render_thread_main(
 				RenderCommand::Deactivate => {
 					active = false;
 					needs_render = false;
-					if is_playing {
-						pending_playing = Some(false);
-					}
+					stop = true;
 				}
 				RenderCommand::Resize { width, height } => {
 					active = true;
@@ -236,39 +105,41 @@ pub(super) fn mochi_render_thread_main(
 							.and_then(|p| std::fs::read(p).ok()),
 					);
 					pending_scene = Some((*scene, project_root));
-					if is_playing {
-						is_playing = false;
-						pie_snapshot.clear();
-					}
+					stop = true;
 					delta_cmds.clear();
 				}
-				RenderCommand::UpdateCamera {
-					yaw_deg: y,
-					pitch_deg: p,
-					distance: d,
-					target: t,
-				} => {
-					yaw_deg = y;
-					pitch_deg = p;
-					distance = d;
-					target = t;
+				RenderCommand::UpdateCamera(v) => {
+					view = v;
 					needs_render = true;
 				}
 				RenderCommand::SetFocused(focus) => {
 					focused = focus;
 					needs_render |= focus;
 				}
-				RenderCommand::SetSelection { index } => {
-					selected_index = index;
+				RenderCommand::SetSelection(entities) => {
+					selected = entities;
 					needs_render = true;
 				}
 				RenderCommand::SetOverlays(opts) => {
 					overlays = opts;
 					needs_render = true;
 				}
-				RenderCommand::SetPlaying(play) => {
-					pending_playing = Some(play);
+				RenderCommand::Play { scripts, on_exit } => {
+					pending_play = Some((scripts, on_exit));
 					needs_render = true;
+				}
+				RenderCommand::Stop => {
+					(stop, pending_play) = (true, None);
+					needs_render = true;
+				}
+				RenderCommand::SetFreeView(free) => {
+					free_view = free;
+					needs_render = true;
+				}
+				RenderCommand::GameInput(input) => {
+					if let (Some(ctx), Some(_)) = (mochi.as_mut(), &game) {
+						give_input(&mut ctx.engine, &input);
+					}
 				}
 				other => {
 					delta_cmds.push(other);
@@ -280,14 +151,16 @@ pub(super) fn mochi_render_thread_main(
 			break;
 		}
 
+		if stop
+			&& game.take().is_some()
+			&& let (Some(ctx), Some(pa)) = (mochi.as_mut(), project_assets.as_mut())
+		{
+			end_game(ctx, pa);
+			ui_tasks.push_window(|w| w.set_cursor_captured(false));
+			(is_paused, step_once, free_view) = (false, false, false);
+		}
+
 		if !active {
-			if let Some(false) = pending_playing {
-				is_playing = false;
-				pie_snapshot.clear();
-				if let Some(ctx) = mochi.as_mut() {
-					ctx.engine.physics.clear();
-				}
-			}
 			continue;
 		}
 
@@ -343,7 +216,7 @@ pub(super) fn mochi_render_thread_main(
 			ctx.engine.scene = Scene::new();
 			ctx.entity_map.clear();
 
-			if project_assets.as_ref().is_some_and(|pa| pa.root != root)
+			if project_assets.as_ref().is_some_and(|pa| pa.root() != root)
 				&& let Some(mut old) = project_assets.take()
 			{
 				old.manager.release_all(ctx.engine.device.as_ref(), &mut ctx.engine.rendering);
@@ -364,7 +237,7 @@ pub(super) fn mochi_render_thread_main(
 				}
 			}
 			ctx.engine.scene.propagate_transforms();
-			pa.resolve(ctx);
+			pa.resolve(&mut ctx.engine);
 			let gravity = mochi::ecs::environment::<mochi::physics::PhysicsSettings>(ctx.engine.scene.world()).gravity;
 			ctx.engine.physics.set_gravity(gravity);
 			needs_render = true;
@@ -404,7 +277,7 @@ pub(super) fn mochi_render_thread_main(
 						for (path, _) in files {
 							pa.cook_source(&path);
 						}
-						pa.resolve(ctx);
+						pa.resolve(&mut ctx.engine);
 					}
 					needs_render = true;
 				}
@@ -412,7 +285,7 @@ pub(super) fn mochi_render_thread_main(
 					if let (Some(&entity), Some(info)) = (ctx.entity_map.get(index), registry().get(name)) {
 						info.remove(ctx.engine.scene.world_mut(), entity);
 						if let Some(pa) = project_assets.as_mut() {
-							pa.resolve(ctx);
+							pa.resolve(&mut ctx.engine);
 						}
 						needs_render = true;
 					}
@@ -431,7 +304,7 @@ pub(super) fn mochi_render_thread_main(
 							pa.cook_document_files(&Document { entities: vec![(*doc).clone()] });
 							let spawned = pa.manager.spawn_entity(&doc, None, &mut ctx.engine.scene);
 							let entity = spawned.unwrap_or_else(|_| ctx.engine.scene.spawn((LocalTransform::default(),)));
-							pa.resolve(ctx);
+							pa.resolve(&mut ctx.engine);
 							entity
 						}
 						None => ctx.engine.scene.spawn((LocalTransform::default(),)),
@@ -453,7 +326,7 @@ pub(super) fn mochi_render_thread_main(
 								ctx.engine.scene.spawn((LocalTransform::default(),))
 							});
 							ctx.engine.scene.propagate_transforms();
-							pa.resolve(ctx);
+							pa.resolve(&mut ctx.engine);
 							entity
 						}
 						None => ctx.engine.scene.spawn((LocalTransform::default(),)),
@@ -471,11 +344,18 @@ pub(super) fn mochi_render_thread_main(
 					mochi::nav::set_navmesh(&mut ctx.engine.scene, nav);
 					needs_render = true;
 				}
+				RenderCommand::Pick { origin, dir, reply } => {
+					ctx.engine.scene.propagate_transforms();
+					let root = project_assets.as_ref().map(|pa| pa.root().to_path_buf());
+					reply(picking::pick(ctx.engine.scene.world(), &ctx.entity_map, origin, dir, &mut |file, at| {
+						root.as_ref().is_none_or(|root| masks.is_solid(root, file, at))
+					}));
+				}
 				RenderCommand::SetPlayPaused(paused) => {
 					is_paused = paused;
 					needs_render = true;
 				}
-				RenderCommand::StepPlayFrame if is_playing => {
+				RenderCommand::StepPlayFrame if game.is_some() => {
 					step_once = true;
 					needs_render = true;
 				}
@@ -483,28 +363,18 @@ pub(super) fn mochi_render_thread_main(
 			}
 		}
 
-		// Apply Play-in-Editor (PIE) state transitions
-		if let Some(play) = pending_playing
-			&& play != is_playing
+		if let Some((scripts, on_exit)) = pending_play
+			&& game.is_none()
+			&& let Some(pa) = project_assets.as_mut()
 		{
-			if play {
-				pie_snapshot = snapshot_scene_transforms(&ctx.engine.scene);
-				ctx.engine.physics.clear();
-				ctx.engine.physics.sync(ctx.engine.scene.world());
-				reset_scene_particles(&mut ctx.engine.scene);
-				is_playing = true;
-				last_frame_time = Instant::now();
-				needs_render = true;
-			} else {
-				ctx.engine.physics.clear();
-				restore_scene_transforms(&mut ctx.engine.scene, &pie_snapshot);
-				pie_snapshot.clear();
-				reset_scene_particles(&mut ctx.engine.scene);
-				is_playing = false;
-				is_paused = false;
-				step_once = false;
-				needs_render = true;
-			}
+			std::mem::swap(&mut ctx.engine.assets, &mut pa.manager);
+			let mut config = ProjectConfig::load(pa.root()).unwrap_or_else(|_| ctx.engine.config.clone());
+			(config.rhi, config.phi, config.ahi) = (ctx.engine.config.rhi.clone(), ctx.engine.config.phi.clone(), ctx.engine.config.ahi.clone());
+			ctx.engine.begin_game(config);
+			reset_scene_particles(&mut ctx.engine.scene);
+			game = Some(Game { scripts, on_exit: Some(on_exit), gamepads: Gamepads::new() });
+			last_frame_time = Instant::now();
+			needs_render = true;
 		}
 
 		if !needs_render || current_size.0 < 2 || current_size.1 < 2 {
@@ -520,45 +390,27 @@ pub(super) fn mochi_render_thread_main(
 		let dt = (now - last_frame_time).as_secs_f32().clamp(0.001, 0.05);
 		last_frame_time = now;
 
-		let should_step_physics = is_playing && (!is_paused || step_once);
-		let step_dt = if step_once {
+		if let Some(game) = game.as_mut().filter(|_| !is_paused || step_once) {
+			let step_dt = if step_once { ctx.engine.physics.config().fixed_timestep.max(1.0 / 60.0) } else { dt };
 			step_once = false;
-			ctx.engine.physics.config().fixed_timestep.max(1.0 / 60.0)
-		} else {
-			dt
-		};
-
-		if should_step_physics {
-			ctx.engine.step_simulation(
-				step_dt,
-				StepOptions {
-					physics: true,
-					scripts: false,
-					animations: true,
-					particles: true,
-					audio: false,
-				},
-			);
+			game.gamepads.poll(&mut ctx.engine.input);
+			let size = (current_size.0 as f32, current_size.1 as f32);
+			ctx.engine.script.link_mut().status.screen_size = size;
+			let outcome = ctx.engine.step_simulation(step_dt, StepOptions { scripts: game.scripts, ..StepOptions::all() });
+			ctx.engine.input.reset_frame();
+			if let Some(captured) = outcome.cursor_captured {
+				set_captured(&mut ctx.engine, captured);
+				ui_tasks.push_window(move |w| w.set_cursor_captured(captured));
+			}
+			if outcome.exit_requested
+				&& let Some(on_exit) = game.on_exit.take()
+			{
+				on_exit();
+			}
 		}
 
-		let yaw = Rad { rad: yaw_deg.to_radians() };
-		let pitch = Rad {
-			rad: -pitch_deg.to_radians(),
-		};
-		let rotation = Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), yaw) * Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), pitch);
-		let position = Vec3::new(target[0], target[1], target[2]) + rotation * Vec3::new(0.0, 0.0, distance.max(0.5));
-		let cam_transform = LocalTransform(Transform {
-			translation: position,
-			rotation,
-			scale: Vec3::ONE,
-		});
-		let camera = Camera {
-			fov_deg: 60.0,
-			near: 0.1,
-			far: 1000.0,
-			clear_color: Vec4::new(0.07, 0.08, 0.11, 1.0),
-			..Default::default()
-		};
+		let through_game = game.is_some() && !free_view && mochi::rendering::active_camera(ctx.engine.scene.world()).is_some();
+		let (cam_transform, camera) = view.camera(flat_depth(ctx.engine.scene.world()));
 
 		let render_target = match surface.as_render_target() {
 			Ok(rt) => rt,
@@ -568,8 +420,8 @@ pub(super) fn mochi_render_thread_main(
 			}
 		};
 
-		// Edit mode: always preview (finished autoplay emitters loop); PIE steps particles via step_simulation.
-		if !is_playing {
+		// The game steps its own particles.
+		if game.is_none() {
 			loop_finished_particle_previews(&mut ctx.engine.scene);
 			mochi::rendering::update_particles(ctx.engine.scene.world_mut(), dt);
 		}
@@ -587,23 +439,37 @@ pub(super) fn mochi_render_thread_main(
 		} else {
 			exposure_settle_until
 		};
-		let selected_entities = selected_index
-			.and_then(|i| ctx.entity_map.get(i))
-			.map(|&e| model_parts(ctx.engine.scene.world(), e))
-			.unwrap_or_default();
-		populate_scene_overlays(
-			&ctx.engine.scene,
-			&selected_entities,
-			overlays,
-			ctx.engine.rendering.debug_draw_mut(),
-		);
+		let selected_entities: Vec<Entity> = selected
+			.iter()
+			.filter_map(|&i| ctx.entity_map.get(i))
+			.flat_map(|&e| model_parts(ctx.engine.scene.world(), e))
+			.collect();
+		let debug = ctx.engine.rendering.debug_draw_mut();
+		let icon_px = 40.0 / current_size.1.max(1) as f32;
+		let icons = crate::scene_overlays::IconView {
+			eye: cam_transform.translation,
+			scale: icon_px * if view.flat { camera.ortho_height } else { 2.0 * (FOV_DEG.to_radians() * 0.5).tan() },
+			flat: view.flat,
+		};
+		if through_game {
+			debug.draw_grid = false;
+		} else {
+			populate_scene_overlays(&ctx.engine.scene, &selected_entities, overlays, icons, debug);
+			picking::outline_selection(ctx.engine.scene.world(), &selected_entities, debug);
+		}
+		if view.flat && !through_game {
+			debug.draw_grid = false;
+			if overlays.show_grid {
+				crate::scene_overlays::flat_grid(view.target, camera.ortho_height, current_size, debug);
+			}
+		}
 
 		let t_render = Instant::now();
 		ctx.engine.render_to_target(
 			render_target.as_ref(),
 			current_size.0,
 			current_size.1,
-			Some((&cam_transform, &camera)),
+			(!through_game).then_some((&cam_transform, &camera)),
 			time,
 			dt,
 		);
@@ -641,6 +507,9 @@ pub(super) fn mochi_render_thread_main(
 		});
 	}
 
+	if let (Some(_), Some(ctx), Some(pa)) = (game.take(), mochi.as_mut(), project_assets.as_mut()) {
+		end_game(ctx, pa);
+	}
 	// Project assets own GPU meshes and textures: free them while the device is still alive.
 	if let (Some(ctx), Some(mut pa)) = (mochi.as_mut(), project_assets.take()) {
 		ctx.engine.device.wait_idle();
@@ -648,6 +517,43 @@ pub(super) fn mochi_render_thread_main(
 	}
 	drop(project_assets);
 	drop(mochi);
+}
+
+/// The game that Play runs in the viewport.
+struct Game {
+	scripts: bool,
+	on_exit: Option<Box<dyn FnOnce() + Send>>,
+	gamepads: Gamepads,
+}
+
+fn end_game(ctx: &mut MochiGpuContext, assets: &mut ProjectAssets) {
+	ctx.engine.device.wait_idle();
+	ctx.engine.end_game();
+	std::mem::swap(&mut ctx.engine.assets, &mut assets.manager);
+}
+
+fn set_captured(engine: &mut Engine, captured: bool) {
+	engine.input.set_cursor_captured(captured);
+	engine.script.link_mut().status.cursor_captured = captured;
+}
+
+fn give_input(engine: &mut Engine, input: &GameInput) {
+	match input {
+		GameInput::Window(event) => engine.input.handle_window_event(event),
+		GameInput::Device(event) => engine.input.handle_device_event(event),
+		GameInput::Captured(captured) => set_captured(engine, *captured),
+		GameInput::Released => {
+			set_captured(engine, false);
+			engine.input.release_all();
+		}
+	}
+}
+
+/// How far from the XY plane the 2D view looks from: as far as the scene's own 2D camera, so that fog is the same.
+fn flat_depth(world: &mochi::ecs::World) -> f32 {
+	let mut cameras = world.query::<(&LocalTransform, &Camera)>();
+	let flat = cameras.iter().find(|(_, (_, c))| c.projection == mochi::rendering::Projection::Orthographic);
+	flat.map_or(100.0, |(_, (at, _))| at.translation.z.clamp(1.0, 500.0))
 }
 
 /// Restarts autoplay emitters and clears the rest (scene start / Play-in-Editor transitions).
@@ -685,23 +591,4 @@ fn model_parts(world: &mochi::ecs::World, entity: Entity) -> Vec<Entity> {
 		);
 	}
 	parts
-}
-
-
-fn snapshot_scene_transforms(scene: &Scene) -> Vec<(Entity, Transform<f32>)> {
-	scene
-		.world()
-		.query::<&LocalTransform>()
-		.iter()
-		.map(|(entity, tc)| (entity, tc.0))
-		.collect()
-}
-
-
-fn restore_scene_transforms(scene: &mut Scene, snapshot: &[(Entity, Transform<f32>)]) {
-	for &(entity, tf) in snapshot {
-		if let Ok(mut tc) = scene.world_mut().get::<&mut LocalTransform>(entity) {
-			tc.0 = tf;
-		}
-	}
 }

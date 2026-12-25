@@ -9,8 +9,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use mochi_editor::holds_scene_settings;
-use mochi_editor::scene_doc::{reassign_ids, set_name, set_transform, transform};
+use mochi_editor::scene_doc::{set_transform, transform};
 use nimbus::core::{TaskQueue, UiTree};
 use nimbus::ui::{Toast, ToastKind};
 
@@ -49,7 +48,7 @@ pub fn refresh_scene_ui(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, task
 	update_viewport_hud(tree, state);
 }
 
-fn push_refresh(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, level: &'static str, msg: String) {
+pub(super) fn push_refresh(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, level: &'static str, msg: String) {
 	let state = Arc::clone(state);
 	let tasks_inner = tasks.clone();
 	tasks.push_tree(move |tree| refresh_scene_ui(tree, &state, &tasks_inner, Some((level, msg))));
@@ -60,12 +59,17 @@ pub fn add_entity_preset(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, pre
 	let added = {
 		let mut guard = state.lock().unwrap();
 		let idx = guard.scene.entities.len() + 1;
-		let entity = preset.build_entity(idx);
+		let mut entity = preset.build_entity(idx);
+		let view = &guard.camera;
+		if !matches!(preset, EntityPreset::DirectionalLight) {
+			let [x, y, z] = view.target;
+			let mut place = transform(&entity);
+			place.translation += mochi::math::Vec3::new(x, if view.flat { y } else { 0.0 }, if view.flat { 0.0 } else { z });
+			set_transform(&mut entity, &place);
+		}
 		let name = entity_display_name(&entity, idx - 1);
 		guard.add_entity(None, entity).map(|path| {
-			guard.selected_index = path.first().copied();
-			guard.selected_child = None;
-			guard.vp_ctrl.set_selection(guard.selected_index);
+			guard.select_paths(vec![path]);
 			name
 		})
 	};
@@ -76,48 +80,8 @@ pub fn add_entity_preset(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, pre
 }
 
 
-pub fn duplicate_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let dup_name = {
-		let mut guard = state.lock().unwrap();
-		let Some(idx) = guard.selected_index else {
-			return;
-		};
-		let Some(mut cloned) = guard.scene.entities.get(idx).cloned() else {
-			return;
-		};
-		if holds_scene_settings(&cloned) {
-			drop(guard);
-			refuse(state, tasks, "The Environment entity holds the scene settings; a scene has only one");
-			return;
-		}
-		let base = entity_display_name(&cloned, idx);
-		let new_name = format!("{base}_Copy");
-		set_name(&mut cloned, &new_name);
-		let mut tf = transform(&cloned);
-		tf.translation.x += 1.0;
-		set_transform(&mut cloned, &tf);
-		reassign_ids(&mut cloned);
-		match guard.add_entity(None, cloned) {
-			Ok(path) => {
-				guard.selected_index = path.first().copied();
-				guard.selected_child = None;
-				guard.vp_ctrl.set_selection(guard.selected_index);
-				new_name
-			}
-			Err(e) => {
-				drop(guard);
-				refuse(state, tasks, e);
-				return;
-			}
-		}
-	};
-
-	push_refresh(state, tasks, "ECS", format!("Duplicated entity: {dup_name}"));
-}
-
-
 /// Tells the user why an action on the selection did nothing.
-fn refuse(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, reason: impl Into<String>) {
+pub(super) fn refuse(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, reason: impl Into<String>) {
 	let state = Arc::clone(state);
 	let reason = reason.into();
 	tasks.push_tree(move |tree| {
@@ -125,22 +89,6 @@ fn refuse(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, reason: impl Into<
 		update_header_and_status(tree, &state, Some(reason));
 	});
 }
-
-pub fn delete_selected_entity(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let removed = {
-		let mut guard = state.lock().unwrap();
-		match guard.selected_node() {
-			Some(node) => Some(guard.remove_entity(&node.source)),
-			None => None,
-		}
-	};
-	match removed {
-		Some(Ok(name)) => push_refresh(state, tasks, "ECS", format!("Deleted entity: {name}")),
-		Some(Err(e)) => refuse(state, tasks, e),
-		None => {}
-	}
-}
-
 
 /// Undoes this user's last edit; the host answers with the change (or why not), see `drain_host_events`.
 pub fn undo(state: &Arc<Mutex<EditorState>>, _tasks: &TaskQueue) {

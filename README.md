@@ -25,10 +25,12 @@ Playable demos: [MochiDemos](https://github.com/Jixoid/MochiDemos)
   - Compiled binary pipeline (`.mmesh`, `.mtexture`, `.mmaterial`, `.mscene`, `.mpak`) that cooks glTF, images and shaders as they are (optional `.meta.ron` import settings), with BC7/ASTC texture compression and VFS support.
 - **Mochi Studio:**
   - **Startup:** Splash screen that loads native plugins and compiles the engine shaders from source into a per-user cache (packed games ship them in the `.mpak`, so they never need QW).
-  - **Viewport & Workspace:** Live 3D viewport with particle preview, transform gizmos, persistent dock layouts, live reload of prefabs and assets changed on disk, console, and GPU profiler (per-pass timings, draw/instance counts, VRAM).
+  - **Viewport & Workspace:** Live 3D viewport with particle preview, transform gizmos, persistent dock layouts, a 2D view, live reload of prefabs and assets changed on disk, console, and GPU profiler (per-pass timings, draw/instance counts, VRAM).
   - **Inspectors & Editors:** Scene hierarchy and a reflection-based Component Inspector that shows every registered component without per-component UI code (multi-component copy/paste), node-based **PurplePrint Visual Shader Builder** (`Post-Process` & `Object Surface` with live Save & Compile), and docked **Material Editor** tabs for `.mmaterial.ron`.
+  - **Play in the Editor:** `F5` runs the game in the viewport with its scripts, physics, sound and input, with pause, single steps and a free camera; stopping brings the scene back.
+  - **2D & Animation Tools:** Pixel drawing with palettes and generated normal maps, sprite sheet and clip editor, tilemap painting, model viewer with a clip timeline, and an animation graph editor that plays on a model while you edit. See [Mochi Studio](docs/game/studio.md).
   - **Prefabs:** Hierarchy shows prefab instances expanded; edits to their entities are stored as overrides (marked in the inspector, with Revert), and instances can be applied to their prefab, reverted, unpacked or opened. "Save as Prefab" turns an entity into an instance, and "Extract Materials" copies a model's materials into editable `.mmaterial.ron` files.
-  - **AI Agents (MCP):** `mochi studio --mcp` lets MCP clients such as Claude Code (connected with `mochi mcp`) list, create, edit and delete entities and components in the open scene, live and with undo, while you work in it.
+  - **AI Agents (MCP):** `mochi studio --mcp` lets MCP clients such as Claude Code (connected with `mochi mcp`) list, create, edit and delete entities and components in the open scene, live and with undo, while you work in it, and draw pixel art and tilemaps.
   - **Working Together:** `mochi server` hosts projects for several Studios (joined from Mochi Hub's Servers tab or with `mochi studio --server host:port`) and MCP clients at once: edits show up for everyone live, components being edited are locked, and each user undoes only their own edits.
   - **Asset Browser:** VFS tree with reload, one-click `.hdr` sky import, direct editor dispatch, and Move/Rename that updates every reference in the project (also `mochi mv`). Engine post effects can be copied into the project to edit (also `mochi eject`).
 - **Modular Physics, Audio & Scripting:**
@@ -37,7 +39,7 @@ Playable demos: [MochiDemos](https://github.com/Jixoid/MochiDemos)
   - **Audio (AHI):** Cross-platform 3D spatial audio powered by `cpal`, with a lock-free mixer and a configurable bus hierarchy (`audio: (buses: [...])` in `mochi.ron`; volume, mute, solo, peak meters) and per-bus insert effects (filter, EQ, compressor, limiter, delay, reverb, distortion). `AudioSource`/`AudioListener` scene components with distance attenuation models and Doppler, scriptable buses, streaming playback for long music/ambience (decoded on a background thread), and a bus/effect editor in Project Settings.
   - **Input:** Named actions in `mochi.ron` driven by any number of keys, mouse buttons, gamepad buttons and sticks, edited in Project Settings and bound again from scripts.
   - **Scripting:** Built-in **[QW](https://github.com/Jixoid/QW)** scripting with scene, physics, particle, fog/exposure, HUD (text with TrueType fonts), and audio APIs, and QW's standard library.
-- **CLI Workflow:** Simple commands to initialize projects, compile assets (parallel, incremental, with a cargo-style progress view; textures default to BC7), run/debug scenes, package `.mpak` archives, export builds, or launch Mochi Studio.
+- **CLI Workflow:** Simple commands to initialize projects, compile assets (parallel, incremental, with a cargo-style progress view; textures default to BC7), run/debug scenes, package `.mpak` archives, export desktop and Android builds, or launch Mochi Studio.
 
 ---
 

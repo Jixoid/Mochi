@@ -1,0 +1,27 @@
+(
+    entities: [
+        (
+            components: {
+                "Name": "Environment",
+                "Environment": (),
+                "AmbientLight": (0.05, 0.055, 0.065, 1.0),
+                "PostProcess": (),
+                "Sky": (),
+            },
+        ),
+        (
+            components: {
+                "Name": "MainCamera",
+                "Transform": (translation: (0.0, 2.0, 7.0)),
+                "Camera": (),
+            },
+        ),
+        (
+            components: {
+                "Name": "Sun",
+                "Transform": (translation: (0.0, 6.0, 0.0)),
+                "DirectionalLight": (color: (1.0, 0.96, 0.9), intensity: 2.5, direction: (0.4, -1.0, -0.6)),
+            },
+        ),
+    ],
+)

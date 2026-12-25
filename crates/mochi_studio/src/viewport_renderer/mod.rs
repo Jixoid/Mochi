@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use mochi::asset::AssetManager;
 use mochi::core::{Engine, EngineOptions, ExportableSurface, StepOptions};
+use mochi::input::Gamepads;
 use mochi::project::ProjectConfig;
 use mochi::except::mochi_error;
 use mochi::math::{Quat, Rad, Transform, Vec3, Vec4};
@@ -37,11 +38,47 @@ use nimbus::ui::Viewport;
 
 
 use crate::scene_overlays::{ViewportOverlayOptions, populate_scene_overlays};
+pub(crate) mod assets;
 mod gpu_context;
+pub(crate) mod picking;
 mod worker;
 
-use gpu_context::MochiGpuContext;
+pub(crate) use gpu_context::MochiGpuContext;
 use worker::mochi_render_thread_main;
+
+
+/// Where the viewport is seen from: a point around `target`, or straight from the front in the 2D view.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CameraView {
+	pub yaw_deg: f32,
+	pub pitch_deg: f32,
+	pub distance: f32,
+	pub target: [f32; 3],
+	pub flat: bool,
+}
+
+pub const FOV_DEG: f32 = 60.0;
+
+impl CameraView {
+	/// `flat_depth`: how far before the XY plane the 2D view begins.
+	fn camera(&self, flat_depth: f32) -> (LocalTransform, Camera) {
+		let angle = |deg: f32| Rad { rad: deg.to_radians() };
+		let rotation = Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), angle(self.yaw_deg))
+			* Quat::from_axis_angle(Vec3::new(1.0, 0.0, 0.0), angle(-self.pitch_deg));
+		let distance = self.distance.max(0.5);
+		let clear_color = Vec4::new(0.07, 0.08, 0.11, 1.0);
+		let (back, camera) = if self.flat {
+			let height = 2.0 * distance * (FOV_DEG.to_radians() * 0.5).tan();
+			(flat_depth, Camera { clear_color, ..Camera::orthographic(height, 0.1, 1000.0) })
+		} else {
+			(distance, Camera { fov_deg: FOV_DEG, near: 0.1, far: 1000.0, clear_color, ..Default::default() })
+		};
+		let [x, y, z] = self.target;
+		let z = if self.flat { 0.0 } else { z };
+		let translation = Vec3::new(x, y, z) + rotation * Vec3::new(0.0, 0.0, back);
+		(LocalTransform(Transform { translation, rotation, scale: Vec3::ONE }), camera)
+	}
+}
 
 
 pub enum RenderCommand {
@@ -57,11 +94,12 @@ pub enum RenderCommand {
 	},
 	/// Replaces the preview navmesh with cooked `.mnav` bytes (`None` clears it).
 	SetNavMesh(Option<Vec<u8>>),
-	UpdateCamera {
-		yaw_deg: f32,
-		pitch_deg: f32,
-		distance: f32,
-		target: [f32; 3],
+	UpdateCamera(CameraView),
+	/// Calls `reply` with the top-level entities under the ray, what is seen first in front.
+	Pick {
+		origin: Vec3<f32>,
+		dir: Vec3<f32>,
+		reply: Box<dyn FnOnce(Vec<usize>) + Send>,
 	},
 	/// Inserts or changes a component of a top-level entity.
 	SetComponent {
@@ -85,17 +123,33 @@ pub enum RenderCommand {
 	RemoveEntity {
 		index: usize,
 	},
-	SetSelection {
-		index: Option<usize>,
-	},
+	SetSelection(Vec<usize>),
 	SetOverlays(ViewportOverlayOptions),
-	SetPlaying(bool),
+	/// Runs the game of the loaded scene, with its scripts when `scripts` is set. `on_exit` is called when it ends itself.
+	Play {
+		scripts: bool,
+		on_exit: Box<dyn FnOnce() + Send>,
+	},
+	Stop,
+	/// Look through the editor's camera while playing.
+	SetFreeView(bool),
+	GameInput(GameInput),
 	SetPlayPaused(bool),
 	StepPlayFrame,
 	/// Whether the editor window has the focus. Without it only changes are drawn, and nothing moves on its own.
 	SetFocused(bool),
 	Deactivate,
 	Shutdown,
+}
+
+/// Input for the running game.
+pub enum GameInput {
+	/// Positions are in the viewport.
+	Window(Box<nimbus::core::winit::event::WindowEvent>),
+	Device(nimbus::core::winit::event::DeviceEvent),
+	Captured(bool),
+	/// The game lost the keyboard and mouse.
+	Released,
 }
 
 enum RenderEvent {
@@ -179,13 +233,12 @@ impl ViewportController {
 		let _ = self.cmd_tx.send(RenderCommand::SetNavMesh(bytes));
 	}
 
-	pub fn update_camera(&self, yaw_deg: f32, pitch_deg: f32, distance: f32, target: [f32; 3]) {
-		let _ = self.cmd_tx.send(RenderCommand::UpdateCamera {
-			yaw_deg,
-			pitch_deg,
-			distance,
-			target,
-		});
+	pub fn update_camera(&self, view: CameraView) {
+		let _ = self.cmd_tx.send(RenderCommand::UpdateCamera(view));
+	}
+
+	pub fn pick(&self, origin: Vec3<f32>, dir: Vec3<f32>, reply: impl FnOnce(Vec<usize>) + Send + 'static) {
+		let _ = self.cmd_tx.send(RenderCommand::Pick { origin, dir, reply: Box::new(reply) });
 	}
 
 	pub fn set_component(&self, index: usize, name: &'static str, value: Value) {
@@ -219,16 +272,29 @@ impl ViewportController {
 		let _ = self.cmd_tx.send(RenderCommand::RemoveEntity { index });
 	}
 
-	pub fn set_selection(&self, index: Option<usize>) {
-		let _ = self.cmd_tx.send(RenderCommand::SetSelection { index });
+	pub fn set_selection(&self, entities: impl IntoIterator<Item = usize>) {
+		let _ = self.cmd_tx.send(RenderCommand::SetSelection(entities.into_iter().collect()));
 	}
 
 	pub fn set_overlays(&self, overlays: ViewportOverlayOptions) {
 		let _ = self.cmd_tx.send(RenderCommand::SetOverlays(overlays));
 	}
 
-	pub fn set_playing(&self, playing: bool) {
-		let _ = self.cmd_tx.send(RenderCommand::SetPlaying(playing));
+	pub fn play(&self, scripts: bool, on_exit: impl FnOnce() + Send + 'static) {
+		let _ = self.cmd_tx.send(RenderCommand::Play { scripts, on_exit: Box::new(on_exit) });
+	}
+
+	/// Ends the game. The scene has to be loaded again, as the game changed it.
+	pub fn stop(&self) {
+		let _ = self.cmd_tx.send(RenderCommand::Stop);
+	}
+
+	pub fn set_free_view(&self, free: bool) {
+		let _ = self.cmd_tx.send(RenderCommand::SetFreeView(free));
+	}
+
+	pub fn game_input(&self, input: GameInput) {
+		let _ = self.cmd_tx.send(RenderCommand::GameInput(input));
 	}
 
 	pub fn set_play_paused(&self, paused: bool) {

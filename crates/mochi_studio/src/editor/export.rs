@@ -5,208 +5,113 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 //
 // Copyright Kadir Aydın
+//! Exporting the game with the `mochi` tool, in the background.
 
 
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::thread;
+use std::sync::{Arc, Mutex};
 
 use mochi::project::ProjectConfig;
-use serde::{Deserialize, Serialize};
+use nimbus::core::TaskQueue;
+use nimbus::ui::{Toast, ToastKind};
+
+use super::commands::refuse;
+use super::console::push_console_log;
+use super::prompt::{Prompt, open_prompt};
+use super::state::EditorState;
+use super::viewport::update_header_and_status;
 
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ExportPlatform {
-	LinuxX64,
-	WindowsX64,
-	AndroidArm64Apk,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+	Desktop,
+	Android,
 }
 
-impl ExportPlatform {
-	pub fn label(self) -> &'static str {
-		match self {
-			Self::LinuxX64 => "Linux (x86_64)",
-			Self::WindowsX64 => "Windows (x86_64)",
-			Self::AndroidArm64Apk => "Android (ARM64 APK)",
-		}
+/// What stops the project from being exported.
+fn check(project_dir: &Path) -> Result<(), String> {
+	let config = ProjectConfig::load(project_dir).map_err(|e| format!("mochi.ron: {e}"))?;
+	let start = config.scene.start_scene.trim();
+	if start.is_empty() {
+		return Err("The project has no start scene; set one in Project Settings".into());
+	}
+	if ![start.to_string(), format!("{start}.ron")].iter().any(|s| project_dir.join(s).is_file()) {
+		return Err(format!("The start scene {start} does not exist"));
+	}
+	Ok(())
+}
+
+fn default_output(name: &str, target: Target) -> String {
+	let slug: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
+	let slug = if slug.trim_matches('_').is_empty() { "game" } else { slug.trim_matches('_') };
+	match target {
+		Target::Desktop => format!("dist/{slug}-{}", std::env::consts::OS),
+		Target::Android => format!("dist/{slug}.apk"),
 	}
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AndroidExportSettings {
-	pub app_name: String,
-	pub package_id: String,
-	pub version_code: u32,
-	pub min_sdk: u32,
-	pub icon_path: Option<String>,
-	pub keystore_path: Option<String>,
-}
-
-impl Default for AndroidExportSettings {
-	fn default() -> Self {
-		Self {
-			app_name: "Mochi Game".to_string(),
-			package_id: "org.qaos.mochi.game".to_string(),
-			version_code: 1,
-			min_sdk: 29,
-			icon_path: None,
-			keystore_path: None,
-		}
+/// Asks where to, then exports what is saved.
+pub fn open_export(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, target: Target) {
+	if cfg!(target_os = "android") {
+		return refuse(state, tasks, "Games are exported from Studio on a desktop".to_string());
 	}
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExportPreset {
-	pub name: String,
-	pub platform: ExportPlatform,
-	pub output_dir: String,
-	pub pack_mpak: bool,
-	pub android: Option<AndroidExportSettings>,
-}
-
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct ExportPresetsFile {
-	pub presets: Vec<ExportPreset>,
-}
-
-impl ExportPresetsFile {
-	pub fn default_presets(project_name: &str) -> Self {
-		let slug = project_name
-			.chars()
-			.filter(|c| c.is_ascii_alphanumeric() || *c == '_')
-			.collect::<String>()
-			.to_lowercase();
-		let pkg = if slug.is_empty() {
-			"org.qaos.mochi.game".to_string()
-		} else {
-			format!("org.qaos.mochi.{slug}")
-		};
-
-		Self {
-			presets: vec![
-				ExportPreset {
-					name: "Linux Release".to_string(),
-					platform: ExportPlatform::LinuxX64,
-					output_dir: "dist/linux".to_string(),
-					pack_mpak: true,
-					android: None,
-				},
-				ExportPreset {
-					name: "Windows Release".to_string(),
-					platform: ExportPlatform::WindowsX64,
-					output_dir: "dist/windows".to_string(),
-					pack_mpak: true,
-					android: None,
-				},
-				ExportPreset {
-					name: "Android ARM64 APK".to_string(),
-					platform: ExportPlatform::AndroidArm64Apk,
-					output_dir: "dist/android".to_string(),
-					pack_mpak: true,
-					android: Some(AndroidExportSettings {
-						app_name: project_name.to_string(),
-						package_id: pkg,
-						..Default::default()
-					}),
-				},
-			],
-		}
+	let (project, name) = {
+		let guard = state.lock().unwrap();
+		(guard.entry.project_dir.clone(), guard.project_config.name.clone())
+	};
+	if let Err(e) = check(&project) {
+		return refuse(state, tasks, e);
 	}
-
-	pub fn load_or_default(project_dir: &Path, project_name: &str) -> Self {
-		let path = project_dir.join("export_presets.ron");
-		if let Ok(txt) = fs::read_to_string(&path)
-			&& let Ok(parsed) = ron::from_str::<Self>(&txt)
-		{
-			return parsed;
-		}
-		Self::default_presets(project_name)
-	}
-
-	pub fn save(&self, project_dir: &Path) -> Result<PathBuf, String> {
-		let path = project_dir.join("export_presets.ron");
-		let txt = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
-			.map_err(|e| format!("Failed to serialize export_presets.ron: {e}"))?;
-		fs::write(&path, txt).map_err(|e| format!("Failed to write export_presets.ron: {e}"))?;
-		Ok(path)
-	}
-}
-
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ExportValidationReport {
-	pub errors: Vec<String>,
-	pub warnings: Vec<String>,
-}
-
-impl ExportValidationReport {
-	pub fn is_ok(&self) -> bool {
-		self.errors.is_empty()
-	}
-}
-
-pub fn validate_project_for_export(project_dir: &Path) -> ExportValidationReport {
-	let mut report = ExportValidationReport::default();
-
-	if !project_dir.join("mochi.ron").is_file() {
-		report.errors.push("mochi.ron not found in project root.".to_string());
-		return report;
-	}
-
-	match ProjectConfig::load(project_dir) {
-		Ok(cfg) => {
-			let start = cfg.scene.start_scene.trim();
-			if start.is_empty() {
-				report.errors.push("Startup scene (start_scene) is not defined.".to_string());
-			} else {
-				let direct = project_dir.join(start);
-				let with_ron = project_dir.join(format!("{start}.ron"));
-				if !direct.is_file() && !with_ron.is_file() {
-					report.errors.push(format!("Startup scene not found on disk: {start}"));
-				}
+	let (state, tasks_run) = (Arc::clone(state), tasks.clone());
+	let tasks_prompt = tasks.clone();
+	tasks.push_tree(move |tree| {
+		let prompt = Prompt {
+			title: match target {
+				Target::Desktop => "Export for This Computer",
+				Target::Android => "Export an Android APK",
 			}
-		}
-		Err(e) => report.errors.push(format!("Failed to read mochi.ron: {e}")),
-	}
-
-	report
-}
-
-
-#[derive(Clone, Debug)]
-pub enum ExportStage {
-	Validating,
-	Cooking,
-	Packing,
-	Finished(PathBuf),
-	Failed(String),
-}
-
-pub fn run_export_background<F>(project_dir: PathBuf, preset: ExportPreset, on_stage: F)
-where
-	F: Fn(ExportStage) + Send + 'static,
-{
-	thread::spawn(move || {
-		on_stage(ExportStage::Validating);
-		let report = validate_project_for_export(&project_dir);
-		if !report.is_ok() {
-			on_stage(ExportStage::Failed(report.errors.join(" | ")));
-			return;
-		}
-
-		on_stage(ExportStage::Cooking);
-		let out_dir = if Path::new(&preset.output_dir).is_absolute() {
-			PathBuf::from(&preset.output_dir)
-		} else {
-			project_dir.join(&preset.output_dir)
+			.to_string(),
+			message: match target {
+				Target::Desktop => "A folder with the game and all it needs. Only saved files are exported.",
+				Target::Android => "Needs the Android SDK and NDK. Only saved files are exported.",
+			}
+			.to_string(),
+			input: Some(default_output(&name, target)),
+			ok: "Export",
 		};
-		if let Err(e) = fs::create_dir_all(&out_dir) {
-			on_stage(ExportStage::Failed(format!("Failed to create output directory: {e}")));
-			return;
-		}
+		open_prompt(tree, &tasks_prompt, prompt, move |output| {
+			let output = project.join(output.trim());
+			start(&state, &tasks_run, target, project.clone(), output);
+		});
+	});
+}
 
-		on_stage(ExportStage::Packing);
-		on_stage(ExportStage::Finished(out_dir));
+fn start(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, target: Target, project: PathBuf, output: PathBuf) {
+	let started = Arc::clone(state);
+	tasks.push_tree(move |tree| {
+		push_console_log(tree, &started, "EXPORT", "Exporting...");
+		update_header_and_status(tree, &started, Some("Exporting...".to_string()));
+	});
+	let (state, tasks) = (Arc::clone(state), tasks.clone());
+	std::thread::spawn(move || {
+		let target = if target == Target::Desktop { "desktop" } else { "android" };
+		let result = crate::projects::export(&project, target, &output);
+		tasks.push_tree(move |tree| {
+			let (kind, title, message) = match &result {
+				Ok(()) => (ToastKind::Success, "Exported", output.display().to_string()),
+				Err(e) => {
+					for line in e.lines().filter(|l| !l.trim().is_empty()) {
+						push_console_log(tree, &state, "ERR", line);
+					}
+					(ToastKind::Error, "Export Failed", "The errors are in the console.".to_string())
+				}
+			};
+			if result.is_ok() {
+				push_console_log(tree, &state, "EXPORT", &format!("Exported to {message}"));
+			}
+			update_header_and_status(tree, &state, Some(format!("{title}: {message}")));
+			Toast::builder().title(title).message(message).kind(kind).show(tree);
+		});
 	});
 }
 
@@ -216,23 +121,18 @@ mod tests {
 	use super::*;
 
 	#[test]
-	fn export_presets_roundtrip_and_pre_export_validation() {
+	fn projects_are_checked_before_an_export() {
 		let dir = std::env::temp_dir().join(format!("mochi_export_test_{}", std::process::id()));
-		let _ = fs::remove_dir_all(&dir);
-		fs::create_dir_all(dir.join("scenes")).unwrap();
-
-		// Missing mochi.ron fails validation
-		let bad = validate_project_for_export(&dir);
-		assert!(!bad.is_ok());
-
-		// Presets roundtrip
-		let presets = ExportPresetsFile::default_presets("DemoGame");
-		assert_eq!(presets.presets.len(), 3);
-		presets.save(&dir).unwrap();
-		let loaded = ExportPresetsFile::load_or_default(&dir, "DemoGame");
-		assert_eq!(loaded.presets.len(), 3);
-		assert_eq!(loaded.presets[2].platform, ExportPlatform::AndroidArm64Apk);
-
-		let _ = fs::remove_dir_all(&dir);
+		std::fs::create_dir_all(dir.join("scenes")).unwrap();
+		assert!(check(&dir).is_err());
+		let config = ProjectConfig::from_ron_str(
+			"(name: \"A Game\", version: \"1\", window: (title: \"\", width: 1, height: 1, vsync: true), scene: (start_scene: \"scenes/main.mscene\"))",
+		);
+		std::fs::write(dir.join("mochi.ron"), ron::to_string(&config.unwrap()).unwrap()).unwrap();
+		assert!(check(&dir).unwrap_err().contains("does not exist"));
+		std::fs::write(dir.join("scenes/main.mscene.ron"), "").unwrap();
+		assert_eq!(check(&dir), Ok(()));
+		let _ = std::fs::remove_dir_all(&dir);
+		assert_eq!(default_output("A Game", Target::Android), "dist/a_game.apk");
 	}
 }

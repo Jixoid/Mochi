@@ -1,0 +1,68 @@
+# Mochi Studio
+
+> **Stability:** Evolving
+
+Mochi Studio is the editor. `mochi studio <scene>` opens a scene, and Mochi Hub starts it for a project. This page shows
+what it can do; the shortcuts are under **Help > Keyboard Shortcuts** (`F1`), from
+[`actions.rs`](../../crates/mochi_studio/src/editor/actions.rs).
+
+## Finding things
+
+`Ctrl+P` opens **Go to Anything**: type a part of a command, an entity or a file. Enter runs the command, selects the
+entity or opens the file. A double click on a file in **File System** opens it too, a right click shows what else can be
+done with it (new files, rename, duplicate), and one click shows a preview in the Inspector.
+
+## Scenes
+
+- Click an entity in the viewport to select it. Shift or Ctrl adds more. A right click opens its menu.
+- Drag a file from **File System** into the viewport to put it there: a model, a prefab, a sprite.
+- Copy, paste, duplicate, group, rename and delete work on everything selected, also in the hierarchy.
+- **2D** (`Ctrl+2`) looks straight at the XY plane, for scenes made of [sprites](sprites.md). The right button moves the
+  view and the wheel zooms to the pointer.
+
+## Play
+
+**Play** (`F5`) runs the game in the viewport, with its scripts, physics, sound, keyboard, mouse and gamepads, seen
+through its own camera. Changed scripts are compiled first; if that fails, the errors are in the console and the game does
+not start. Stopping brings the scene back as it was.
+
+| Key | While playing |
+|---|---|
+| `F5` | Stop |
+| `F7` / `F8` | Pause / go one frame on |
+| `F9` | Look around with the editor's camera; the game gets no input until you press it again |
+| `Escape` | Frees the mouse when the game holds it (the game gets the key too) |
+| `F6` | Run the saved project in a window of its own |
+
+Scripts are native code that runs inside Studio, so a script that crashes takes Studio with it. Studio keeps a copy of
+the unsaved scene before each run and offers it the next time you open the scene.
+
+## Editors for files
+
+Each file opens in a tab with its own undo history and `Ctrl+S`. Saving writes the file again, which drops the comments
+in it; the console says so when you open one that has some.
+
+| File | What the tab does |
+|---|---|
+| Material (`.mmaterial.ron`) | All values with a live preview on a sphere, cube, cylinder or plane |
+| Model (`.glb`, `.gltf`) | Turns the model, plays its clips on a timeline, lists bones, materials and size |
+| Animation graph (`.manimgraph.ron`) | Parameters, layers, states, blends, transitions and events. The graph plays on a model while you edit it, with controls for its parameters |
+| Image (`.png`, `.bmp`, `.tga`) | Pixel drawing, see below |
+| Sprite sheet (`.msprite.ron`) | Grid, clips (click the cells in order), events, points and the shapes of tiles, with the clip playing |
+| Tilemap (`.mtilemap.ron`) | Painting with the tiles of a sheet |
+
+**Drawing pixels:** pencil, eraser, line, rectangle, ellipse, fill, color picker and selection, each with a key shown on
+its button. The right button erases, Ctrl picks the color under the pointer, `[` and `]` change the size of the brush.
+**Mirror** draws both halves at once, inside a cell when a sprite sheet uses the image. **Create a Normal Map** makes a
+map from the shape and shades of the sprite, so that lights give it depth.
+
+**Painting tiles:** drag over the sheet to pick one tile or a block of them, then paint, or fill a rectangle or an area
+with it. `X`, `Y` and `R` flip and turn what is painted, and **Pick** takes a block from the map.
+
+AI agents can draw images and paint tilemaps as well, see [AI agents in Studio](mcp.md).
+
+## Exporting
+
+**Project > Export for This Computer** makes a folder with the game and everything it needs, to zip and share. Scripts
+are native code, so a Linux build is made on Linux and a Windows build on Windows. **Export Android APK** needs the
+Android SDK and NDK. Both export the saved files; the same is `mochi export` on the command line.

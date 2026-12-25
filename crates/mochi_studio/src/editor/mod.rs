@@ -7,24 +7,36 @@
 // Copyright Kadir Aydın
 
 
+pub mod actions;
 pub mod asset_browser;
+pub mod asset_tab;
 mod audio_buses;
 pub mod commands;
 pub mod console;
 pub mod export;
+pub mod files;
+pub mod graph_editor;
 pub mod hdri_import;
 pub mod hierarchy;
 pub mod hot_reload;
 mod input_actions;
 pub mod inspector;
 pub mod material_editor;
+pub mod model_viewer;
 pub mod move_asset;
+pub mod palette;
+pub mod pixel_editor;
+pub mod play;
 pub mod profiler;
 pub mod project_settings;
+pub mod prompt;
 pub mod shader_builder;
 pub mod scene;
+pub mod selection;
 pub mod session;
+pub mod sheet_editor;
 pub mod state;
+pub mod tile_editor;
 pub mod viewport;
 pub mod viewport_modes;
 
@@ -43,7 +55,7 @@ use crate::scene_overlays::ViewportOverlayOptions;
 use crate::viewport_renderer::ViewportController;
 
 use asset_browser::populate_asset_browser;
-use commands::{add_entity_preset, delete_selected_entity, duplicate_selected_entity, redo, save_scene, undo};
+use commands::{add_entity_preset, redo, save_scene, undo};
 use console::push_console_log;
 use hierarchy::rebuild_hierarchy;
 use inspector::rebuild_inspector;
@@ -52,12 +64,12 @@ use project_settings::open_project_settings_dialog;
 #[cfg(not(target_os = "android"))]
 use project_settings::open_project_settings_window;
 use project_settings::{load_project_config, open_about_dialog};
-use state::{CameraDragMode, EditorIds, EditorState, EntityPreset, OrbitCameraState, entity_display_name, pick_entity_from_scene};
+use state::{CameraDragMode, EditorIds, EditorState, EntityPreset, OrbitCameraState};
 use viewport::{focus_selected_entity, sync_gizmo_camera, sync_gizmo_from_selection, update_header_and_status, update_viewport_hud};
 
 
 mod methods;
-use methods::build_editor_methods;
+use methods::{build_editor_methods, show_play_state};
 
 #[allow(clippy::too_many_arguments)]
 pub fn open_editor(
@@ -65,6 +77,7 @@ pub fn open_editor(
 	entry: SceneEntry,
 	launch_options: Arc<Mutex<LaunchOptions>>,
 	vp_ctrl: ViewportController,
+	previews: crate::preview::Previews,
 	theme: Theme,
 	tasks: TaskQueue,
 	app_tasks: TaskQueue,
@@ -110,7 +123,13 @@ pub fn open_editor(
 		scene,
 		selected_index: initial_selection,
 		selected_child: None,
+		multi_selection: Vec::new(),
+		entity_clipboard: Vec::new(),
+		run_command: None,
 		is_playing: false,
+		is_paused: false,
+		is_preparing: false,
+		free_view: false,
 		viewport_size: (0, 0),
 		camera: OrbitCameraState::default(),
 		theme,
@@ -121,8 +140,12 @@ pub fn open_editor(
 		settings_window: None,
 		open_scenes: vec![initial_tab],
 		active_scene_tab: 0,
-		open_material_tabs: Vec::new(),
+		asset_tabs: Vec::new(),
+		active_asset: None,
 		profiler: Default::default(),
+		previews,
+		console: Default::default(),
+		last_pick: None,
 		component_clipboard: Vec::new(),
 		shader_builder: Default::default(),
 		last_saved_dock_layout: String::new(),
@@ -149,11 +172,8 @@ pub fn open_editor(
 		}
 	};
 
-	// Dock VFS into its own separate Bottom-Left split pane below Hierarchy (Godot layout)
 	if let Some(dock) = tree.get_widget_mut::<nimbus::ext::dock::DockArea>(ids.dock_area) {
-		dock
-			.root
-			.move_pane_to(ids.vfs_pane, ids.hierarchy_pane, nimbus::ext::dock::DockZone::Bottom);
+		dock.root = default_dock(&ids);
 
 		// Restore persisted dock layout if present
 		let layout_file = dock_layout_path();
@@ -173,36 +193,15 @@ pub fn open_editor(
 		}
 	}
 
-	// Register global Nimbus keyboard shortcuts
-	{
-		let st = Arc::clone(&state);
-		let tk = tasks.clone();
-		tree.register_shortcut_str("Ctrl+S", move || commands::save_scene(&st, &tk));
-	}
-	{
-		let st = Arc::clone(&state);
-		let tk = tasks.clone();
-		tree.register_shortcut_str("Ctrl+Z", move || commands::undo(&st, &tk));
-	}
-	{
-		let st = Arc::clone(&state);
-		let tk = tasks.clone();
-		tree.register_shortcut_str("Ctrl+Y", move || commands::redo(&st, &tk));
-	}
-	{
-		let st = Arc::clone(&state);
-		let tk = tasks.clone();
-		tree.register_shortcut_str("Ctrl+D", move || commands::duplicate_selected_entity(&st, &tk));
-	}
-	{
-		let st = Arc::clone(&state);
-		let tk = tasks.clone();
-		tree.register_shortcut_str("Delete", move || commands::delete_selected_entity(&st, &tk));
-	}
+	actions::register_shortcuts(tree, &state);
+	console::forward_engine_log(&state, &tasks);
 
 	{
 		let mut guard = state.lock().unwrap();
 		guard.ids = Some(ids);
+		if guard.shows_only_2d() {
+			guard.camera.set_flat(true);
+		}
 		if let Some(first_tab) = guard.open_scenes.first_mut() {
 			first_tab.dock_pane_id = Some(ids.initial_scene_pane);
 		}
@@ -215,12 +214,7 @@ pub fn open_editor(
 		vp_ctrl.set_loading_node(Some(ids.viewport_loading));
 		vp_ctrl.set_overlays(guard.overlays);
 		vp_ctrl.set_selection(guard.selected_index);
-		vp_ctrl.update_camera(
-			guard.camera.yaw_deg,
-			guard.camera.pitch_deg,
-			guard.camera.distance,
-			guard.camera.target,
-		);
+		vp_ctrl.update_camera(guard.camera.view());
 		guard.reload_viewport_scene();
 	}
 
@@ -240,13 +234,7 @@ pub fn open_editor(
 			let cam_update = {
 				let mut guard = state_tick.lock().unwrap();
 				if guard.camera.step_fly(dt) {
-					let (yaw, pitch, dist, target) = (
-						guard.camera.yaw_deg,
-						guard.camera.pitch_deg,
-						guard.camera.distance,
-						guard.camera.target,
-					);
-					guard.vp_ctrl.update_camera(yaw, pitch, dist, target);
+					guard.vp_ctrl.update_camera(guard.camera.view());
 					true
 				} else {
 					false
@@ -268,6 +256,9 @@ pub fn open_editor(
 	sync_gizmo_camera(tree, &state, false);
 	sync_gizmo_from_selection(tree, &state);
 	update_viewport_hud(tree, &state);
+	show_play_state(tree, &state);
+	play::install_input(&tasks, &state);
+	play::offer_rescue(tree, &state, &tasks);
 
 	{
 		let (weak, tasks_drain) = (Arc::downgrade(&state), tasks.clone());
@@ -351,6 +342,18 @@ pub fn save_dock_layout(tree: &UiTree, state: &Arc<Mutex<EditorState>>) {
 }
 
 
+/// Hierarchy over files on the left, the scene over the console in the middle, the inspector on the right.
+fn default_dock(ids: &EditorIds) -> nimbus::ext::dock::DockNode {
+	use nimbus::ext::dock::{DockNode, DockSplitAxis};
+	let split = |axis, ratio, first, second| DockNode::Split { axis, ratio, first: Box::new(first), second: Box::new(second) };
+	let left = split(DockSplitAxis::Vertical, 0.5, DockNode::tabs(vec![ids.hierarchy_pane]), DockNode::tabs(vec![ids.vfs_pane]));
+	let bottom = DockNode::tabs(vec![ids.console_pane, ids.profiler_pane]);
+	let middle = split(DockSplitAxis::Vertical, 0.76, DockNode::tabs(vec![ids.initial_scene_pane]), bottom);
+	let rest = split(DockSplitAxis::Horizontal, 0.73, middle, DockNode::tabs(vec![ids.inspector_pane]));
+	split(DockSplitAxis::Horizontal, 0.18, left, rest)
+}
+
+
 pub fn reset_dock_layout(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 	let ids = {
 		let mut guard = state.lock().unwrap();
@@ -362,16 +365,18 @@ pub fn reset_dock_layout(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 	let layout_file = dock_layout_path();
 	let _ = std::fs::remove_file(&layout_file);
 
+	// Tabs of further scenes and of asset editors stay beside the first scene.
+	let extra: Vec<_> = {
+		let guard = state.lock().unwrap();
+		let scenes = guard.open_scenes.iter().filter_map(|t| t.dock_pane_id).filter(|&id| id != ids.initial_scene_pane);
+		scenes.chain(guard.asset_tabs.iter().map(|t| t.pane)).collect()
+	};
 	if let Some(dock) = tree.get_widget_mut::<nimbus::ext::dock::DockArea>(ids.dock_area) {
-		use nimbus::ext::dock::DockZone;
-		dock.dock_pane(ids.initial_scene_pane, DockZone::Center);
-		dock.dock_pane(ids.hierarchy_pane, DockZone::Left);
-		dock.dock_pane(ids.console_pane, DockZone::Bottom);
-		dock.dock_pane(ids.profiler_pane, DockZone::Bottom);
-		dock.dock_pane(ids.inspector_pane, DockZone::Right);
-		dock.root.move_pane_to(ids.vfs_pane, ids.hierarchy_pane, DockZone::Bottom);
+		dock.root = default_dock(&ids);
+		for pane in extra {
+			dock.root.move_pane_to(pane, ids.initial_scene_pane, nimbus::ext::dock::DockZone::Center);
+		}
 		dock.activate_pane(ids.initial_scene_pane);
-		dock.activate_pane(ids.console_pane);
 	}
 
 	tree.needs_layout = true;
@@ -397,6 +402,10 @@ fn extract_editor_ids(scene: &nimbus::qdl::QdlScene) -> Result<EditorIds, String
 		inspector_pane: get("inspector_pane")?,
 		scene_title: get("editor_scene_title")?,
 		btn_pie_play: get("btn_pie_play")?,
+		btn_pause: get("btn_pause")?,
+		btn_step: get("btn_step")?,
+		btn_free: get("btn_free")?,
+		btn_2d: get("btn_2d")?,
 		hierarchy_tree: get("hierarchy_tree")?,
 		vfs_tree: get("vfs_tree")?,
 		inspector_content: get("inspector_content")?,
@@ -452,7 +461,13 @@ pub(crate) fn test_state(project_dir: std::path::PathBuf, scene: mochi_files::do
 		scene,
 		selected_index: None,
 		selected_child: None,
+		multi_selection: Vec::new(),
+		entity_clipboard: Vec::new(),
+		run_command: None,
 		is_playing: false,
+		is_paused: false,
+		is_preparing: false,
+		free_view: false,
 		viewport_size: (800, 600),
 		camera: OrbitCameraState::default(),
 		theme,
@@ -463,8 +478,12 @@ pub(crate) fn test_state(project_dir: std::path::PathBuf, scene: mochi_files::do
 		settings_window: None,
 		open_scenes: Vec::new(),
 		active_scene_tab: 0,
-		open_material_tabs: Vec::new(),
+		asset_tabs: Vec::new(),
+		active_asset: None,
 		profiler: Default::default(),
+		previews: crate::preview::Previews::new(nimbus::core::TaskQueue::default()),
+		console: Default::default(),
+		last_pick: None,
 		component_clipboard: Vec::new(),
 		shader_builder: Default::default(),
 		last_saved_dock_layout: String::new(),

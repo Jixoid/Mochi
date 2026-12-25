@@ -9,9 +9,12 @@
 
 pub use mochi_nimbus as ui_kit;
 
+#[cfg(feature = "dev_hooks")]
+mod drive;
 pub mod editor;
 pub mod projects;
-pub mod scene_overlays;
+pub mod preview;
+mod scene_overlays;
 mod startup;
 pub mod storage;
 pub mod viewport_renderer;
@@ -106,11 +109,13 @@ fn start(options: StudioOptions) -> Result<Application, Box<dyn std::error::Erro
 	let viewport: ViewportSlot = Arc::new(Mutex::new(None));
 	{
 		let viewport = Arc::clone(&viewport);
-		app.set_on_pre_render(move |device, cmd_manager, window| {
-			if let Some((handle, bridge)) = viewport.lock().unwrap().as_mut()
+		let mut images = preview::Images::default();
+		app.set_on_pre_render_with_resources(move |device, allocator, cmd_manager, uploader, window| {
+			if let Some((handle, bridge, previews)) = viewport.lock().unwrap().as_mut()
 				&& window.handle() == *handle
 			{
 				bridge.poll(device, cmd_manager, window);
+				images.poll(previews, device, allocator, uploader, window);
 			}
 		});
 	}
@@ -142,7 +147,7 @@ fn start(options: StudioOptions) -> Result<Application, Box<dyn std::error::Erro
 }
 
 
-type ViewportSlot = Arc<Mutex<Option<(WindowHandle, StudioViewportBridge)>>>;
+type ViewportSlot = Arc<Mutex<Option<(WindowHandle, StudioViewportBridge, preview::Previews)>>>;
 
 
 /// Logs in to a server and copies its project; the editor then opens the project's start scene.
@@ -169,7 +174,7 @@ fn scene_entry_from_path(scene_path: PathBuf, fallback_root: &std::path::Path) -
 
 	let title = scene_path.file_name().and_then(|s| s.to_str()).unwrap_or("Scene").to_string();
 
-	let display_path = scene_path.to_string_lossy().replace('\\', "/");
+	let display_path = scene_path.strip_prefix(&project_dir).unwrap_or(&scene_path).to_string_lossy().replace('\\', "/");
 	SceneEntry {
 		title,
 		project_dir,
@@ -214,11 +219,14 @@ fn back_to_hub() {
 fn open_editor_window(ctx: &mut AppContext<'_>, entry: SceneEntry, theme: Theme, viewport: &ViewportSlot) -> Result<(), String> {
 	let window_title = format!("Mochi Studio — {}", entry.title);
 	let app_tasks = ctx.task_queue();
-	let handle = ctx.create_window(studio_window_builder(window_title, 1360, 820).frameless().build());
+	let handle = ctx.create_window(studio_window_builder(window_title, 1600, 900).frameless().maximized(true).build());
 	let window = ctx.window_mut(handle).ok_or("Failed to get the editor window")?;
 
 	let tasks = window.task_queue();
+	#[cfg(feature = "dev_hooks")]
+	drive::start(&tasks);
 	let (bridge, vp_ctrl) = StudioViewportBridge::spawn(tasks.clone());
+	let previews = preview::Previews::new(tasks.clone());
 	let launch_options = Arc::new(Mutex::new(LaunchOptions::default()));
 
 	editor::open_editor(
@@ -226,12 +234,13 @@ fn open_editor_window(ctx: &mut AppContext<'_>, entry: SceneEntry, theme: Theme,
 		entry,
 		launch_options,
 		vp_ctrl,
+		previews.clone(),
 		theme,
 		tasks,
 		app_tasks,
 		Arc::new(back_to_hub),
 	);
-	*viewport.lock().unwrap() = Some((handle, bridge));
+	*viewport.lock().unwrap() = Some((handle, bridge, previews));
 	Ok(())
 }
 

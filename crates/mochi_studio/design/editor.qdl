@@ -37,8 +37,10 @@ root qstd::vbox {
           items: [
             { text: "Save Scene", shortcut: "Ctrl+S", action: "FileSave" },
             "-",
-            { text: "Play / Stop in Editor", shortcut: "F5", action: "ScenePlayPie" },
-            { text: "Run in External Window", shortcut: "F6", action: "ScenePlayExternal" },
+            { text: "Play / Stop", shortcut: "F5", action: "ScenePlayPie" },
+            { text: "Pause / Resume", shortcut: "F7", action: "ScenePause" },
+            { text: "Step One Frame", shortcut: "F8", action: "SceneStep" },
+            { text: "Run in Its Own Window", shortcut: "F6", action: "ScenePlayExternal" },
             "-",
             { text: "Back to Project Hub", action: "FileBackToHub" }
           ]
@@ -48,38 +50,62 @@ root qstd::vbox {
           items: [
             { text: "Project Settings", action: "ProjectSettings" },
             "-",
-            { text: "Export Center", action: "OpenExportCenter" },
-            { text: "Export Android APK", action: "ExportAndroid" }
+            { text: "Export for This Computer...", action: "ExportDesktop" },
+            { text: "Export Android APK...", action: "ExportAndroid" }
           ]
         },
         {
           text: "Edit",
           items: [
+            { text: "Go to Anything...", shortcut: "Ctrl+P", action: "CommandPalette" },
+            "-",
             { text: "Undo", shortcut: "Ctrl+Z", action: "EditUndo" },
             { text: "Redo", shortcut: "Ctrl+Y", action: "EditRedo" },
             "-",
-            { text: "Duplicate Selected Entity", shortcut: "Ctrl+D", action: "EditDuplicateEntity" },
-            { text: "Delete Selected Entity", shortcut: "Del", action: "EditDeleteEntity" }
+            { text: "Cut", shortcut: "Ctrl+X", action: "EditCut" },
+            { text: "Copy", shortcut: "Ctrl+C", action: "EditCopy" },
+            { text: "Paste", shortcut: "Ctrl+V", action: "EditPaste" },
+            { text: "Paste as Children", shortcut: "Ctrl+Shift+V", action: "EditPasteChild" },
+            { text: "Duplicate", shortcut: "Ctrl+D", action: "EditDuplicateEntity" },
+            { text: "Rename...", shortcut: "F2", action: "EditRenameEntity" },
+            { text: "Group", shortcut: "Ctrl+G", action: "EditGroup" },
+            { text: "Select All", shortcut: "Ctrl+A", action: "EditSelectAll" },
+            "-",
+            { text: "Delete", shortcut: "Delete", action: "EditDeleteEntity" }
           ]
         },
         {
           text: "Create",
           items: [
-            { text: "Empty Entity", action: "CreateEmpty" },
+            { text: "Empty Entity", shortcut: "Ctrl+Shift+N", action: "CreateEmpty" },
+            { text: "Child Entity", shortcut: "Alt+Shift+N", action: "CreateChild" },
             "-",
+            { text: "Cube", action: "CreateCube" },
+            { text: "Sphere", action: "CreateSphere" },
+            { text: "Plane", action: "CreatePlane" },
+            { text: "Physics Cube", action: "CreatePhysicsCube" },
+            { text: "Character", action: "CreateCharacter" },
+            "-",
+            { text: "Sprite", action: "CreateSprite" },
+            { text: "Animated Sprite", action: "CreateAnimatedSprite" },
+            { text: "Tilemap", action: "CreateTilemap" },
+            { text: "2D Camera", action: "CreateCamera2d" },
+            "-",
+            { text: "Camera", action: "CreateCamera" },
             { text: "Directional Light", action: "CreateDirLight" },
             { text: "Point Light", action: "CreatePointLight" },
             { text: "Spot Light", action: "CreateSpotLight" },
-            "-",
-            { text: "Camera", action: "CreateCamera" },
-            { text: "Physics Cube", action: "CreatePhysicsCube" },
             { text: "Particle Emitter", action: "CreateParticleEmitter" }
           ]
         },
         {
           text: "View",
           items: [
-            { text: "Focus Selected Object", shortcut: "F", action: "ViewFocusSelected" },
+            { text: "2D View", shortcut: "Ctrl+2", action: "ViewToggle2d" },
+            { text: "Front", shortcut: "Alt+1", action: "ViewFront" },
+            { text: "Right", shortcut: "Alt+3", action: "ViewRight" },
+            { text: "Top", shortcut: "Alt+7", action: "ViewTop" },
+            { text: "Focus on the Selection", shortcut: "F", action: "ViewFocusSelected" },
             "-",
             { text: "Show / Hide Grid", action: "ViewToggleGrid" },
             { text: "Light & Camera Icons", action: "ViewToggleGizmos" },
@@ -109,6 +135,7 @@ root qstd::vbox {
         {
           text: "Help",
           items: [
+            { text: "Keyboard Shortcuts", shortcut: "F1", action: "HelpShortcuts" },
             { text: "About Mochi Studio", action: "HelpAbout" }
           ]
         }
@@ -132,19 +159,28 @@ root qstd::vbox {
       anchor: "top-fill"
 
       node qstd::choice {
+        anchor: "left-center"
         tabs: ["Translate", "Rotate", "Scale"]
         on_changed: "GizmoModeChanged"
       }
 
       node qstd::choice {
+        anchor: "left-center"
         tabs: ["World", "Local"]
         on_changed: "GizmoSpaceChanged"
       }
 
       node qstd::check {
+        anchor: "left-center"
         text: "Snap"
         checked: false
         on_changed: "GizmoSnapChanged"
+      }
+
+      node qstd::button "btn_2d" {
+        text: "2D"
+        variant: "outlined"
+        on_click: "EditorToggle2d"
       }
 
       node qstd::spacer {
@@ -166,6 +202,24 @@ root qstd::vbox {
         text: "▶ Play"
         variant: "filled"
         on_click: "EditorTogglePie"
+      }
+
+      node qstd::button "btn_pause" {
+        text: "Pause"
+        variant: "outlined"
+        on_click: "EditorPause"
+      }
+
+      node qstd::button "btn_step" {
+        text: "Step"
+        variant: "outlined"
+        on_click: "EditorStep"
+      }
+
+      node qstd::button "btn_free" {
+        text: "Look Around"
+        variant: "outlined"
+        on_click: "EditorFreeView"
       }
 
       node qstd::button {
@@ -206,6 +260,7 @@ root qstd::vbox {
         on_scroll: "ViewportScroll"
         on_key: "ViewportKey"
         on_focus_lost: "ViewportFocusLost"
+        on_drop: "ViewportDrop"
 
         node gizmo::transform "viewport_transform_gizmo" {
           anchor: "fill"
@@ -281,11 +336,41 @@ root qstd::vbox {
       slot: "bottom"
       paddings: 8
 
-      node qstd::vbox "console_log_list" {
+      node qstd::vbox {
         anchor: "fill"
-        spacing: 4
+        spacing: 6
         color: "color(transparent)"
-        scrollable: true
+
+        node qstd::hbox {
+          spacing: 6
+          anchor: "top-fill"
+          color: "color(transparent)"
+
+          node qstd::choice {
+            anchor: "left-center"
+            tabs: ["All", "Warnings", "Errors"]
+            on_changed: "OnConsoleLevel"
+          }
+
+          node qstd::edit {
+            placeholder: "Filter messages"
+            anchor: "fill"
+            on_changed: "OnConsoleSearch"
+          }
+
+          node qstd::button {
+            text: "Clear"
+            variant: "outlined"
+            on_click: "OnConsoleClear"
+          }
+        }
+
+        node qstd::vbox "console_log_list" {
+          anchor: "fill"
+          spacing: 3
+          color: "color(transparent)"
+          scrollable: true
+        }
       }
     }
 
@@ -321,13 +406,13 @@ root qstd::vbox {
           color: "color(transparent)"
 
           node qstd::edit "hierarchy_search" {
-            title: "Search entities..."
+            placeholder: "Search entities"
             anchor: "fill"
             on_changed: "OnHierarchySearch"
           }
 
           node qstd::button {
-            text: "+ Add"
+            text: "+"
             variant: "tonal"
             on_click: "EditorAddEntity"
           }
@@ -337,7 +422,12 @@ root qstd::vbox {
           anchor: "fill"
           draggable: true
           row_height: 24
+          multi_select: true
           on_selected: "OnHierarchySelected"
+          on_selection_changed: "OnHierarchyMulti"
+          on_reparented: "OnHierarchyMoved"
+          on_activated: "OnHierarchyOpened"
+          on_context: "OnHierarchyMenu"
         }
       }
     }
@@ -360,21 +450,9 @@ root qstd::vbox {
           color: "color(transparent)"
 
           node qstd::edit "vfs_search" {
-            title: "Search VFS files..."
+            placeholder: "Search files"
             anchor: "fill"
             on_changed: "OnVfsSearch"
-          }
-
-          node qstd::button {
-            text: "Move"
-            variant: "outlined"
-            on_click: "OnVfsMove"
-          }
-
-          node qstd::button {
-            text: "Folder"
-            variant: "outlined"
-            on_click: "OnVfsReveal"
           }
 
           node qstd::button {
@@ -390,6 +468,8 @@ root qstd::vbox {
           drag_kind: "mochi/asset"
           row_height: 24
           on_selected: "OnVfsSelected"
+          on_activated: "OnVfsOpened"
+          on_context: "OnVfsMenu"
         }
       }
     }

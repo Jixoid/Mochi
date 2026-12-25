@@ -11,6 +11,7 @@
 pub mod android;
 pub mod app;
 pub mod asset_slot;
+pub mod color_field;
 pub mod color_picker;
 pub mod command_palette;
 pub mod dnd;
@@ -21,6 +22,7 @@ pub mod tokens;
 pub use nimbus::{core, ext, math, qdl, theme, ui};
 
 pub use asset_slot::*;
+pub use color_field::*;
 pub use color_picker::*;
 pub use command_palette::*;
 pub use dnd::*;

@@ -65,40 +65,28 @@ pub fn launch_scene(entry: &SceneEntry, options: &LaunchOptions) {
 }
 
 
+/// Runs the `mochi` tool. The error is what it wrote.
 #[cfg(not(target_os = "android"))]
-pub fn export_android_apk(project_dir: &Path, project_name: &str) -> Result<PathBuf, String> {
-	let cli_bin = sibling_binary("mochi");
-
-	let slug: String = project_name
-		.chars()
-		.map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
-		.collect();
-	let slug = slug.trim_matches('_');
-	let apk_name = if slug.is_empty() { "mochi_game" } else { slug };
-	let out_apk = project_dir.join("target").join(format!("{apk_name}.apk"));
-
-	let output = Command::new(&cli_bin)
-		.arg("export")
-		.arg(project_dir)
-		.arg("--target")
-		.arg("android")
-		.arg("-o")
-		.arg(&out_apk)
-		.output()
-		.map_err(|e| format!("Failed to run Mochi CLI ({}): {e}", cli_bin.display()))?;
-
+fn mochi(args: &[&std::ffi::OsStr]) -> Result<(), String> {
+	let output = Command::new(sibling_binary("mochi")).args(args).env("NO_COLOR", "1").output();
+	let output = output.map_err(|e| format!("Cannot run the `mochi` tool: {e}"))?;
 	if output.status.success() {
-		Ok(out_apk)
-	} else {
-		let stderr = String::from_utf8_lossy(&output.stderr);
-		let stdout = String::from_utf8_lossy(&output.stdout);
-		let detail = if !stderr.trim().is_empty() {
-			stderr.trim().to_string()
-		} else {
-			stdout.trim().to_string()
-		};
-		Err(format!("Android APK export failed: {detail}"))
+		return Ok(());
 	}
+	Err(String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr))
+}
+
+#[cfg(target_os = "android")]
+fn mochi(_args: &[&std::ffi::OsStr]) -> Result<(), String> {
+	Err("Not available on Android".into())
+}
+
+pub fn compile(project_dir: &Path) -> Result<(), String> {
+	mochi(&["compile".as_ref(), project_dir.as_ref()])
+}
+
+pub fn export(project_dir: &Path, target: &str, output: &Path) -> Result<(), String> {
+	mochi(&["export".as_ref(), project_dir.as_ref(), "--target".as_ref(), target.as_ref(), "-o".as_ref(), output.as_ref()])
 }
 
 

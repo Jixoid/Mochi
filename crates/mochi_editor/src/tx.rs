@@ -20,13 +20,14 @@ use mochi_files::document::{Document, EntityDocument};
 use mochi_files::mmaterial::Material;
 use mochi_files::mmesh::MeshFile;
 use mochi_files::prefab::{instance_ids, patch_components};
-use mochi_math::Vec3;
+use mochi_math::{Transform, Vec3};
 use mochi_reflect::{Reflect, Value};
 use mochi_rendering::Model;
 
 use crate::doc::{DocChange, SceneDoc};
 use crate::locks::LockKey;
 use crate::ops::{Op, locate};
+use crate::scene_doc::{new_entity, reassign_ids, set_name, set_transform, transform};
 use crate::registry::{holds_scene_settings, is_scene_setting, registry};
 use crate::view::{INSTANCE_ONLY, NodeSource, ensure_ids, entity_at, find_mut, remap_tree, remove_entities};
 
@@ -39,6 +40,14 @@ pub struct TxOutput {
 	pub inverses: Vec<Op>,
 	pub changes: Vec<DocChange>,
 	pub keys: Vec<LockKey>,
+}
+
+
+/// `Crate` becomes `Crate 2`, then `Crate 3`: the first one that is not `taken`.
+fn next_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
+	let base = name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end();
+	let base = if base.is_empty() { name } else { base };
+	(2..).map(|n| format!("{base} {n}")).find(|n| !taken(n)).expect("some number is free")
 }
 
 
@@ -210,6 +219,101 @@ impl<'a> Tx<'a> {
 			self.replace(entity)?;
 		}
 		Ok(applied)
+	}
+
+	/// Removes several nodes at once, in any order. Returns how many were removed; those inside another one go with it.
+	pub fn remove_nodes(&mut self, sources: &[NodeSource]) -> Result<usize, String> {
+		// By id: every removal shifts the paths of what comes after it.
+		let id_at = |doc: &SceneDoc, path: &[usize]| entity_at(doc, path).and_then(|e| e.id).ok_or("The entity does not exist");
+		let mut named = Vec::new();
+		for source in sources {
+			named.push(match source {
+				NodeSource::Own(path) => (id_at(self.doc, path)?, None),
+				NodeSource::Inner { instance, target } => (id_at(self.doc, instance)?, Some(*target)),
+				NodeSource::ReadOnly => return Err("The entity belongs to a nested prefab; edit it in its own prefab".into()),
+			});
+		}
+		let mut removed = 0;
+		for (id, target) in named {
+			let Some(path) = locate(self.doc, id) else { continue };
+			self.remove_node(&match target {
+				None => NodeSource::Own(path),
+				Some(target) => NodeSource::Inner { instance: path, target },
+			})?;
+			removed += 1;
+		}
+		Ok(removed)
+	}
+
+	/// The placement of the document entity at `path` in the scene.
+	pub fn world_transform(&self, path: &[usize]) -> Transform<f32> {
+		(1..=path.len())
+			.filter_map(|n| entity_at(self.doc, &path[..n]))
+			.fold(Transform::default(), |parent, e| parent * transform(e).0)
+	}
+
+	/// Adds `entity`, whose transform is in scene space, under the document entity `parent`, at the same place in the
+	/// scene. Returns its path.
+	pub fn insert_at_world(&mut self, parent: Option<&[usize]>, mut entity: EntityDocument) -> Result<Vec<usize>, String> {
+		if let Some(path) = parent {
+			let local = self.world_transform(path).inverse() * transform(&entity).0;
+			set_transform(&mut entity, &LocalTransform(local));
+		}
+		self.insert_entity(parent, entity)
+	}
+
+	/// Puts document entities under `parent` (or at the top of the scene), where they keep their place in the scene.
+	pub fn move_entities(&mut self, ids: &[u64], parent: Option<u64>) -> Result<(), String> {
+		for &id in ids {
+			let path = locate(self.doc, id).ok_or("The entity does not exist")?;
+			let mut entity = entity_at(self.doc, &path).cloned().ok_or("The entity does not exist")?;
+			if holds_scene_settings(&entity) {
+				return Err("The Environment entity stays at the top of the scene".into());
+			}
+			if let Some(p) = parent.and_then(|p| locate(self.doc, p))
+				&& p.starts_with(&path)
+			{
+				return Err("An entity cannot go into itself or one of its children".into());
+			}
+			set_transform(&mut entity, &LocalTransform(self.world_transform(&path)));
+			self.push(Op::Remove { id })?;
+			let target = match parent {
+				Some(p) => Some(locate(self.doc, p).ok_or("The new parent does not exist")?),
+				None => None,
+			};
+			self.insert_at_world(target.as_deref(), entity)?;
+		}
+		Ok(())
+	}
+
+	/// Copies the document entity at `path` beside itself, under the next free name. Returns the id of the copy.
+	pub fn duplicate(&mut self, path: &[usize]) -> Result<u64, String> {
+		let mut copy = entity_at(self.doc, path).cloned().ok_or("The entity does not exist")?;
+		if holds_scene_settings(&copy) {
+			return Err("The Environment entity holds the scene settings; a scene has only one".into());
+		}
+		let parent = &path[..path.len() - 1];
+		let siblings = if parent.is_empty() { &self.doc.entities } else { &entity_at(self.doc, parent).ok_or("The parent does not exist")?.children };
+		let name = next_name(copy.name().unwrap_or("Entity"), |n| siblings.iter().any(|e| e.name() == Some(n)));
+		set_name(&mut copy, &name);
+		reassign_ids(&mut copy);
+		let id = copy.id.expect("given above");
+		self.insert_entity((!parent.is_empty()).then_some(parent), copy)?;
+		Ok(id)
+	}
+
+	/// Puts document entities under a new entity at their middle. Returns its id.
+	pub fn group(&mut self, ids: &[u64], name: &str) -> Result<u64, String> {
+		let paths: Vec<_> = ids.iter().filter_map(|&id| locate(self.doc, id)).collect();
+		if paths.is_empty() {
+			return Err("Nothing to group".into());
+		}
+		let sum = paths.iter().fold(Vec3::ZERO, |sum, p| sum + self.world_transform(p).translation);
+		let at = sum / paths.len() as f32;
+		let path = self.insert_entity(None, new_entity(name, at, Vec::new()))?;
+		let id = entity_at(self.doc, &path).and_then(|e| e.id).ok_or("The entity was not added")?;
+		self.move_entities(ids, Some(id))?;
+		Ok(id)
 	}
 
 	/// Drops every change the instance makes to its prefab, except its placement and name.
@@ -404,6 +508,35 @@ mod tests {
 		let changes = tx.rollback();
 		assert_eq!(changes.len(), 2);
 		assert_eq!(*doc.document(), before);
+	}
+
+	#[test]
+	fn moved_entities_keep_their_place_in_the_scene() {
+		let mut doc = doc(&["A", "B"]);
+		let mut tx = Tx::new(&mut doc);
+		let id = |tx: &mut Tx, i: usize| tx.doc().entities[i].id.unwrap();
+		let (a, b) = (id(&mut tx, 0), id(&mut tx, 1));
+		let place = |tx: &mut Tx, i: usize, x: f32| {
+			let t = LocalTransform(Transform { translation: Vec3::new(x, 0.0, 0.0), scale: Vec3::new(2.0, 2.0, 2.0), ..Default::default() });
+			tx.set_node_component(&NodeSource::Own(vec![i]), LocalTransform::NAME, t.to_value()).unwrap();
+		};
+		place(&mut tx, 0, 4.0);
+		place(&mut tx, 1, 10.0);
+		tx.move_entities(&[b], Some(a)).unwrap();
+		assert_eq!(transform(&tx.doc().entities[0].children[0]).translation.x, 3.0);
+		assert_eq!(tx.world_transform(&[0, 0]).translation.x, 10.0);
+		assert!(tx.move_entities(&[a], Some(b)).is_err(), "not into its own child");
+		tx.move_entities(&[b], None).unwrap();
+		assert_eq!(transform(&tx.doc().entities[1]).translation.x, 10.0);
+
+		let group = tx.group(&[a, b], "Group").unwrap();
+		assert_eq!(tx.doc().entities[0].id, Some(group));
+		assert_eq!((tx.world_transform(&[0]).translation.x, tx.world_transform(&[0, 1]).translation.x), (7.0, 10.0));
+		tx.duplicate(&[0, 1]).unwrap();
+		assert_eq!(tx.doc().entities[0].children[2].name(), Some("B 2"));
+		let removed = [vec![0, 0], vec![0, 2], vec![0]].map(NodeSource::Own);
+		assert_eq!(tx.remove_nodes(&removed), Ok(3));
+		assert!(tx.doc().entities.is_empty());
 	}
 
 	#[test]

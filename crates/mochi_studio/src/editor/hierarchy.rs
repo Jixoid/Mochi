@@ -19,11 +19,12 @@ use super::state::{EditorState, entity_badge_and_color, entity_display_name};
 
 
 pub fn rebuild_hierarchy(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
-	let (ids, scene_name, view, selected) = {
+	let (ids, scene_name, view, selected, all) = {
 		let mut guard = state.lock().unwrap();
 		let Some(ids) = guard.ids else { return };
 		let selected = guard.selected_index.map(|i| [vec![0, i], guard.selected_positions().to_vec()].concat());
-		(ids, guard.entry.title.clone(), guard.view(), selected)
+		let all: Vec<_> = guard.multi_selection.iter().map(|p| [&[0], p.as_slice()].concat()).collect();
+		(ids, guard.entry.title.clone(), guard.view(), selected, all)
 	};
 
 	if let Some(tv) = tree.get_widget_mut::<TreeView>(ids.hierarchy_tree) {
@@ -43,6 +44,7 @@ pub fn rebuild_hierarchy(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 			.color(DColor::from(MonetRole::Primary))
 			.children(items);
 		tv.items = vec![root];
+		tv.selection = if all.is_empty() { selected.iter().cloned().collect() } else { all };
 		tv.selected = selected;
 	}
 
@@ -85,7 +87,7 @@ fn item(node: &Node, positions: &[usize], expanded: &HashSet<String>) -> TreeIte
 		.children(children)
 }
 
-fn collect_expanded(items: &[TreeItem], out: &mut HashSet<String>) {
+pub(super) fn collect_expanded(items: &[TreeItem], out: &mut HashSet<String>) {
 	for item in items {
 		if item.expanded {
 			out.insert(item.id.clone());

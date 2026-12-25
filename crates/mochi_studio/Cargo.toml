@@ -16,8 +16,11 @@ crate-type = ["cdylib", "rlib"]
 default = ["compress"]
 compress = ["mochi_files/compress"]
 embed_shaders = ["mochi/embed_shaders"]
+# Plays input from a script, see `src/drive.rs`.
+dev_hooks = []
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "hdr", "bmp", "tga"] }
 clap = { version = "4.6.10", features = ["derive"] }
 mochi_nimbus = { path = "../mochi_nimbus" }
 nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "c1039e585d84b9f82f9c1ed870eb834051affcd9", default-features = false }
@@ -27,6 +30,7 @@ serde_json = "1.0"
 mochi = { path = "../.." }
 mochi_files = { path = "../mochi_files", features = ["raw"] }
 mochi_editor = { path = "../mochi_editor" }
+mochi_paint = { path = "../mochi_paint" }
 mochi_mcp = { path = "../mochi_mcp" }
 mochi_server = { path = "../mochi_server" }
 mochi_plugin = { path = "../mochi_plugin" }

@@ -11,10 +11,10 @@ use super::*;
 
 
 // Fields are ordered so `surface` drops BEFORE `engine` (`Engine::drop` also waits idle).
-pub(super) struct MochiGpuContext {
-	pub(super) surface: Option<ExportableSurface>,
-	pub(super) entity_map: Vec<Entity>,
-	pub(super) engine: Engine,
+pub(crate) struct MochiGpuContext {
+	pub(crate) surface: Option<ExportableSurface>,
+	pub(crate) entity_map: Vec<Entity>,
+	pub(crate) engine: Engine,
 }
 
 impl Drop for MochiGpuContext {
@@ -24,7 +24,7 @@ impl Drop for MochiGpuContext {
 }
 
 impl MochiGpuContext {
-	pub(super) fn new(project_root: Option<&Path>) -> Result<Self, String> {
+	pub(crate) fn new(project_root: Option<&Path>) -> Result<Self, String> {
 		let opts = crate::studio_options();
 		let mut config = project_root.and_then(|r| ProjectConfig::load(r).ok()).unwrap_or_default();
 		config.rendering.validation = opts.validation;
@@ -55,7 +55,7 @@ impl MochiGpuContext {
 	}
 
 	#[cfg(any(unix, windows))]
-	pub(super) fn recreate_export_target(&mut self, width: u32, height: u32) -> Result<(MochiExternalMemoryHandle, u64), String> {
+	pub(crate) fn recreate_export_target(&mut self, width: u32, height: u32) -> Result<(MochiExternalMemoryHandle, u64), String> {
 		self.engine.device.wait_idle();
 		self.surface = None;
 

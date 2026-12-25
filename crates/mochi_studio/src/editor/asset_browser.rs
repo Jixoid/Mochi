@@ -19,8 +19,6 @@ use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};
 use nimbus::ui::{TreeItem, TreeView};
 
-use crate::projects;
-
 use super::state::EditorState;
 
 
@@ -109,6 +107,8 @@ fn asset_kind_color(kind: AssetKind) -> DColor {
 		AssetKind::Texture => DColor::from(Color::rgb(0.45, 0.85, 0.55)),
 		AssetKind::Shader => DColor::from(Color::rgb(0.98, 0.82, 0.38)),
 		AssetKind::PostEffect => DColor::from(Color::rgb(0.98, 0.62, 0.30)),
+		AssetKind::SpriteSheet | AssetKind::Tilemap => DColor::from(Color::rgb(0.93, 0.48, 0.67)),
+		AssetKind::AnimGraph => DColor::from(Color::rgb(0.55, 0.62, 0.98)),
 		AssetKind::Script => DColor::from(Color::rgb(0.76, 0.58, 0.96)),
 		AssetKind::Audio => DColor::from(Color::rgb(0.95, 0.52, 0.62)),
 		AssetKind::Other => DColor::from(MonetRole::OnSurfaceVariant),
@@ -172,6 +172,22 @@ fn build_vfs_tree_children(root: &Path, dir: &Path) -> Vec<TreeItem> {
 	out
 }
 
+fn reopen(items: &mut [TreeItem], open: &std::collections::HashSet<String>) {
+	for item in items {
+		item.expanded |= open.contains(&item.id);
+		reopen(&mut item.children, open);
+	}
+}
+
+fn find_item(items: &[TreeItem], id: &str) -> Option<Vec<usize>> {
+	items.iter().enumerate().find_map(|(i, item)| {
+		if item.id == id {
+			return Some(vec![i]);
+		}
+		find_item(&item.children, id).map(|rest| [vec![i], rest].concat())
+	})
+}
+
 pub fn populate_asset_browser(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 	let (vfs_tree_id, project_dir) = {
 		let guard = state.lock().unwrap();
@@ -187,26 +203,18 @@ pub fn populate_asset_browser(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>
 			.badge("VFS")
 			.color(DColor::from(MonetRole::Primary))
 			.children(children);
+		let mut open = std::collections::HashSet::new();
+		super::hierarchy::collect_expanded(&tv.items, &mut open);
+		let picked = tv.selected.take().and_then(|p| tv.item_at(&p)).map(|i| i.id.clone());
 		tv.items = vec![root];
+		reopen(&mut tv.items, &open);
+		tv.selected = picked.and_then(|id| find_item(&tv.items, &id));
 	}
 
 	tree.needs_layout = true;
 	tree.needs_redraw = true;
 }
 
-pub fn handle_vfs_selection(project_dir: &Path, item_id: &str) -> Option<String> {
-	let vfs_uri = item_id.strip_prefix("file:")?;
-	let parsed = VfsPath::parse(vfs_uri).ok()?;
-	let os_path = project_dir.join(&parsed.rel);
-	let kind = AssetKind::from_path(&os_path);
-	match kind {
-		AssetKind::Scene => {
-			projects::launch_editor(&os_path);
-			Some(format!("Opening scene: {vfs_uri}"))
-		}
-		_ => Some(format!("Selected VFS asset: {vfs_uri} [{}]", kind.badge())),
-	}
-}
 
 
 /// Shows the outcome of an action that may change project files and the scene: refreshes the asset browser, the

@@ -50,29 +50,31 @@ pub fn update_header_and_status(tree: &mut UiTree, state: &Arc<Mutex<EditorState
 
 
 pub fn sync_gizmo_camera(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, animate: bool) {
-	let (ids, w, h, yaw_deg, pitch_deg, dist, target) = {
+	let (ids, w, h, view) = {
 		let guard = state.lock().unwrap();
 		let Some(ids) = guard.ids else { return };
 		(
 			ids,
 			guard.viewport_size.0,
 			guard.viewport_size.1,
-			guard.camera.yaw_deg,
-			guard.camera.pitch_deg,
-			guard.camera.distance,
-			guard.camera.target,
+			guard.camera.view(),
 		)
 	};
 
 	let aspect = if h > 0 { w as f32 / h as f32 } else { 16.0 / 9.0 };
-	let cam = GizmoCamera::from_orbit(
-		GizmoVec3::new(target[0], target[1], target[2]),
-		dist,
-		yaw_deg.to_radians(),
-		pitch_deg.to_radians(),
+	let [x, y, z] = view.target;
+	let mut cam = GizmoCamera::from_orbit(
+		GizmoVec3::new(x, y, z),
+		view.distance,
+		view.yaw_deg.to_radians(),
+		view.pitch_deg.to_radians(),
 		GizmoRad::new(60.0f32.to_radians()),
 		aspect,
 	);
+	if view.flat {
+		cam = cam.orthographic();
+	}
+	tree.set_visible(ids.orientation_gizmo, !view.flat);
 
 	if let Some(tg) = tree.get_widget_mut::<TransformGizmo>(ids.transform_gizmo) {
 		if animate {
@@ -94,12 +96,11 @@ pub fn sync_gizmo_camera(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, ani
 
 pub fn sync_gizmo_from_selection(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 	let (ids, tf_opt) = {
-		let guard = state.lock().unwrap();
+		let mut guard = state.lock().unwrap();
 		let Some(ids) = guard.ids else { return };
-		let tf_opt = guard
-			.selected_index
-			.and_then(|idx| guard.scene.entities.get(idx))
-			.map(mochi_editor::scene_doc::transform);
+		let settings = guard.selected_index.is_some_and(|i| guard.is_environment(i));
+		let path = guard.selected_paths().pop().filter(|_| !settings);
+		let tf_opt = path.and_then(|p| guard.node_placement(&p)).map(|(parent, local, _)| parent * local);
 		(ids, tf_opt)
 	};
 
@@ -123,7 +124,7 @@ pub fn sync_gizmo_from_selection(tree: &mut UiTree, state: &Arc<Mutex<EditorStat
 
 
 pub fn update_viewport_hud(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
-	let (ids, w, h, count, yaw, pitch, dist, drag_mode, fly_speed, is_playing) = {
+	let (ids, w, h, count, yaw, pitch, dist, flat, drag_mode, fly_speed, is_playing) = {
 		let guard = state.lock().unwrap();
 		let Some(ids) = guard.ids else { return };
 		(
@@ -134,6 +135,7 @@ pub fn update_viewport_hud(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 			guard.camera.yaw_deg,
 			guard.camera.pitch_deg,
 			guard.camera.distance,
+			guard.camera.flat,
 			guard.camera.drag_mode,
 			guard.camera.fly_speed,
 			guard.is_playing,
@@ -150,7 +152,11 @@ pub fn update_viewport_hud(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 			CameraDragMode::Pan => "Pan".to_string(),
 			CameraDragMode::Orbit | CameraDragMode::None => "Orbit".to_string(),
 		};
-		cam_hud.text = format!("{mode_label}: Yaw {yaw:.1}°  Pitch {pitch:.1}°  Zoom {dist:.1}");
+		cam_hud.text = if flat {
+			format!("2D  ·  {:.1} units high", dist * 2.0 * 30.0f32.to_radians().tan())
+		} else {
+			format!("{mode_label}: Yaw {yaw:.1}°  Pitch {pitch:.1}°  Zoom {dist:.1}")
+		};
 	}
 	if let Some(size_txt) = tree.get_widget_mut::<Text>(ids.viewport_size_text) {
 		size_txt.text = format!("Viewport: {w}x{h}");
@@ -164,24 +170,20 @@ pub fn update_viewport_hud(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 pub fn focus_selected_entity(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 	let focused = {
 		let mut guard = state.lock().unwrap();
-		let target_pos = guard
-			.selected_index
-			.and_then(|i| guard.scene.entities.get(i))
-			.map(|e| {
-				let t = mochi_editor::scene_doc::transform(e).translation;
-				[t.x, t.y, t.z]
-			})
-			.unwrap_or([0.0, 0.0, 0.0]);
+		let paths = guard.selected_paths();
+		let mut target_pos = [0.0; 3];
+		for path in &paths {
+			let at = guard.node_placement(path).map_or(Default::default(), |(parent, local, _)| (parent * local).translation);
+			for (sum, v) in target_pos.iter_mut().zip([at.x, at.y, at.z]) {
+				*sum += v / paths.len() as f32;
+			}
+		}
 		guard.camera.target = target_pos;
-		guard.camera.distance = guard.camera.distance.clamp(3.5, 8.0);
-		let (yaw, pitch, dist, target) = (
-			guard.camera.yaw_deg,
-			guard.camera.pitch_deg,
-			guard.camera.distance,
-			guard.camera.target,
-		);
-		guard.vp_ctrl.update_camera(yaw, pitch, dist, target);
-		target
+		if !guard.camera.flat {
+			guard.camera.distance = guard.camera.distance.clamp(3.5, 8.0);
+		}
+		guard.vp_ctrl.update_camera(guard.camera.view());
+		target_pos
 	};
 	sync_gizmo_camera(tree, state, true);
 	update_viewport_hud(tree, state);

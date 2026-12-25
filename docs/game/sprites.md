@@ -5,6 +5,7 @@
 A 2D game is a scene like any other: sprites are entities with a `Sprite` component, seen by an orthographic camera. The
 hierarchy, prefabs, scripts, tweens, particles and post effects work as they do in 3D, and both can be in one scene.
 [`examples/sprite_test`](../../examples/sprite_test) shows all of this page.
+Mochi Studio draws the images, cuts the sheets and paints the tilemaps: see [Mochi Studio](studio.md#editors-for-files).
 
 ## The camera
 

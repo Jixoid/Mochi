@@ -497,7 +497,7 @@ fn default_for(ty: &TypeInfo) -> Value {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn spin(
+pub fn spin(
 	tree: &mut UiTree,
 	parent: ObjectID,
 	label: &str,

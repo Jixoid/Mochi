@@ -9,6 +9,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::color_field::{ColorField, Swatches};
 use nimbus::core::{Anchor, ObjectID, UiTree};
 use nimbus::ui::{Edit, FloatSpinBox, HBox, Text, VBox};
 use serde::{Deserialize, Serialize};
@@ -145,6 +146,7 @@ impl ColorValue {
 }
 
 
+/// A label, a hex field and a slider for each channel. The colored square opens a [`ColorField`].
 pub fn insert_color_picker<F>(
 	tree: &mut UiTree,
 	parent: ObjectID,
@@ -165,7 +167,22 @@ where
 
 	let header = tree.insert_child(container, HBox::builder().spacing(6.0).build());
 	tree.set_anchor(header, Some(Anchor::TopFill));
-	tree.insert_child(header, Text::builder().text(label).font_size(12.0).build());
+	let title = tree.insert_child(header, Text::builder().text(label).font_size(12.0).build());
+	tree.set_anchor(title, Some(Anchor::Fill));
+
+	let fields: Arc<Mutex<Vec<ObjectID>>> = Arc::default();
+	let field = tree.insert_child(container, ColorField::new(Arc::clone(&current)));
+	tree.set_anchor(field, Some(Anchor::TopFill));
+	tree.set_visible(field, false);
+	let mut swatch = Swatches::new(Vec::new(), move |tasks, _| {
+		tasks.push_tree(move |tree| {
+			tree.set_visible(field, !tree.is_visible(field));
+			tree.needs_layout = true;
+			tree.needs_redraw = true;
+		});
+	});
+	(swatch.shows, swatch.size) = (Some(Arc::clone(&current)), 26.0);
+	tree.insert_child(header, swatch);
 
 	let cur_hex = Arc::clone(&current);
 	let cb_hex = Arc::clone(&cb);
@@ -179,51 +196,45 @@ where
 			}
 		})
 		.build();
-	tree.insert_child(header, hex_edit);
+	let hex = tree.insert_child(header, hex_edit);
 
-	let rgb_row = tree.insert_child(container, HBox::builder().spacing(4.0).build());
-	tree.set_anchor(rgb_row, Some(Anchor::TopFill));
-
-	let channels: [(&str, f32, usize); 3] = [("R", initial.r, 0), ("G", initial.g, 1), ("B", initial.b, 2)];
-	for (ch_label, ch_val, idx) in channels {
-		let cur = Arc::clone(&current);
-		let cb_c = Arc::clone(&cb);
-		let spin = FloatSpinBox::builder()
-			.title(ch_label)
-			.value(ch_val as f64)
-			.range(0.0, 1.0)
-			.step(0.02)
-			.decimals(2)
-			.on_changed(move |v: f64| {
-				let mut guard = cur.lock().unwrap();
-				let f = (v as f32).clamp(0.0, 1.0);
-				match idx {
-					0 => guard.r = f,
-					1 => guard.g = f,
-					_ => guard.b = f,
-				}
-				cb_c(*guard);
-			})
-			.build();
-		tree.insert_child(rgb_row, spin);
+	let mut row = container;
+	let channels = [("R", initial.r), ("G", initial.g), ("B", initial.b), ("A", initial.a)];
+	for (i, (label, value)) in channels.into_iter().enumerate().take(if show_alpha { 4 } else { 3 }) {
+		// Four in a row are too narrow for the inspector.
+		if i % (if show_alpha { 2 } else { 3 }) == 0 {
+			row = tree.insert_child(container, HBox::builder().spacing(4.0).build());
+			tree.set_anchor(row, Some(Anchor::TopFill));
+		}
+		let (cur, cb) = (Arc::clone(&current), Arc::clone(&cb));
+		let spin = FloatSpinBox::builder().title(label).value(f64::from(value)).range(0.0, 1.0).step(0.02).decimals(2).on_changed(move |v: f64| {
+			let mut guard = cur.lock().unwrap();
+			let mut parts = [guard.r, guard.g, guard.b, guard.a];
+			parts[i] = (v as f32).clamp(0.0, 1.0);
+			[guard.r, guard.g, guard.b, guard.a] = parts;
+			cb(*guard);
+		});
+		let id = tree.insert_child(row, spin.build());
+		tree.set_anchor(id, Some(Anchor::Fill));
+		fields.lock().unwrap().push(id);
 	}
-
-	if show_alpha {
-		let cur = Arc::clone(&current);
-		let cb_a = Arc::clone(&cb);
-		let spin = FloatSpinBox::builder()
-			.title("A")
-			.value(initial.a as f64)
-			.range(0.0, 1.0)
-			.step(0.02)
-			.decimals(2)
-			.on_changed(move |v: f64| {
-				let mut guard = cur.lock().unwrap();
-				guard.a = (v as f32).clamp(0.0, 1.0);
-				cb_a(*guard);
-			})
-			.build();
-		tree.insert_child(rgb_row, spin);
+	if let Some(field) = tree.get_widget_mut::<ColorField>(field) {
+		let cb = Arc::clone(&cb);
+		field.on_changed = Some(Box::new(move |tasks, color| {
+			cb(color);
+			let fields = fields.lock().unwrap().clone();
+			tasks.push_tree(move |tree| {
+				if let Some(edit) = tree.get_widget_mut::<Edit>(hex) {
+					edit.set_text(color.to_hex(show_alpha));
+				}
+				for (id, value) in fields.into_iter().zip([color.r, color.g, color.b, color.a]) {
+					if let Some(spin) = tree.get_widget_mut::<FloatSpinBox>(id) {
+						spin.set_value(f64::from(value));
+					}
+				}
+				tree.needs_redraw = true;
+			});
+		}));
 	}
 
 	if show_hdr_intensity {

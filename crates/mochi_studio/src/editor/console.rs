@@ -9,10 +9,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use nimbus::core::{Anchor, UiTree};
+use mochi::except::LogType;
+use nimbus::core::{Anchor, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};
-use nimbus::ui::Text;
+use nimbus::ui::{Text, VBox};
 
 use super::state::EditorState;
 
@@ -44,8 +45,11 @@ impl ConsoleBuffer {
 			last.count += 1;
 			return;
 		}
+		if self.entries.len() >= KEPT {
+			self.entries.drain(..KEPT / 4);
+		}
 		self.entries.push(ConsoleEntry {
-			level: level.to_string(),
+			level: if level == "ERROR" { "ERR" } else { level }.to_string(),
 			module_tag,
 			message: msg.to_string(),
 			count: 1,
@@ -60,6 +64,7 @@ impl ConsoleBuffer {
 			.filter(|e| {
 				if let Some(ref lvl) = self.level_filter
 					&& !e.level.eq_ignore_ascii_case(lvl)
+					&& !(lvl == "WARN" && e.level == "ERR")
 				{
 					return false;
 				}
@@ -83,29 +88,64 @@ impl ConsoleBuffer {
 }
 
 
+
+const KEPT: usize = 2000;
+const SHOWN: usize = 300;
+
 pub fn push_console_log(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, level: &str, msg: &str) {
-	let Some(console_id) = state.lock().unwrap().ids.map(|i| i.console_log_list) else {
-		return;
+	state.lock().unwrap().console.push(level, msg);
+	refresh_console(tree, state);
+}
+
+/// Shows the newest messages that pass the filter.
+pub fn refresh_console(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
+	let (list, lines) = {
+		let guard = state.lock().unwrap();
+		let Some(ids) = guard.ids else { return };
+		let filtered = guard.console.filtered();
+		let from = filtered.len().saturating_sub(SHOWN);
+		let line = |e: &&ConsoleEntry| (e.level.clone(), ConsoleBuffer::format_entry(e));
+		(ids.console_log_list, filtered[from..].iter().map(line).collect::<Vec<_>>())
 	};
-	let color = match level {
-		"OK" => DColor::from(Color::new(0.32, 0.78, 0.48, 1.0)),
-		"ERR" => DColor::from(MonetRole::Error),
-		"ECS" | "UI" | "UNDO" | "VFS" | "EXPORT" | "MCP" | "EDIT" => DColor::from(MonetRole::Primary),
-		_ => DColor::from(MonetRole::OnSurfaceVariant),
-	};
-	let txt_id = tree.insert_child(
-		console_id,
-		Text::builder()
-			.text(format!("[{level}] {msg}"))
-			.font_size(12.0)
-			.color(color)
-			.build(),
-	);
-	tree.set_anchor(txt_id, Some(Anchor::TopFill));
+	let follow = tree.get_widget::<VBox>(list).is_none_or(|l| l.scroll.target_offset() >= l.scroll.max_offset() - 24.0);
+	super::state::clear_children(tree, list);
+	for (level, text) in lines {
+		let color = match level.as_str() {
+			"OK" => DColor::from(Color::new(0.32, 0.78, 0.48, 1.0)),
+			"ERR" => DColor::from(MonetRole::Error),
+			"WARN" => DColor::from(Color::new(0.95, 0.74, 0.32, 1.0)),
+			"INFO" => DColor::from(MonetRole::OnSurface),
+			_ => DColor::from(MonetRole::OnSurfaceVariant),
+		};
+		let line = tree.insert_child(list, Text::builder().text(text).font_size(12.0).color(color).build());
+		tree.set_anchor(line, Some(Anchor::TopFill));
+	}
+	// Past the end: the list stops at its last line.
+	if follow && let Some(list) = tree.get_widget_mut::<VBox>(list) {
+		list.scroll.snap_to(1.0e9);
+	}
 	tree.needs_layout = true;
 	tree.needs_redraw = true;
 }
 
+/// Shows what the engine logs from now on (from `Display` up) in the console too.
+pub fn forward_engine_log(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+	let (state, tasks) = (Arc::downgrade(state), tasks.clone());
+	mochi::except::set_log_sink(move |kind, tag, message| {
+		let level = match kind {
+			LogType::Verbose | LogType::Log => return,
+			LogType::Display => "INFO",
+			LogType::Warning => "WARN",
+			LogType::Error | LogType::Panic => "ERR",
+		};
+		let (state, text) = (state.clone(), format!("@{tag} {message}"));
+		tasks.push_tree(move |tree| {
+			if let Some(state) = state.upgrade() {
+				push_console_log(tree, &state, level, &text);
+			}
+		});
+	});
+}
 
 #[cfg(test)]
 mod tests {

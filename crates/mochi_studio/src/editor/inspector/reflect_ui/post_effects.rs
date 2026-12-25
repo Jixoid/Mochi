@@ -14,7 +14,7 @@ use mochi::rendering::{effect_name, shaders};
 use mochi_files::mpost::PostEffect;
 use mochi_files::params::ShaderParam;
 use nimbus::core::{Anchor, ObjectID};
-use nimbus::ui::{Button, ButtonVariant, ComboBox, HBox};
+use nimbus::ui::{Button, ButtonVariant, ComboBox, Flow};
 
 use super::super::super::console::push_console_log;
 use super::super::fields::{insert_label, insert_section};
@@ -62,7 +62,7 @@ impl Ui<'_> {
 	}
 
 	fn slot_buttons(&mut self, parent: ObjectID, index: usize, count: usize, effect: &str, project_dir: &Path) {
-		let row = self.tree.insert_child(parent, HBox::builder().spacing(4.0).build());
+		let row = self.tree.insert_child(parent, Flow::builder().spacing(4.0).build());
 		let ops: [(&str, bool, SlotOp); 4] = [
 			("Up", index > 0, |s, i| s.swap(i, i - 1)),
 			("Down", index + 1 < count, |s, i| s.swap(i, i + 1)),

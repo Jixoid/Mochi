@@ -63,107 +63,7 @@ pub(super) fn build_editor_methods(
 	let do_toggle_pie = {
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
-		Arc::new(move || {
-			let (now_playing, ids) = {
-				let mut guard = state.lock().unwrap();
-				guard.is_playing = !guard.is_playing;
-				let playing = guard.is_playing;
-				if playing {
-					guard.reload_viewport_scene();
-				}
-				guard.vp_ctrl.set_playing(playing);
-				(playing, guard.ids)
-			};
-
-			let state_inner = Arc::clone(&state);
-			tasks.push_tree(move |tree| {
-				if let Some(ids) = ids {
-					if let Some(btn) = tree.get_widget_mut::<Button>(ids.btn_pie_play) {
-						if now_playing {
-							btn.label = "■ Stop".to_string();
-							btn.variant = ButtonVariant::Tonal;
-						} else {
-							btn.label = "▶ Play".to_string();
-							btn.variant = ButtonVariant::Filled;
-						}
-					}
-					if now_playing {
-						tree.set_visible(ids.transform_gizmo, false);
-					} else {
-						sync_gizmo_from_selection(tree, &state_inner);
-					}
-				}
-				let msg = if now_playing {
-					"Play-in-Editor (PIE) simulation started"
-				} else {
-					"Play-in-Editor stopped, scene restored"
-				};
-				update_viewport_hud(tree, &state_inner);
-				update_header_and_status(tree, &state_inner, Some(msg.to_string()));
-				push_console_log(tree, &state_inner, "PIE", msg);
-			});
-		})
-	};
-
-	let do_export_android = {
-		let state = Arc::clone(&state);
-		let tasks = tasks.clone();
-		Arc::new(move || {
-			#[cfg(not(target_os = "android"))]
-			{
-				let (project_dir, project_name) = {
-					let guard = state.lock().unwrap();
-					(guard.entry.project_dir.clone(), guard.project_config.name.clone())
-				};
-
-				let state_start = Arc::clone(&state);
-				tasks.push_tree(move |tree| {
-					push_console_log(tree, &state_start, "EXPORT", "Exporting Android APK...");
-					Toast::builder()
-						.title("Exporting Android APK")
-						.message("Packaging and signing in background...")
-						.kind(ToastKind::Info)
-						.show(tree);
-				});
-
-				let state_done = Arc::clone(&state);
-				let tasks_done = tasks.clone();
-				std::thread::spawn(move || {
-					let res = projects::export_android_apk(&project_dir, &project_name);
-					tasks_done.push_tree(move |tree| match res {
-						Ok(apk_path) => {
-							let msg = format!("APK ready: {}", apk_path.display());
-							push_console_log(tree, &state_done, "EXPORT", &msg);
-							update_header_and_status(tree, &state_done, Some(msg.clone()));
-							Toast::builder()
-								.title("Android APK Built")
-								.message(msg)
-								.kind(ToastKind::Success)
-								.show(tree);
-						}
-						Err(err) => {
-							push_console_log(tree, &state_done, "ERR", &err);
-							Toast::builder()
-								.title("Android Export Error")
-								.message(err)
-								.kind(ToastKind::Error)
-								.show(tree);
-						}
-					});
-				});
-			}
-			#[cfg(target_os = "android")]
-			{
-				let _ = &state;
-				tasks.push_tree(|tree| {
-					Toast::builder()
-						.title("Android Mode")
-						.message("Android APK export is supported on desktop Mochi Studio.")
-						.kind(ToastKind::Info)
-						.show(tree);
-				});
-			}
-		})
+		Arc::new(move || super::play::toggle(&state, &tasks))
 	};
 
 	// Titlebar & toolbar callbacks
@@ -191,20 +91,42 @@ pub(super) fn build_editor_methods(
 			add_entity_preset(&state, &tasks, EntityPreset::Empty);
 		});
 	}
-	{
+	for (method, command) in [
+		("EditorDeleteEntity", "EditDeleteEntity"),
+		("EditorPause", "ScenePause"),
+		("EditorStep", "SceneStep"),
+		("EditorFreeView", "SceneFreeView"),
+		("EditorToggle2d", "ViewToggle2d"),
+		("OnConsoleClear", "ConsoleClear"),
+	] {
 		let state = Arc::clone(&state);
-		let tasks = tasks.clone();
-		methods.register("EditorDeleteEntity", move || {
-			delete_selected_entity(&state, &tasks);
+		methods.register(method, move || super::actions::run(&state, command));
+	}
+	{
+		let (state, tasks) = (Arc::clone(&state), tasks.clone());
+		methods.register("OnConsoleSearch", move |query: String| {
+			state.lock().unwrap().console.search_query = query;
+			let state = Arc::clone(&state);
+			tasks.push_tree(move |tree| super::console::refresh_console(tree, &state));
+		});
+	}
+	{
+		let (state, tasks) = (Arc::clone(&state), tasks.clone());
+		methods.register("OnConsoleLevel", move |index: i32, _label: String| {
+			state.lock().unwrap().console.level_filter = [None, Some("WARN"), Some("ERR")][index.clamp(0, 2) as usize].map(String::from);
+			let state = Arc::clone(&state);
+			tasks.push_tree(move |tree| super::console::refresh_console(tree, &state));
 		});
 	}
 
 	// MenuBar actions
 	{
+		let state_for_menu = Arc::clone(&state);
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
 		let app_tasks = app_tasks.clone();
-		methods.register("OnMenuAction", move |action: String, _menu: String| match action.as_str() {
+		let assets = Arc::clone(&state);
+		let run_scene_command = move |action: &str| match action {
 			"FileSave" => save_scene(&state, &tasks),
 			"FileBackToHub" => {
 				let st = Arc::clone(&state);
@@ -236,8 +158,84 @@ pub(super) fn build_editor_methods(
 			"CreateParticleEmitter" => {
 				add_entity_preset(&state, &tasks, EntityPreset::ParticleEmitter);
 			}
-			"EditDuplicateEntity" => duplicate_selected_entity(&state, &tasks),
-			"EditDeleteEntity" => delete_selected_entity(&state, &tasks),
+			"EditCut" | "EditCopy" | "EditPaste" | "EditPasteChild" | "EditDuplicateEntity" | "EditDeleteEntity" | "EditGroup" | "EditUnparent"
+			| "EditSelectAll" | "EditSavePrefab" | "CreateChild" => super::selection::run(&state, &tasks, action),
+			"EditRenameEntity" => {
+				let (st, tk) = (Arc::clone(&state), tasks.clone());
+				tasks.push_tree(move |tree| super::selection::open_rename(tree, &st, &tk));
+			}
+			"CreateCube" => add_entity_preset(&state, &tasks, EntityPreset::Cube),
+			"CreateSphere" => add_entity_preset(&state, &tasks, EntityPreset::Sphere),
+			"CreatePlane" => add_entity_preset(&state, &tasks, EntityPreset::Plane),
+			"CreateSprite" => add_entity_preset(&state, &tasks, EntityPreset::Sprite),
+			"CreateAnimatedSprite" => add_entity_preset(&state, &tasks, EntityPreset::AnimatedSprite),
+			"CreateTilemap" => add_entity_preset(&state, &tasks, EntityPreset::Tilemap),
+			"CreateCamera2d" => add_entity_preset(&state, &tasks, EntityPreset::Camera2d),
+			"CreateCharacter" => add_entity_preset(&state, &tasks, EntityPreset::Character),
+			"CommandPalette" => {
+				let (st, tk) = (Arc::clone(&state), tasks.clone());
+				tasks.push_tree(move |tree| super::palette::open_palette(tree, &st, &tk));
+			}
+			"HelpShortcuts" => {
+				let tk = tasks.clone();
+				tasks.push_tree(move |tree| super::prompt::open_shortcuts(tree, &tk));
+			}
+			"ConsoleClear" => {
+				state.lock().unwrap().console.entries.clear();
+				let st = Arc::clone(&state);
+				tasks.push_tree(move |tree| super::console::refresh_console(tree, &st));
+			}
+			"ScenePause" | "SceneStep" => {
+				{
+					let mut guard = state.lock().unwrap();
+					if !guard.is_playing {
+						return;
+					}
+					guard.is_paused = action == "SceneStep" || !guard.is_paused;
+					guard.vp_ctrl.set_play_paused(guard.is_paused);
+					if action == "SceneStep" {
+						guard.vp_ctrl.step_play_frame();
+					}
+				}
+				let st = Arc::clone(&state);
+				tasks.push_tree(move |tree| show_play_state(tree, &st));
+			}
+			"SceneFreeView" => {
+				{
+					let mut guard = state.lock().unwrap();
+					if !guard.is_playing {
+						return;
+					}
+					guard.free_view = !guard.free_view;
+					guard.vp_ctrl.set_free_view(guard.free_view);
+				}
+				let st = Arc::clone(&state);
+				tasks.push_tree(move |tree| show_play_state(tree, &st));
+			}
+			"ViewToggle2d" | "ViewFront" | "ViewRight" | "ViewTop" => {
+				{
+					let mut guard = state.lock().unwrap();
+					let camera = &mut guard.camera;
+					match action {
+						"ViewToggle2d" => camera.set_flat(!camera.flat),
+						_ => {
+							camera.flat = false;
+							(camera.yaw_deg, camera.pitch_deg) = match action {
+								"ViewRight" => (90.0, 0.0),
+								"ViewTop" => (0.0, 89.0),
+								_ => (0.0, 0.0),
+							};
+						}
+					}
+					guard.vp_ctrl.update_camera(guard.camera.view());
+				}
+				let st = Arc::clone(&state);
+				tasks.push_tree(move |tree| {
+					sync_gizmo_camera(tree, &st, false);
+					update_viewport_hud(tree, &st);
+					show_play_state(tree, &st);
+				});
+			}
 			"ViewFocusSelected" => {
 				let state_inner = Arc::clone(&state);
 				tasks.push_tree(move |tree| {
@@ -338,39 +336,8 @@ pub(super) fn build_editor_methods(
 					});
 				}
 			}
-			"OpenExportCenter" => {
-				let (project_dir, project_name) = {
-					let g = state.lock().unwrap();
-					(g.entry.project_dir.clone(), g.project_config.name.clone())
-				};
-				let presets = super::export::ExportPresetsFile::load_or_default(&project_dir, &project_name);
-				let _ = presets.save(&project_dir);
-				let report = super::export::validate_project_for_export(&project_dir);
-				let state_inner = Arc::clone(&state);
-				tasks.push_tree(move |tree| {
-					if report.is_ok() {
-						let msg = format!(
-							"Export Center ready ({} profiles, export_presets.ron verified).",
-							presets.presets.len()
-						);
-						Toast::builder()
-							.title("Export Center")
-							.message(msg.clone())
-							.kind(ToastKind::Success)
-							.show(tree);
-						push_console_log(tree, &state_inner, "EXPORT", &msg);
-					} else {
-						let msg = format!("Export validation error: {}", report.errors.join(" | "));
-						Toast::builder()
-							.title("Export Validation Error")
-							.message(msg.clone())
-							.kind(ToastKind::Error)
-							.show(tree);
-						push_console_log(tree, &state_inner, "ERR", &msg);
-					}
-				});
-			}
-			"ExportAndroid" => do_export_android(),
+			"ExportDesktop" => super::export::open_export(&state, &tasks, super::export::Target::Desktop),
+			"ExportAndroid" => super::export::open_export(&state, &tasks, super::export::Target::Android),
 			"HelpAbout" => {
 				let state_inner = Arc::clone(&state);
 				let tasks_inner = tasks.clone();
@@ -416,7 +383,15 @@ pub(super) fn build_editor_methods(
 				});
 			}
 			_ => {}
+		};
+		let run: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(move |action: &str| {
+			let asset = assets.lock().unwrap().asset_command();
+			if !asset.is_some_and(|run| run(action)) {
+				run_scene_command(action);
+			}
 		});
+		state_for_menu.lock().unwrap().run_command = Some(Arc::clone(&run));
+		methods.register("OnMenuAction", move |action: String, _menu: String| run(&action));
 	}
 
 	// Dock pane activated (switches active scene & reparents 3D viewport into the clicked scene DockPane)
@@ -427,6 +402,7 @@ pub(super) fn build_editor_methods(
 			let st = Arc::clone(&state);
 			let tk = tasks.clone();
 			tasks.push_tree(move |tree| {
+				st.lock().unwrap().asset_tab_activated(&title);
 				super::commands::activate_scene_pane_by_title(tree, &st, &tk, &title);
 				super::save_dock_layout(tree, &st);
 			});
@@ -442,7 +418,7 @@ pub(super) fn build_editor_methods(
 			let tk = tasks.clone();
 			tasks.push_tree(move |tree| {
 				if !super::shader_builder::handle_pane_closed(&st, &title)
-					&& !super::material_editor::handle_pane_closed(&st, &title)
+					&& !super::asset_tab::tab_closed(tree, &st, &tk, &title)
 					&& !super::commands::close_scene_pane_by_title(tree, &st, &tk, &title)
 				{
 					Toast::builder()
@@ -464,19 +440,13 @@ pub(super) fn build_editor_methods(
 			let Some(path) = super::hierarchy::parse_item_id(&id) else {
 				return;
 			};
-			let Some((&idx, positions)) = path.split_first() else {
-				return;
-			};
-			let positions = positions.to_vec();
 			{
 				let mut guard = state.lock().unwrap();
-				if idx < guard.scene.entities.len() {
-					guard.selected_index = Some(idx);
-					guard.selected_child = (!positions.is_empty()).then_some((idx, positions));
-					guard.vp_ctrl.set_selection(Some(idx));
-				} else {
+				if path.first().is_none_or(|&root| root >= guard.scene.entities.len()) {
 					return;
 				}
+				guard.active_asset = None;
+				guard.select_paths(vec![path]);
 			}
 			let state_inner = Arc::clone(&state);
 			let tasks_inner = tasks.clone();
@@ -484,6 +454,66 @@ pub(super) fn build_editor_methods(
 				rebuild_inspector(tree, &state_inner, &tasks_inner);
 				sync_gizmo_from_selection(tree, &state_inner);
 			});
+		});
+	}
+	{
+		let (state, tasks) = (Arc::clone(&state), tasks.clone());
+		methods.register("OnHierarchyMulti", move |args: &[nimbus::core::PropertyValue]| {
+			let ids = args.first().and_then(|v| v.as_array()).unwrap_or_default();
+			let paths = ids.iter().filter_map(|v| super::hierarchy::parse_item_id(v.as_str()?)).collect();
+			state.lock().unwrap().select_paths(paths);
+			let (st, tk) = (Arc::clone(&state), tasks.clone());
+			tasks.push_tree(move |tree| {
+				rebuild_inspector(tree, &st, &tk);
+				sync_gizmo_from_selection(tree, &st);
+			});
+		});
+	}
+	{
+		let (state, tasks) = (Arc::clone(&state), tasks.clone());
+		methods.register("OnHierarchyMoved", move |moved: String, parent: String| {
+			super::selection::drop_in_hierarchy(&state, &tasks, &moved, &parent);
+		});
+	}
+	{
+		let (state, tasks) = (Arc::clone(&state), tasks.clone());
+		methods.register("OnHierarchyOpened", move |_id: String, _label: String| {
+			let st = Arc::clone(&state);
+			tasks.push_tree(move |tree| focus_selected_entity(tree, &st));
+		});
+	}
+	{
+		let (state, tasks) = (Arc::clone(&state), tasks.clone());
+		methods.register("OnHierarchyMenu", move |args: &[nimbus::core::PropertyValue]| {
+			let at = |i: usize| args.get(i).and_then(|v| v.as_f32()).unwrap_or(0.0);
+			let (st, at) = (Arc::clone(&state), nimbus::math::Vec2::new(at(2), at(3)));
+			tasks.push_tree(move |tree| super::selection::open_entity_menu(tree, &st, at));
+		});
+	}
+	{
+		let (state, tasks) = (Arc::clone(&state), tasks.clone());
+		methods.register("OnVfsMenu", move |args: &[nimbus::core::PropertyValue]| {
+			let at = |i: usize| args.get(i).and_then(|v| v.as_f32()).unwrap_or(0.0);
+			let item = args.first().and_then(|v| v.as_str()).unwrap_or_default().to_string();
+			let (st, tk, at) = (Arc::clone(&state), tasks.clone(), nimbus::math::Vec2::new(at(2), at(3)));
+			tasks.push_tree(move |tree| super::files::open_file_menu(tree, &st, &tk, &item, at));
+		});
+	}
+	{
+		let (state, tasks) = (Arc::clone(&state), tasks.clone());
+		methods.register("OnVfsOpened", move |id: String, _label: String| {
+			if let Some((rel, false)) = super::files::parse_item(&id) {
+				super::files::open_file(&state, &tasks, &rel);
+			}
+		});
+	}
+	{
+		let (state, tasks) = (Arc::clone(&state), tasks.clone());
+		methods.register("ViewportDrop", move |args: &[nimbus::core::PropertyValue]| {
+			let ids = args.first().and_then(|v| v.as_array()).unwrap_or_default();
+			let ids = ids.iter().filter_map(|v| v.as_str().map(String::from)).collect();
+			let at = |i: usize| args.get(i).and_then(|v| v.as_f32()).unwrap_or(0.0);
+			super::files::drop_on_viewport(&state, &tasks, ids, at(1), at(2));
 		});
 	}
 	{
@@ -523,24 +553,6 @@ pub(super) fn build_editor_methods(
 	{
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
-		methods.register("OnVfsMove", move || {
-			let Some(rel) = state.lock().unwrap().vfs_selection.clone() else {
-				return;
-			};
-			let (st, tk) = (Arc::clone(&state), tasks.clone());
-			tasks.push_tree(move |tree| super::move_asset::open_move_dialog(tree, &st, &tk, rel));
-		});
-	}
-	{
-		let state = Arc::clone(&state);
-		methods.register("OnVfsReveal", move || {
-			let dir = state.lock().unwrap().entry.project_dir.clone();
-			asset_browser::reveal_in_file_manager(&dir);
-		});
-	}
-	{
-		let state = Arc::clone(&state);
-		let tasks = tasks.clone();
 		methods.register("OnVfsReload", move || {
 			let st = Arc::clone(&state);
 			tasks.push_tree(move |tree| {
@@ -549,90 +561,13 @@ pub(super) fn build_editor_methods(
 		});
 	}
 	{
-		let state = Arc::clone(&state);
-		let tasks = tasks.clone();
+		let (state, tasks) = (Arc::clone(&state), tasks.clone());
 		methods.register("OnVfsSelected", move |id: String, _label: String| {
-			let dir = {
-				let mut guard = state.lock().unwrap();
-				let picked = id.strip_prefix("file:").or_else(|| id.strip_prefix("dir:"));
-				guard.vfs_selection = picked.and_then(|uri| mochi::asset::VfsPath::parse(uri).ok()).map(|p| p.rel);
-				guard.entry.project_dir.clone()
-			};
-			if let Some(vfs_uri) = id.strip_prefix("file:")
-				&& let Ok(parsed) = mochi::asset::VfsPath::parse(vfs_uri)
-			{
-				let os_path = dir.join(&parsed.rel);
-				let kind = mochi_nimbus::AssetKind::from_path(&os_path);
-				if kind == mochi_nimbus::AssetKind::Scene {
-					super::commands::open_scene_in_viewport_tab(&state, &tasks, os_path);
-					return;
-				}
-				if parsed.rel.to_ascii_lowercase().ends_with(".hdr") {
-					let st = Arc::clone(&state);
-					let tk = tasks.clone();
-					let rel = parsed.rel.clone();
-					tasks.push_tree(move |tree| super::hdri_import::open_hdri_import_dialog(tree, &st, &tk, rel));
-					return;
-				}
-				if parsed.rel.ends_with(".mshader.ron") {
-					let st = Arc::clone(&state);
-					let tk = tasks.clone();
-					tasks.push_tree(move |tree| {
-						super::shader_builder::open_shader_builder_file(tree, &st, &tk, os_path);
-					});
-					return;
-				}
-				if kind == mochi_nimbus::AssetKind::Material {
-					let st = Arc::clone(&state);
-					let tk = tasks.clone();
-					tasks.push_tree(move |tree| {
-						super::material_editor::open_material_editor_tab(tree, &st, &tk, os_path);
-					});
-					return;
-				}
-				if matches!(kind, mochi_nimbus::AssetKind::Prefab | mochi_nimbus::AssetKind::Model) {
-					let is_prefab = kind == mochi_nimbus::AssetKind::Prefab;
-					let checked: Result<(), String> = if is_prefab {
-						std::fs::read_to_string(&os_path)
-							.map_err(|e| format!("Failed to read prefab: {e}"))
-							.and_then(|src| mochi_files::document::Document::from_text(&src).map_err(|e| format!("Invalid .mprefab.ron: {e}")))
-							.map(|_| ())
-					} else {
-						Ok(())
-					};
-					let spawn_res: Result<String, String> = checked
-						.map(|()| {
-							let label = super::state::scene_title(std::path::Path::new(&parsed.rel));
-							let mut guard = state.lock().unwrap();
-							let mut instance = if is_prefab {
-								mochi_editor::scene_doc::new_entity(label.clone(), mochi::math::Vec3::ZERO, Vec::new())
-							} else {
-								let model = mochi::rendering::Model::new(mochi::rendering::MeshSource::asset(parsed.rel.clone()));
-								mochi_editor::scene_doc::new_entity(label.clone(), mochi::math::Vec3::ZERO, vec![mochi_editor::scene_doc::component(model)])
-							};
-							instance.prefab = is_prefab.then(|| parsed.rel.clone());
-							let path = guard.add_entity(None, instance)?;
-							guard.selected_index = path.first().copied();
-							guard.selected_child = None;
-							guard.vp_ctrl.set_selection(guard.selected_index);
-							Ok(label)
-						})
-						.and_then(|r| r);
-					let st = Arc::clone(&state);
-					let tk = tasks.clone();
-					tasks.push_tree(move |tree| match spawn_res {
-						Ok(label) => {
-							super::hierarchy::rebuild_hierarchy(tree, &st);
-							super::inspector::rebuild_inspector(tree, &st, &tk);
-							super::viewport::sync_gizmo_from_selection(tree, &st);
-							super::viewport::update_header_and_status(tree, &st, Some(format!("Added to scene: {label}")));
-							super::console::push_console_log(tree, &st, "INFO", &format!("Added to scene: {label}"));
-						}
-						Err(err) => {
-							super::console::push_console_log(tree, &st, "ERROR", &err);
-						}
-					});
-				}
+			let file = super::files::parse_item(&id);
+			state.lock().unwrap().vfs_selection = file.clone().map(|(rel, _)| rel);
+			if let Some((rel, false)) = file {
+				let (st, tk) = (Arc::clone(&state), tasks.clone());
+				tasks.push_tree(move |tree| super::files::show_file(tree, &st, &tk, &rel));
 			}
 		});
 	}
@@ -665,6 +600,7 @@ pub(super) fn build_editor_methods(
 			{
 				let mut guard = state.lock().unwrap();
 				guard.camera.drag_mode = match button {
+					1 | 2 if guard.camera.flat => CameraDragMode::Pan,
 					2 => {
 						if guard.camera.key_shift {
 							CameraDragMode::Pan
@@ -705,52 +641,42 @@ pub(super) fn build_editor_methods(
 		let state = Arc::clone(&state);
 		let tasks = tasks.clone();
 		methods.register("ViewportMouseUp", move |args: &[nimbus::core::PropertyValue]| {
-			let (picked_changed, picked_name) = {
+			{
 				let mut guard = state.lock().unwrap();
 				let x = args.first().and_then(|v| v.as_f32()).unwrap_or(guard.camera.last_x);
 				let y = args.get(1).and_then(|v| v.as_f32()).unwrap_or(guard.camera.last_y);
-				let was_left_click = guard.camera.press_button == 0
-					&& !guard.camera.key_alt
-					&& !guard.is_playing
-					&& (x - guard.camera.press_x).hypot(y - guard.camera.press_y) < 4.0;
-
+				let still = (x - guard.camera.press_x).hypot(y - guard.camera.press_y) < 4.0;
+				let menu = guard.camera.press_button == 1;
+				let left = guard.camera.press_button == 0 && !guard.camera.key_alt;
+				let clicked = (left || menu) && !guard.is_playing && still;
+				let add = guard.camera.key_shift || guard.camera.key_ctrl;
 				guard.camera.drag_mode = CameraDragMode::None;
 				guard.camera.press_button = -1;
-
-				if was_left_click {
-					let (vp_w, vp_h) = guard.viewport_size;
-					if let Some((origin, dir)) = guard.camera.screen_ray(x, y, vp_w as f32, vp_h as f32) {
-						let hit = pick_entity_from_scene(&guard.scene, origin, dir);
-						if hit != guard.selected_index {
-							guard.selected_index = hit;
-							guard.vp_ctrl.set_selection(hit);
-							let label = hit.and_then(|i| guard.scene.entities.get(i).map(|e| entity_display_name(e, i)));
-							(true, label)
-						} else {
-							(false, None)
-						}
-					} else {
-						(false, None)
-					}
-				} else {
-					(false, None)
+				let (w, h) = guard.viewport_size;
+				if clicked && let Some((origin, dir)) = guard.camera.screen_ray(x, y, w as f32, h as f32) {
+					let (st, tk) = (Arc::clone(&state), tasks.clone());
+					guard.vp_ctrl.pick(origin, dir, move |hits| {
+						let text = {
+							let mut guard = st.lock().unwrap();
+							let kept = menu && guard.selected_paths().iter().any(|p| p.first().is_some_and(|i| hits.contains(i)));
+							if kept { "Menu".to_string() } else { guard.select_picked([x, y], hits, add) }
+						};
+						let (st, tk_inner) = (Arc::clone(&st), tk.clone());
+						tk.push_tree(move |tree| {
+							rebuild_hierarchy(tree, &st);
+							rebuild_inspector(tree, &st, &tk_inner);
+							sync_gizmo_from_selection(tree, &st);
+							update_header_and_status(tree, &st, Some(text));
+							let node = st.lock().unwrap().ids.map(|i| i.main_viewport);
+							if menu && let Some(b) = node.map(|id| tree.bounds(id)) {
+								super::selection::open_entity_menu(tree, &st, b.min + nimbus::math::Vec2::new(x, y));
+							}
+						});
+					});
 				}
-			};
+			}
 			let state = Arc::clone(&state);
-			let tasks_inner = tasks.clone();
-			tasks.push_tree(move |tree| {
-				if picked_changed {
-					rebuild_hierarchy(tree, &state);
-					rebuild_inspector(tree, &state, &tasks_inner);
-					sync_gizmo_from_selection(tree, &state);
-					let msg = match picked_name {
-						Some(name) => format!("Selected: {name}"),
-						None => "Selection cleared".to_string(),
-					};
-					update_header_and_status(tree, &state, Some(msg));
-				}
-				update_viewport_hud(tree, &state);
-			});
+			tasks.push_tree(move |tree| update_viewport_hud(tree, &state));
 		});
 	}
 	{
@@ -759,6 +685,7 @@ pub(super) fn build_editor_methods(
 		methods.register("ViewportMouseMove", move |x: f32, y: f32| {
 			let updated = {
 				let mut guard = state.lock().unwrap();
+				guard.camera.pointer = [x, y];
 				let mode = guard.camera.drag_mode;
 				if mode != CameraDragMode::None {
 					let dx = x - guard.camera.last_x;
@@ -771,13 +698,7 @@ pub(super) fn build_editor_methods(
 						CameraDragMode::Freelook => guard.camera.freelook(dx, dy),
 						CameraDragMode::None => {}
 					}
-					let (yaw, pitch, dist, target) = (
-						guard.camera.yaw_deg,
-						guard.camera.pitch_deg,
-						guard.camera.distance,
-						guard.camera.target,
-					);
-					guard.vp_ctrl.update_camera(yaw, pitch, dist, target);
+					guard.vp_ctrl.update_camera(guard.camera.view());
 					true
 				} else {
 					false
@@ -798,15 +719,11 @@ pub(super) fn build_editor_methods(
 		methods.register("ViewportScroll", move |_dx: f32, dy: f32| {
 			let update_cam = {
 				let mut guard = state.lock().unwrap();
-				guard.camera.zoom(dy);
+				let (w, h) = guard.viewport_size;
+				let (x, y) = (guard.camera.pointer[0], guard.camera.pointer[1]);
+				guard.camera.zoom_at(dy, x, y, w as f32, h as f32);
 				if guard.camera.drag_mode != CameraDragMode::Freelook {
-					let (yaw, pitch, dist, target) = (
-						guard.camera.yaw_deg,
-						guard.camera.pitch_deg,
-						guard.camera.distance,
-						guard.camera.target,
-					);
-					guard.vp_ctrl.update_camera(yaw, pitch, dist, target);
+					guard.vp_ctrl.update_camera(guard.camera.view());
 					true
 				} else {
 					false
@@ -971,25 +888,12 @@ pub(super) fn build_editor_methods(
 					return;
 				};
 
-				let new_tf = mochi::ecs::LocalTransform(mochi::math::Transform {
+				let placed = mochi::math::Transform {
 					translation: mochi::math::Vec3::new(new_gtf.translation.x, new_gtf.translation.y, new_gtf.translation.z),
 					rotation: mochi::math::Quat::new(new_gtf.rotation.x, new_gtf.rotation.y, new_gtf.rotation.z, new_gtf.rotation.w),
 					scale: mochi::math::Vec3::new(new_gtf.scale.x, new_gtf.scale.y, new_gtf.scale.z),
-				});
-
-				let refused = {
-					let mut guard = state_inner.lock().unwrap();
-					match guard.selected_index {
-						Some(idx) => {
-							let source = super::scene::NodeSource::Own(vec![idx]);
-							let value = mochi::reflect::Reflect::to_value(&new_tf);
-							guard
-								.set_node_component("Move Entity", Some(format!("gizmo:{idx}")), &source, <mochi::ecs::LocalTransform as mochi::ecs::Component>::NAME, value)
-								.err()
-						}
-						None => None,
-					}
 				};
+				let refused = state_inner.lock().unwrap().place_selection(placed).err();
 				if refused.is_some() {
 					sync_gizmo_from_selection(tree, &state_inner);
 				}
@@ -1015,13 +919,7 @@ pub(super) fn build_editor_methods(
 				let mut guard = state.lock().unwrap();
 				guard.camera.yaw_deg = yaw_rad.to_degrees();
 				guard.camera.pitch_deg = pitch_rad.to_degrees().clamp(-89.0, 89.0);
-				let (yaw, pitch, dist, target) = (
-					guard.camera.yaw_deg,
-					guard.camera.pitch_deg,
-					guard.camera.distance,
-					guard.camera.target,
-				);
-				guard.vp_ctrl.update_camera(yaw, pitch, dist, target);
+				guard.vp_ctrl.update_camera(guard.camera.view());
 			}
 			let state = Arc::clone(&state);
 			tasks.push_tree(move |tree| {
@@ -1038,13 +936,7 @@ pub(super) fn build_editor_methods(
 				let mut guard = state.lock().unwrap();
 				guard.camera.yaw_deg = (guard.camera.yaw_deg + dyaw.to_degrees()) % 360.0;
 				guard.camera.pitch_deg = (guard.camera.pitch_deg + dpitch.to_degrees()).clamp(-89.0, 89.0);
-				let (yaw, pitch, dist, target) = (
-					guard.camera.yaw_deg,
-					guard.camera.pitch_deg,
-					guard.camera.distance,
-					guard.camera.target,
-				);
-				guard.vp_ctrl.update_camera(yaw, pitch, dist, target);
+				guard.vp_ctrl.update_camera(guard.camera.view());
 			}
 			let state = Arc::clone(&state);
 			tasks.push_tree(move |tree| {
@@ -1055,4 +947,29 @@ pub(super) fn build_editor_methods(
 	}
 
 	methods
+}
+
+/// The play buttons and the 2D button, as the state is now.
+pub(super) fn show_play_state(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
+	let (ids, playing, paused, free, flat) = {
+		let guard = state.lock().unwrap();
+		let Some(ids) = guard.ids else { return };
+		(ids, guard.is_playing, guard.is_paused, guard.free_view, guard.camera.flat)
+	};
+	let on = |on: bool| if on { ButtonVariant::Filled } else { ButtonVariant::Outlined };
+	let mut set = |id, label: &str, variant| {
+		if let Some(button) = tree.get_widget_mut::<Button>(id) {
+			button.label = label.to_string();
+			button.variant = variant;
+		}
+	};
+	set(ids.btn_pie_play, if playing { "■ Stop" } else { "▶ Play" }, if playing { ButtonVariant::Tonal } else { ButtonVariant::Filled });
+	set(ids.btn_pause, if paused { "Resume" } else { "Pause" }, on(paused));
+	set(ids.btn_2d, "2D", on(flat));
+	set(ids.btn_free, "Look Around", on(free));
+	tree.set_visible(ids.btn_pause, playing);
+	tree.set_visible(ids.btn_step, playing);
+	tree.set_visible(ids.btn_free, playing);
+	tree.needs_layout = true;
+	tree.needs_redraw = true;
 }

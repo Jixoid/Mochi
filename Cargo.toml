@@ -54,3 +54,7 @@ winit = { git = "https://github.com/Jixoid/winit", branch = "nimbus-csd" }
 
 [lints]
 workspace = true
+
+# Local Nimbus until its newer revision is pushed; then bump `rev` in the crates and remove this.
+[patch."https://github.com/Jixoid/Nimbus.git"]
+nimbus = { path = "../Nimbus" }

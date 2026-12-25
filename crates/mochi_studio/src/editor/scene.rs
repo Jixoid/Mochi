@@ -14,7 +14,9 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
+use mochi::math::Transform;
 use mochi::reflect::Value;
+use mochi_editor::scene_doc::transform;
 use mochi_editor::{DocChange, Tx, find, holds_scene_settings, node_ref, registry};
 use mochi_files::document::EntityDocument;
 use mochi_server::{HostMsg, Received};
@@ -62,22 +64,30 @@ impl EditorState {
 	/// Selects what `reference` names; when it is gone, the entity now at the selected index.
 	fn reselect(&mut self, reference: Option<String>) {
 		match reference.and_then(|r| find(self.scene.doc_mut(), &r).ok()) {
-			Some(found) => {
-				self.selected_index = Some(found.root);
-				self.selected_child = (!found.positions.is_empty()).then_some((found.root, found.positions));
-			}
+			Some(found) => self.select_paths(vec![[vec![found.root], found.positions].concat()]),
 			None => {
 				let len = self.scene.entities.len();
-				self.selected_index = self.selected_index.filter(|_| len > 0).map(|i| i.min(len - 1));
-				self.selected_child = None;
+				let next = self.selected_index.filter(|_| len > 0).map(|i| vec![i.min(len - 1)]);
+				self.select_paths(next.into_iter().collect());
 			}
 		}
-		self.vp_ctrl.set_selection(self.selected_index);
 	}
 
 	/// The saved value of a node's component, with what its prefab gives it.
 	pub fn node_component(&mut self, source: &NodeSource, name: &str) -> Option<Value> {
 		self.scene.doc_mut().node_component(source, name)
+	}
+
+	/// The placement of the parent of the node at a hierarchy position, its own local one, and where it is stored.
+	pub fn node_placement(&mut self, path: &[usize]) -> Option<(Transform<f32>, Transform<f32>, NodeSource)> {
+		let (&root, rest) = path.split_first()?;
+		let mut node = &self.scene.doc_mut().root_view(root)?;
+		let mut parent = Transform::default();
+		for &i in rest {
+			parent = parent * transform(&node.entity).0;
+			node = node.children.get(i)?;
+		}
+		Some((parent, transform(&node.entity).0, node.source.clone()))
 	}
 
 	pub fn ensure_editable(&self) -> Result<(), String> {

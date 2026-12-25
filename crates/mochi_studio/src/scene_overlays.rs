@@ -34,7 +34,24 @@ impl Default for ViewportOverlayOptions {
 }
 
 
-pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], options: ViewportOverlayOptions, debug: &mut DebugDraw) {
+/// Keeps the icons of lights and cameras at one size on the screen.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct IconView {
+	pub eye: Vec3<f32>,
+	/// The part of the view's height that an icon takes, at a distance of 1 or, in the 2D view, at any.
+	pub scale: f32,
+	pub flat: bool,
+}
+
+impl IconView {
+	fn size_at(&self, at: Vec3<f32>) -> f32 {
+		let size = if self.flat { self.scale } else { (at - self.eye).length() * self.scale };
+		size.min(0.95)
+	}
+}
+
+pub(crate) fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], options: ViewportOverlayOptions, view: IconView, debug: &mut DebugDraw) {
+	let icon_size = |at: Vec3<f32>, selected: bool| view.size_at(at) * if selected { 1.2 } else { 1.0 };
 	debug.draw_grid = options.show_grid;
 
 	let is_selected = |e: Entity| selected_entities.contains(&e);
@@ -91,7 +108,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 		for (entity, (tf, cam)) in scene.world().query::<(&LocalTransform, &Camera)>().iter() {
 			let sel = is_selected(entity);
 			let color = if sel { [0.80, 0.62, 1.0, 1.0] } else { [0.73, 0.53, 0.98, 0.85] };
-			debug.billboard(tf.translation, if sel { 1.15 } else { 0.95 }, color, DebugIconKind::Camera);
+			debug.billboard(tf.translation, icon_size(tf.translation, sel), color, DebugIconKind::Camera);
 
 			let mut preview_cam = *cam;
 			preview_cam.far = if sel { cam.far.min(24.0) } else { cam.far.min(3.2) };
@@ -105,7 +122,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 		for (entity, (tf, light)) in scene.world().query::<(&LocalTransform, &DirectionalLight)>().iter() {
 			let sel = is_selected(entity);
 			let tint = light_tint(light.color, if sel { 1.0 } else { 0.9 });
-			debug.billboard(tf.translation, if sel { 1.18 } else { 0.98 }, tint, DebugIconKind::DirectionalLight);
+			debug.billboard(tf.translation, icon_size(tf.translation, sel), tint, DebugIconKind::DirectionalLight);
 
 			let dir = tf.rotation * light.direction;
 			let ray_col = light_tint(light.color, if sel { 0.95 } else { 0.45 });
@@ -123,7 +140,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 		for (entity, (tf, light)) in scene.world().query::<(&LocalTransform, &PointLight)>().iter() {
 			let sel = is_selected(entity);
 			let tint = light_tint(light.color, if sel { 1.0 } else { 0.9 });
-			debug.billboard(tf.translation, if sel { 1.15 } else { 0.95 }, tint, DebugIconKind::PointLight);
+			debug.billboard(tf.translation, icon_size(tf.translation, sel), tint, DebugIconKind::PointLight);
 
 			if sel {
 				debug.wire_sphere(tf.translation, light.radius, light_tint(light.color, 0.80));
@@ -134,7 +151,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 		for (entity, (tf, light)) in scene.world().query::<(&LocalTransform, &SpotLight)>().iter() {
 			let sel = is_selected(entity);
 			let tint = light_tint(light.color, if sel { 1.0 } else { 0.9 });
-			debug.billboard(tf.translation, if sel { 1.15 } else { 0.95 }, tint, DebugIconKind::SpotLight);
+			debug.billboard(tf.translation, icon_size(tf.translation, sel), tint, DebugIconKind::SpotLight);
 
 			let dir = tf.rotation * Vec3::new(0.0, 0.0, -1.0);
 			if sel {
@@ -167,7 +184,7 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 			let sel = is_selected(entity);
 			let origin = global.translation();
 			let color = if sel { [1.0, 0.62, 0.28, 1.0] } else { [0.98, 0.56, 0.24, 0.85] };
-			debug.billboard(origin, if sel { 1.15 } else { 0.95 }, color, DebugIconKind::ParticleEmitter);
+			debug.billboard(origin, icon_size(origin, sel), color, DebugIconKind::ParticleEmitter);
 
 			if sel {
 				let m = global.matrix();
@@ -242,6 +259,32 @@ pub fn populate_scene_overlays(scene: &Scene, selected_entities: &[Entity], opti
 		if let Some(color) = collider_color(entity) {
 			let (at, rot) = placed(entity, c.center);
 			debug.wire_cylinder(at, c.radius, c.height, rot, color);
+		}
+	}
+}
+
+
+/// Lines on the XY plane for the 2D view, at a spacing of 1, 10, ... that keeps them apart on the screen.
+pub(crate) fn flat_grid(target: [f32; 3], view_height: f32, (width, height): (u32, u32), debug: &mut DebugDraw) {
+	let per_pixel = view_height / height.max(1) as f32;
+	let mut step = 1.0f32;
+	while step / per_pixel < 9.0 {
+		step *= 10.0;
+	}
+	let half = [view_height * 0.5 * width as f32 / height.max(1) as f32, view_height * 0.5];
+	for axis in 0..2 {
+		let (from, to) = (target[axis] - half[axis], target[axis] + half[axis]);
+		let (across, side) = (target[1 - axis], half[1 - axis]);
+		for i in (from / step).ceil() as i64..=(to / step).floor() as i64 {
+			let at = i as f32 * step;
+			let color = match (i, axis) {
+				(0, 0) => [0.45, 0.80, 0.40, 0.8],
+				(0, _) => [0.88, 0.32, 0.34, 0.8],
+				_ if i % 10 == 0 => [0.48, 0.52, 0.60, 0.42],
+				_ => [0.32, 0.35, 0.42, 0.22],
+			};
+			let point = |other: f32| if axis == 0 { Vec3::new(at, other, 0.0) } else { Vec3::new(other, at, 0.0) };
+			debug.line(point(across - side), point(across + side), color);
 		}
 	}
 }

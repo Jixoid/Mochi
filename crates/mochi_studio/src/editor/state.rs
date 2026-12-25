@@ -11,12 +11,11 @@ use std::sync::{Arc, Mutex};
 
 use mochi::project::ProjectConfig;
 use mochi::math::{Quat, Rad, Vec3};
-use mochi::asset::read_component;
 use mochi::ecs::Component;
-use mochi::physics::{BodyKind, BoxCollider, CapsuleCollider, CylinderCollider, RigidBody, SphereCollider};
-use mochi::rendering::{Camera, DirectionalLight, MeshSource, Model, ParticleEmitter, PointLight, SpotLight, Sprite};
-use mochi_editor::scene_doc::{component, new_entity, transform};
-use mochi_files::document::{Document, EntityDocument};
+use mochi::physics::{BodyKind, BoxCollider, RigidBody};
+use mochi::rendering::{Camera, DirectionalLight, MeshSource, Model, ParticleEmitter, PointLight, SpotLight, Sprite, SpriteAnimator, Tilemap};
+use mochi_editor::scene_doc::{component, new_entity};
+use mochi_files::document::EntityDocument;
 use mochi_server::ClientScene;
 
 use super::session::HostSession;
@@ -26,15 +25,8 @@ use nimbus::theme::{DColor, MonetRole, Theme};
 
 use crate::projects::{LaunchOptions, SceneEntry};
 use crate::scene_overlays::ViewportOverlayOptions;
-use crate::viewport_renderer::ViewportController;
+use crate::viewport_renderer::{CameraView, ViewportController};
 
-
-#[derive(Clone, Debug)]
-pub struct OpenMaterialTab {
-	pub path: std::path::PathBuf,
-	pub title: String,
-	pub pane_id: ObjectID,
-}
 
 #[derive(Clone, Copy)]
 pub struct EditorIds {
@@ -48,6 +40,10 @@ pub struct EditorIds {
 	pub inspector_pane: ObjectID,
 	pub scene_title: ObjectID,
 	pub btn_pie_play: ObjectID,
+	pub btn_pause: ObjectID,
+	pub btn_step: ObjectID,
+	pub btn_free: ObjectID,
+	pub btn_2d: ObjectID,
 	pub hierarchy_tree: ObjectID,
 	pub vfs_tree: ObjectID,
 	pub inspector_content: ObjectID,
@@ -75,14 +71,20 @@ pub enum CameraDragMode {
 }
 
 
+/// How far before the target the 2D view begins and behind it ends.
+pub const FLAT_DEPTH: f32 = 500.0;
+
 #[derive(Clone)]
 pub struct OrbitCameraState {
 	pub yaw_deg: f32,
 	pub pitch_deg: f32,
 	pub distance: f32,
 	pub target: [f32; 3],
+	/// The 2D view: from the front, without perspective.
+	pub flat: bool,
 	pub drag_mode: CameraDragMode,
 	pub fly_speed: f32,
+	pub pointer: [f32; 2],
 	pub last_x: f32,
 	pub last_y: f32,
 	pub press_x: f32,
@@ -106,8 +108,10 @@ impl Default for OrbitCameraState {
 			pitch_deg: 20.0,
 			distance: 10.0,
 			target: [0.0, 0.0, 0.0],
+			flat: false,
 			drag_mode: CameraDragMode::None,
 			fly_speed: 6.0,
+			pointer: [0.0; 2],
 			last_x: 0.0,
 			last_y: 0.0,
 			press_x: 0.0,
@@ -127,6 +131,44 @@ impl Default for OrbitCameraState {
 }
 
 impl OrbitCameraState {
+	pub fn view(&self) -> CameraView {
+		CameraView {
+			yaw_deg: self.yaw_deg,
+			pitch_deg: self.pitch_deg,
+			distance: self.distance,
+			target: self.target,
+			flat: self.flat,
+		}
+	}
+
+	pub fn set_flat(&mut self, flat: bool) {
+		self.flat = flat;
+		(self.yaw_deg, self.pitch_deg) = if flat { (0.0, 0.0) } else { (25.0, 20.0) };
+	}
+
+	/// Where something dropped along the ray lands: on the ground, or on the XY plane in the 2D view.
+	pub fn drop_point(&self, origin: Vec3<f32>, dir: Vec3<f32>) -> Vec3<f32> {
+		let (from, along) = if self.flat { (origin.z, dir.z) } else { (origin.y, dir.y) };
+		let t = -from / along;
+		if t.is_finite() && (0.0..1000.0).contains(&t) {
+			let round = |v: f32| (v * 100.0).round() / 100.0;
+			let p = origin + dir * t;
+			return Vec3::new(round(p.x), if self.flat { round(p.y) } else { 0.0 }, if self.flat { 0.0 } else { round(p.z) });
+		}
+		let [x, y, z] = self.target;
+		Vec3::new(x, y, z)
+	}
+
+	/// Zooms so that what is under the pointer stays there (in the 2D view).
+	pub fn zoom_at(&mut self, scroll_y: f32, x: f32, y: f32, width: f32, height: f32) {
+		let before = self.flat.then(|| self.screen_ray(x, y, width, height)).flatten();
+		self.zoom(scroll_y);
+		if let (Some((before, _)), Some((after, _))) = (before, self.screen_ray(x, y, width, height)) {
+			self.target[0] += before.x - after.x;
+			self.target[1] += before.y - after.y;
+		}
+	}
+
 	pub fn rotation(&self) -> Quat<f32> {
 		let yaw = Rad {
 			rad: self.yaw_deg.to_radians(),
@@ -246,75 +288,14 @@ impl OrbitCameraState {
 		let tan_half_fov = (60.0_f32.to_radians() * 0.5).tan();
 
 		let (right, up, forward) = self.basis();
+		if self.flat {
+			let half = self.distance * tan_half_fov;
+			let origin = self.eye_position() + right * (ndc_x * aspect * half) + up * (ndc_y * half) - forward * FLAT_DEPTH;
+			return Some((origin, forward));
+		}
 		let dir = (forward + right * (ndc_x * aspect * tan_half_fov) + up * (ndc_y * tan_half_fov)).normalize();
 		Some((self.eye_position(), dir))
 	}
-}
-
-
-pub fn pick_entity_from_scene(scene: &Document, origin: Vec3<f32>, dir: Vec3<f32>) -> Option<usize> {
-	let mut best: Option<(usize, f32)> = None;
-
-	for (idx, entity) in scene.entities.iter().enumerate() {
-		let base_half = collider_half_extents(entity).unwrap_or(if entity.has(Model::NAME) { [0.75; 3] } else { [0.45; 3] });
-
-		let t = transform(entity);
-		let hx = (base_half[0] * t.scale.x.abs()).max(0.2);
-		let hy = (base_half[1] * t.scale.y.abs()).max(0.2);
-		let hz = (base_half[2] * t.scale.z.abs()).max(0.2);
-		let center = t.translation;
-		let min = [center.x - hx, center.y - hy, center.z - hz];
-		let max = [center.x + hx, center.y + hy, center.z + hz];
-
-		if let Some(t) = ray_aabb_intersect([origin.x, origin.y, origin.z], [dir.x, dir.y, dir.z], min, max)
-			&& best.is_none_or(|(_, best_t)| t < best_t)
-		{
-			best = Some((idx, t));
-		}
-	}
-
-	best.map(|(idx, _)| idx)
-}
-
-fn collider_half_extents(entity: &EntityDocument) -> Option<[f32; 3]> {
-	if let Some(c) = read_component::<BoxCollider>(entity) {
-		return Some([c.half_extents.x, c.half_extents.y, c.half_extents.z]);
-	}
-	if let Some(c) = read_component::<SphereCollider>(entity) {
-		return Some([c.radius; 3]);
-	}
-	if let Some(c) = read_component::<CapsuleCollider>(entity) {
-		return Some([c.radius, c.height * 0.5 + c.radius, c.radius]);
-	}
-	read_component::<CylinderCollider>(entity).map(|c| [c.radius, c.height * 0.5, c.radius])
-}
-
-
-fn ray_aabb_intersect(origin: [f32; 3], dir: [f32; 3], min: [f32; 3], max: [f32; 3]) -> Option<f32> {
-	let mut t_min = 0.0_f32;
-	let mut t_max = f32::INFINITY;
-
-	for axis in 0..3 {
-		if dir[axis].abs() < 1e-7 {
-			if origin[axis] < min[axis] || origin[axis] > max[axis] {
-				return None;
-			}
-		} else {
-			let inv_d = 1.0 / dir[axis];
-			let mut t0 = (min[axis] - origin[axis]) * inv_d;
-			let mut t1 = (max[axis] - origin[axis]) * inv_d;
-			if t0 > t1 {
-				std::mem::swap(&mut t0, &mut t1);
-			}
-			t_min = t_min.max(t0);
-			t_max = t_max.min(t1);
-			if t_max < t_min {
-				return None;
-			}
-		}
-	}
-
-	Some(t_min)
 }
 
 
@@ -327,6 +308,14 @@ pub enum EntityPreset {
 	Camera,
 	PhysicsCube,
 	ParticleEmitter,
+	Cube,
+	Sphere,
+	Plane,
+	Sprite,
+	AnimatedSprite,
+	Tilemap,
+	Camera2d,
+	Character,
 }
 
 impl EntityPreset {
@@ -375,6 +364,36 @@ impl EntityPreset {
 				Vec3::new(0.0, 0.5, 0.0),
 				vec![component(ParticleEmitter::default())],
 			),
+			Self::Cube => new_entity(format!("Cube_{index:02}"), Vec3::new(0.0, 0.5, 0.0), vec![component(Model::new(MeshSource::cube(1.0)))]),
+			Self::Sphere => {
+				let ball = MeshSource::Sphere { radius: 0.5, segments: 48, rings: 24 };
+				new_entity(format!("Sphere_{index:02}"), Vec3::new(0.0, 0.5, 0.0), vec![component(Model::new(ball))])
+			}
+			Self::Plane => {
+				let plane = MeshSource::Plane { size: mochi::math::Vec2::new(10.0, 10.0), double_sided: false, segments: 1 };
+				new_entity(format!("Plane_{index:02}"), Vec3::ZERO, vec![component(Model::new(plane))])
+			}
+			Self::Sprite => new_entity(format!("Sprite_{index:02}"), Vec3::ZERO, vec![component(Sprite { size: [1.0, 1.0], ..Default::default() })]),
+			Self::AnimatedSprite => new_entity(
+				format!("AnimatedSprite_{index:02}"),
+				Vec3::ZERO,
+				vec![component(Sprite { size: [0.0, 2.0], pivot: [0.5, 0.0], ..Default::default() }), component(SpriteAnimator::default())],
+			),
+			Self::Tilemap => new_entity(
+				format!("Tilemap_{index:02}"),
+				Vec3::ZERO,
+				vec![component(Sprite { size: [1.0, 1.0], ..Default::default() }), component(Tilemap::default())],
+			),
+			Self::Camera2d => new_entity(
+				format!("Camera2D_{index:02}"),
+				Vec3::new(0.0, 0.0, 20.0),
+				vec![component(Camera { is_active: false, ..Camera::orthographic(12.0, 0.1, 100.0) })],
+			),
+			Self::Character => new_entity(
+				format!("Character_{index:02}"),
+				Vec3::new(0.0, 1.0, 0.0),
+				vec![component(mochi::physics::CharacterController::default())],
+			),
 			Self::PhysicsCube => new_entity(
 				format!("PhysicsCube_{index:02}"),
 				Vec3::new(0.0, 3.0, 0.0),
@@ -401,6 +420,8 @@ pub struct OpenSceneTab {
 	pub dock_pane_id: Option<ObjectID>,
 }
 
+pub type RunCommand = Arc<dyn Fn(&str) + Send + Sync>;
+
 pub struct EditorState {
 	pub ids: Option<EditorIds>,
 	pub entry: SceneEntry,
@@ -411,7 +432,17 @@ pub struct EditorState {
 	pub selected_index: Option<usize>,
 	/// Hierarchy positions of a selected entity below the scene entity `.0`; ignored once `selected_index` moves on.
 	pub selected_child: Option<(usize, Vec<usize>)>,
+	/// Every selected hierarchy position when there are several, see [`EditorState::selected_paths`].
+	pub multi_selection: Vec<Vec<usize>>,
+	pub entity_clipboard: super::selection::EntityClipboard,
+	/// Runs a command of `actions::COMMANDS`.
+	pub run_command: Option<RunCommand>,
 	pub is_playing: bool,
+	pub is_paused: bool,
+	/// The project compiles before its game starts.
+	pub is_preparing: bool,
+	/// Play is seen through the editor's camera, which then has the keyboard and mouse.
+	pub free_view: bool,
 	pub viewport_size: (u32, u32),
 	pub camera: OrbitCameraState,
 	pub theme: Theme,
@@ -422,8 +453,14 @@ pub struct EditorState {
 	pub settings_window: Option<WindowHandle>,
 	pub open_scenes: Vec<OpenSceneTab>,
 	pub active_scene_tab: usize,
-	pub open_material_tabs: Vec<OpenMaterialTab>,
+	pub asset_tabs: Vec<super::asset_tab::AssetTab>,
+	/// The pane of the asset tab in front; `None` while a scene is.
+	pub active_asset: Option<ObjectID>,
 	pub profiler: super::profiler::FrameProfiler,
+	pub previews: crate::preview::Previews,
+	pub console: super::console::ConsoleBuffer,
+	/// Where the last click in the viewport was, and what lay under it.
+	pub last_pick: Option<([f32; 2], Vec<usize>)>,
 	pub component_clipboard: Vec<(String, mochi::reflect::Value)>,
 	pub shader_builder: super::shader_builder::ShaderBuilderState,
 	pub last_saved_dock_layout: String,
@@ -432,6 +469,16 @@ pub struct EditorState {
 }
 
 impl EditorState {
+	/// Whether the scene has sprites or tilemaps but no models: it opens in the 2D view.
+	pub fn shows_only_2d(&mut self) -> bool {
+		let (mut flat, mut solid) = (false, false);
+		mochi_editor::visit(&self.view(), &mut |node, _, _| {
+			flat |= node.entity.has(Sprite::NAME);
+			solid |= node.entity.has(Model::NAME);
+		});
+		flat && !solid
+	}
+
 	pub fn backend_summary(&self) -> String {
 		let rhi = mochi::core::select_rhi_builder(self.project_config.rhi.as_deref());
 		let phi = mochi::core::select_phi_builder(self.project_config.phi.as_deref());
@@ -501,12 +548,13 @@ impl EditorState {
 		self.entry = next.entry.clone();
 		self.selected_index = next.selected_index;
 		self.selected_child = None;
+		self.multi_selection.clear();
 		self.camera = next.camera.clone();
 		self.session.focus(self.scene.key());
 		self.vp_ctrl.set_selection(self.selected_index);
 		self
 			.vp_ctrl
-			.update_camera(self.camera.yaw_deg, self.camera.pitch_deg, self.camera.distance, self.camera.target);
+			.update_camera(self.camera.view());
 		self.reload_viewport_scene();
 		true
 	}
@@ -546,6 +594,10 @@ impl EditorState {
 		});
 		let new_idx = self.open_scenes.len() - 1;
 		self.switch_to_scene_tab(new_idx);
+		if self.shows_only_2d() {
+			self.camera.set_flat(true);
+			self.vp_ctrl.update_camera(self.camera.view());
+		}
 		Ok(format!("Opened scene in new tab: {title}"))
 	}
 
@@ -601,6 +653,8 @@ pub fn entity_badge_and_color(entity: &EntityDocument) -> (&'static str, DColor)
 		("Light", DColor::from(Color::new(0.95, 0.79, 0.30, 1.0)))
 	} else if entity.has(ParticleEmitter::NAME) {
 		("FX", DColor::from(Color::new(0.98, 0.56, 0.24, 1.0)))
+	} else if entity.has(Tilemap::NAME) {
+		("Tiles", DColor::from(Color::new(0.93, 0.48, 0.67, 1.0)))
 	} else if entity.has(Sprite::NAME) {
 		("Sprite", DColor::from(Color::new(0.93, 0.48, 0.67, 1.0)))
 	} else if entity.has(RigidBody::NAME) {
@@ -676,26 +730,14 @@ mod tests {
 	}
 
 	#[test]
-	fn test_screen_ray_picks_closest_entity() {
-		let cam = OrbitCameraState {
-			yaw_deg: 0.0,
-			pitch_deg: 0.0,
-			distance: 10.0,
-			target: [0.0, 0.0, 0.0],
-			..Default::default()
-		};
-		let scene = Document {
-			entities: vec![
-				new_entity("Far", Vec3::new(0.0, 0.0, -4.0), Vec::new()),
-				new_entity("Near", Vec3::new(0.0, 0.0, 2.0), Vec::new()),
-			],
-		};
-
-		let (origin, dir) = cam.screen_ray(400.0, 300.0, 800.0, 600.0).unwrap();
-		assert_eq!(pick_entity_from_scene(&scene, origin, dir), Some(1));
-
-		// Clicking far corner misses all entities
-		let (origin_miss, dir_miss) = cam.screen_ray(5.0, 5.0, 800.0, 600.0).unwrap();
-		assert_eq!(pick_entity_from_scene(&scene, origin_miss, dir_miss), None);
+	fn the_2d_view_zooms_at_the_pointer() {
+		let mut cam = OrbitCameraState::default();
+		cam.set_flat(true);
+		let at = |cam: &OrbitCameraState| cam.screen_ray(700.0, 100.0, 800.0, 600.0).unwrap().0;
+		let before = at(&cam);
+		cam.zoom_at(96.0, 700.0, 100.0, 800.0, 600.0);
+		let after = at(&cam);
+		assert!(cam.distance < 10.0 && cam.target[0] > 0.5);
+		assert!((before.x - after.x).abs() < 1e-3 && (before.y - after.y).abs() < 1e-3);
 	}
 }

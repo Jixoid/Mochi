@@ -1,0 +1,19 @@
+use mochi::*;
+
+
+struct Behavior {
+	speed: f32 = 1.0;
+}
+
+![C, export]
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Behavior {}); }
+
+
+impl Behavior: Script {
+	fun start(&uniq self, me: Entity) {
+	}
+
+	fun update(&uniq self, me: Entity, dt: f32) {
+		me.rotate(0.0, self.speed * dt, 0.0);
+	}
+}

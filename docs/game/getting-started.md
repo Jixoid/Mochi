@@ -237,5 +237,5 @@ game keeps its own pipeline cache in a cache folder named after the project.
 ## Next steps
 
 - [Examples](examples.md): find the sample closest to what you want to build.
-- [Mochi Studio](../../README.md#visuals--demos): the README shows the editor.
+- [Mochi Studio](studio.md): the editor and its tools.
 - [MochiDemos](https://github.com/Jixoid/MochiDemos): complete small games built with Mochi.
