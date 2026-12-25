@@ -17,9 +17,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use mochi_editor::{ActorKind, UserId};
+use mochi_files::document::Document;
 use mochi_mcp::{Announcement, ConnectionInfo};
 use mochi_server::{
-	Accept, ClientMsg, ClientScene, FileEntry, Host, HostLink, HostMsg, Listener, ProjectEntry, Reply, Role, SceneKey, UserConfig,
+	Accept, ClientMsg, ClientScene, FileEntry, Host, HostLink, HostMsg, Listener, ProjectEntry, Reply, Role, SceneKey, Snapshot, UserConfig,
 };
 
 
@@ -212,6 +213,19 @@ impl HostSession {
 		Ok(scene)
 	}
 
+	/// An empty scene that no file and no host knows, for an editor without an open one.
+	pub fn no_scene(&self) -> Result<ClientScene, String> {
+		let snapshot = Snapshot {
+			scene: SceneKey { project: self.project.clone(), path: String::new() },
+			version: 0,
+			text: Document::default().to_text(),
+			dirty: false,
+			locks: Vec::new(),
+			presence: Vec::new(),
+		};
+		ClientScene::new(&self.project_dir, snapshot, self.link.actor().session)
+	}
+
 	pub fn focus(&self, scene: &SceneKey) {
 		self.link.send(ClientMsg::Focus { scene: scene.clone() });
 	}
@@ -234,6 +248,9 @@ impl HostSession {
 
 	/// Shows the others what this user has selected, when it changed.
 	pub fn show_selection(&mut self, scene: &SceneKey, entity: Option<String>) {
+		if scene.path.is_empty() {
+			return;
+		}
 		let shown = Some((scene.clone(), entity.clone()));
 		if self.shown_selection != shown {
 			self.shown_selection = shown;

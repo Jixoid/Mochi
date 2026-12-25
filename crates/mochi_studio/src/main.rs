@@ -16,10 +16,10 @@ use mochi_studio::StudioOptions;
 #[derive(Parser, Debug)]
 #[command(name = "mochi-studio", version, about = "Mochi Engine Studio Editor")]
 struct Cli {
-	/// Scene file to open directly
+	/// Project folder, or a scene file to open directly
 	path: Option<PathBuf>,
 
-	/// Scene file to open directly
+	/// The same as PATH
 	#[arg(short, long)]
 	scene: Option<PathBuf>,
 

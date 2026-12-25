@@ -25,8 +25,9 @@ pub fn update_header_and_status(tree: &mut UiTree, state: &Arc<Mutex<EditorState
 		let star = if guard.scene.dirty() { " *" } else { "" };
 		let me = guard.session.link().actor().session;
 		let others: Vec<String> = guard.scene.presence().iter().filter(|p| p.actor.session != me).map(|p| p.actor.label()).collect();
+		let server = crate::studio_options().server.map(|addr| format!(" @ {addr}")).unwrap_or_default();
 		let with = if others.is_empty() { String::new() } else { format!("  ·  with {}", others.join(", ")) };
-		(ids, format!("{}{star}{with}", guard.entry.title), guard.backend_summary())
+		(ids, format!("{}{star}{server}{with}", guard.entry.title), guard.backend_summary())
 	};
 
 	if let Some(tb) = tree.get_widget_mut::<TitleBar>(ids.titlebar) {

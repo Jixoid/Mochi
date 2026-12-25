@@ -19,12 +19,12 @@ use super::state::{EditorState, entity_badge_and_color, entity_display_name};
 
 
 pub fn rebuild_hierarchy(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
-	let (ids, scene_name, view, selected, all) = {
+	let (ids, scene_name, view, selected, all, badge) = {
 		let mut guard = state.lock().unwrap();
 		let Some(ids) = guard.ids else { return };
 		let selected = guard.selected_index.map(|i| [vec![0, i], guard.selected_positions().to_vec()].concat());
 		let all: Vec<_> = guard.multi_selection.iter().map(|p| [&[0], p.as_slice()].concat()).collect();
-		(ids, guard.entry.title.clone(), guard.view(), selected, all)
+		(ids, guard.entry.title.clone(), guard.view(), selected, all, if guard.has_scene() { "Scene" } else { "No Scene" })
 	};
 
 	if let Some(tv) = tree.get_widget_mut::<TreeView>(ids.hierarchy_tree) {
@@ -40,7 +40,7 @@ pub fn rebuild_hierarchy(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 		let root = TreeItem::new(scene_name)
 			.with_id("root")
 			.expanded(true)
-			.badge("Scene")
+			.badge(badge)
 			.color(DColor::from(MonetRole::Primary))
 			.children(items);
 		tv.items = vec![root];

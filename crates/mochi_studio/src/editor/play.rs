@@ -132,6 +132,9 @@ pub fn rescue_path(state: &EditorState) -> PathBuf {
 
 /// Starts the game of the open scene in the viewport, or ends it.
 pub fn toggle(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+	if !state.lock().unwrap().has_scene() {
+		return super::commands::refuse(state, tasks, "Open a scene to play it");
+	}
 	let start = {
 		let mut guard = state.lock().unwrap();
 		if guard.is_preparing {

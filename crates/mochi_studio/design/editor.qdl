@@ -246,9 +246,9 @@ root qstd::vbox {
     on_pane_closed: "OnDockPaneClosed"
     on_pane_activated: "OnDockPaneActivated"
 
-    // Center: Active Scene Dock Pane (additional scenes open as sibling DockPanes here)
-    node dock::pane "initial_scene_pane" {
-      title: "Scene"
+    // Center: the Welcome page. Scenes and files open as sibling DockPanes; the viewport moves into the scene's one.
+    node dock::pane "welcome_pane" {
+      title: "Welcome"
       slot: "center"
       closable: false
       paddings: 0

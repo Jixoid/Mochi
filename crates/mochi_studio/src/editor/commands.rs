@@ -128,7 +128,12 @@ pub fn reparent_viewport_to_pane(
 
 
 pub fn open_scene_in_viewport_tab(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, scene_path: std::path::PathBuf) {
+	let known = state.lock().unwrap().open_scenes.len();
+	let rel = state.lock().unwrap().path_of(&scene_path);
 	let res = state.lock().unwrap().open_or_focus_scene(scene_path);
+	if res.is_ok() {
+		super::welcome::remember(state, tasks, &rel);
+	}
 	let st = Arc::clone(state);
 	let tk = tasks.clone();
 	tasks.push_tree(move |tree| match res {
@@ -139,7 +144,7 @@ pub fn open_scene_in_viewport_tab(state: &Arc<Mutex<EditorState>>, tasks: &TaskQ
 					let tab = g.open_scenes.get(g.active_scene_tab)?;
 					Some((
 						ids.dock_area,
-						ids.initial_scene_pane,
+						ids.welcome_pane,
 						ids.main_viewport,
 						g.active_scene_tab,
 						tab.dock_pane_id,
@@ -169,6 +174,7 @@ pub fn open_scene_in_viewport_tab(state: &Arc<Mutex<EditorState>>, tasks: &TaskQ
 				};
 
 				reparent_viewport_to_pane(tree, viewport_id, target_pane);
+				tree.set_visible(viewport_id, true);
 				if let Some(dock) = tree.get_widget_mut::<nimbus::ext::dock::DockArea>(dock_id) {
 					dock.activate_pane(target_pane);
 				}
@@ -180,6 +186,9 @@ pub fn open_scene_in_viewport_tab(state: &Arc<Mutex<EditorState>>, tasks: &TaskQ
 			update_header_and_status(tree, &st, Some(msg.clone()));
 			update_viewport_hud(tree, &st);
 			push_console_log(tree, &st, "VFS", &msg);
+			if st.lock().unwrap().open_scenes.len() > known {
+				super::play::offer_rescue(tree, &st, &tk);
+			}
 		}
 		Err(err) => {
 			Toast::builder()
@@ -229,11 +238,12 @@ pub fn close_scene_pane_by_title(tree: &mut nimbus::core::UiTree, state: &Arc<Mu
 			return false;
 		}
 		let active_pane = g.open_scenes.get(g.active_scene_tab).and_then(|t| t.dock_pane_id);
-		Some((ids.dock_area, ids.main_viewport, active_pane))
+		Some((ids.dock_area, ids.main_viewport, active_pane.or(Some(ids.welcome_pane)), active_pane.is_some()))
 	};
 
-	if let Some((dock_id, viewport_id, Some(active_pane))) = remaining {
+	if let Some((dock_id, viewport_id, Some(active_pane), has_scene)) = remaining {
 		reparent_viewport_to_pane(tree, viewport_id, active_pane);
+		tree.set_visible(viewport_id, has_scene);
 		if let Some(dock) = tree.get_widget_mut::<nimbus::ext::dock::DockArea>(dock_id) {
 			dock.activate_pane(active_pane);
 		}

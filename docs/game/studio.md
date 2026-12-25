@@ -2,8 +2,9 @@
 
 > **Stability:** Evolving
 
-Mochi Studio is the editor. `mochi studio <scene>` opens a scene, and Mochi Hub starts it for a project. This page shows
-what it can do; the shortcuts are under **Help > Keyboard Shortcuts** (`F1`), from
+Mochi Studio is the editor. Mochi Hub starts it for a project, as `mochi studio <project folder>` does. It opens with the
+**Welcome** page: the start scene, the files that were open last, and buttons for new ones. A switch there opens the last
+scene instead, and `mochi studio <scene>` opens that scene at once. This page shows what Studio can do; the shortcuts are under **Help > Keyboard Shortcuts** (`F1`), from
 [`actions.rs`](../../crates/mochi_studio/src/editor/actions.rs).
 
 ## Finding things

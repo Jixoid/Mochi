@@ -40,6 +40,7 @@ pub mod state;
 pub mod tile_editor;
 pub mod timeline_editor;
 pub mod viewport;
+pub mod welcome;
 pub mod viewport_modes;
 
 use std::sync::{Arc, Mutex};
@@ -87,43 +88,33 @@ pub fn open_editor(
 ) {
 	let opened = session::take_remote()
 		.map_or_else(|| session::HostSession::local(&entry.project_dir), Ok)
-		.and_then(|session| {
-			let rel = entry
-				.scene_path
-				.strip_prefix(&entry.project_dir)
-				.map_err(|_| format!("{} is not inside the project", entry.scene_path.display()))?
-				.to_string_lossy()
-				.replace('\\', "/");
-			let scene = session.open_scene(&rel)?;
-			Ok((session, scene))
-		});
+		.and_then(|session| session.no_scene().map(|scene| (session, scene)));
 	let (session, scene) = match opened {
 		Ok(opened) => opened,
 		Err(e) => {
-			mochi::except::mochi_error!("Cannot open {}: {e}", entry.display_path);
-			Toast::builder().title("Cannot Open the Scene").message(e).kind(ToastKind::Error).show(tree);
+			mochi::except::mochi_error!("Cannot open {}: {e}", entry.project_dir.display());
+			Toast::builder().title("Cannot Open the Project").message(e).kind(ToastKind::Error).show(tree);
 			return;
 		}
 	};
-	let initial_status = format!("Loaded: {} ({} entities)", entry.display_path, scene.entities.len());
-	let initial_selection = if scene.entities.is_empty() { None } else { Some(0) };
-	let project_config = load_project_config(&entry.project_dir);
-
-	let initial_tab = state::OpenSceneTab {
-		entry: entry.clone(),
-		scene: None,
-		selected_index: initial_selection,
-		camera: OrbitCameraState::default(),
-		dock_pane_id: None,
+	let recent = welcome::Recent::load();
+	let first_scene = if entry.scene_path == entry.project_dir {
+		recent.last_scene(&entry.project_dir).filter(|_| recent.open_last_scene)
+	} else {
+		Some(entry.scene_path.clone())
 	};
+	let project = SceneEntry::project(entry.project_dir.clone());
+	let initial_status = format!("Opened the project {}", project.title);
+	let project_config = load_project_config(&entry.project_dir);
 
 	let state = Arc::new(Mutex::new(EditorState {
 		ids: None,
-		entry,
+		entry: project.clone(),
+		project,
 		project_config,
 		session,
 		scene,
-		selected_index: initial_selection,
+		selected_index: None,
 		selected_child: None,
 		multi_selection: Vec::new(),
 		entity_clipboard: Vec::new(),
@@ -140,7 +131,7 @@ pub fn open_editor(
 		add_component_choice: 0,
 		overlays: ViewportOverlayOptions::default(),
 		settings_window: None,
-		open_scenes: vec![initial_tab],
+		open_scenes: Vec::new(),
 		active_scene_tab: 0,
 		asset_tabs: Vec::new(),
 		active_asset: None,
@@ -168,7 +159,7 @@ pub fn open_editor(
 	};
 
 	let ids = match extract_editor_ids(&qdl_scene) {
-		Ok(ids) => ids,
+		Ok(ids) => EditorIds { welcome_page: welcome::insert_page(tree, ids.welcome_pane), ..ids },
 		Err(e) => {
 			eprintln!("[Mochi Studio] {e}");
 			return;
@@ -184,7 +175,7 @@ pub fn open_editor(
 			&& let Some(layout) = nimbus::ext::dock::DockLayout::deserialize(&txt)
 		{
 			dock.restore_layout(&layout, |name| match name {
-				"initial_scene_pane" => Some(ids.initial_scene_pane),
+				"welcome_pane" | "initial_scene_pane" => Some(ids.welcome_pane),
 				"console_pane" => Some(ids.console_pane),
 				"profiler_pane" => Some(ids.profiler_pane),
 				"hierarchy_pane" => Some(ids.hierarchy_pane),
@@ -202,23 +193,11 @@ pub fn open_editor(
 	{
 		let mut guard = state.lock().unwrap();
 		guard.ids = Some(ids);
-		if guard.shows_only_2d() {
-			guard.camera.set_flat(true);
-		}
-		if let Some(first_tab) = guard.open_scenes.first_mut() {
-			first_tab.dock_pane_id = Some(ids.initial_scene_pane);
-		}
-		let first_title = guard.entry.title.clone();
-		if let Some(pane) = tree.get_widget_mut::<nimbus::ext::dock::DockPane>(ids.initial_scene_pane) {
-			pane.title = first_title;
-		}
-
 		vp_ctrl.set_viewport_node(Some(ids.main_viewport));
 		vp_ctrl.set_loading_node(Some(ids.viewport_loading));
 		vp_ctrl.set_overlays(guard.overlays);
 		vp_ctrl.set_selection(guard.selected_index);
 		vp_ctrl.update_camera(guard.camera.view());
-		guard.reload_viewport_scene();
 	}
 
 	{
@@ -261,7 +240,11 @@ pub fn open_editor(
 	update_viewport_hud(tree, &state);
 	show_play_state(tree, &state);
 	play::install_input(&tasks, &state);
-	play::offer_rescue(tree, &state, &tasks);
+	tree.set_visible(ids.main_viewport, false);
+	welcome::refresh(tree, &state, &tasks);
+	if let Some(scene) = first_scene {
+		commands::open_scene_in_viewport_tab(&state, &tasks, scene);
+	}
 
 	{
 		let (weak, tasks_drain) = (Arc::downgrade(&state), tasks.clone());
@@ -314,8 +297,8 @@ pub fn save_dock_layout(tree: &UiTree, state: &Arc<Mutex<EditorState>>) {
 		return;
 	};
 	let layout = dock.save_layout(|id| {
-		if id == ids.initial_scene_pane {
-			Some("initial_scene_pane".to_string())
+		if id == ids.welcome_pane {
+			Some("welcome_pane".to_string())
 		} else if id == ids.console_pane {
 			Some("console_pane".to_string())
 		} else if id == ids.profiler_pane {
@@ -351,7 +334,7 @@ fn default_dock(ids: &EditorIds) -> nimbus::ext::dock::DockNode {
 	let split = |axis, ratio, first, second| DockNode::Split { axis, ratio, first: Box::new(first), second: Box::new(second) };
 	let left = split(DockSplitAxis::Vertical, 0.5, DockNode::tabs(vec![ids.hierarchy_pane]), DockNode::tabs(vec![ids.vfs_pane]));
 	let bottom = DockNode::tabs(vec![ids.console_pane, ids.profiler_pane]);
-	let middle = split(DockSplitAxis::Vertical, 0.76, DockNode::tabs(vec![ids.initial_scene_pane]), bottom);
+	let middle = split(DockSplitAxis::Vertical, 0.76, DockNode::tabs(vec![ids.welcome_pane]), bottom);
 	let rest = split(DockSplitAxis::Horizontal, 0.73, middle, DockNode::tabs(vec![ids.inspector_pane]));
 	split(DockSplitAxis::Horizontal, 0.18, left, rest)
 }
@@ -371,15 +354,15 @@ pub fn reset_dock_layout(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 	// Tabs of further scenes and of asset editors stay beside the first scene.
 	let extra: Vec<_> = {
 		let guard = state.lock().unwrap();
-		let scenes = guard.open_scenes.iter().filter_map(|t| t.dock_pane_id).filter(|&id| id != ids.initial_scene_pane);
+		let scenes = guard.open_scenes.iter().filter_map(|t| t.dock_pane_id);
 		scenes.chain(guard.asset_tabs.iter().map(|t| t.pane)).collect()
 	};
 	if let Some(dock) = tree.get_widget_mut::<nimbus::ext::dock::DockArea>(ids.dock_area) {
 		dock.root = default_dock(&ids);
 		for pane in extra {
-			dock.root.move_pane_to(pane, ids.initial_scene_pane, nimbus::ext::dock::DockZone::Center);
+			dock.root.move_pane_to(pane, ids.welcome_pane, nimbus::ext::dock::DockZone::Center);
 		}
-		dock.activate_pane(ids.initial_scene_pane);
+		dock.activate_pane(ids.welcome_pane);
 	}
 
 	tree.needs_layout = true;
@@ -399,7 +382,8 @@ fn extract_editor_ids(scene: &nimbus::qdl::QdlScene) -> Result<EditorIds, String
 		dock_area: get("editor_dock")?,
 		hierarchy_pane: get("hierarchy_pane")?,
 		vfs_pane: get("vfs_pane")?,
-		initial_scene_pane: get("initial_scene_pane")?,
+		welcome_pane: get("welcome_pane")?,
+		welcome_page: get("welcome_pane")?,
 		console_pane: get("console_pane")?,
 		profiler_pane: get("profiler_pane")?,
 		inspector_pane: get("inspector_pane")?,
@@ -453,6 +437,7 @@ pub(crate) fn test_state(project_dir: std::path::PathBuf, scene: mochi_files::do
 	};
 	EditorState {
 		ids: None,
+		project: SceneEntry::project(project_dir.clone()),
 		entry: SceneEntry {
 			title: "Test".to_string(),
 			scene_path: project_dir.join("test.mscene.ron"),

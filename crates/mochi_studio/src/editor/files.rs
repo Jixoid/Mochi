@@ -257,6 +257,7 @@ fn show(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, result: Result<Strin
 /// Opens a project file in its editor, or in the program the system uses for it.
 pub fn open_file(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, rel: &str) {
 	let path = state.lock().unwrap().project_dir().join(rel);
+	super::welcome::remember(state, tasks, rel);
 	let (st, tk, rel) = (Arc::clone(state), tasks.clone(), rel.to_string());
 	match AssetKind::from_path(&path) {
 		AssetKind::Scene | AssetKind::Prefab => open_scene_in_viewport_tab(state, tasks, path),
@@ -396,6 +397,13 @@ pub fn drop_on_viewport(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, ids:
 			refresh_after(&st, &tk, result);
 		}
 	});
+}
+
+/// Asks for the path of a new file; `id` names one of [`TEMPLATES`].
+pub fn new_file(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, id: &str) {
+	let Some(template) = TEMPLATES.iter().find(|t| t.id == id) else { return };
+	let (state, own) = (Arc::clone(state), tasks.clone());
+	tasks.push_tree(move |tree| open_new_file(tree, &state, &own, template, None));
 }
 
 fn open_new_file(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, template: &'static Template, dir: Option<String>) {

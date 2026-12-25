@@ -150,7 +150,7 @@ fn start(options: StudioOptions) -> Result<Application, Box<dyn std::error::Erro
 type ViewportSlot = Arc<Mutex<Option<(WindowHandle, StudioViewportBridge, preview::Previews)>>>;
 
 
-/// Logs in to a server and copies its project; the editor then opens the project's start scene.
+/// Logs in to a server and copies its project.
 fn connect_remote(addr: &str, project: Option<&str>, splash: &nimbus::core::TaskQueue, ids: startup::SplashIds, theme: Theme) -> Result<SceneEntry, String> {
 	let progress = |text: &str| {
 		let step = startup::Step::Remote(text.to_string());
@@ -158,20 +158,21 @@ fn connect_remote(addr: &str, project: Option<&str>, splash: &nimbus::core::Task
 	};
 	let session = editor::session::HostSession::remote(addr, project, &progress)?;
 	let project_dir = session.project_dir().to_path_buf();
-	let config = mochi::project::ProjectConfig::load(project_dir.join("mochi.ron"))?;
-	let scene_path = project_dir.join(config.scene.start_scene.trim_start_matches("./"));
 	editor::session::set_remote(session);
-	let mut entry = scene_entry_from_path(scene_path, &project_dir);
-	entry.project_dir = project_dir;
+	let mut entry = SceneEntry::project(project_dir);
 	entry.title = format!("{} @ {addr}", entry.title);
 	Ok(entry)
 }
 
 
+/// The scene to open, or its project alone for a folder.
 fn scene_entry_from_path(scene_path: PathBuf, fallback_root: &std::path::Path) -> SceneEntry {
 	let scene_path = std::path::absolute(&scene_path).unwrap_or(scene_path);
 	let project_dir = mochi::project::ProjectConfig::find_project_root(&scene_path).unwrap_or_else(|| fallback_root.to_path_buf());
 
+	if scene_path.is_dir() || scene_path.file_name().is_some_and(|n| n == "mochi.ron") {
+		return SceneEntry::project(project_dir);
+	}
 	let title = scene_path.file_name().and_then(|s| s.to_str()).unwrap_or("Scene").to_string();
 
 	let display_path = scene_path.strip_prefix(&project_dir).unwrap_or(&scene_path).to_string_lossy().replace('\\', "/");

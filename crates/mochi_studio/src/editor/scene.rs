@@ -96,6 +96,9 @@ impl EditorState {
 		if self.is_playing {
 			return Err("The scene is playing; stop it before editing".into());
 		}
+		if !self.has_scene() {
+			return Err("Open a scene first".into());
+		}
 		Ok(())
 	}
 
@@ -206,12 +209,17 @@ impl EditorState {
 
 	/// Writes the open scene to its file (on the host).
 	pub fn save_scene_file(&mut self) -> Result<String, String> {
+		if !self.has_scene() {
+			return Err("No scene is open".into());
+		}
 		self.session.save(self.scene.key())?;
 		Ok(format!("Saved: {}", self.entry.display_path))
 	}
 
 	pub fn step_history(&mut self, redo: bool) {
-		self.session.undo(self.scene.key(), redo);
+		if self.has_scene() {
+			self.session.undo(self.scene.key(), redo);
+		}
 	}
 }
 

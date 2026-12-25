@@ -305,7 +305,7 @@ pub fn open_shader_builder(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, t
 		let Some(ids) = &guard.ids else {
 			return;
 		};
-		(ids.dock_area, ids.initial_scene_pane, guard.shader_builder.pane_id)
+		(ids.dock_area, ids.welcome_pane, guard.shader_builder.pane_id)
 	};
 
 	if let Some(pane_id) = existing_pane

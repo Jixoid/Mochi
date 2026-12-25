@@ -50,12 +50,24 @@ pub struct SceneEntry {
 	pub display_path: String,
 }
 
+impl SceneEntry {
+	/// A project without an open scene: `scene_path` is its folder.
+	pub fn project(project_dir: PathBuf) -> Self {
+		let name = mochi::project::ProjectConfig::load(&project_dir).ok().map(|c| c.name).filter(|n| !n.is_empty());
+		let folder = || project_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+		Self { title: name.unwrap_or_else(folder), scene_path: project_dir.clone(), project_dir, display_path: String::new() }
+	}
+}
+
 
 pub fn launch_scene(entry: &SceneEntry, options: &LaunchOptions) {
 	mochi_log!("Launching: {} ({})", entry.title, entry.display_path);
 
 	let mut cmd = Command::new(sibling_binary("mochi"));
-	cmd.arg("debug").arg(&entry.project_dir).arg("--scene").arg(&entry.scene_path);
+	cmd.arg("debug").arg(&entry.project_dir);
+	if entry.scene_path != entry.project_dir {
+		cmd.arg("--scene").arg(&entry.scene_path);
+	}
 	if options.validation {
 		cmd.arg("--validation");
 	}

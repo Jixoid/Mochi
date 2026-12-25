@@ -331,12 +331,12 @@ pub fn launch_scene(entry: &SceneEntry) {
 }
 
 
-/// Opens a scene in the editor: `mochi-studio`, or the editor activity on Android.
-pub fn open_editor(scene_path: &Path) -> Result<(), String> {
+/// Opens a project folder or a scene in the editor: `mochi-studio`, or the editor activity on Android.
+pub fn open_editor(path: &Path) -> Result<(), String> {
 	#[cfg(target_os = "android")]
-	return mochi_nimbus::android::start_activity(mochi_nimbus::android::EDITOR_ACTIVITY, &[("scene", &scene_path.to_string_lossy())]);
+	return mochi_nimbus::android::start_activity(mochi_nimbus::android::EDITOR_ACTIVITY, &[("scene", &path.to_string_lossy())]);
 	#[cfg(not(target_os = "android"))]
-	start_studio(&[std::ffi::OsStr::new("--scene"), scene_path.as_os_str()])
+	start_studio(&[std::ffi::OsStr::new("--scene"), path.as_os_str()])
 }
 
 

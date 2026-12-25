@@ -68,7 +68,7 @@ pub fn dock_beside(tree: &mut UiTree, dock_id: ObjectID, pane: ObjectID, beside:
 
 /// Opens a tab for `path` beside the scene, or shows the one it has. `None` if it was open already.
 pub fn open_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, path: &Path) -> Option<ObjectID> {
-	let beside = state.lock().unwrap().ids?.initial_scene_pane;
+	let beside = state.lock().unwrap().ids?.welcome_pane;
 	open_tab_beside(tree, state, path, beside)
 }
 

@@ -661,19 +661,19 @@ fn populate_project_cards(
 					})
 					.build(),
 			);
-		} else if let Some(scene_entry) = entry.primary_scene() {
-			let run_entry = scene_entry.clone();
-			tree.insert_child(
-				actions_row,
-				Button::builder()
-					.text("Run")
-					.variant(ButtonVariant::Outlined)
-					.on_click(move || projects::launch_scene(&run_entry))
-					.build(),
-			);
+		} else if !entry.is_saf_uri() {
+			if let Some(run_entry) = entry.primary_scene() {
+				tree.insert_child(
+					actions_row,
+					Button::builder()
+						.text("Run")
+						.variant(ButtonVariant::Outlined)
+						.on_click(move || projects::launch_scene(&run_entry))
+						.build(),
+				);
+			}
 
-			let edit_scene_path = scene_entry.scene_path.clone();
-			let touch_dir = scene_entry.project_dir.clone();
+			let touch_dir = std::path::PathBuf::from(&entry.path_or_uri);
 			let touch_state = Arc::clone(state);
 			let touch_tasks = tasks.clone();
 			tree.insert_child(
@@ -689,7 +689,7 @@ fn populate_project_cards(
 						let mut reg = RecentProjectsRegistry::load(&reg_path);
 						let _ = reg.add_or_touch(&touch_dir);
 						let _ = reg.save(&reg_path);
-						match projects::open_editor(&edit_scene_path) {
+						match projects::open_editor(&touch_dir) {
 							Ok(()) => on_opened(),
 							Err(e) => touch_tasks.push_tree(move |tree| {
 								Toast::builder().title("Editor").message(e).kind(ToastKind::Error).show(tree);

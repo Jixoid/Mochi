@@ -34,7 +34,8 @@ pub struct EditorIds {
 	pub dock_area: ObjectID,
 	pub hierarchy_pane: ObjectID,
 	pub vfs_pane: ObjectID,
-	pub initial_scene_pane: ObjectID,
+	pub welcome_pane: ObjectID,
+	pub welcome_page: ObjectID,
 	pub console_pane: ObjectID,
 	pub profiler_pane: ObjectID,
 	pub inspector_pane: ObjectID,
@@ -437,6 +438,8 @@ pub struct EditorState {
 	pub entry: SceneEntry,
 	pub project_config: ProjectConfig,
 	/// The host the scenes live on.
+	/// What `entry` is while no scene is open.
+	pub project: SceneEntry,
 	pub session: HostSession,
 	pub scene: ClientScene,
 	pub selected_index: Option<usize>,
@@ -535,6 +538,10 @@ impl EditorState {
 		self.entry.project_dir.join("target").join(mochi_files::asset_path::navmesh_path_for_scene(&rel))
 	}
 
+	pub fn has_scene(&self) -> bool {
+		!self.scene.key().path.is_empty()
+	}
+
 	pub fn sync_active_tab_from_live(&mut self) {
 		if let Some(tab) = self.open_scenes.get_mut(self.active_scene_tab) {
 			tab.entry = self.entry.clone();
@@ -544,15 +551,18 @@ impl EditorState {
 	}
 
 	pub fn switch_to_scene_tab(&mut self, target_idx: usize) -> bool {
-		if target_idx >= self.open_scenes.len() || target_idx == self.active_scene_tab {
+		let has_scene = self.has_scene();
+		if target_idx >= self.open_scenes.len() || (has_scene && target_idx == self.active_scene_tab) {
 			return false;
 		}
 		let Some(next_scene) = self.open_scenes[target_idx].scene.take() else {
 			return false;
 		};
-		self.sync_active_tab_from_live();
+		if has_scene {
+			self.sync_active_tab_from_live();
+		}
 		let previous = std::mem::replace(&mut self.scene, next_scene);
-		if let Some(cur) = self.open_scenes.get_mut(self.active_scene_tab) {
+		if has_scene && let Some(cur) = self.open_scenes.get_mut(self.active_scene_tab) {
 			cur.scene = Some(previous);
 		}
 		self.active_scene_tab = target_idx;
@@ -614,8 +624,21 @@ impl EditorState {
 	}
 
 	pub fn close_scene_tab(&mut self, idx: usize) -> bool {
-		if self.open_scenes.len() <= 1 || idx >= self.open_scenes.len() {
+		if idx >= self.open_scenes.len() || (self.is_playing && idx == self.active_scene_tab) {
 			return false;
+		}
+		if self.open_scenes.len() == 1 {
+			let Ok(none) = self.session.no_scene() else { return false };
+			let closed = std::mem::replace(&mut self.scene, none);
+			self.session.close_scene(closed.key());
+			self.open_scenes.clear();
+			self.active_scene_tab = 0;
+			self.entry = self.project.clone();
+			(self.selected_index, self.selected_child) = (None, None);
+			self.multi_selection.clear();
+			self.vp_ctrl.set_selection(None);
+			self.reload_viewport_scene();
+			return true;
 		}
 		if idx == self.active_scene_tab {
 			let fallback = if idx > 0 { idx - 1 } else { 1 };
