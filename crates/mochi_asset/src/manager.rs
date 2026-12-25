@@ -19,6 +19,7 @@ use mochi_files::mpost::PostEffect;
 use mochi_files::msprite::SpriteSheet;
 use mochi_files::mtilemap::TilemapFile;
 use mochi_files::mtimeline::Timeline;
+use mochi_files::sdf::MeshSdf;
 use mochi_files::mmesh::{AnimationInterpolation, AnimationPath, IndexFormat, MeshFile, Position, SubmeshDesc, VertexAttr, VertexSkin, VertexUv1};
 use mochi_files::mshader::{ShaderCode, ShaderFile, ShaderStage};
 use mochi_files::mtexture::{TextureFile, TextureFormat};
@@ -35,7 +36,7 @@ use mochi_animation::{
 use mochi_ecs::{Children, ComponentRegistry, Entity, EntityId, LocalTransform, Scene};
 use mochi_rendering::{
 	LitSprite, LitSpriteTextures, LoadedSpriteSheet, Mesh, MeshRenderer, Model, ModelState, ParticleEmitter, Sprite, SpriteAnimator, SpriteAnimatorState,
-	SpriteTexture, Tilemap, TilemapState, SubmeshPart, Vertex};
+	SdfBuffer, SpriteTexture, Tilemap, TilemapState, SubmeshPart, Vertex};
 
 use crate::source::{AssetError, AssetSource, DirSource, PakSource};
 
@@ -553,7 +554,7 @@ impl AssetManager {
 		let data = source.shape_geometry()?;
 		let loaded = Arc::new(LoadedMesh {
 			submeshes: vec![LoadedSubmesh {
-				mesh: gpu_mesh(alloc, uploader, &data.positions, &data.attributes, None, None, &data.indices),
+				mesh: gpu_mesh(alloc, uploader, &data.positions, &data.attributes, None, None, &data.indices, source.shape_sdf().as_ref()),
 				slot: 0,
 				skin: None,
 			}],
@@ -1139,9 +1140,11 @@ fn submesh_to_gpu(alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader, file
 	if positions.len() < count || attributes.len() < count {
 		mochi_error!("Submesh '{}' has fewer vertices than it declares", sub.name);
 	}
-	gpu_mesh(alloc, uploader, &positions, &attributes, uv1.as_deref(), skin.as_deref(), &indices)
+	let sdf = sub.sdf.map(|(grid, data)| MeshSdf { grid, data: file.blob(data).to_vec() });
+	gpu_mesh(alloc, uploader, &positions, &attributes, uv1.as_deref(), skin.as_deref(), &indices, sdf.as_ref())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn gpu_mesh(
 	alloc: &dyn rhi::Allocator,
 	uploader: &dyn rhi::Uploader,
@@ -1150,6 +1153,7 @@ fn gpu_mesh(
 	uv1: Option<&[VertexUv1]>,
 	skin: Option<&[VertexSkin]>,
 	indices: &[u32],
+	sdf: Option<&MeshSdf>,
 ) -> Arc<Mesh> {
 	let vertices: Vec<Vertex> = positions
 		.iter()
@@ -1176,7 +1180,7 @@ fn gpu_mesh(
 	if indices.is_empty() {
 		Mesh::new_unindexed_uploaded(alloc, uploader, &vertices)
 	} else {
-		Mesh::new_with_indices_uploaded(alloc, uploader, &vertices, indices)
+		Mesh::new_with_indices_uploaded(alloc, uploader, &vertices, indices, sdf.map(|sdf| SdfBuffer::new(alloc, uploader, sdf)))
 	}
 }
 

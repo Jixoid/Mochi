@@ -10,6 +10,7 @@
 use std::sync::Arc;
 use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage};
 use mochi_math::{Vec3, AABB};
+use mochi_files::sdf::{MeshSdf, SdfGrid};
 
 
 #[repr(C, align(16))]
@@ -65,6 +66,27 @@ pub struct Mesh {
 	vertex_count: u32,
 	index_count: u32,
 	aabb: AABB<f32>,
+	sdf: Option<SdfBuffer>,
+}
+
+/// The distance field of a mesh on the GPU, one byte per cell.
+#[derive(Clone)]
+pub struct SdfBuffer {
+	buffer: Arc<dyn rhi::Buffer>,
+	pub grid: SdfGrid,
+}
+
+impl SdfBuffer {
+	pub fn new(alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader, sdf: &MeshSdf) -> Self {
+		let mut bytes = sdf.data.clone();
+		bytes.resize(bytes.len().next_multiple_of(4), 255);
+		let buffer = upload_device_slice_buffer(alloc, uploader, BufferUsage::DeviceAddress | BufferUsage::StorageBuffer, &bytes);
+		Self { buffer: Arc::from(buffer), grid: sdf.grid }
+	}
+
+	pub fn address(&self) -> u64 {
+		self.buffer.address()
+	}
 }
 
 fn alloc_slice_buffer<T>(alloc: &dyn rhi::Allocator, usage: BufferUsage, data: &[T]) -> Box<dyn rhi::Buffer> {
@@ -113,6 +135,7 @@ impl Mesh {
 		uploader: &dyn rhi::Uploader,
 		vertices: &[Vertex],
 		indices: &[u32],
+		sdf: Option<SdfBuffer>,
 	) -> Arc<Self> {
 		let vertex_buffer = upload_device_slice_buffer(
 			alloc,
@@ -139,6 +162,7 @@ impl Mesh {
 			vertex_count: vertices.len() as u32,
 			index_count: indices.len() as u32,
 			aabb,
+			sdf,
 		})
 	}
 
@@ -161,6 +185,7 @@ impl Mesh {
 			vertex_count: vertices.len() as u32,
 			index_count: 0,
 			aabb,
+			sdf: None,
 		})
 	}
 
@@ -188,6 +213,7 @@ impl Mesh {
 			vertex_count: vertices.len() as u32,
 			index_count: indices.len() as u32,
 			aabb,
+			sdf: None,
 		})
 	}
 
@@ -209,6 +235,7 @@ impl Mesh {
 			vertex_count: vertices.len() as u32,
 			index_count: 0,
 			aabb,
+			sdf: None,
 		})
 	}
 
@@ -246,6 +273,11 @@ impl Mesh {
 
 	pub fn aabb(&self) -> &AABB<f32> {
 		&self.aabb
+	}
+
+	/// The distance field that global illumination traces; skinned meshes have none.
+	pub fn sdf(&self) -> Option<&SdfBuffer> {
+		self.sdf.as_ref()
 	}
 
 	fn compute_aabb(vertices: &[Vertex]) -> AABB<f32> {

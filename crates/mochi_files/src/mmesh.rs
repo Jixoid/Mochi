@@ -11,9 +11,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::MMESH_MAGIC;
 use crate::container::{AssetFileError, Blob, BlobSlice, Loaded, Pod};
+use crate::sdf::{MeshSdf, SdfGrid};
 
 
-pub(crate) const FORMAT_VERSION: u16 = 1;
+pub(crate) const FORMAT_VERSION: u16 = 2;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
@@ -122,6 +123,8 @@ pub struct SubmeshDesc {
 	pub skin: Option<BlobSlice>,
 	/// `u16` or `u32` index buffer
 	pub indices: BlobSlice,
+	/// The distance field and its cells, one byte each; skinned submeshes have none.
+	pub sdf: Option<(SdfGrid, BlobSlice)>,
 }
 
 
@@ -295,6 +298,13 @@ impl MeshWriter {
 			(IndexFormat::U32, self.blob.push_pod(input.indices, 16))
 		};
 
+		let sdf = if input.skin.is_some() {
+			None
+		} else {
+			let points: Vec<[f32; 3]> = input.positions.iter().map(|p| p.pos).collect();
+			MeshSdf::build(&points, input.indices).map(|sdf| (sdf.grid, self.blob.push_bytes(&sdf.data, 16)))
+		};
+
 		self.meta.submeshes.push(SubmeshDesc {
 			name: input.name.to_string(),
 			bounds,
@@ -307,6 +317,7 @@ impl MeshWriter {
 			uv1,
 			skin,
 			indices,
+			sdf,
 		});
 		self.meta.submeshes.len() as u32 - 1
 	}
@@ -363,6 +374,12 @@ impl<'a> MeshFile<'a> {
 		for sub in &meta.submeshes {
 			for slice in [Some(sub.positions), Some(sub.attributes), sub.uv1, sub.skin, Some(sub.indices)].into_iter().flatten() {
 				loaded.check(slice)?;
+			}
+			if let Some((grid, data)) = &sub.sdf {
+				loaded.check(*data)?;
+				if data.size as usize != grid.cell_count() {
+					return Err(AssetFileError::CorruptedMeta);
+				}
 			}
 			if sub.slot as usize >= meta.slots.len() {
 				return Err(AssetFileError::CorruptedMeta);

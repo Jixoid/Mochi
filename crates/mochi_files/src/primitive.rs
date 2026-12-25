@@ -316,7 +316,7 @@ impl MeshSource {
 }
 
 /// `value`, or `default` when it is zero.
-fn or(value: f32, default: f32) -> f32 {
+pub(crate) fn or(value: f32, default: f32) -> f32 {
 	if value == 0.0 { default } else { value }
 }
 
