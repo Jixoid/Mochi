@@ -185,7 +185,7 @@ pub(super) fn build_editor_methods(
 			}
 			"HelpShortcuts" => {
 				let tk = tasks.clone();
-				tasks.push_tree(move |tree| super::prompt::open_shortcuts(tree, &tk));
+				tasks.push_tree(move |tree| super::shortcuts::open_shortcuts(tree, &tk));
 			}
 			"ConsoleClear" => {
 				state.lock().unwrap().console.entries.clear();

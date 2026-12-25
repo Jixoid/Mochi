@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 
 use mochi::project::{ProjectConfig, check_package_id};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
+use nimbus::ext::inspector::{PageEntry, PageList};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};
 use nimbus::ui::{Button, ButtonVariant, Edit, SpinBox, Switch, Text, TextArea, Toast, ToastKind, VBox};
@@ -25,7 +26,7 @@ use super::commands::refuse;
 use super::console::push_console_log;
 use super::inspector::fields::insert_label;
 use super::project_settings::{insert_choice, insert_footer_note, insert_row};
-use super::sheet::{Entry, Index, insert_page, open_sheet};
+use super::sheet::{insert_page, open_sheet};
 use super::state::EditorState;
 use super::viewport::update_header_and_status;
 use crate::projects;
@@ -335,12 +336,12 @@ pub fn open_export(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &T
 	*export_slot.lock().unwrap() = Some(Arc::clone(&exporter));
 
 	let entries = PLATFORMS.iter().enumerate().map(|(i, platform)| match platform.unavailable() {
-		None => Entry::Page(i, platform.name().to_string()),
-		Some(_) => Entry::Dim(i, platform.name().to_string()),
+		None => PageEntry::Page(i, platform.name().to_string()),
+		Some(_) => PageEntry::Dim(i, platform.name().to_string()),
 	});
-	let entries = std::iter::once(Entry::Heading("Platform")).chain(entries).collect();
+	let entries = std::iter::once(PageEntry::Heading("Platform".into())).chain(entries).collect();
 	let (shown, own) = (Arc::clone(&exporter), tasks.clone());
-	let index = Index::new(entries, first, move |page| {
+	let index = PageList::new(entries, first, move |page| {
 		let shown = Arc::clone(&shown);
 		own.push_tree(move |tree| shown.show(tree, page));
 	});

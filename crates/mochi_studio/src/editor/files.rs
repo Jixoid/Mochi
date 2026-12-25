@@ -21,13 +21,13 @@ use mochi_files::document::EntityDocument;
 use mochi_nimbus::AssetKind;
 use mochi_files::msprite::SpriteSheet;
 use nimbus::core::{Anchor, TaskQueue, UiTree};
+use nimbus::ext::inspector::{Prompt, open_prompt};
 use nimbus::math::{Color, Vec2};
 use nimbus::ui::{Button, ButtonVariant, ContextMenu, PopupItem, VBox};
 
 use crate::preview::{ImageView, Shape, Subject};
 use super::asset_browser::{refresh_after, reveal_in_file_manager};
 use super::commands::{open_scene_in_viewport_tab, push_refresh, refuse};
-use super::prompt::{Prompt, open_prompt};
 use super::scene::NodeSource;
 use super::selection::menu_item;
 use super::inspector::fields::{insert_label, insert_section};
@@ -310,7 +310,7 @@ pub fn show_file(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &Tas
 	};
 	if subject.is_some() || image.is_some() {
 		let view = ImageView::new(260.0);
-		let view = if image.is_some() { view.checkered() } else { view.orbiting(&previews) };
+		let view = if image.is_some() { view.checkered() } else { view.orbiting(previews.turner()) };
 		let view = tree.insert_child(section, view);
 		tree.set_anchor(view, Some(Anchor::TopFill));
 		if let Some(subject) = subject {
@@ -422,10 +422,10 @@ fn open_new_file(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &Tas
 		title: format!("New {}", template.title),
 		message: "Path in the project:".into(),
 		input: Some(input.trim_end_matches(template.ext).to_string()),
-		ok: "Create",
+		ok: "Create".into(),
 	};
 	let (state, tasks_ok) = (Arc::clone(state), tasks.clone());
-	open_prompt(tree, tasks, prompt, move |rel| {
+	open_prompt(tree, prompt, move |rel| {
 		let result = state.lock().unwrap().create_file(template, &rel);
 		if let Ok(rel) = &result {
 			open_file(&state, &tasks_ok, rel);
@@ -441,9 +441,9 @@ fn open_delete(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQ
 	if !users.is_empty() {
 		message = format!("{message}\nStill used by {} file(s): {}", users.len(), users.iter().take(4).cloned().collect::<Vec<_>>().join(", "));
 	}
-	let prompt = Prompt { title: format!("Delete {rel}?"), message, input: None, ok: "Delete" };
+	let prompt = Prompt { title: format!("Delete {rel}?"), message, input: None, ok: "Delete".into() };
 	let (state, tasks_ok) = (Arc::clone(state), tasks.clone());
-	open_prompt(tree, tasks, prompt, move |_| {
+	open_prompt(tree, prompt, move |_| {
 		let result = state.lock().unwrap().delete_path(&rel);
 		refresh_after(&state, &tasks_ok, result.map(|()| format!("Deleted {rel}")));
 	});
@@ -451,9 +451,9 @@ fn open_delete(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQ
 
 fn open_new_folder(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, dir: String) {
 	let input = if dir.is_empty() { "new_folder".to_string() } else { format!("{dir}/new_folder") };
-	let prompt = Prompt { title: "New Folder".into(), message: "Path in the project:".into(), input: Some(input), ok: "Create" };
+	let prompt = Prompt { title: "New Folder".into(), message: "Path in the project:".into(), input: Some(input), ok: "Create".into() };
 	let (state, tasks_ok) = (Arc::clone(state), tasks.clone());
-	open_prompt(tree, tasks, prompt, move |rel| {
+	open_prompt(tree, prompt, move |rel| {
 		let result = {
 			let s = state.lock().unwrap();
 			let ok = s.session.local_files().and_then(|()| if rel.contains("..") { Err("Use a path inside the project".into()) } else { Ok(()) });

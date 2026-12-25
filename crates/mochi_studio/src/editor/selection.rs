@@ -17,12 +17,12 @@ use mochi::math::{Transform, Vec3};
 use mochi::reflect::Reflect;
 use mochi_files::document::EntityDocument;
 use nimbus::core::{TaskQueue, UiTree};
+use nimbus::ext::inspector::{Prompt, open_prompt};
 use nimbus::math::Vec2;
 use nimbus::ui::{ContextMenu, PopupItem};
 
 use super::actions::{self, shortcut_of};
 use super::commands::{push_refresh, refuse};
-use super::prompt::{Prompt, open_prompt};
 use super::scene::NodeSource;
 use super::state::EditorState;
 
@@ -279,9 +279,9 @@ pub fn open_rename(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &T
 	}) else {
 		return;
 	};
-	let prompt = Prompt { title: "Rename Entity".into(), message: String::new(), input: Some(name), ok: "Rename" };
+	let prompt = Prompt { title: "Rename Entity".into(), message: String::new(), input: Some(name), ok: "Rename".into() };
 	let (state, tasks_ok) = (Arc::clone(state), tasks.clone());
-	open_prompt(tree, tasks, prompt, move |name| {
+	open_prompt(tree, prompt, move |name| {
 		let result = state.lock().unwrap().set_node_component("Rename Entity", None, &source, Name::NAME, Name::new(name.clone()).to_value());
 		match result {
 			Ok(()) => push_refresh(&state, &tasks_ok, "ECS", format!("Renamed to {name}")),

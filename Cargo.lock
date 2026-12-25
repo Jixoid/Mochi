@@ -2389,6 +2389,7 @@ dependencies = [
  "nimbus_rhi",
  "nimbus_theme",
  "nimbus_ui",
+ "nimbus_ui_code",
  "nimbus_ui_dock",
  "nimbus_ui_gizmo",
  "nimbus_ui_inspector",
@@ -2493,6 +2494,17 @@ dependencies = [
  "nimbus_math",
  "nimbus_render2d",
  "nimbus_theme",
+]
+
+[[package]]
+name = "nimbus_ui_code"
+version = "0.1.0"
+dependencies = [
+ "nimbus_core",
+ "nimbus_math",
+ "nimbus_render2d",
+ "nimbus_theme",
+ "nimbus_ui",
 ]
 
 [[package]]

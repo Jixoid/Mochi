@@ -9,8 +9,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::color_field::{ColorField, Swatches};
-use nimbus::core::{Anchor, ObjectID, UiTree};
+use nimbus::core::{Anchor, MethodCallback, ObjectID, TaskQueue, UiTree};
+use nimbus::ext::inspector::ColorEdit;
+use nimbus::math::Color;
 use nimbus::ui::{Edit, FloatSpinBox, HBox, Text, VBox};
 use serde::{Deserialize, Serialize};
 
@@ -65,88 +66,17 @@ impl ColorValue {
 		[self.r, self.g, self.b, self.a]
 	}
 
-	pub fn to_hsv(self) -> (f32, f32, f32) {
-		let r = self.r.clamp(0.0, 1.0);
-		let g = self.g.clamp(0.0, 1.0);
-		let b = self.b.clamp(0.0, 1.0);
-		let max = r.max(g).max(b);
-		let min = r.min(g).min(b);
-		let delta = max - min;
-
-		let h = if delta <= 1e-6 {
-			0.0
-		} else if (max - r).abs() <= 1e-6 {
-			60.0 * (((g - b) / delta).rem_euclid(6.0))
-		} else if (max - g).abs() <= 1e-6 {
-			60.0 * (((b - r) / delta) + 2.0)
-		} else {
-			60.0 * (((r - g) / delta) + 4.0)
-		};
-		let s = if max <= 1e-6 { 0.0 } else { delta / max };
-		(h, s, max)
+	fn shown(self) -> Color {
+		Color::new(self.r, self.g, self.b, self.a)
 	}
 
-	pub fn from_hsv(h_deg: f32, s: f32, v: f32, a: f32, intensity: f32) -> Self {
-		let h = h_deg.rem_euclid(360.0);
-		let s = s.clamp(0.0, 1.0);
-		let v = v.clamp(0.0, 1.0);
-		let c = v * s;
-		let x = c * (1.0 - (((h / 60.0) % 2.0) - 1.0).abs());
-		let m = v - c;
-		let (r1, g1, b1) = match h {
-			h if h < 60.0 => (c, x, 0.0),
-			h if h < 120.0 => (x, c, 0.0),
-			h if h < 180.0 => (0.0, c, x),
-			h if h < 240.0 => (0.0, x, c),
-			h if h < 300.0 => (x, 0.0, c),
-			_ => (c, 0.0, x),
-		};
-		Self {
-			r: r1 + m,
-			g: g1 + m,
-			b: b1 + m,
-			a: a.clamp(0.0, 1.0),
-			intensity: intensity.max(0.0),
-		}
-	}
-
-	pub fn to_hex(self, include_alpha: bool) -> String {
-		let r = (self.r.clamp(0.0, 1.0) * 255.0).round() as u8;
-		let g = (self.g.clamp(0.0, 1.0) * 255.0).round() as u8;
-		let b = (self.b.clamp(0.0, 1.0) * 255.0).round() as u8;
-		if include_alpha {
-			let a = (self.a.clamp(0.0, 1.0) * 255.0).round() as u8;
-			format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
-		} else {
-			format!("#{r:02X}{g:02X}{b:02X}")
-		}
-	}
-
-	pub fn from_hex(hex: &str, intensity: f32) -> Option<Self> {
-		let s = hex.trim().trim_start_matches('#');
-		if s.len() != 6 && s.len() != 8 {
-			return None;
-		}
-		let r = u8::from_str_radix(&s[0..2], 16).ok()? as f32 / 255.0;
-		let g = u8::from_str_radix(&s[2..4], 16).ok()? as f32 / 255.0;
-		let b = u8::from_str_radix(&s[4..6], 16).ok()? as f32 / 255.0;
-		let a = if s.len() == 8 {
-			u8::from_str_radix(&s[6..8], 16).ok()? as f32 / 255.0
-		} else {
-			1.0
-		};
-		Some(Self {
-			r,
-			g,
-			b,
-			a,
-			intensity: intensity.max(0.0),
-		})
+	fn set_shown(&mut self, color: Color) {
+		(self.r, self.g, self.b, self.a) = color.to_tuple();
 	}
 }
 
 
-/// A label, a hex field and a slider for each channel. The colored square opens a [`ColorField`].
+/// A label, a hex field and a slider for each channel. The colored square opens a color picker.
 pub fn insert_color_picker<F>(
 	tree: &mut UiTree,
 	parent: ObjectID,
@@ -159,6 +89,7 @@ pub fn insert_color_picker<F>(
 where
 	F: Fn(ColorValue) + Send + Sync + 'static,
 {
+	let tasks = tree.task_queue.clone();
 	let current = Arc::new(Mutex::new(initial));
 	let cb: Arc<dyn Fn(ColorValue) + Send + Sync> = Arc::new(on_changed);
 
@@ -171,28 +102,22 @@ where
 	tree.set_anchor(title, Some(Anchor::Fill));
 
 	let fields: Arc<Mutex<Vec<ObjectID>>> = Arc::default();
-	let field = tree.insert_child(container, ColorField::new(Arc::clone(&current)));
-	tree.set_anchor(field, Some(Anchor::TopFill));
-	tree.set_visible(field, false);
-	let mut swatch = Swatches::new(Vec::new(), move |tasks, _| {
-		tasks.push_tree(move |tree| {
-			tree.set_visible(field, !tree.is_visible(field));
-			tree.needs_layout = true;
-			tree.needs_redraw = true;
-		});
-	});
-	(swatch.shows, swatch.size) = (Some(Arc::clone(&current)), 26.0);
-	tree.insert_child(header, swatch);
+	let square = tree.insert_child(header, ColorEdit { color: initial.shown(), alpha: show_alpha, ..Default::default() });
 
 	let cur_hex = Arc::clone(&current);
 	let cb_hex = Arc::clone(&cb);
+	let own = tasks.clone();
 	let hex_edit = Edit::builder()
-		.text(initial.to_hex(show_alpha))
+		.text(initial.shown().to_hex(show_alpha))
 		.on_changed(move |s: &str| {
 			let mut guard = cur_hex.lock().unwrap();
-			if let Some(parsed) = ColorValue::from_hex(s, guard.intensity) {
-				*guard = parsed;
-				cb_hex(parsed);
+			if let Some(mut color) = Color::parse(&format!("#{}", s.trim().trim_start_matches('#'))) {
+				if !show_alpha {
+					color.a = guard.a;
+				}
+				guard.set_shown(color);
+				cb_hex(*guard);
+				show_in(&own, square, color);
 			}
 		})
 		.build();
@@ -206,28 +131,31 @@ where
 			row = tree.insert_child(container, HBox::builder().spacing(4.0).build());
 			tree.set_anchor(row, Some(Anchor::TopFill));
 		}
-		let (cur, cb) = (Arc::clone(&current), Arc::clone(&cb));
+		let (cur, cb, own) = (Arc::clone(&current), Arc::clone(&cb), tasks.clone());
 		let spin = FloatSpinBox::builder().title(label).value(f64::from(value)).range(0.0, 1.0).step(0.02).decimals(2).on_changed(move |v: f64| {
 			let mut guard = cur.lock().unwrap();
 			let mut parts = [guard.r, guard.g, guard.b, guard.a];
 			parts[i] = (v as f32).clamp(0.0, 1.0);
 			[guard.r, guard.g, guard.b, guard.a] = parts;
 			cb(*guard);
+			show_in(&own, square, guard.shown());
 		});
 		let id = tree.insert_child(row, spin.build());
 		tree.set_anchor(id, Some(Anchor::Fill));
 		fields.lock().unwrap().push(id);
 	}
-	if let Some(field) = tree.get_widget_mut::<ColorField>(field) {
-		let cb = Arc::clone(&cb);
-		field.on_changed = Some(Box::new(move |tasks, color| {
-			cb(color);
+	if let Some(square) = tree.get_widget_mut::<ColorEdit>(square) {
+		let (cur, cb) = (Arc::clone(&current), Arc::clone(&cb));
+		square.on_changed = Some(MethodCallback::new(move |color: Color| {
+			let mut guard = cur.lock().unwrap();
+			guard.set_shown(color);
+			cb(*guard);
 			let fields = fields.lock().unwrap().clone();
 			tasks.push_tree(move |tree| {
 				if let Some(edit) = tree.get_widget_mut::<Edit>(hex) {
 					edit.set_text(color.to_hex(show_alpha));
 				}
-				for (id, value) in fields.into_iter().zip([color.r, color.g, color.b, color.a]) {
+				for (id, value) in fields.into_iter().zip(color.to_array()) {
 					if let Some(spin) = tree.get_widget_mut::<FloatSpinBox>(id) {
 						spin.set_value(f64::from(value));
 					}
@@ -259,33 +187,11 @@ where
 	container
 }
 
-
-#[cfg(test)]
-mod tests {
-	use super::*;
-
-	#[test]
-	fn color_hsv_and_hex_roundtrip() {
-		let c = ColorValue {
-			r: 0.25,
-			g: 0.75,
-			b: 0.5,
-			a: 0.8,
-			intensity: 2.5,
-		};
-		let (h, s, v) = c.to_hsv();
-		let back = ColorValue::from_hsv(h, s, v, c.a, c.intensity);
-		assert!((back.r - c.r).abs() < 1e-5);
-		assert!((back.g - c.g).abs() < 1e-5);
-		assert!((back.b - c.b).abs() < 1e-5);
-		assert!((back.intensity - 2.5).abs() < 1e-6);
-
-		let hex = c.to_hex(true);
-		let parsed = ColorValue::from_hex(&hex, 2.5).expect("valid hex");
-		assert!((parsed.r - c.r).abs() < 0.01);
-		assert!((parsed.g - c.g).abs() < 0.01);
-		assert!((parsed.b - c.b).abs() < 0.01);
-		assert!((parsed.a - c.a).abs() < 0.01);
-		assert!(ColorValue::from_hex("not-hex", 1.0).is_none());
-	}
+fn show_in(tasks: &TaskQueue, square: ObjectID, color: Color) {
+	tasks.push_tree(move |tree| {
+		if let Some(edit) = tree.get_widget_mut::<ColorEdit>(square) {
+			edit.color = color;
+		}
+		tree.needs_redraw = true;
+	});
 }

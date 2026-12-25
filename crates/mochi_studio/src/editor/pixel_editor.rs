@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use mochi_files::msprite::SpriteSheet;
-use mochi_nimbus::{ColorValue, Swatches, insert_color_picker};
 use mochi_paint::{Area, Color, Pixels, Turn};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
+use nimbus::ext::inspector::{ColorPicker, Prompt, open_prompt};
 use nimbus::math::Color as UiColor;
 use nimbus::ui::{Button, ButtonVariant, Check, Flow, SplitView};
 
@@ -23,7 +23,6 @@ use super::asset_tab::{FileEditor, open_tab, scroll_box};
 use super::commands::refuse;
 use super::inspector::fields::{insert_label, insert_section};
 use super::inspector::reflect_ui::spin;
-use super::prompt::{Prompt, open_prompt};
 use super::state::{EditorState, clear_children};
 
 
@@ -346,19 +345,13 @@ impl PixelTab {
 
 		let section = insert_section(tree, panel, "Color", true);
 		let this = self.clone();
-		let value = |c: Color| ColorValue::from_rgba(c.map(|v| f32::from(v) / 255.0));
-		insert_color_picker(tree, section, "Color", value(color), true, false, move |c| {
-			this.brush.lock().unwrap().color = c.to_rgba().map(|v| (v * 255.0).round() as u8);
-		});
-		let colors = self.editor.with(|p| mochi_paint::palette(p, 48));
-		insert_label(tree, section, "In the image:");
-		let (this, picked) = (self.clone(), colors.clone());
-		let swatches = Swatches::new(colors.into_iter().map(value).collect(), move |_, i| {
-			this.brush.lock().unwrap().color = picked[i];
-			this.refresh_panel();
-		});
-		let swatches = tree.insert_child(section, swatches);
-		tree.set_anchor(swatches, Some(Anchor::TopFill));
+		let shown = |c: Color| nimbus::math::Color::parse(&format!("#{:02x}{:02x}{:02x}{:02x}", c[0], c[1], c[2], c[3])).unwrap_or_default();
+		// Below the picker: the colors of the image.
+		let colors = self.editor.with(|p| mochi_paint::palette(p, 48)).into_iter().map(shown).collect();
+		let picker = ColorPicker::builder().value(shown(color)).alpha(true).swatches(colors);
+		let picker = picker.on_changed(move |c: nimbus::math::Color| this.brush.lock().unwrap().color = c.to_array().map(|v| (v * 255.0).round() as u8));
+		let picker = tree.insert_child(section, picker.build());
+		tree.set_anchor(picker, Some(Anchor::TopFill));
 
 		let section = insert_section(tree, panel, "Change", true);
 		insert_label(tree, section, "The selected part, or all of it.");
@@ -407,10 +400,9 @@ impl PixelTab {
 				title: "Swap a Color".to_string(),
 				message: "All pixels of this color get the one that is picked.".to_string(),
 				input: Some(format!("#{:02x}{:02x}{:02x}{:02x}", most[0], most[1], most[2], most[3])),
-				ok: "Swap",
+				ok: "Swap".into(),
 			};
-			let tasks = this.editor.tasks.clone();
-			open_prompt(tree, &tasks, prompt, move |text| match mochi_paint::parse_color(&text) {
+			open_prompt(tree, prompt, move |text| match mochi_paint::parse_color(&text) {
 				Some(old) => this.editor.edit_all(|p| p.cells_mut().iter_mut().filter(|c| **c == old).for_each(|c| *c = color)),
 				None => refuse(&this.editor.state, &this.editor.tasks, format!("'{text}' is not a color")),
 			});
@@ -437,11 +429,10 @@ impl PixelTab {
 		if !target.exists() {
 			return write();
 		}
-		let tasks = self.editor.tasks.clone();
 		self.editor.tasks.push_tree(move |tree| {
 			let message = format!("{} exists already.", target.file_name().unwrap_or_default().to_string_lossy());
-			let prompt = Prompt { title: "Replace the Normal Map?".to_string(), message, input: None, ok: "Replace" };
-			open_prompt(tree, &tasks, prompt, move |_| write());
+			let prompt = Prompt { title: "Replace the Normal Map?".to_string(), message, input: None, ok: "Replace".into() };
+			open_prompt(tree, prompt, move |_| write());
 		});
 	}
 }

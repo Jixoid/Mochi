@@ -129,7 +129,7 @@ pub fn open_model_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks:
 	let split = tree.insert_child(pane, SplitView::horizontal(300.0));
 	tree.set_anchor(split, Some(Anchor::Fill));
 	let main = tree.insert_child(split, SplitView::vertical(200.0));
-	let view = tree.insert_child(main, ImageView::new(0.0).orbiting(&previews));
+	let view = tree.insert_child(main, ImageView::new(0.0).orbiting(previews.turner()));
 	let below = tree.insert_child(main, VBox::builder().spacing(6.0).color(Color::TRANSPARENT).build());
 	let player = Player::new(tree, below, view, &previews);
 

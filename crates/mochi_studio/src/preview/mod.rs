@@ -8,7 +8,6 @@
 //! Pictures in the editor: images, and materials, models and prefabs that a second engine draws on its own thread.
 
 
-mod view;
 mod worker;
 
 use std::collections::HashMap;
@@ -20,7 +19,7 @@ use nimbus::core::{ObjectID, TaskQueue, UiTree, Window};
 use nimbus::render2d::DynamicTexture;
 use nimbus::rhi::{Allocator, Device, SamplerFilter, Uploader};
 
-pub use view::{Film, ImageView, Mark, Phase, Pointer};
+pub use nimbus::ext::inspector::{Film, ImageMark as Mark, ImagePointer as Pointer, ImageView, PointerPhase as Phase};
 
 
 /// What a preview shows. Paths are those of the project.
@@ -138,7 +137,13 @@ impl Previews {
 		self.send(node, Request::Light(light));
 	}
 
-	pub fn look(&self, node: ObjectID, yaw: f32, pitch: f32, zoom: f32) {
+	/// For [`ImageView::orbiting`].
+	pub fn turner(&self) -> impl Fn(ObjectID, f32, f32, f32) + Send + 'static {
+		let own = self.clone();
+		move |node, yaw, pitch, zoom| own.look(node, yaw, pitch, zoom)
+	}
+
+	fn look(&self, node: ObjectID, yaw: f32, pitch: f32, zoom: f32) {
 		self.send(node, Request::Look { yaw, pitch, zoom });
 	}
 

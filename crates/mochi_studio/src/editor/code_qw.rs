@@ -12,8 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use nimbus::core::{TaskQueue, UiTree};
+use nimbus::ext::code::{CodeEditor, CodeMark, CodeRequest, CodeSpan, Completion, MarkKind};
+use nimbus::ext::inspector::{Prompt, open_prompt};
 use nimbus::math::Vec2;
-use nimbus::ui::{CodeEditor, CodeMark, CodeRequest, CodeSpan, Completion, ContextMenu, MarkKind, PopupItem};
+use nimbus::ui::{ContextMenu, PopupItem};
 use serde_json::{Value, json};
 
 use super::code_tab::{CodeTab, find_tab, is_dark, open_code_tab};
@@ -21,7 +23,6 @@ use super::commands::refuse;
 use super::console::push_console_log;
 use super::highlight::{Language, Token};
 use super::lsp::{Event, Lines, Server, number, path_of, uri_of};
-use super::prompt::{Prompt, open_prompt};
 use super::state::EditorState;
 
 
@@ -555,10 +556,10 @@ fn rename(state: &Shared, tasks: &TaskQueue, tab: &CodeTab, at: usize) {
 				title: format!("Rename {name}"),
 				message: "Everywhere the project uses it:".into(),
 				input: Some(name),
-				ok: "Rename",
+				ok: "Rename".into(),
 			};
 			let (tab, own) = (tab.clone(), tk.clone());
-			open_prompt(tree, &tk, prompt, move |new| {
+			open_prompt(tree, prompt, move |new| {
 				let mut params = params.clone();
 				params["newName"] = json!(new.trim());
 				let (st, tk) = (Arc::clone(&st), own.clone());

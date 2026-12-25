@@ -17,12 +17,12 @@ use nimbus::core::{RawInput, TaskQueue, UiTree, Window};
 use nimbus::core::winit::dpi::PhysicalPosition;
 use nimbus::core::winit::event::{ElementState, MouseButton, WindowEvent};
 use nimbus::core::winit::keyboard::{KeyCode, PhysicalKey};
+use nimbus::ext::inspector::{Prompt, open_prompt};
 use nimbus::math::Vec2;
 use nimbus::ui::{Toast, ToastKind};
 
 use crate::viewport_renderer::GameInput;
 use super::console::push_console_log;
-use super::prompt::{Prompt, open_prompt};
 use super::state::EditorState;
 
 
@@ -241,10 +241,10 @@ pub fn offer_rescue(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &
 		title: "Restore Unsaved Changes?".to_string(),
 		message: "Studio ended while this scene was playing. Its unsaved changes were kept.".to_string(),
 		input: None,
-		ok: "Restore",
+		ok: "Restore".into(),
 	};
 	let (state, tasks_done) = (Arc::clone(state), tasks.clone());
-	open_prompt(tree, tasks, prompt, move |_| {
+	open_prompt(tree, prompt, move |_| {
 		let result = state.lock().unwrap().edit("Restore the scene", None, |tx| restore(tx, &old));
 		match result {
 			Ok(()) => {

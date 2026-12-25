@@ -19,6 +19,7 @@ use mochi::rendering::AntiAliasingMode;
 use mochi_nimbus::theme_settings::{Accent, ThemeMode, ThemeSettings};
 use mochi_nimbus::{AssetKind, ColorValue, insert_color_picker};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
+use nimbus::ext::inspector::{PageEntry, PageList};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};
 use nimbus::ui::{Button, ButtonVariant, ComboBox, Dialog, Edit, HBox, Spacer, SpinBox, Switch, Text, Toast, ToastKind, VBox};
@@ -27,7 +28,7 @@ use super::asset_browser::scan_project_assets;
 use super::commands::refuse;
 use super::console::push_console_log;
 use super::inspector::fields::insert_label;
-use super::sheet::{Entry, Index, insert_page, open_sheet};
+use super::sheet::{insert_page, open_sheet};
 use super::state::EditorState;
 use super::viewport::update_header_and_status;
 use super::welcome::Recent;
@@ -88,7 +89,7 @@ const PAGES: [(Page, &str, &str, &str); 8] = [
 ];
 
 /// The index with the pages that fit the search text.
-fn index_entries(search: &str) -> Vec<Entry> {
+fn index_entries(search: &str) -> Vec<PageEntry> {
 	let search = search.to_lowercase();
 	let mut entries = Vec::new();
 	let mut group = "";
@@ -98,10 +99,10 @@ fn index_entries(search: &str) -> Vec<Entry> {
 			continue;
 		}
 		if *of != group {
-			entries.push(Entry::Heading(of));
+			entries.push(PageEntry::Heading(of.to_string()));
 			group = of;
 		}
-		entries.push(Entry::Page(i, title.to_string()));
+		entries.push(PageEntry::Page(i, title.to_string()));
 	}
 	entries
 }
@@ -152,7 +153,7 @@ pub fn open_project_settings(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>,
 			tasks.push_tree(move |tree| settings.show(tree, page));
 		}
 	};
-	let index = tree.insert_child(sheet.side, Index::new(index_entries(""), 0, show));
+	let index = tree.insert_child(sheet.side, PageList::new(index_entries(""), 0, show));
 	tree.set_anchor(index, Some(Anchor::TopFill));
 	settings.show(tree, 0);
 
@@ -162,9 +163,9 @@ pub fn open_project_settings(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>,
 			let settings = Arc::clone(&settings);
 			tasks.push_tree(move |tree| {
 				let entries = index_entries(&text);
-				let Some(index) = tree.get_widget_mut::<Index>(index) else { return };
-				let first = entries.iter().find_map(|e| if let Entry::Page(page, _) = e { Some(*page) } else { None });
-				let is_listed = entries.iter().any(|e| matches!(e, Entry::Page(page, _) if *page == index.selected));
+				let Some(index) = tree.get_widget_mut::<PageList>(index) else { return };
+				let first = entries.iter().find_map(|e| if let PageEntry::Page(page, _) = e { Some(*page) } else { None });
+				let is_listed = entries.iter().any(|e| matches!(e, PageEntry::Page(page, _) if *page == index.selected));
 				index.set_entries(entries);
 				if let Some(page) = first.filter(|_| !is_listed) {
 					index.selected = page;
@@ -605,8 +606,8 @@ mod tests {
 	#[test]
 	fn a_search_finds_pages_by_what_is_on_them() {
 		assert_eq!(index_entries("").len(), PAGES.len() + 2);
-		assert_eq!(index_entries("vsync"), [Entry::Heading("Project"), Entry::Page(1, "Window".into())]);
-		assert_eq!(index_entries("Accent"), [Entry::Heading("Studio"), Entry::Page(6, "Theme".into())]);
+		assert_eq!(index_entries("vsync"), [PageEntry::Heading("Project".into()), PageEntry::Page(1, "Window".into())]);
+		assert_eq!(index_entries("Accent"), [PageEntry::Heading("Studio".into()), PageEntry::Page(6, "Theme".into())]);
 		assert!(index_entries("nothing").is_empty());
 	}
 }

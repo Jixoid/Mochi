@@ -15,6 +15,7 @@ use mochi_files::mmaterial::{AlphaMode, Material};
 use mochi_files::params::{ParamValue, ShaderParam};
 use mochi_nimbus::{AssetKind, ColorValue, FileDropFieldConfig, insert_color_picker, insert_file_drop_field};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
+use nimbus::ext::inspector::{Prompt, open_prompt};
 use nimbus::math::Color;
 use nimbus::ui::{Button, ButtonVariant, Choice, ComboBox, HBox, SplitView, Switch, VBox};
 
@@ -24,7 +25,6 @@ use super::commands::refuse;
 use super::inspector::fields::insert_section;
 use super::inspector::params::param_field;
 use super::inspector::reflect_ui::spin;
-use super::prompt::{Prompt, open_prompt};
 use super::state::{EditorState, clear_children};
 
 
@@ -45,7 +45,7 @@ pub fn open_material_editor_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState
 	let left = tree.insert_child(split, VBox::builder().spacing(6.0).color(Color::TRANSPARENT).build());
 	let bar = tree.insert_child(left, HBox::builder().spacing(8.0).color(Color::TRANSPARENT).build());
 	tree.set_anchor(bar, Some(Anchor::TopFill));
-	let view = tree.insert_child(left, ImageView::new(0.0).orbiting(&previews));
+	let view = tree.insert_child(left, ImageView::new(0.0).orbiting(previews.turner()));
 	tree.set_anchor(view, Some(Anchor::Fill));
 
 	let shape = Arc::new(Mutex::new(Shape::default()));
@@ -184,10 +184,9 @@ fn build_fields(tree: &mut UiTree, parent: ObjectID, editor: &Editor, m: &Materi
 				title: "Add a Parameter".to_string(),
 				message: "Name and type, as the shader reads it: float, int, bool, vec2, vec3, vec4 or color.".to_string(),
 				input: Some("strength float".to_string()),
-				ok: "Add",
+				ok: "Add".into(),
 			};
-			let tasks = e.tasks.clone();
-			open_prompt(tree, &tasks, prompt, move |text| match parse_param(&text) {
+			open_prompt(tree, prompt, move |text| match parse_param(&text) {
 				Some(param) => e.edit_all(|m| {
 					m.params.retain(|p| p.name != param.name);
 					m.params.push(param);

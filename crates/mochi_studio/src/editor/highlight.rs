@@ -11,7 +11,7 @@
 use std::ops::Range;
 
 use nimbus::math::Color;
-use nimbus::ui::CodeSpan;
+use nimbus::ext::code::CodeSpan;
 
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

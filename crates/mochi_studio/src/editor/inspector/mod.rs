@@ -330,8 +330,8 @@ pub fn open_add_component(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 		.collect();
 	let (state, own) = (Arc::clone(state), tasks.clone());
 	tasks.push_tree(move |tree| {
-		let tasks = own.clone();
-		open_component_picker(tree, &own, &missing, move |name| {
+		let tasks = own;
+		open_component_picker(tree, &missing, move |name| {
 			let Some(info) = registry().get(name) else { return };
 			let res = state.lock().unwrap().set_node_component(&format!("Add {name}"), None, &node.source, name, info.default_value());
 			refresh_after_structure_change(&state, &tasks, res.map(|()| format!("Added {} component", title_case(name))));

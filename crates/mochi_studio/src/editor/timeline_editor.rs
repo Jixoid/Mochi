@@ -190,8 +190,9 @@ fn remove_keys(timeline: &mut Timeline, keys: &[(usize, usize)]) {
 	keep(&mut timeline.sounds, rows + 1, keys);
 }
 
-/// Puts copied keys at `time`, each into its own track.
-fn paste_keys(timeline: &mut Timeline, copied: &[(TimelineTrack, TimelineKey)], time: f32) {
+/// Puts copied keys at `time`, each into its own track. Returns where they are now.
+fn paste_keys(timeline: &mut Timeline, copied: &[(TimelineTrack, TimelineKey)], time: f32) -> Vec<(usize, usize)> {
+	let mut pasted = Vec::new();
 	for (from, key) in copied {
 		let at = time + key.time;
 		if at > timeline.duration + 1e-3 {
@@ -205,7 +206,10 @@ fn paste_keys(timeline: &mut Timeline, copied: &[(TimelineTrack, TimelineKey)], 
 		let track = &mut timeline.tracks[i];
 		let place = track.set_key(at, key.value.clone());
 		track.keys[place].ease = key.ease.clone();
+		pasted.push((i, track.keys[place].time));
 	}
+	let place = |(row, at): (usize, f32)| Some((row, timeline.tracks[row].keys.iter().position(|k| k.time == at)?));
+	pasted.into_iter().filter_map(place).collect()
 }
 
 fn track_title(track: &TimelineTrack) -> String {
@@ -442,7 +446,9 @@ impl TimelineTab {
 			}
 			"EditPaste" => {
 				let (copied, time) = (CLIPBOARD.lock().unwrap().clone(), *self.time.lock().unwrap());
-				self.editor.edit_all(|t| paste_keys(t, &copied, time));
+				let mut now = Vec::new();
+				self.editor.edit_all(|t| now = paste_keys(t, &copied, time));
+				self.pick.lock().unwrap().keys = now;
 			}
 			_ => return false,
 		}
@@ -599,7 +605,7 @@ impl TimelineTab {
 			let time = *this.time.lock().unwrap();
 			this.editor.edit_all(|t| t.events.push(TimelineEvent { time, name }));
 		});
-		for hint in ["Double click: new key", "Right click: remove it", "Shift + drag: select many", "Space: play, K: key, arrows: one frame"] {
+		for hint in ["Double click: new key", "Right click: remove it", "Drag beside the keys: select many", "Space: play, K: key, arrows: one frame"] {
 			insert_label(tree, section, hint);
 		}
 	}
@@ -770,7 +776,7 @@ impl TimelineTab {
 			start.with_tangents(Vec2::ZERO, Vec2::new(x1, y1)),
 			end.with_tangents(Vec2::new(x2 - 1.0, y2 - 1.0), Vec2::ZERO),
 		];
-		let curve = CurveEditor::builder().tracks(vec![Row::new("Way").with_keyframes(keys)]).time_range(-0.1, 1.1).value_range(-0.4, 1.4);
+		let curve = CurveEditor::builder().tracks(vec![Row::new("Way").with_keyframes(keys)]).fixed_keys(true).time_range(-0.1, 1.1).value_range(-0.4, 1.4);
 		let id = tree.insert_child(section, curve.build());
 		tree.set_anchor(id, Some(Anchor::TopFill));
 		let this = self.clone();
@@ -779,8 +785,6 @@ impl TimelineTab {
 			this.editor.tasks.push_tree(move |tree| {
 				let Some(curve) = tree.get_widget_mut::<CurveEditor>(id) else { return };
 				let [start, end] = curve.tracks[0].keyframes.as_mut_slice() else { return };
-				// Only the handles move.
-				((start.time, start.value), (end.time, end.value)) = ((0.0, 0.0), (1.0, 1.0));
 				start.out_tangent.x = start.out_tangent.x.clamp(0.0, 1.0);
 				end.in_tangent.x = end.in_tangent.x.clamp(-1.0, 0.0);
 				let (a, b) = (start.out_tangent, end.in_tangent);
@@ -862,8 +866,8 @@ mod tests {
 		let copied = vec![(TimelineTrack { keys: Vec::new(), ..t.tracks[0].clone() }, TimelineKey { time: 0.0, ..t.tracks[0].keys[2].clone() })];
 		remove_keys(&mut t, &[(0, 1), (0, 2), (1, 0)]);
 		assert_eq!((numbers(&t), t.events.len()), (vec![(0.0, 1.0)], 0));
-		paste_keys(&mut t, &copied, 2.5);
-		paste_keys(&mut t, &copied, 9.0);
+		assert_eq!(paste_keys(&mut t, &copied, 2.5), [(0, 1)]);
+		assert_eq!(paste_keys(&mut t, &copied, 9.0), []);
 		assert_eq!(numbers(&t), [(0.0, 1.0), (2.5, 3.0)]);
 	}
 }

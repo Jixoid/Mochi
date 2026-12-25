@@ -61,7 +61,7 @@ pub fn open_graph_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks:
 	let left = tree.insert_child(split, SplitView::vertical(220.0));
 	let shown = tree.insert_child(left, VBox::builder().spacing(4.0).color(Color::TRANSPARENT).build());
 	let status = tree.insert_child(shown, Text::builder().text("").font_size(13.0).build());
-	let view = tree.insert_child(shown, ImageView::new(0.0).orbiting(&previews));
+	let view = tree.insert_child(shown, ImageView::new(0.0).orbiting(previews.turner()));
 	tree.set_anchor(view, Some(Anchor::Fill));
 	let tried = scroll_box(tree, left);
 	let panel = scroll_box(tree, split);

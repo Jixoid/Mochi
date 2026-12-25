@@ -17,7 +17,8 @@ use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::ext::dock::DockPane;
 use nimbus::math::Color;
 use nimbus::theme::MonetRole;
-use nimbus::ui::{Button, ButtonVariant, Check, CodeEditor, CodeMark, CodeRequest, Edit, HBox, MarkKind, Text, Toast, ToastKind, VBox};
+use nimbus::ext::code::{CodeEditor, CodeMark, CodeRequest, MarkKind};
+use nimbus::ui::{Button, ButtonVariant, Check, Edit, HBox, Text, Toast, ToastKind, VBox};
 
 use super::asset_tab::open_tab;
 use super::commands::refuse;

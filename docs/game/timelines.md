@@ -84,8 +84,8 @@ press **Play It on the Selected Entity**.
 - **Record** turns edits into keys. Move the playhead, then move an entity with the gizmo or change a field in the
   Inspector: the timeline gets a key there. A new track also gets a key at 0 with the value from before.
 - **+ Track** adds a track for a field of the selected entity, **+ Key** a key at the playhead.
-- Drag keys to move them. Shift and drag selects many, right click or Delete removes them, and Ctrl+C and Ctrl+V copy
-  them to the playhead.
+- Drag keys to move them. A drag beside the keys selects many; Shift and Ctrl add to the selection. Right click or
+  Delete removes them, and Ctrl+C and Ctrl+V copy them to the playhead. A click beside the keys moves the playhead.
 - The fields at the right change the value of a key and the way to the next one. `Curve` has handles to drag.
 - Double click in the rows **Events** and **Sounds** to add one.
 
