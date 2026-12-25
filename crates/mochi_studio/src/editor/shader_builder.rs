@@ -326,17 +326,8 @@ pub fn open_shader_builder(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, t
 			.padding(4.0)
 			.build(),
 	);
-	if let Some(dock) = tree.get_widget_mut::<DockArea>(dock_id)
-		&& !dock.root.move_pane_to(pane_id, anchor_pane, DockZone::Center)
-	{
-		dock.dock_pane(pane_id, DockZone::Center);
-	}
-
+	super::asset_tab::dock_beside(tree, dock_id, pane_id, anchor_pane);
 	build_shader_builder_contents(tree, pane_id, state, tasks);
-
-	if let Some(dock) = tree.get_widget_mut::<DockArea>(dock_id) {
-		dock.activate_pane(pane_id);
-	}
 }
 
 pub fn open_shader_builder_file(

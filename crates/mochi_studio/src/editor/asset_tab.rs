@@ -56,6 +56,16 @@ impl EditorState {
 	}
 }
 
+/// Puts a new pane into the group of `beside` and in front.
+pub fn dock_beside(tree: &mut UiTree, dock_id: ObjectID, pane: ObjectID, beside: ObjectID) {
+	let Some(dock) = tree.get_widget_mut::<DockArea>(dock_id) else { return };
+	match dock.root.find_pane_path(beside) {
+		Some(place) => _ = dock.root.dock_at(&place, pane, DockZone::Center),
+		None => dock.dock_pane(pane, DockZone::Center),
+	}
+	dock.activate_pane(pane);
+}
+
 /// Opens a tab for `path` beside the scene, or shows the one it has. `None` if it was open already.
 pub fn open_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, path: &Path) -> Option<ObjectID> {
 	let beside = state.lock().unwrap().ids?.initial_scene_pane;
@@ -82,13 +92,7 @@ pub fn open_tab_beside(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, path:
 	let taken = state.lock().unwrap().asset_tabs.iter().any(|t| t.title == name);
 	let title = if taken { state.lock().unwrap().path_of(path) } else { name };
 	let pane = tree.insert_child(dock_id, DockPane::builder().title(&title).closable(true).slot(DockZone::Center).padding(8.0).build());
-	if let Some(dock) = tree.get_widget_mut::<DockArea>(dock_id) {
-		match dock.root.find_pane_path(beside) {
-			Some(place) => _ = dock.root.dock_at(&place, pane, DockZone::Center),
-			None => dock.dock_pane(pane, DockZone::Center),
-		}
-		dock.activate_pane(pane);
-	}
+	dock_beside(tree, dock_id, pane, beside);
 	let mut guard = state.lock().unwrap();
 	guard.asset_tabs.push(AssetTab { path: path.to_path_buf(), title, pane, command: None, is_changed: None, on_close: None });
 	guard.active_asset = Some(pane);

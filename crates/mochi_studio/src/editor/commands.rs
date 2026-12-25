@@ -161,11 +161,7 @@ pub fn open_scene_in_viewport_tab(state: &Arc<Mutex<EditorState>>, tasks: &TaskQ
 							.padding(0.0)
 							.build(),
 					);
-					if let Some(dock) = tree.get_widget_mut::<nimbus::ext::dock::DockArea>(dock_id)
-						&& !dock.root.move_pane_to(pane_id, anchor_pane, nimbus::ext::dock::DockZone::Center)
-					{
-						dock.dock_pane(pane_id, nimbus::ext::dock::DockZone::Center);
-					}
+					super::asset_tab::dock_beside(tree, dock_id, pane_id, anchor_pane);
 					if let Some(tab) = st.lock().unwrap().open_scenes.get_mut(tab_idx) {
 						tab.dock_pane_id = Some(pane_id);
 					}
