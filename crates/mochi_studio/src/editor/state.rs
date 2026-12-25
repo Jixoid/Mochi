@@ -19,7 +19,7 @@ use mochi_files::document::EntityDocument;
 use mochi_server::ClientScene;
 
 use super::session::HostSession;
-use nimbus::core::{ObjectID, UiTree, WindowHandle};
+use nimbus::core::{ObjectID, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole, Theme};
 
@@ -462,7 +462,6 @@ pub struct EditorState {
 	pub launch_options: Arc<Mutex<LaunchOptions>>,
 	pub vp_ctrl: ViewportController,
 	pub overlays: ViewportOverlayOptions,
-	pub settings_window: Option<WindowHandle>,
 	pub open_scenes: Vec<OpenSceneTab>,
 	pub active_scene_tab: usize,
 	pub qw_server: super::code_qw::QwServer,

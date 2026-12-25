@@ -89,6 +89,14 @@ installed, on Android, or after it crashed several times) the editor completes w
 
 AI agents can draw images and paint tilemaps as well, see [AI agents in Studio](mcp.md).
 
+## Settings
+
+**Project > Project Settings** has the pages on the left and a search field on top, which finds a page by what is on it.
+The pages under **Project** are the project's `mochi.ron`: name and start scene, window, rendering, backends, input
+actions and audio buses. The pages under **Studio** are yours, for all projects on this computer: the theme (dark or
+light, accent color, corners) and whether Studio opens the last scene at start. The theme changes at once; **Cancel**
+takes it back.
+
 ## Exporting
 
 **Project > Export for This Computer** makes a folder with the game and everything it needs, to zip and share. Scripts

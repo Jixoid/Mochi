@@ -16,7 +16,8 @@ pub mod projects;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use mochi_nimbus::app::{default_theme, register_widgets, window_builder};
+use mochi_nimbus::app::{register_widgets, window_builder};
+use mochi_nimbus::theme_settings::ThemeSettings;
 use nimbus::core::Application;
 
 pub use hub::mount_welcome;
@@ -30,7 +31,7 @@ pub fn run(cwd: PathBuf) -> Result<(), String> {
 	nimbus::except::start();
 	register_widgets();
 
-	let mut app = Application::new(default_theme());
+	let mut app = Application::new(ThemeSettings::load(projects::user_dirs(&cwd).config()).theme());
 	let theme = app.theme;
 	let handle = app.create_window(window_builder(HUB_APP_ID, "Mochi Hub", 960, 620).build());
 	let window = app.window_mut(handle).ok_or("Failed to get the Hub window")?;
@@ -60,7 +61,7 @@ fn run_android(android_app: winit::platform::android::activity::AndroidApp) -> R
 		.unwrap_or_else(|| PathBuf::from("/data/local/tmp/mochi_studio"));
 	let _ = std::fs::create_dir_all(&data_dir);
 
-	let mut app = Application::new(default_theme());
+	let mut app = Application::new(ThemeSettings::load(projects::user_dirs(&data_dir).config()).theme());
 	let theme = app.theme;
 	let handle = app.create_window(window_builder(HUB_APP_ID, "Mochi Hub", 960, 620).build());
 	let window = app.window_mut(handle).ok_or("Failed to get the Hub window")?;

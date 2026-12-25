@@ -97,7 +97,7 @@ fn start(options: StudioOptions) -> Result<Application, Box<dyn std::error::Erro
 	nimbus::except::start();
 	ui_kit::app::register_widgets();
 
-	let mut app = Application::new(ui_kit::app::default_theme());
+	let mut app = Application::new(ui_kit::theme_settings::ThemeSettings::load(&editor::settings_dir()).theme());
 	let theme = app.theme;
 	let app_tasks = app.task_queue();
 

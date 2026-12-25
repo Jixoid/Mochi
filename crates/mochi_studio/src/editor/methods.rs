@@ -6,6 +6,8 @@
 //
 // Copyright Kadir Aydın
 
+use mochi_nimbus::theme_settings::{ThemeMode, ThemeSettings};
+
 use super::*;
 
 pub(super) fn build_editor_methods(
@@ -328,18 +330,8 @@ pub(super) fn build_editor_methods(
 			"ScenePlayPie" => do_toggle_pie(),
 			"ScenePlayExternal" | "ScenePlay" => do_play(),
 			"ProjectSettings" => {
-				#[cfg(not(target_os = "android"))]
-				{
-					open_project_settings_window(&app_tasks, &tasks, &state);
-				}
-				#[cfg(target_os = "android")]
-				{
-					let state_inner = Arc::clone(&state);
-					let tasks_inner = tasks.clone();
-					tasks.push_tree(move |tree| {
-						open_project_settings_dialog(tree, &state_inner, &tasks_inner);
-					});
-				}
+				let (st, tk, app) = (Arc::clone(&state), tasks.clone(), app_tasks.clone());
+				tasks.push_tree(move |tree| open_project_settings(tree, &st, &tk, &app));
 			}
 			"ExportDesktop" => super::export::open_export(&state, &tasks, super::export::Target::Desktop),
 			"ExportAndroid" => super::export::open_export(&state, &tasks, super::export::Target::Android),
@@ -351,42 +343,13 @@ pub(super) fn build_editor_methods(
 				});
 			}
 			"ViewThemeDark" | "ViewThemeLight" => {
-				let dark = action == "ViewThemeDark";
-				let monet = Monet::new(
-					Color::from_oklch(0.675, 0.138, 65.0),
-					Color::from_oklch(0.563, 0.038, 65.0),
-					Color::from_oklch(0.517, 0.052, 300.0),
-					dark,
-				);
-				state.lock().unwrap().theme.monet = monet;
-				app_tasks.push_theme(move |theme| {
-					theme.monet = monet;
-				});
-				let state_log = Arc::clone(&state);
-				tasks.push_tree(move |tree| {
-					let label = if dark { "Dark" } else { "Light" };
-					push_console_log(tree, &state_log, "UI", &format!("Theme changed: {label}"));
-					super::code_tab::recolour(tree, &state_log);
-				});
-			}
-			"ViewRadiusCompact" | "ViewRadiusRounded" => {
-				let radius = if action == "ViewRadiusCompact" {
-					RadiusTokens {
-						none: 0.0,
-						xsmall: 2.0,
-						small: 4.0,
-						medium: 6.0,
-						large: 8.0,
-						xlarge: 12.0,
-						full: f32::MAX,
-					}
-				} else {
-					RadiusTokens::default()
-				};
-				state.lock().unwrap().theme.radius = radius;
-				app_tasks.push_theme(move |theme| {
-					theme.radius = radius;
-				});
+				let dir = super::project_settings::settings_dir();
+				let mut settings = ThemeSettings::load(&dir);
+				settings.mode = if action == "ViewThemeDark" { ThemeMode::Dark } else { ThemeMode::Light };
+				super::project_settings::apply_theme(&state, &tasks, &app_tasks, &settings);
+				if let Err(e) = settings.save(&dir) {
+					super::commands::refuse(&state, &tasks, e);
+				}
 			}
 			_ => {}
 		};

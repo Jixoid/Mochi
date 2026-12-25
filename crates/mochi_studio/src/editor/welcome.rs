@@ -45,7 +45,7 @@ impl Recent {
 		std::fs::read_to_string(Self::path()).ok().and_then(|t| ron::from_str(&t).ok()).unwrap_or_default()
 	}
 
-	fn change(change: impl FnOnce(&mut Self)) {
+	pub fn change(change: impl FnOnce(&mut Self)) {
 		let mut recent = Self::load();
 		change(&mut recent);
 		let path = Self::path();

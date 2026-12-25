@@ -10,9 +10,7 @@
 use std::sync::OnceLock;
 
 use nimbus::core::{WidgetRegistry, Window, WindowBuilder, WindowIcon};
-use nimbus::math::Color;
 use nimbus::platform::dialog::{MessageDialog, MessageLevel};
-use nimbus::theme::{ElevationTokens, Monet, RadiusTokens, StrokeTokens, Theme};
 
 
 const ICON_PNG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/mochi_icon_256.png"));
@@ -50,31 +48,4 @@ pub fn register_widgets() {
 	nimbus::ext::dock::register_widgets(&mut reg);
 	nimbus::ext::gizmo::register_widgets(&mut reg);
 	nimbus::ext::inspector::register_widgets(&mut reg);
-}
-
-/// The system palette when there is one, else Mochi's own.
-pub fn default_theme() -> Theme {
-	let monet = Monet::from_system().unwrap_or_else(|| {
-		Monet::new(
-			Color::from_oklch(0.675, 0.138, 65.0),
-			Color::from_oklch(0.563, 0.038, 65.0),
-			Color::from_oklch(0.517, 0.052, 300.0),
-			true,
-		)
-	});
-
-	Theme {
-		elevation: ElevationTokens::default(),
-		radius: RadiusTokens {
-			none: 0.0,
-			xsmall: 2.0,
-			small: 4.0,
-			medium: 6.0,
-			large: 8.0,
-			xlarge: 12.0,
-			full: f32::MAX,
-		},
-		stroke: StrokeTokens::default(),
-		monet,
-	}
 }

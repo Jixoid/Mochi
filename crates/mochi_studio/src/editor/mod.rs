@@ -39,6 +39,7 @@ pub mod shader_builder;
 pub mod scene;
 pub mod selection;
 pub mod session;
+mod sheet;
 pub mod posing;
 pub mod sheet_editor;
 pub mod state;
@@ -51,8 +52,7 @@ pub mod viewport_modes;
 use std::sync::{Arc, Mutex};
 
 use nimbus::core::{MethodTable, TaskQueue, UiTree};
-use nimbus::math::Color;
-use nimbus::theme::{Monet, RadiusTokens, Theme};
+use nimbus::theme::Theme;
 use nimbus::ui::{Button, ButtonVariant, Toast, ToastKind, TreeView};
 use nimbus::ext::gizmo::{CameraViewPreset, GizmoMode, GizmoSpace, TransformGizmo};
 
@@ -67,11 +67,8 @@ use commands::{add_entity_preset, redo, save_scene, undo};
 use console::push_console_log;
 use hierarchy::rebuild_hierarchy;
 use inspector::rebuild_inspector;
-#[cfg(target_os = "android")]
-use project_settings::open_project_settings_dialog;
-#[cfg(not(target_os = "android"))]
-use project_settings::open_project_settings_window;
-use project_settings::{load_project_config, open_about_dialog};
+pub use project_settings::settings_dir;
+use project_settings::{load_project_config, open_about_dialog, open_project_settings};
 use state::{CameraDragMode, EditorIds, EditorState, EntityPreset, OrbitCameraState};
 use viewport::{focus_selected_entity, sync_gizmo_camera, sync_gizmo_from_selection, update_header_and_status, update_viewport_hud};
 
@@ -134,7 +131,6 @@ pub fn open_editor(
 		launch_options,
 		vp_ctrl: vp_ctrl.clone(),
 		overlays: ViewportOverlayOptions::default(),
-		settings_window: None,
 		open_scenes: Vec::new(),
 		active_scene_tab: 0,
 		asset_tabs: Vec::new(),
@@ -422,7 +418,8 @@ fn extract_editor_ids(scene: &nimbus::qdl::QdlScene) -> Result<EditorIds, String
 #[cfg(test)]
 pub(crate) fn test_state(project_dir: std::path::PathBuf, scene: mochi_files::document::Document) -> EditorState {
 	use std::sync::atomic::{AtomicUsize, Ordering};
-	use nimbus::theme::{ElevationTokens, StrokeTokens};
+	use nimbus::math::Color;
+	use nimbus::theme::{ElevationTokens, Monet, RadiusTokens, StrokeTokens};
 	static NEXT: AtomicUsize = AtomicUsize::new(0);
 	let project_dir = project_dir.join(format!("mochi_studio_test_{}_{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
 	std::fs::create_dir_all(&project_dir).unwrap();
@@ -468,7 +465,6 @@ pub(crate) fn test_state(project_dir: std::path::PathBuf, scene: mochi_files::do
 		launch_options: Arc::new(Mutex::new(LaunchOptions::default())),
 		vp_ctrl: ViewportController::dummy(),
 		overlays: ViewportOverlayOptions::default(),
-		settings_window: None,
 		open_scenes: Vec::new(),
 		active_scene_tab: 0,
 		asset_tabs: Vec::new(),

@@ -7,42 +7,30 @@
 // Copyright Kadir Aydın
 
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use mochi::project::ProjectConfig;
 use mochi::core::{
 	BackendInfo, available_ahi_backends, available_phi_backends, available_rhi_backends, resolve_ahi_info, resolve_phi_info,
 	resolve_rhi_info, select_ahi_builder, select_phi_builder, select_rhi_builder,
 };
+use mochi::project::ProjectConfig;
+use mochi::rendering::AntiAliasingMode;
+use mochi_nimbus::theme_settings::{Accent, ThemeMode, ThemeSettings};
+use mochi_nimbus::{AssetKind, ColorValue, insert_color_picker};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};
-#[cfg(not(target_os = "android"))]
-use nimbus::ui::{TitleAlign, TitleBar};
-use nimbus::ui::{Button, ButtonVariant, ComboBox, Dialog, Edit, HBox, Spacer, Switch, Text, Toast, ToastKind, VBox};
+use nimbus::ui::{Button, ButtonVariant, ComboBox, Dialog, Edit, HBox, Spacer, SpinBox, Switch, Text, Toast, ToastKind, VBox};
 
+use super::asset_browser::scan_project_assets;
+use super::commands::refuse;
 use super::console::push_console_log;
+use super::inspector::fields::insert_label;
+use super::sheet::{Entry, Index, insert_page, open_sheet};
 use super::state::EditorState;
 use super::viewport::update_header_and_status;
-
-
-fn backend_combo_data<T: ?Sized>(backends: &[BackendInfo<T>], current: Option<&str>) -> (Vec<String>, Vec<String>, usize) {
-	let mut labels: Vec<String> = backends.iter().map(|b| b.id.to_string()).collect();
-	let mut ids: Vec<String> = backends.iter().map(|b| b.id.to_string()).collect();
-
-	if let Some(cur) = current.map(str::trim).filter(|s| !s.is_empty()) {
-		if let Some(pos) = ids.iter().position(|id| id.eq_ignore_ascii_case(cur)) {
-			return (labels, ids, pos);
-		}
-		labels.push(format!("{cur} (custom)"));
-		ids.push(cur.to_string());
-		let idx = ids.len() - 1;
-		return (labels, ids, idx);
-	}
-
-	(labels, ids, 0)
-}
+use super::welcome::Recent;
 
 
 pub fn load_project_config(project_dir: &Path) -> ProjectConfig {
@@ -61,287 +49,426 @@ pub fn load_project_config(project_dir: &Path) -> ProjectConfig {
 }
 
 
-/// Opens Project Settings as a second native `Window` inside the same Nimbus `Application`.
-#[cfg(not(target_os = "android"))]
-pub fn open_project_settings_window(app_tasks: &TaskQueue, editor_tasks: &TaskQueue, state: &Arc<Mutex<EditorState>>) {
-	let state_open = Arc::clone(state);
-	let editor_tasks = editor_tasks.clone();
+/// The folder of the user's settings.
+pub fn settings_dir() -> PathBuf {
+	crate::projects::studio_dirs(&std::env::temp_dir().join("mochi")).config().to_path_buf()
+}
 
-	app_tasks.push_app(move |app| {
-		// Prevent opening duplicate Project Settings windows
-		{
-			let guard = state_open.lock().unwrap();
-			if let Some(existing) = guard.settings_window
-				&& app.window(existing).is_some()
-			{
-				return;
-			}
-		}
-
-		let (initial_cfg, project_dir) = {
-			let guard = state_open.lock().unwrap();
-			(guard.project_config.clone(), guard.entry.project_dir.clone())
-		};
-
-		let handle = app.create_window(
-			crate::studio_window_builder(format!("Project Settings — {}", initial_cfg.name), 600, 560)
-				.frameless()
-				.resizable(false)
-				.build(),
-		);
-		state_open.lock().unwrap().settings_window = Some(handle);
-
-		let Some(win) = app.window_mut(handle) else {
-			return;
-		};
-		let settings_tasks = win.task_queue();
-		let tree = win.tree_mut();
-		let draft = Arc::new(Mutex::new(initial_cfg.clone()));
-
-		let root_id = tree.insert_root(
-			VBox::builder()
-				.spacing(0.0)
-				.paddings(0.0)
-				.color(DColor::from(MonetRole::SurfaceContainerLow))
-				.build(),
-		);
-
-		let tb_id = tree.insert_child(
-			root_id,
-			TitleBar::builder()
-				.title(format!("Project Settings — {}", initial_cfg.name))
-				.title_align(TitleAlign::Left)
-				.background(MonetRole::SurfaceContainerHighest)
-				.height(36.0)
-				.show_maximize(false)
-				.show_close(true)
-				.build(),
-		);
-		tree.set_anchor(tb_id, Some(Anchor::TopFill));
-
-		let content_id = tree.insert_child(
-			root_id,
-			VBox::builder()
-				.spacing(12.0)
-				.paddings(18.0)
-				.color(Color::TRANSPARENT)
-				.scrollable(true)
-				.build(),
-		);
-		tree.set_anchor(content_id, Some(Anchor::Fill));
-
-		build_project_settings_form(tree, content_id, &initial_cfg, Arc::clone(&draft), &settings_tasks);
-
-		// Footer actions
-		let footer = tree.insert_child(
-			root_id,
-			HBox::builder()
-				.spacing(8.0)
-				.paddings(12.0)
-				.color(DColor::from(MonetRole::SurfaceContainerLow))
-				.build(),
-		);
-		tree.set_anchor(footer, Some(Anchor::BottomFill));
-
-		let path_label = tree.insert_child(
-			footer,
-			Text::builder()
-				.text(project_dir.join("mochi.ron").to_string_lossy().replace('\\', "/"))
-				.font_size(11.5)
-				.color(DColor::from(MonetRole::OnSurfaceVariant))
-				.build(),
-		);
-		tree.set_anchor(path_label, Some(Anchor::Fill));
-
-		{
-			let settings_tasks = settings_tasks.clone();
-			let state_cancel = Arc::clone(&state_open);
-			tree.insert_child(
-				footer,
-				Button::builder()
-					.text("Cancel")
-					.variant(ButtonVariant::Outlined)
-					.on_click(move || {
-						state_cancel.lock().unwrap().settings_window = None;
-						settings_tasks.push_window(|win| win.close());
-					})
-					.build(),
-			);
-		}
-
-		{
-			let draft = Arc::clone(&draft);
-			let settings_tasks = settings_tasks.clone();
-			let editor_tasks = editor_tasks.clone();
-			let state_save = Arc::clone(&state_open);
-			tree.insert_child(
-				footer,
-				Button::builder()
-					.text("Save")
-					.variant(ButtonVariant::Filled)
-					.on_click(move || {
-						let cfg = normalize_config(draft.lock().unwrap().clone());
-						let cfg_path = project_dir.join("mochi.ron");
-						let cfg_path_str = cfg_path.to_string_lossy().to_string();
-						match cfg.save_to_file(&cfg_path_str) {
-							Ok(()) => {
-								let summary = {
-									let mut guard = state_save.lock().unwrap();
-									guard.project_config = cfg;
-									guard.settings_window = None;
-									guard.backend_summary()
-								};
-								let state_ui = Arc::clone(&state_save);
-								editor_tasks.push_tree(move |tree| {
-									update_header_and_status(tree, &state_ui, Some(format!("Project settings saved ({summary})")));
-									push_console_log(tree, &state_ui, "INFO", &format!("mochi.ron saved • {summary}"));
-									Toast::builder()
-										.title("Project Settings Saved")
-										.message(summary)
-										.kind(ToastKind::Success)
-										.show(tree);
-								});
-								settings_tasks.push_window(|win| win.close());
-							}
-							Err(err) => {
-								settings_tasks.push_tree(move |tree| {
-									Toast::builder()
-										.title("Save Error")
-										.message(err)
-										.kind(ToastKind::Error)
-										.show(tree);
-								});
-							}
-						}
-					})
-					.build(),
-			);
-		}
-
-		tree.needs_layout = true;
-		tree.needs_redraw = true;
-	});
+pub fn apply_theme(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, app_tasks: &TaskQueue, settings: &ThemeSettings) {
+	let theme = settings.theme();
+	state.lock().unwrap().theme = theme;
+	app_tasks.push_theme(move |shown| *shown = theme);
+	let state = Arc::clone(state);
+	tasks.push_tree(move |tree| super::code_tab::recolour(tree, &state));
 }
 
 
-/// Android single-window fallback: opens Project Settings as a modal overlay dialog.
-#[cfg(target_os = "android")]
-pub fn open_project_settings_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
-	let Some(&root_id) = tree.roots.first() else {
-		return;
-	};
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Page {
+	General,
+	Window,
+	Rendering,
+	Backends,
+	Input,
+	Audio,
+	Theme,
+	Start,
+}
 
-	let (initial_cfg, project_dir) = {
+/// The pages: their group, title and what else a search finds them by.
+const PAGES: [(Page, &str, &str, &str); 8] = [
+	(Page::General, "Project", "General", "name version startup start scene"),
+	(Page::Window, "Project", "Window", "title width height size resolution vsync vertical sync"),
+	(Page::Rendering, "Project", "Rendering", "anti-aliasing antialiasing msaa fxaa smaa taa fsr surface shader pbr validation vulkan"),
+	(Page::Backends, "Project", "Backends", "rhi phi ahi graphics physics audio vulkan directx baryon jolt physx cpal"),
+	(Page::Input, "Project", "Input Actions", "keys bindings keyboard mouse gamepad buttons sticks"),
+	(Page::Audio, "Project", "Audio Buses", "sound volume effects mixer reverb filter"),
+	(Page::Theme, "Studio", "Theme", "dark light mode accent color corners rounded compact"),
+	(Page::Start, "Studio", "Start", "open last scene welcome startup"),
+];
+
+/// The index with the pages that fit the search text.
+fn index_entries(search: &str) -> Vec<Entry> {
+	let search = search.to_lowercase();
+	let mut entries = Vec::new();
+	let mut group = "";
+	for (i, (_, of, title, words)) in PAGES.iter().enumerate() {
+		let all = format!("{of} {title} {words}").to_lowercase();
+		if !search.split_whitespace().all(|word| all.contains(word)) {
+			continue;
+		}
+		if *of != group {
+			entries.push(Entry::Heading(of));
+			group = of;
+		}
+		entries.push(Entry::Page(i, title.to_string()));
+	}
+	entries
+}
+
+/// The dialog and what it changes.
+struct Settings {
+	state: Arc<Mutex<EditorState>>,
+	tasks: TaskQueue,
+	app_tasks: TaskQueue,
+	project: PathBuf,
+	draft: Arc<Mutex<ProjectConfig>>,
+	theme_before: ThemeSettings,
+	theme: Mutex<ThemeSettings>,
+	open_last_scene: Mutex<bool>,
+	/// The pages opened so far; the others are hidden, so what was typed stays.
+	pages: Mutex<[Option<ObjectID>; PAGES.len()]>,
+	parent: ObjectID,
+}
+
+pub fn open_project_settings(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, app_tasks: &TaskQueue) {
+	let (config, project) = {
 		let guard = state.lock().unwrap();
 		(guard.project_config.clone(), guard.entry.project_dir.clone())
 	};
+	let theme = ThemeSettings::load(&settings_dir());
+	let undo_theme = {
+		let (state, tasks, app_tasks) = (Arc::clone(state), tasks.clone(), app_tasks.clone());
+		move || apply_theme(&state, &tasks, &app_tasks, &theme)
+	};
+	let Some(sheet) = open_sheet(tree, tasks, "Project Settings", undo_theme.clone()) else { return };
+	let settings = Arc::new(Settings {
+		state: Arc::clone(state),
+		tasks: tasks.clone(),
+		app_tasks: app_tasks.clone(),
+		project,
+		draft: Arc::new(Mutex::new(config)),
+		theme_before: theme,
+		theme: Mutex::new(theme),
+		open_last_scene: Mutex::new(Recent::load().open_last_scene),
+		pages: Mutex::default(),
+		parent: sheet.page,
+	});
 
-	let draft = Arc::new(Mutex::new(initial_cfg.clone()));
-	let dialog_id_slot: Arc<Mutex<Option<ObjectID>>> = Arc::new(Mutex::new(None));
+	let show = {
+		let (settings, tasks) = (Arc::clone(&settings), tasks.clone());
+		move |page: usize| {
+			let settings = Arc::clone(&settings);
+			tasks.push_tree(move |tree| settings.show(tree, page));
+		}
+	};
+	let index = tree.insert_child(sheet.side, Index::new(index_entries(""), 0, show));
+	tree.set_anchor(index, Some(Anchor::TopFill));
+	settings.show(tree, 0);
 
-	let close_dialog = {
-		let tasks = tasks.clone();
-		let slot = Arc::clone(&dialog_id_slot);
-		Arc::new(move || {
-			let dlg_id = slot.lock().unwrap().take();
-			if let Some(id) = dlg_id {
-				tasks.push_tree(move |tree| {
-					tree.remove(id);
-					tree.needs_layout = true;
-					tree.needs_redraw = true;
-				});
-			}
+	let search = {
+		let (settings, tasks) = (Arc::clone(&settings), tasks.clone());
+		Edit::builder().placeholder("Search settings...").on_changed(move |text: String| {
+			let settings = Arc::clone(&settings);
+			tasks.push_tree(move |tree| {
+				let entries = index_entries(&text);
+				let Some(index) = tree.get_widget_mut::<Index>(index) else { return };
+				let first = entries.iter().find_map(|e| if let Entry::Page(page, _) = e { Some(*page) } else { None });
+				let is_listed = entries.iter().any(|e| matches!(e, Entry::Page(page, _) if *page == index.selected));
+				index.set_entries(entries);
+				if let Some(page) = first.filter(|_| !is_listed) {
+					index.selected = page;
+					settings.show(tree, page);
+				}
+				tree.needs_layout = true;
+				tree.needs_redraw = true;
+			});
 		})
 	};
+	let search = tree.insert_child(sheet.top, search.build());
+	tree.set_anchor(search, Some(Anchor::Fill));
+	tree.set_focus(Some(search));
 
-	let dlg = {
-		let on_close = Arc::clone(&close_dialog);
-		Dialog::builder()
-			.title("Project Settings (mochi.ron)")
-			.open(true)
-			.closable(true)
-			.close_on_backdrop(true)
-			.width(540.0)
-			.spacing(12.0)
-			.padding(18.0)
-			.on_close(move || on_close())
-			.build()
-	};
+	insert_footer_note(tree, sheet.footer, &settings.project.join("mochi.ron").to_string_lossy().replace('\\', "/"));
+	let close = Arc::clone(&sheet.close);
+	let cancel = Button::builder().text("Cancel").variant(ButtonVariant::Outlined).on_click(move || {
+		if close() {
+			undo_theme();
+		}
+	});
+	tree.insert_child(sheet.footer, cancel.build());
+	let close = Arc::clone(&sheet.close);
+	let save = Button::builder().text("Save").variant(ButtonVariant::Filled).on_click(move || match settings.save() {
+		Ok(()) => {
+			close();
+		}
+		Err(e) => refuse(&settings.state, &settings.tasks, e),
+	});
+	tree.insert_child(sheet.footer, save.build());
+}
 
-	let dlg_id = tree.insert_overlay(root_id, dlg);
-	*dialog_id_slot.lock().unwrap() = Some(dlg_id);
+/// Text that fills the row, before its buttons.
+pub fn insert_footer_note(tree: &mut UiTree, footer: ObjectID, text: &str) -> ObjectID {
+	let note = Text::builder().text(text).font_size(11.5).color(DColor::from(MonetRole::OnSurfaceVariant)).build();
+	let note = tree.insert_child(footer, note);
+	tree.set_anchor(note, Some(Anchor::Fill));
+	note
+}
 
-	let body = tree.insert_child(dlg_id, VBox::builder().spacing(12.0).color(Color::TRANSPARENT).build());
-	tree.set_anchor(body, Some(Anchor::TopFill));
-
-	build_project_settings_form(tree, body, &initial_cfg, Arc::clone(&draft), tasks);
-
-	let actions = tree.insert_child(body, HBox::builder().spacing(8.0).color(Color::TRANSPARENT).build());
-	tree.set_anchor(actions, Some(Anchor::TopFill));
-
-	let spacer = tree.insert_child(actions, Spacer::default());
-	tree.set_anchor(spacer, Some(Anchor::Fill));
-
-	{
-		let on_cancel = Arc::clone(&close_dialog);
-		tree.insert_child(
-			actions,
-			Button::builder()
-				.text("Cancel")
-				.variant(ButtonVariant::Outlined)
-				.on_click(move || on_cancel())
-				.build(),
-		);
+impl Settings {
+	fn show(self: &Arc<Self>, tree: &mut UiTree, page: usize) {
+		let mut pages = self.pages.lock().unwrap();
+		for id in pages.iter().flatten() {
+			tree.set_visible(*id, false);
+		}
+		let id = *pages[page].get_or_insert_with(|| {
+			let body = insert_page(tree, self.parent);
+			self.build(tree, body, PAGES[page].0);
+			body
+		});
+		tree.set_visible(id, true);
+		tree.needs_layout = true;
+		tree.needs_redraw = true;
 	}
 
-	{
-		let draft = Arc::clone(&draft);
-		let state = Arc::clone(state);
-		let tasks = tasks.clone();
-		let on_close = Arc::clone(&close_dialog);
-		tree.insert_child(
-			actions,
-			Button::builder()
-				.text("Save")
-				.variant(ButtonVariant::Filled)
-				.on_click(move || {
-					let cfg = normalize_config(draft.lock().unwrap().clone());
-					let cfg_path = project_dir.join("mochi.ron");
-					let cfg_path_str = cfg_path.to_string_lossy().to_string();
-					let state_inner = Arc::clone(&state);
-					match cfg.save_to_file(&cfg_path_str) {
-						Ok(()) => {
-							state_inner.lock().unwrap().project_config = cfg;
-							let summary = state_inner.lock().unwrap().backend_summary();
-							on_close();
-							tasks.push_tree(move |tree| {
-								update_header_and_status(tree, &state_inner, Some(format!("Project settings saved ({summary})")));
-								push_console_log(tree, &state_inner, "INFO", &format!("mochi.ron saved • {summary}"));
-								Toast::builder()
-									.title("Project Settings Saved")
-									.message(summary)
-									.kind(ToastKind::Success)
-									.show(tree);
-							});
-						}
-						Err(err) => {
-							tasks.push_tree(move |tree| {
-								push_console_log(tree, &state_inner, "ERR", &format!("Failed to write mochi.ron: {err}"));
-								Toast::builder()
-									.title("Save Error")
-									.message(err)
-									.kind(ToastKind::Error)
-									.show(tree);
-							});
-						}
-					}
-				})
-				.build(),
-		);
+	fn save(&self) -> Result<(), String> {
+		let new = normalize_config(self.draft.lock().unwrap().clone());
+		let old = normalize_config(self.state.lock().unwrap().project_config.clone());
+		let written = |config: &ProjectConfig| ron::to_string(config).map_err(|e| e.to_string());
+		if written(&new)? != written(&old)? {
+			self.state.lock().unwrap().session.local_files()?;
+			new.save_to_file(&self.project.join("mochi.ron").to_string_lossy())?;
+			self.state.lock().unwrap().project_config = new;
+		}
+		let theme = *self.theme.lock().unwrap();
+		if theme != self.theme_before {
+			theme.save(&settings_dir())?;
+		}
+		let open_last_scene = *self.open_last_scene.lock().unwrap();
+		if Recent::load().open_last_scene != open_last_scene {
+			Recent::change(|recent| recent.open_last_scene = open_last_scene);
+		}
+
+		let summary = self.state.lock().unwrap().backend_summary();
+		let (state, tasks) = (Arc::clone(&self.state), self.tasks.clone());
+		self.tasks.push_tree(move |tree| {
+			super::welcome::refresh(tree, &state, &tasks);
+			update_header_and_status(tree, &state, Some(format!("Settings saved ({summary})")));
+			push_console_log(tree, &state, "INFO", &format!("Settings saved • {summary}"));
+			Toast::builder().title("Settings Saved").message(summary).kind(ToastKind::Success).show(tree);
+		});
+		Ok(())
 	}
 
-	tree.needs_layout = true;
-	tree.needs_redraw = true;
+	/// Changes the theme and shows it at once; Cancel takes it back.
+	fn set_theme(&self, change: impl FnOnce(&mut ThemeSettings)) {
+		let mut theme = self.theme.lock().unwrap();
+		change(&mut theme);
+		apply_theme(&self.state, &self.tasks, &self.app_tasks, &theme);
+	}
+
+	fn text(&self, tree: &mut UiTree, body: ObjectID, title: &str, value: &str, set: impl Fn(&mut ProjectConfig, String) + Send + Sync + 'static) {
+		let draft = Arc::clone(&self.draft);
+		let edit = Edit::builder().title(title).text(value).on_changed(move |text: String| set(&mut draft.lock().unwrap(), text));
+		insert_row(tree, body, edit.build());
+	}
+
+	fn switch(&self, tree: &mut UiTree, body: ObjectID, title: &str, on: bool, set: impl Fn(&mut ProjectConfig, bool) + Send + Sync + 'static) {
+		let draft = Arc::clone(&self.draft);
+		let switch = Switch::builder().text(title).checked(on).on_changed(move |on: bool| set(&mut draft.lock().unwrap(), on));
+		insert_row(tree, body, switch.build());
+	}
+
+	fn choice<T: Clone + Send + Sync + 'static>(
+		&self,
+		tree: &mut UiTree,
+		body: ObjectID,
+		title: &str,
+		(options, selected): (Vec<(String, T)>, usize),
+		set: impl Fn(&mut ProjectConfig, T) + Send + Sync + 'static,
+	) {
+		let draft = Arc::clone(&self.draft);
+		insert_choice(tree, body, title, options, selected, move |value| set(&mut draft.lock().unwrap(), value));
+	}
+
+	/// The files of a kind in the project, and the one that is set even if it does not exist.
+	fn files(&self, kind: AssetKind, set: Option<&str>) -> (Vec<(String, String)>, usize) {
+		let files = scan_project_assets(&self.project, Some(kind), "").into_iter();
+		let mut files: Vec<_> = files.map(|file| file.vfs_uri.trim_start_matches("res://").to_string()).map(|path| (path.clone(), path)).collect();
+		let Some(set) = set.map(|path| path.trim().trim_start_matches("./").trim_start_matches("res://")).filter(|path| !path.is_empty()) else {
+			return (files, 0);
+		};
+		let place = files.iter().position(|(path, _)| path == set || path.strip_suffix(".ron") == Some(set));
+		let place = place.unwrap_or_else(|| {
+			files.push((format!("{set} (missing)"), set.to_string()));
+			files.len() - 1
+		});
+		(files, place)
+	}
+
+	fn build(self: &Arc<Self>, tree: &mut UiTree, body: ObjectID, page: Page) {
+		let config = self.draft.lock().unwrap().clone();
+		match page {
+			Page::General => {
+				self.text(tree, body, "Project Name", &config.name, |c, text| c.name = text);
+				self.text(tree, body, "Version", &config.version, |c, text| c.version = text);
+				let scenes = self.files(AssetKind::Scene, Some(&config.scene.start_scene));
+				self.choice(tree, body, "Start Scene", scenes, |c, path| c.scene.start_scene = path);
+			}
+			Page::Window => {
+				self.text(tree, body, "Title", &config.window.title, |c, text| c.window.title = text);
+				let row = tree.insert_child(body, HBox::builder().spacing(10.0).color(Color::TRANSPARENT).build());
+				tree.set_anchor(row, Some(Anchor::TopFill));
+				type Set = fn(&mut ProjectConfig, u32);
+				let sizes: [(&str, u32, i64, Set); 2] = [
+					("Width", config.window.width, 320, |c, v| c.window.width = v),
+					("Height", config.window.height, 240, |c, v| c.window.height = v),
+				];
+				for (title, value, least, set) in sizes {
+					let draft = Arc::clone(&self.draft);
+					let spin = SpinBox::builder().title(title).value(i64::from(value)).range(least, 16384).step(10);
+					let spin = tree.insert_child(row, spin.on_changed(move |v: i64| set(&mut draft.lock().unwrap(), v as u32)).build());
+					tree.set_anchor(spin, Some(Anchor::Fill));
+				}
+				self.switch(tree, body, "VSync (Vertical Sync)", config.window.vsync, |c, on| c.window.vsync = on);
+			}
+			Page::Rendering => {
+				let modes: Vec<_> = (0..=AntiAliasingMode::FsrUltraPerformance.to_i32()).map(AntiAliasingMode::from_i32).collect();
+				let selected = modes.iter().position(|mode| *mode == config.rendering.anti_aliasing).unwrap_or(0);
+				let modes = modes.into_iter().map(|mode| (anti_aliasing_name(mode).to_string(), mode)).collect();
+				self.choice(tree, body, "Anti-Aliasing", (modes, selected), |c, mode| c.rendering.anti_aliasing = mode);
+				insert_label(tree, body, "What a game starts with; scripts can change it.");
+
+				let shader = config.rendering.default_surface_shader.as_deref();
+				let (files, place) = self.files(AssetKind::Shader, shader);
+				let mut shaders = vec![("Mochi's PBR shader".to_string(), None)];
+				shaders.extend(files.into_iter().map(|(label, path)| (label, Some(path))));
+				let selected = if shader.is_some_and(|s| !s.trim().is_empty()) { place + 1 } else { 0 };
+				self.choice(tree, body, "Default Surface Shader", (shaders, selected), |c, path| c.rendering.default_surface_shader = path);
+				insert_label(tree, body, "Draws every material without its own shader.");
+				self.switch(tree, body, "Graphics API Validation (slow)", config.rendering.validation, |c, on| c.rendering.validation = on);
+			}
+			Page::Backends => {
+				let rhi = backend_options(&available_rhi_backends(), config.rhi.as_deref());
+				self.choice(tree, body, "Graphics (RHI)", rhi, |c, id| c.rhi = Some(id));
+				let phi = backend_options(&available_phi_backends(), config.phi.as_deref());
+				self.choice(tree, body, "Physics (PHI)", phi, |c, id| c.phi = Some(id));
+				let ahi = backend_options(&available_ahi_backends(), config.ahi.as_deref());
+				self.choice(tree, body, "Audio (AHI)", ahi, |c, id| c.ahi = Some(id));
+			}
+			Page::Input => super::input_actions::build_input_actions_section(tree, body, &self.draft, &self.tasks),
+			Page::Audio => super::audio_buses::build_audio_bus_section(tree, body, &self.draft, &self.tasks),
+			Page::Theme => self.build_theme(tree, body),
+			Page::Start => {
+				let this = Arc::clone(self);
+				let on = *self.open_last_scene.lock().unwrap();
+				let switch = Switch::builder().text("Open the last scene instead of the Welcome page").checked(on);
+				insert_row(tree, body, switch.on_changed(move |on: bool| *this.open_last_scene.lock().unwrap() = on).build());
+				insert_label(tree, body, "For all projects of this computer.");
+			}
+		}
+	}
+
+	fn build_theme(self: &Arc<Self>, tree: &mut UiTree, body: ObjectID) {
+		let theme = *self.theme.lock().unwrap();
+		let modes = [("Like the System", ThemeMode::System), ("Dark", ThemeMode::Dark), ("Light", ThemeMode::Light)];
+		let selected = modes.iter().position(|(_, mode)| *mode == theme.mode).unwrap_or(0);
+		let modes = modes.map(|(name, mode)| (name.to_string(), mode)).to_vec();
+		let this = Arc::clone(self);
+		insert_choice(tree, body, "Mode", modes, selected, move |mode| this.set_theme(|t| t.mode = mode));
+
+		let color = Arc::new(Mutex::new(if let Accent::Color(color) = theme.accent { color } else { [0.24, 0.51, 0.96] }));
+		let accents = ["Like the System", "Mochi", "Custom"].map(|name| (name.to_string(), name)).to_vec();
+		let selected = match theme.accent {
+			Accent::System => 0,
+			Accent::Mochi => 1,
+			Accent::Color(_) => 2,
+		};
+		let picker = Arc::new(Mutex::new(None));
+		let (this, shown, custom) = (Arc::clone(self), Arc::clone(&picker), Arc::clone(&color));
+		insert_choice(tree, body, "Accent Color", accents, selected, move |name| {
+			let accent = match name {
+				"Mochi" => Accent::Mochi,
+				"Custom" => Accent::Color(*custom.lock().unwrap()),
+				_ => Accent::System,
+			};
+			this.set_theme(|t| t.accent = accent);
+			let id: Option<ObjectID> = *shown.lock().unwrap();
+			if let Some(id) = id {
+				this.tasks.push_tree(move |tree| {
+					tree.set_visible(id, name == "Custom");
+					tree.needs_layout = true;
+				});
+			}
+		});
+		let (this, start) = (Arc::clone(self), *color.lock().unwrap());
+		let id = insert_color_picker(tree, body, "Custom Accent", ColorValue::from_rgb(start), false, false, move |c| {
+			let new = [c.r, c.g, c.b];
+			*color.lock().unwrap() = new;
+			this.set_theme(|t| t.accent = Accent::Color(new));
+		});
+		tree.set_visible(id, selected == 2);
+		*picker.lock().unwrap() = Some(id);
+
+		let corners = vec![("Compact".to_string(), false), ("Rounded".to_string(), true)];
+		let this = Arc::clone(self);
+		insert_choice(tree, body, "Corners", corners, usize::from(theme.rounded), move |rounded| this.set_theme(|t| t.rounded = rounded));
+		insert_label(tree, body, "For Studio on this computer, not for the project. The Hub uses it from its next start.");
+	}
+}
+
+fn insert_row(tree: &mut UiTree, body: ObjectID, widget: impl nimbus::core::Widget) -> ObjectID {
+	let id = tree.insert_child(body, widget);
+	tree.set_anchor(id, Some(Anchor::TopFill));
+	id
+}
+
+/// A list to choose one of `options` from.
+pub fn insert_choice<T: Clone + Send + Sync + 'static>(
+	tree: &mut UiTree,
+	body: ObjectID,
+	title: &str,
+	options: Vec<(String, T)>,
+	selected: usize,
+	set: impl Fn(T) + Send + Sync + 'static,
+) -> ObjectID {
+	let (labels, values): (Vec<String>, Vec<T>) = options.into_iter().unzip();
+	let combo = ComboBox::builder().title(title).items(labels).selected(selected).on_changed(move |i: usize, _label: String| {
+		if let Some(value) = values.get(i) {
+			set(value.clone());
+		}
+	});
+	insert_row(tree, body, combo.build())
+}
+
+fn anti_aliasing_name(mode: AntiAliasingMode) -> &'static str {
+	match mode {
+		AntiAliasingMode::Off => "Off",
+		AntiAliasingMode::Msaa2x => "MSAA 2x",
+		AntiAliasingMode::Msaa4x => "MSAA 4x",
+		AntiAliasingMode::Msaa8x => "MSAA 8x",
+		AntiAliasingMode::Fxaa => "FXAA",
+		AntiAliasingMode::Smaa1x => "SMAA 1x",
+		AntiAliasingMode::SmaaT2x => "SMAA T2x",
+		AntiAliasingMode::SmaaS2x => "SMAA S2x",
+		AntiAliasingMode::Smaa4x => "SMAA 4x",
+		AntiAliasingMode::Taa => "TAA",
+		AntiAliasingMode::FsrNativeAa => "FSR, Native Resolution",
+		AntiAliasingMode::FsrQuality => "FSR, Quality",
+		AntiAliasingMode::FsrBalanced => "FSR, Balanced",
+		AntiAliasingMode::FsrPerformance => "FSR, Performance",
+		AntiAliasingMode::FsrUltraPerformance => "FSR, Ultra Performance",
+	}
+}
+
+/// The backends of this build, and the one that is set even if it is not among them.
+fn backend_options<T: ?Sized>(backends: &[BackendInfo<T>], set: Option<&str>) -> (Vec<(String, String)>, usize) {
+	let mut options: Vec<_> = backends.iter().map(|b| (b.id.to_string(), b.id.to_string())).collect();
+	let Some(set) = set.map(str::trim).filter(|s| !s.is_empty()) else { return (options, 0) };
+	let place = options.iter().position(|(_, id)| id.eq_ignore_ascii_case(set)).unwrap_or_else(|| {
+		options.push((format!("{set} (not in this build)"), set.to_string()));
+		options.len() - 1
+	});
+	(options, place)
+}
+
+/// With the defaults that the pages show written out.
+fn normalize_config(mut cfg: ProjectConfig) -> ProjectConfig {
+	cfg.audio.buses = cfg.audio.resolve().buses;
+	cfg.rhi.get_or_insert_with(|| select_rhi_builder(None).id.to_string());
+	cfg.phi.get_or_insert_with(|| select_phi_builder(None).id.to_string());
+	cfg.ahi.get_or_insert_with(|| select_ahi_builder(None).id.to_string());
+	cfg
 }
 
 
@@ -458,223 +585,6 @@ pub fn open_about_dialog(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 }
 
 
-fn normalize_config(mut cfg: ProjectConfig) -> ProjectConfig {
-	if cfg.rhi.is_none() {
-		cfg.rhi = Some(select_rhi_builder(None).id.to_string());
-	}
-	if cfg.phi.is_none() {
-		cfg.phi = Some(select_phi_builder(None).id.to_string());
-	}
-	if cfg.ahi.is_none() {
-		cfg.ahi = Some(select_ahi_builder(None).id.to_string());
-	}
-	cfg
-}
-
-
-fn build_project_settings_form(
-	tree: &mut UiTree,
-	body: ObjectID,
-	initial_cfg: &ProjectConfig,
-	draft: Arc<Mutex<ProjectConfig>>,
-	tasks: &TaskQueue,
-) {
-	// --- Section 1: General ---
-	add_section_header(tree, body, "General");
-
-	{
-		let draft = Arc::clone(&draft);
-		let id = tree.insert_child(
-			body,
-			Edit::builder()
-				.title("Project Name")
-				.text(initial_cfg.name.clone())
-				.on_changed(move |val: String| {
-					draft.lock().unwrap().name = val;
-				})
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::TopFill));
-	}
-
-	let ver_scene_row = tree.insert_child(body, HBox::builder().spacing(10.0).color(Color::TRANSPARENT).build());
-	tree.set_anchor(ver_scene_row, Some(Anchor::TopFill));
-
-	{
-		let draft = Arc::clone(&draft);
-		let id = tree.insert_child(
-			ver_scene_row,
-			Edit::builder()
-				.title("Version")
-				.text(initial_cfg.version.clone())
-				.on_changed(move |val: String| {
-					draft.lock().unwrap().version = val;
-				})
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::Fill));
-	}
-	{
-		let draft = Arc::clone(&draft);
-		let id = tree.insert_child(
-			ver_scene_row,
-			Edit::builder()
-				.title("Startup Scene")
-				.text(initial_cfg.scene.start_scene.clone())
-				.on_changed(move |val: String| {
-					draft.lock().unwrap().scene.start_scene = val;
-				})
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::Fill));
-	}
-
-	// --- Section 2: Window ---
-	add_section_header(tree, body, "Window");
-
-	{
-		let draft = Arc::clone(&draft);
-		let id = tree.insert_child(
-			body,
-			Edit::builder()
-				.title("Window Title")
-				.text(initial_cfg.window.title.clone())
-				.on_changed(move |val: String| {
-					draft.lock().unwrap().window.title = val;
-				})
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::TopFill));
-	}
-
-	let res_row = tree.insert_child(body, HBox::builder().spacing(10.0).color(Color::TRANSPARENT).build());
-	tree.set_anchor(res_row, Some(Anchor::TopFill));
-
-	{
-		let draft = Arc::clone(&draft);
-		let id = tree.insert_child(
-			res_row,
-			Edit::builder()
-				.title("Width")
-				.text(initial_cfg.window.width.to_string())
-				.on_changed(move |val: String| {
-					if let Ok(w) = val.trim().parse::<u32>()
-						&& w >= 320
-					{
-						draft.lock().unwrap().window.width = w;
-					}
-				})
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::Fill));
-	}
-	{
-		let draft = Arc::clone(&draft);
-		let id = tree.insert_child(
-			res_row,
-			Edit::builder()
-				.title("Height")
-				.text(initial_cfg.window.height.to_string())
-				.on_changed(move |val: String| {
-					if let Ok(h) = val.trim().parse::<u32>()
-						&& h >= 240
-					{
-						draft.lock().unwrap().window.height = h;
-					}
-				})
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::Fill));
-	}
-
-	{
-		let draft = Arc::clone(&draft);
-		let id = tree.insert_child(
-			body,
-			Switch::builder()
-				.text("VSync (Vertical Sync)")
-				.checked(initial_cfg.window.vsync)
-				.on_changed(move |checked: bool| {
-					draft.lock().unwrap().window.vsync = checked;
-				})
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::TopFill));
-	}
-
-	// --- Section 3: Engine Backends (RHI / PHI / AHI) ---
-	add_section_header(tree, body, "Engine Backends (RHI / PHI / AHI)");
-
-	{
-		let rhi_list = available_rhi_backends();
-		let (labels, ids, selected) = backend_combo_data(&rhi_list, initial_cfg.rhi.as_deref());
-		let draft = Arc::clone(&draft);
-		let id = tree.insert_child(
-			body,
-			ComboBox::builder()
-				.title("RHI (Graphics Backend)")
-				.items(labels)
-				.selected(selected)
-				.on_changed(move |idx: usize, _label: String| {
-					if let Some(id_str) = ids.get(idx) {
-						draft.lock().unwrap().rhi = Some(id_str.clone());
-					}
-				})
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::TopFill));
-	}
-
-	{
-		let phi_list = available_phi_backends();
-		let (labels, ids, selected) = backend_combo_data(&phi_list, initial_cfg.phi.as_deref());
-		let draft = Arc::clone(&draft);
-		let id = tree.insert_child(
-			body,
-			ComboBox::builder()
-				.title("PHI (Physics Backend)")
-				.items(labels)
-				.selected(selected)
-				.on_changed(move |idx: usize, _label: String| {
-					if let Some(id_str) = ids.get(idx) {
-						draft.lock().unwrap().phi = Some(id_str.clone());
-					}
-				})
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::TopFill));
-	}
-
-	{
-		let ahi_list = available_ahi_backends();
-		let (labels, ids, selected) = backend_combo_data(&ahi_list, initial_cfg.ahi.as_deref());
-		let draft = Arc::clone(&draft);
-		let id = tree.insert_child(
-			body,
-			ComboBox::builder()
-				.title("AHI (Audio Backend)")
-				.items(labels)
-				.selected(selected)
-				.on_changed(move |idx: usize, _label: String| {
-					if let Some(id_str) = ids.get(idx) {
-						draft.lock().unwrap().ahi = Some(id_str.clone());
-					}
-				})
-				.build(),
-		);
-		tree.set_anchor(id, Some(Anchor::TopFill));
-	}
-
-	// --- Section 4: Input ---
-	add_section_header(tree, body, "Input Actions");
-	super::input_actions::build_input_actions_section(tree, body, &draft, tasks);
-
-	// --- Section 5: Audio Buses ---
-	add_section_header(tree, body, "Audio Buses");
-	super::audio_buses::build_audio_bus_section(tree, body, &draft, tasks);
-}
-
-
 fn add_section_header(tree: &mut UiTree, parent: ObjectID, title: &str) {
 	let id = tree.insert_child(
 		parent,
@@ -685,4 +595,18 @@ fn add_section_header(tree: &mut UiTree, parent: ObjectID, title: &str) {
 			.build(),
 	);
 	tree.set_anchor(id, Some(Anchor::TopFill));
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn a_search_finds_pages_by_what_is_on_them() {
+		assert_eq!(index_entries("").len(), PAGES.len() + 2);
+		assert_eq!(index_entries("vsync"), [Entry::Heading("Project"), Entry::Page(1, "Window".into())]);
+		assert_eq!(index_entries("Accent"), [Entry::Heading("Studio"), Entry::Page(6, "Theme".into())]);
+		assert!(index_entries("nothing").is_empty());
+	}
 }

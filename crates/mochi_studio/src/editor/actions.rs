@@ -127,7 +127,7 @@ mod tests {
 		let layout = include_str!("../../design/editor.qdl");
 		for (at, _) in layout.match_indices("action: \"").filter(|(at, _)| !layout[..*at].ends_with("on_")) {
 			let id = layout[at + 9..].split('"').next().unwrap();
-			assert!(ids.contains(id) || id.starts_with("ViewRadius"), "{id} is not a command");
+			assert!(ids.contains(id), "{id} is not a command");
 		}
 	}
 }

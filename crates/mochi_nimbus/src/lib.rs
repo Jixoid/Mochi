@@ -17,6 +17,7 @@ pub mod command_palette;
 pub mod dnd;
 pub mod file_drop_field;
 pub mod keymap;
+pub mod theme_settings;
 pub mod tokens;
 
 pub use nimbus::{core, ext, math, qdl, theme, ui};
