@@ -73,6 +73,16 @@ script with the next Play.
 | `Ctrl+/` | Turn the selected lines into comments and back |
 | `Alt+Up` / `Alt+Down` | Move the selected lines |
 | `Ctrl+Shift+D` / `Ctrl+Shift+K` | Duplicate / delete the selected lines |
+| `F12`, `Ctrl` + click | Go to the definition; on the definition itself, list the uses |
+| `Shift+F12` | List the uses |
+| `F2` | Rename everywhere in the project |
+| `Ctrl+Shift+F` | Format the file |
+| `Ctrl+Space` | Show completions |
+
+For `.qw` files Studio runs QW's language server (`qw lsp`, part of the QW compiler) in the background. It shows errors
+while you type, colours names by what they are, completes names, and shows types and parameters. The right-click menu has
+its commands too. Going to a function of the engine opens the engine's source, which is read-only. Without the server (no QW
+installed, on Android, or after it crashed several times) the editor completes words of the file only, and the Console says why.
 
 AI agents can draw images and paint tilemaps as well, see [AI agents in Studio](mcp.md).
 

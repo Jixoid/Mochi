@@ -341,6 +341,17 @@ fn engine_source() -> Result<PathBuf, String> {
 	Ok(file)
 }
 
+/// The folder with the source of the `mochi` crate, for tools that read scripts, such as a language server.
+pub fn library_dir() -> Result<PathBuf, String> {
+	let dir = units_dir().join("source/mochi");
+	let file = dir.join("src/lib.qw");
+	if fs::read_to_string(&file).ok().as_deref() != Some(DEFAULT_MOCHI_QW) {
+		let write = fs::create_dir_all(dir.join("src")).and_then(|()| fs::write(&file, DEFAULT_MOCHI_QW));
+		write.map_err(|e| format!("Failed to write {}: {e}", file.display()))?;
+	}
+	Ok(dir)
+}
+
 fn compiler(source: &Path, target: Option<&str>) -> Command {
 	let mut cmd = mochi_files::qw::command();
 	cmd.arg("compile").arg("--path").arg(source).args(["--link", "shared", "-O2"]);

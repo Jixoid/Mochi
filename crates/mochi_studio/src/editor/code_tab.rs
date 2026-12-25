@@ -22,7 +22,9 @@ use nimbus::ui::{Button, ButtonVariant, Check, CodeEditor, CodeMark, CodeRequest
 use super::asset_tab::open_tab;
 use super::commands::refuse;
 use super::console::push_console_log;
+use super::code_qw;
 use super::highlight::{self, Language};
+use super::lsp::Lines;
 use super::state::EditorState;
 
 
@@ -39,6 +41,8 @@ pub struct CodeTab {
 
 pub struct Doc {
 	pub text: String,
+	/// Grows with every change.
+	pub version: i32,
 	saved: String,
 	/// The file has Windows line breaks; the editor does not.
 	is_crlf: bool,
@@ -63,7 +67,7 @@ fn read(path: &Path) -> Result<Doc, String> {
 	let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
 	let is_crlf = text.contains("\r\n");
 	let text = if is_crlf { text.replace("\r\n", "\n") } else { text };
-	Ok(Doc { saved: text.clone(), text, is_crlf, disk: disk_time(path), match_case: false })
+	Ok(Doc { saved: text.clone(), text, version: 0, is_crlf, disk: disk_time(path), match_case: false })
 }
 
 fn disk_time(path: &Path) -> Option<SystemTime> {
@@ -90,14 +94,22 @@ pub fn open_code_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: 
 	let find = insert_find_bar(tree, page, state, tasks);
 
 	let text = doc.lock().unwrap().text.clone();
+	let is_library = !path.starts_with(&state.lock().unwrap().entry.project_dir);
 	let (st, tk, shared) = (Arc::clone(state), tasks.clone(), Arc::clone(&doc));
 	let changed = move |text: String| {
-		shared.lock().unwrap().text = text;
-		let (st, own) = (Arc::clone(&st), tk.clone());
+		{
+			let mut doc = shared.lock().unwrap();
+			doc.text = text;
+			doc.version += 1;
+		}
+		if let Some(tab) = find_tab(&st, |t| t.pane == pane) {
+			code_qw::changed(&st, &tab);
+		}
+		let st = Arc::clone(&st);
 		tk.push_tree(move |tree| {
 			if let Some(tab) = find_tab(&st, |t| t.pane == pane) {
 				st.lock().unwrap().active_asset = Some(pane);
-				tab.changed(tree, &st, &own);
+				tab.changed(tree, &st);
 			}
 		});
 	};
@@ -110,7 +122,7 @@ pub fn open_code_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: 
 			}
 		});
 	};
-	let editor = CodeEditor::builder().text(text).line_comment(language.line_comment()).on_changed(changed).on_request(asked);
+	let editor = CodeEditor::builder().text(text).line_comment(language.line_comment()).on_changed(changed).on_request(asked).read_only(is_library);
 	let editor = tree.insert_child(page, editor.build());
 	tree.set_anchor(editor, Some(Anchor::Fill));
 
@@ -127,12 +139,17 @@ pub fn open_code_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: 
 		guard.bind_asset_tab(pane, run, is_changed);
 		guard.code_tabs.retain(|t| tree.get_widget::<DockPane>(t.pane).is_some());
 		guard.code_tabs.push(tab.clone());
+		let (st, own) = (Arc::clone(state), tab.clone());
+		if let Some(open) = guard.asset_tabs.iter_mut().find(|t| t.pane == pane) {
+			open.on_close = Some(Box::new(move || code_qw::closed(&st, &own)));
+		}
 	}
 	tab.colour(tree, state);
+	code_qw::opened(state, tasks, &tab);
 	tab.show(tree, place);
 }
 
-fn find_tab(state: &Arc<Mutex<EditorState>>, is_it: impl Fn(&CodeTab) -> bool) -> Option<CodeTab> {
+pub fn find_tab(state: &Arc<Mutex<EditorState>>, is_it: impl Fn(&CodeTab) -> bool) -> Option<CodeTab> {
 	let guard = state.lock().unwrap();
 	let is_open = |t: &&CodeTab| guard.asset_tabs.iter().any(|a| a.pane == t.pane);
 	guard.code_tabs.iter().filter(is_open).find(|t| is_it(t)).cloned()
@@ -163,7 +180,7 @@ pub fn check_disk(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 		let is_kept = doc.text != doc.saved;
 		doc.saved = new.text.clone();
 		drop(doc);
-		let (st, own) = (Arc::clone(state), tasks.clone());
+		let st = Arc::clone(state);
 		tasks.push_tree(move |tree| {
 			let rel = st.lock().unwrap().path_of(&tab.path);
 			if is_kept {
@@ -174,7 +191,7 @@ pub fn check_disk(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 			if let Some(editor) = tree.get_widget_mut::<CodeEditor>(tab.editor) {
 				editor.replace_text(&new.text);
 			}
-			tab.changed(tree, &st, &own);
+			tab.changed(tree, &st);
 		});
 	}
 }
@@ -182,7 +199,7 @@ pub fn check_disk(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
 impl CodeTab {
 	fn show(&self, tree: &mut UiTree, place: Option<Place>) {
 		if let (Some((line, column)), Some(editor)) = (place, tree.get_widget_mut::<CodeEditor>(self.editor)) {
-			let at = offset_of(editor.text(), line, column);
+			let at = Lines::new(editor.text()).offset(line as usize, column as usize);
 			editor.select(at..at);
 		}
 		tree.set_focus(Some(self.editor));
@@ -202,7 +219,7 @@ impl CodeTab {
 		tree.needs_redraw = true;
 	}
 
-	fn changed(&self, tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, _tasks: &TaskQueue) {
+	fn changed(&self, tree: &mut UiTree, state: &Arc<Mutex<EditorState>>) {
 		self.colour(tree, state);
 		self.show_title(tree, state);
 		self.show_matches(tree);
@@ -220,7 +237,7 @@ impl CodeTab {
 		}
 	}
 
-	fn run(&self, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, command: &str) -> bool {
+	pub fn run(&self, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, command: &str) -> bool {
 		if command == "FileSave" {
 			self.save(state, tasks);
 			return true;
@@ -287,10 +304,11 @@ impl CodeTab {
 		});
 	}
 
-	fn request(&self, tree: &mut UiTree, _state: &Arc<Mutex<EditorState>>, _tasks: &TaskQueue, request: CodeRequest) {
+	fn request(&self, tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue, request: CodeRequest) {
 		if let CodeRequest::Find { replace } = request {
-			self.open_find(tree, replace);
+			return self.open_find(tree, replace);
 		}
+		code_qw::request(tree, state, tasks, self, request);
 	}
 
 	fn open_find(&self, tree: &mut UiTree, replace: bool) {
@@ -417,22 +435,6 @@ pub fn is_dark(state: &Arc<Mutex<EditorState>>) -> bool {
 	surface.r + surface.g + surface.b < 1.5
 }
 
-/// The byte at a line and a UTF-16 column, or the nearest one before.
-pub fn offset_of(text: &str, line: u32, column: u32) -> usize {
-	let start = match line {
-		0 => 0,
-		_ => text.match_indices('\n').nth(line as usize - 1).map_or(text.len(), |(i, _)| i + 1),
-	};
-	let mut units = 0;
-	for (i, c) in text[start..].char_indices() {
-		if units >= column || c == '\n' {
-			return start + i;
-		}
-		units += c.len_utf16() as u32;
-	}
-	text.len()
-}
-
 /// Where a file that Studio knows the format of cannot be read.
 fn ron_marks(path: &Path, text: &str) -> Vec<CodeMark> {
 	fn error_of<T: serde::de::DeserializeOwned>(text: &str) -> Option<ron::error::SpannedError> {
@@ -446,8 +448,8 @@ fn ron_marks(path: &Path, text: &str) -> Vec<CodeMark> {
 		_ => None,
 	};
 	let Some(error) = error else { return Vec::new() };
-	let line = error.position.line.saturating_sub(1) as u32;
-	let start = offset_of(text, line, 0);
+	let line = error.position.line.saturating_sub(1);
+	let start = Lines::new(text).offset(line, 0);
 	let end = text[start..].find('\n').map_or(text.len(), |i| start + i);
 	let at = text[start..end].char_indices().nth(error.position.col.saturating_sub(1)).map_or(start, |(i, _)| start + i);
 	vec![CodeMark { range: at.min(end)..end.max(at + 1).min(text.len().max(at)), kind: MarkKind::Error, message: error.code.to_string() }]
@@ -457,15 +459,6 @@ fn ron_marks(path: &Path, text: &str) -> Vec<CodeMark> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-
-	#[test]
-	fn places_count_utf16() {
-		let text = "ab\n🍡ğx\n";
-		assert_eq!(offset_of(text, 1, 0), 3);
-		assert_eq!(&text[offset_of(text, 1, 3)..], "x\n");
-		assert_eq!(offset_of(text, 1, 99), text.len() - 1);
-		assert_eq!(offset_of(text, 9, 0), text.len());
-	}
 
 	#[test]
 	fn a_broken_material_is_marked() {

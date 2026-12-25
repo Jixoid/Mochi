@@ -114,6 +114,20 @@ fn library_env() -> Vec<(&'static str, PathBuf)> {
 	env
 }
 
+/// Writes the shader library into `dir`, as the module that `mod mochi;` in a shader means. For tools that read
+/// shaders, such as a language server.
+pub fn write_engine_library(dir: &Path) -> std::io::Result<()> {
+	let dir = dir.join(ENGINE_MODULE);
+	fs::create_dir_all(&dir)?;
+	for (name, source) in ENGINE_LIBRARY {
+		let file = dir.join(name);
+		if fs::read_to_string(&file).ok().as_deref() != Some(*source) {
+			fs::write(file, source)?;
+		}
+	}
+	Ok(())
+}
+
 /// The version line of the `qw` compiler in `PATH`.
 pub fn version() -> Result<String, String> {
 	let output = command().arg("--version").output().map_err(|e| format!("could not run the QW compiler (`qw`): {e}"))?;
