@@ -20,6 +20,7 @@ pub enum AssetKind {
 	AnimGraph,
 	SpriteSheet,
 	Tilemap,
+	Timeline,
 	Script,
 	Audio,
 	Font,
@@ -33,7 +34,7 @@ pub const AUDIO_EXTENSIONS: [&str; 4] = ["wav", "ogg", "mp3", "flac"];
 pub const FONT_EXTENSIONS: [&str; 2] = ["ttf", "otf"];
 
 impl AssetKind {
-	const NAMES: [(Self, &'static str); 13] = [
+	const NAMES: [(Self, &'static str); 14] = [
 		(Self::Scene, "scene"),
 		(Self::Prefab, "prefab"),
 		(Self::Mesh, "mesh"),
@@ -44,6 +45,7 @@ impl AssetKind {
 		(Self::AnimGraph, "animgraph"),
 		(Self::SpriteSheet, "spritesheet"),
 		(Self::Tilemap, "tilemap"),
+		(Self::Timeline, "timeline"),
 		(Self::Script, "script"),
 		(Self::Audio, "audio"),
 		(Self::Font, "font"),
@@ -84,6 +86,8 @@ impl AssetKind {
 			Self::SpriteSheet
 		} else if lower.ends_with(".mtilemap.ron") {
 			Self::Tilemap
+		} else if lower.ends_with(".mtimeline.ron") {
+			Self::Timeline
 		} else if lower.ends_with(".qw") {
 			Self::Script
 		} else if ext(&IMAGE_EXTENSIONS) {
@@ -110,6 +114,7 @@ impl AssetKind {
 			Self::PostEffect => Some("mpost"),
 			Self::SpriteSheet => Some("msprite"),
 			Self::Tilemap => Some("mtilemap"),
+			Self::Timeline => Some("mtimeline"),
 			_ => None,
 		}
 	}

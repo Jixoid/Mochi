@@ -15,7 +15,7 @@ use std::ptr::NonNull;
 use mochi_except::*;
 use mochi_input::Input;
 use mochi_phi::{BodyHandle, Ray};
-use mochi_animation::{AnimationPlayer, AnimatorState, InverseKinematics, LookAtIkConstraint, TwoBoneIkConstraint, Skeleton};
+use mochi_animation::{AnimationPlayer, AnimatorState, InverseKinematics, LookAtIkConstraint, TwoBoneIkConstraint, Skeleton, TimelinePlayer, TimelineState};
 use mochi_audio::AudioSource;
 use mochi_nav::NavAgent;
 use mochi_rendering::{Camera, LitSprite, MeshRenderer, ParticleEmitter, PointLight, SpotLight, Sprite, SpriteAnimator, SpriteAnimatorState, SubmeshPart, Tilemap, TilemapState};
@@ -1426,6 +1426,7 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 		let tilemap = world.get::<&Tilemap>(src_entity).ok().map(|t| Tilemap::clone(&t));
 		let tilemap_collider = world.get::<&TilemapCollider>(src_entity).ok().map(|t| *t);
 		let sprite_animator = world.get::<&SpriteAnimator>(src_entity).ok().map(|a| SpriteAnimator::clone(&a));
+		let timeline = world.get::<&TimelinePlayer>(src_entity).ok().map(|t| TimelinePlayer::clone(&t));
 		// Clones start with a fresh particle pool (same settings/texture), not a copy of the live particles.
 		let emitter = world.get::<&ParticleEmitter>(src_entity).ok().map(|e| {
 			let mut fresh = ParticleEmitter::new(e.settings.clone());
@@ -1460,6 +1461,9 @@ pub extern "C" fn mochi_clone_entity(source_entity_id: u64, in_pos: *const CVec3
 			let _ = world.insert_one(new_entity, t);
 		}
 		if let Some(t) = tilemap_collider {
+			let _ = world.insert_one(new_entity, t);
+		}
+		if let Some(t) = timeline {
 			let _ = world.insert_one(new_entity, t);
 		}
 		if let Some(a) = sprite_animator {
@@ -3132,4 +3136,70 @@ pub extern "C" fn mochi_random() -> f32 {
 		z ^= z >> 31;
 		(z >> 40) as f32 / (1_u64 << 24) as f32
 	})
+}
+
+/// Plays the entity's timeline from the start, or the one at `path` if it is not empty.
+pub extern "C" fn mochi_timeline_play(entity_id: u64, path_ptr: *const u8, path_len: usize) {
+	let (Some(entity), Some(path)) = (hecs::Entity::from_bits(entity_id), decode_str(path_ptr, path_len)) else {
+		return;
+	};
+	with_world((), |world| {
+		if !world.contains(entity) || (path.is_empty() && world.get::<&TimelinePlayer>(entity).is_err()) {
+			return;
+		}
+		if world.get::<&TimelinePlayer>(entity).is_err() {
+			let _ = world.insert_one(entity, TimelinePlayer::default());
+		}
+		if !path.is_empty()
+			&& let Ok(mut player) = world.get::<&mut TimelinePlayer>(entity)
+		{
+			player.timeline = path;
+		}
+		// The asset manager loads a new timeline and plays it if there is a state already.
+		if world.get::<&TimelineState>(entity).is_err() {
+			let _ = world.insert_one(entity, TimelineState::new(String::new(), None, true));
+		}
+		if let Ok(mut state) = world.get::<&mut TimelineState>(entity) {
+			state.play();
+		}
+	});
+}
+
+fn with_timeline<R>(entity_id: u64, default: R, f: impl FnOnce(&mut TimelineState) -> R) -> R {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return default;
+	};
+	with_world(None, |world| world.get::<&mut TimelineState>(entity).ok().map(|mut s| f(&mut s))).unwrap_or(default)
+}
+
+pub extern "C" fn mochi_timeline_pause(entity_id: u64, paused: bool) {
+	with_timeline(entity_id, (), |s| s.set_paused(paused));
+}
+
+pub extern "C" fn mochi_timeline_seek(entity_id: u64, time: f32) {
+	with_timeline(entity_id, (), |s| s.seek(time));
+}
+
+pub extern "C" fn mochi_timeline_set_speed(entity_id: u64, speed: f32) {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else { return };
+	with_world((), |world| {
+		if let Ok(mut player) = world.get::<&mut TimelinePlayer>(entity) {
+			player.speed = speed.max(0.0);
+		}
+	});
+}
+
+pub extern "C" fn mochi_timeline_time(entity_id: u64) -> f32 {
+	with_timeline(entity_id, 0.0, |s| s.time())
+}
+
+pub extern "C" fn mochi_timeline_finished(entity_id: u64) -> bool {
+	with_timeline(entity_id, false, |s| s.finished())
+}
+
+pub extern "C" fn mochi_timeline_event_fired(entity_id: u64, name_ptr: *const u8, name_len: usize) -> bool {
+	let Some(name) = decode_str(name_ptr, name_len) else {
+		return false;
+	};
+	with_timeline(entity_id, false, |s| s.event_fired(&name))
 }

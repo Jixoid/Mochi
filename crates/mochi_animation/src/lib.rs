@@ -6,8 +6,8 @@
 //
 // Copyright Kadir Aydın
 
-//! Skeletal animation: rigs and clips, the clip player, animation graphs (`Animator`, `AnimatorState`), inverse kinematics, and the
-//! per-entity `Skeleton` pose they write.
+//! Skeletal animation: rigs and clips, the clip player, animation graphs (`Animator`, `AnimatorState`), inverse kinematics, the per-entity
+//! `Skeleton` pose they write, and timelines (`TimelinePlayer`) for the fields of any component.
 
 
 mod animator;
@@ -16,6 +16,7 @@ mod player;
 mod pose;
 mod rig;
 mod skeleton;
+mod timeline;
 
 
 pub use animator::*;
@@ -24,9 +25,11 @@ pub use player::*;
 pub use pose::*;
 pub use rig::*;
 pub use skeleton::{Skeleton, update_animations};
+pub use timeline::*;
 
 
 /// Registers the components defined in this crate.
 pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
 	registry.register::<Animator>();
+	registry.register::<TimelinePlayer>();
 }

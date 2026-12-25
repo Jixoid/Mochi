@@ -18,7 +18,7 @@ use core::option::*;
 
 
 ![C, export]
-pub fun mochi_abi_version() -> u32 { 7 }
+pub fun mochi_abi_version() -> u32 { 8 }
 
 
 // Scripts
@@ -570,6 +570,13 @@ trait Engine {
 	fun tile_has_tag(&self, entity: Entity, x: i32, y: i32, tag: &str) -> bool;
 	fun cell_at(&self, entity: Entity, point: &Vec3, out_x: &uniq i32, out_y: &uniq i32) -> bool;
 	fun cell_center(&self, entity: Entity, x: i32, y: i32, out_pos: &uniq Vec3) -> bool;
+	fun timeline_play(&self, entity: Entity, path: &str);
+	fun timeline_pause(&self, entity: Entity, paused: bool);
+	fun timeline_seek(&self, entity: Entity, time: f32);
+	fun timeline_set_speed(&self, entity: Entity, speed: f32);
+	fun timeline_time(&self, entity: Entity) -> f32;
+	fun timeline_finished(&self, entity: Entity) -> bool;
+	fun timeline_event_fired(&self, entity: Entity, name: &str) -> bool;
 }
 
 struct Host { api: &dyn Engine; }
@@ -1080,6 +1087,23 @@ impl Entity {
 		var at = Vec3::ZERO;
 		if engine().sprite_point(self, name, at.&uniq) { at }
 	}
+}
+
+/// Timelines, played by the entity's `TimelinePlayer`.
+impl Entity {
+	/// Plays its timeline from the start.
+	pub fun play_timeline(self) { engine().timeline_play(self, ""); }
+	/// Plays another timeline (`.mtimeline.ron`) from the start. An entity without a `TimelinePlayer` gets one.
+	pub fun play_timeline_file(self, path: &str) { engine().timeline_play(self, path); }
+	pub fun pause_timeline(self, paused: bool) { engine().timeline_pause(self, paused); }
+	/// Goes to a time in seconds, without the events and sounds on the way.
+	pub fun seek_timeline(self, time: f32) { engine().timeline_seek(self, time); }
+	pub fun set_timeline_speed(self, speed: f32) { engine().timeline_set_speed(self, speed); }
+	pub fun timeline_time(self) -> f32 { engine().timeline_time(self) }
+	/// Whether a timeline that does not repeat is over.
+	pub fun timeline_finished(self) -> bool { engine().timeline_finished(self) }
+	/// Whether the timeline has just come to this event.
+	pub fun timeline_event(self, name: &str) -> bool { engine().timeline_event_fired(self, name) }
 }
 
 /// Tilemaps. Cells are counted from 0 at the top left: the column `x`, then the row `y`.

@@ -23,6 +23,7 @@ use crate::mmaterial::{AlphaMode, Material};
 use crate::mpost::PostEffect;
 use crate::msprite::SpriteSheet;
 use crate::mtilemap::{TilemapFile, TilemapSource};
+use crate::mtimeline::Timeline;
 use crate::mmesh::{
 	AnimationChannelInput, AnimationInterpolation, AnimationPath, MeshWriter, NodeDesc, Position, SubmeshInput, VertexAttr, VertexSkin,
 	VertexUv1,
@@ -154,6 +155,7 @@ pub enum ImportError {
 	PostEffect(String),
 	SpriteSheet(String),
 	Tilemap(String),
+	Timeline(String),
 }
 
 impl std::fmt::Display for ImportError {
@@ -171,6 +173,7 @@ impl std::fmt::Display for ImportError {
 			Self::PostEffect(e) => write!(f, "post effect error: {e}"),
 			Self::SpriteSheet(e) => write!(f, "sprite sheet error: {e}"),
 			Self::Tilemap(e) => write!(f, "tilemap error: {e}"),
+			Self::Timeline(e) => write!(f, "timeline error: {e}"),
 		}
 	}
 }
@@ -193,7 +196,7 @@ pub struct CookedFile {
 /// Whether `source` (a project-relative path) is cooked by [`cook`].
 pub fn is_cookable(source: &str) -> bool {
 	split_label(source).1.is_none()
-		&& matches!(AssetKind::of(source), Some(AssetKind::Mesh | AssetKind::Material | AssetKind::Texture | AssetKind::Shader | AssetKind::PostEffect | AssetKind::SpriteSheet | AssetKind::Tilemap))
+		&& matches!(AssetKind::of(source), Some(AssetKind::Mesh | AssetKind::Material | AssetKind::Texture | AssetKind::Shader | AssetKind::PostEffect | AssetKind::SpriteSheet | AssetKind::Tilemap | AssetKind::Timeline))
 }
 
 /// Cooks a project file. Models also produce their materials and textures (`car.glb#material0`).
@@ -212,18 +215,20 @@ pub fn cook(project_dir: &Path, source: &str, compression: TextureCompression) -
 		Some(AssetKind::PostEffect) => single(read_post_effect(&root, source)?.cooked().to_bytes()),
 		Some(AssetKind::SpriteSheet) => single(read_sprite_sheet(&root, source)?.to_bytes()),
 		Some(AssetKind::Tilemap) => single(read_tilemap(&root, source)?.to_bytes()),
+		Some(AssetKind::Timeline) => single(read_timeline(&root, source)?.to_bytes()),
 		_ => gltf::cook_gltf(&root, &path, source, &settings, compression),
 	}
 }
 
 /// Project files `source` needs cooked along with it (a material's textures and shader, a post effect's shaders, a sprite sheet's images,
-/// a tilemap's sheet).
+/// a tilemap's sheet, what a timeline plays).
 pub fn dependencies(project_dir: &Path, source: &str) -> Vec<String> {
 	let files: Vec<String> = match AssetKind::of(source) {
 		Some(AssetKind::Material) => read_material(project_dir, source).map(|m| m.files().into_iter().map(str::to_string).collect()),
 		Some(AssetKind::PostEffect) => read_post_effect(project_dir, source).map(|e| e.files().into_iter().map(str::to_string).collect()),
 		Some(AssetKind::SpriteSheet) => read_sprite_sheet(project_dir, source).map(|s| s.files().into_iter().map(str::to_string).collect()),
 		Some(AssetKind::Tilemap) => read_tilemap(project_dir, source).map(|t| vec![t.sheet]),
+		Some(AssetKind::Timeline) => read_timeline(project_dir, source).map(|t| t.files().into_iter().map(str::to_string).collect()),
 		_ => return Vec::new(),
 	}
 	.unwrap_or_default();
@@ -256,6 +261,7 @@ pub fn is_cooked_current(project_dir: &Path, target_dir: &Path, source: &str, co
 			Some(AssetKind::PostEffect) => cooked_bytes().is_some_and(|bytes| PostEffect::from_bytes(&bytes).is_ok()),
 			Some(AssetKind::SpriteSheet) => cooked_bytes().is_some_and(|bytes| SpriteSheet::from_bytes(&bytes).is_ok()),
 			Some(AssetKind::Tilemap) => cooked_bytes().is_some_and(|bytes| TilemapFile::from_bytes(&bytes).is_ok()),
+			Some(AssetKind::Timeline) => cooked_bytes().is_some_and(|bytes| Timeline::from_bytes(&bytes).is_ok()),
 			_ => true,
 		}
 }
@@ -321,6 +327,21 @@ pub fn read_tilemap(project_dir: &Path, source: &str) -> Result<TilemapFile, Imp
 		map.check_tiles(columns * rows, sheet.grid.cell[0] == sheet.grid.cell[1]).map_err(wrong)?;
 	}
 	Ok(map)
+}
+
+/// Reads a `.mtimeline.ron`, validates it and checks its files exist.
+pub fn read_timeline(project_dir: &Path, source: &str) -> Result<Timeline, ImportError> {
+	let root = fs::canonicalize(project_dir).map_err(|_| ImportError::NotFound(project_dir.display().to_string()))?;
+	let text = fs::read_to_string(root.join(source)).map_err(|_| ImportError::NotFound(source.to_string()))?;
+	let timeline: Timeline = ron::from_str(&text).map_err(|e| ImportError::Ron(source.to_string(), e))?;
+	timeline.validate().map_err(|e| ImportError::Timeline(format!("{source}: {e}")))?;
+	if let Some(sound) = timeline.sounds.iter().find(|s| AssetKind::of(&s.path) != Some(AssetKind::Audio)) {
+		return Err(ImportError::Timeline(format!("{source}: '{}' is not a sound file", sound.path)));
+	}
+	for file in timeline.files().into_iter().filter(|f| !f.starts_with("engine://")) {
+		resolve_in_project(&root, &root, split_label(file).0)?;
+	}
+	Ok(timeline)
 }
 
 /// Reads a `.mpost.ron`, validates it and checks its shaders exist.

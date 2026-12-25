@@ -18,6 +18,7 @@ use mochi_files::mmaterial::{AlphaMode, Material};
 use mochi_files::mpost::PostEffect;
 use mochi_files::msprite::SpriteSheet;
 use mochi_files::mtilemap::TilemapFile;
+use mochi_files::mtimeline::Timeline;
 use mochi_files::mmesh::{AnimationInterpolation, AnimationPath, IndexFormat, MeshFile, Position, SubmeshDesc, VertexAttr, VertexSkin, VertexUv1};
 use mochi_files::mshader::{ShaderCode, ShaderFile, ShaderStage};
 use mochi_files::mtexture::{TextureFile, TextureFormat};
@@ -29,7 +30,7 @@ use mochi_rendering::{RenderingSystem, shaders};
 use mochi_rhi as rhi;
 use mochi_animation::{
 	AnimChannelPath, AnimGraph, AnimInterpolation, AnimationChannel, AnimationClip, AnimationPlayer, Animator, AnimatorState, RigNode, RigSkin,
-	Skeleton, SkeletonRig, mat3x4_to_mat4x4,
+	Skeleton, SkeletonRig, TimelinePlayer, TimelineState, mat3x4_to_mat4x4,
 };
 use mochi_ecs::{Children, ComponentRegistry, Entity, EntityId, LocalTransform, Scene};
 use mochi_rendering::{
@@ -70,6 +71,8 @@ pub struct AssetManager {
 	post_effects: HashMap<String, mochi_rendering::LoadedPostEffect>,
 	anim_graphs: HashMap<String, Arc<AnimGraph>>,
 	/// By cooked path.
+	timelines: HashMap<String, Arc<Timeline>>,
+	/// By cooked path.
 	sprite_sheets: HashMap<String, Arc<LoadedSpriteSheet>>,
 	prefabs: HashMap<String, Arc<Document>>,
 	registry: ComponentRegistry,
@@ -106,6 +109,7 @@ impl AssetManager {
 			shaders: std::sync::RwLock::new(HashMap::new()),
 			post_effects: HashMap::new(),
 			anim_graphs: HashMap::new(),
+			timelines: HashMap::new(),
 			sprite_sheets: HashMap::new(),
 			prefabs: HashMap::new(),
 			registry: crate::engine_components(),
@@ -139,6 +143,7 @@ impl AssetManager {
 		self.textures.clear();
 		self.missing_hud_images.clear();
 		self.anim_graphs.clear();
+		self.timelines.clear();
 		self.sprite_sheets.clear();
 		self.prefabs.clear();
 		self.hdri = None;
@@ -274,6 +279,7 @@ impl AssetManager {
 		self.post_effects.retain(|p, e| p != path && !e.0.effect.passes.iter().any(|pass| split_label(&pass.shader).0 == path));
 		self.prefabs.remove(path);
 		self.anim_graphs.remove(path);
+		self.timelines.remove(path);
 		self.sprite_sheets.retain(|p, s| p != path && s.texture() != path);
 		// Materials hold the pipelines of their shaders.
 		if self.shaders.write().is_ok_and(|mut cache| cache.remove(path).is_some()) {
@@ -314,6 +320,7 @@ impl AssetManager {
 			.chain(self.post_effects.keys())
 			.chain(self.sprite_sheets.keys())
 			.chain(self.anim_graphs.keys())
+			.chain(self.timelines.keys())
 			.chain(self.textures.keys().map(|(p, _)| p))
 			.filter(|p| !p.starts_with(SHAPE_KEY))
 			.cloned()
@@ -776,6 +783,41 @@ impl AssetManager {
 			});
 			rendering.set_hdri_equirect_tex(tex);
 			self.hdri = hdri;
+		}
+	}
+
+	/// Loads (and caches) a `.mtimeline` (a project path or its cooked path).
+	fn load_timeline(&mut self, path: &str) -> Result<Arc<Timeline>, AssetError> {
+		let path = cooked_path(path);
+		if let Some(timeline) = self.timelines.get(&path) {
+			return Ok(Arc::clone(timeline));
+		}
+		let timeline = Timeline::from_bytes(&self.source.read(&path)?)?;
+		timeline.validate().map_err(|e| AssetError::Runtime(format!("timeline '{path}': {e}")))?;
+		let timeline = Arc::new(timeline);
+		self.timelines.insert(path, Arc::clone(&timeline));
+		Ok(timeline)
+	}
+
+	/// Loads the timelines of new players and of those whose timeline has changed; those begin to play.
+	pub fn resolve_timelines(&mut self, scene: &mut Scene) {
+		let orphans: Vec<Entity> = scene.world().query::<&TimelineState>().without::<&TimelinePlayer>().iter().map(|(e, _)| e).collect();
+		for entity in orphans {
+			let _ = scene.world_mut().remove_one::<TimelineState>(entity);
+		}
+		let pending: Vec<(Entity, String, bool)> = scene
+			.world()
+			.query::<(&TimelinePlayer, Option<&TimelineState>)>()
+			.iter()
+			.filter(|(_, (player, state))| state.map_or(!player.timeline.is_empty(), |s| s.path() != player.timeline))
+			.map(|(entity, (player, state))| (entity, player.timeline.clone(), player.autoplay || state.is_some()))
+			.collect();
+		for (entity, path, playing) in pending {
+			let timeline = match path.is_empty() {
+				true => None,
+				false => self.load_timeline(&path).inspect_err(|err| mochi_error!("Failed to load timeline '{path}': {err}")).ok(),
+			};
+			let _ = scene.world_mut().insert_one(entity, TimelineState::new(path, timeline, playing));
 		}
 	}
 

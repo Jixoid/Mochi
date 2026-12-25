@@ -937,3 +937,46 @@ fn script_reads_and_changes_tiles() {
 	assert!(mochi_set_tile(id, 1, 0, -1) && !mochi_set_tile(id, 1, 0, 2));
 	assert_eq!((mochi_tile_at(id, 1, 0), mochi_tile_at(id, 5, 5)), (-1, -1));
 }
+
+#[test]
+fn scripts_play_timelines() {
+	use mochi_animation::{TimelinePlayer, TimelineState, update_timelines};
+	use mochi_files::mtimeline::{Timeline, TimelineEvent};
+	use mochi_script::api::{
+		mochi_timeline_event_fired, mochi_timeline_finished, mochi_timeline_pause, mochi_timeline_play, mochi_timeline_seek, mochi_timeline_time,
+	};
+
+	fn on(scene: &mut Scene, act: impl FnOnce()) {
+		let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
+		let input = Input::new();
+		let _guard = ContextGuard::with_scene(scene, &mut physics, &input, 0.0);
+		act();
+	}
+
+	let mut scene = Scene::new();
+	let entity = scene.spawn((mochi_ecs::LocalTransform::default(),));
+	let id = entity.to_bits().get();
+	let path = "a.mtimeline.ron";
+	on(&mut scene, || mochi_timeline_play(id, "".as_ptr(), 0));
+	assert!(scene.world().get::<&TimelinePlayer>(entity).is_err());
+	on(&mut scene, || mochi_timeline_play(id, path.as_ptr(), path.len()));
+	assert_eq!(scene.world().get::<&TimelinePlayer>(entity).unwrap().timeline, path);
+
+	let timeline = Timeline { events: vec![TimelineEvent { time: 1.0, name: "hit".into() }], ..Default::default() };
+	let _ = scene.world_mut().insert_one(entity, TimelineState::new(path.into(), Some(timeline.into()), true));
+	let registry = mochi_ecs::ComponentRegistry::new();
+	let mut step = |dt: f32, act: &dyn Fn()| {
+		update_timelines(scene.world_mut(), &registry, dt);
+		let mut seen = (0.0, false, false);
+		on(&mut scene, || {
+			seen = (mochi_timeline_time(id), mochi_timeline_event_fired(id, "hit".as_ptr(), 3), mochi_timeline_finished(id));
+			act();
+		});
+		seen
+	};
+	assert_eq!(step(1.0, &|| mochi_timeline_pause(id, true)), (1.0, true, false));
+	assert_eq!(step(1.0, &|| mochi_timeline_pause(id, false)), (1.0, false, false));
+	assert_eq!(step(1.5, &|| mochi_timeline_seek(id, 0.5)), (2.0, false, true));
+	assert_eq!(step(0.1, &|| mochi_timeline_play(id, "".as_ptr(), 0)), (0.5, false, false));
+	assert_eq!(step(0.25, &|| {}), (0.25, false, false));
+}

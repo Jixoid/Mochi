@@ -23,7 +23,7 @@ use mochi_rendering::{
 	SkySettings, Sprite, TilemapState,
 };
 use mochi_rhi as rhi;
-use mochi_script::api::{PostProcessRequest, SceneRequest};
+use mochi_script::api::{PostProcessRequest, SceneRequest, SoundPlayRequest};
 use mochi_script::{EngineCommand, ScriptSystem};
 
 use crate::audio::AudioSync;
@@ -78,6 +78,7 @@ pub(crate) fn default_schedule() -> Schedule<System> {
 	schedule.add(Stage::Update, "input.touch_camera", Box::new(touch_camera));
 	schedule
 		.add(Stage::Update, "navigation", Box::new(navigation))
+		.add(Stage::Update, "timelines", Box::new(timelines))
 		.add(Stage::Update, "tweens", Box::new(tweens))
 		.add(Stage::Update, "animation", Box::new(animation))
 		.add(Stage::Update, "particles", Box::new(particles))
@@ -206,6 +207,18 @@ fn touch_camera(f: &mut Frame) {
 fn navigation(f: &mut Frame) {
 	if f.options.physics {
 		mochi_nav::update_navigation(f.scene, f.sim_dt, Some(f.physics));
+	}
+}
+
+fn timelines(f: &mut Frame) {
+	if !f.options.animations {
+		return;
+	}
+	f.assets.resolve_timelines(f.scene);
+	for (entity, sound) in mochi_animation::update_timelines(f.scene.world_mut(), f.assets.registry(), f.sim_dt) {
+		let position = sound.spatial.then(|| mochi_ecs::world_pose(f.scene.world(), entity).translation);
+		let request = SoundPlayRequest { path: sound.path, volume: sound.volume.clamp(0.0, 4.0), position, bus: None, stream: false, looping: false };
+		f.script.link_mut().commands.push(EngineCommand::PlaySound(request));
 	}
 }
 

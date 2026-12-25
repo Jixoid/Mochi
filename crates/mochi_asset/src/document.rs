@@ -15,6 +15,7 @@ use mochi_files::mpost::PostEffect;
 use mochi_files::mmesh::MeshFile;
 use mochi_files::msprite::SpriteSheet;
 use mochi_files::mtilemap::TilemapFile;
+use mochi_files::mtimeline::Timeline;
 use mochi_files::prefab::unknown_targets;
 use mochi_reflect::{FieldInfo, TypeInfo, Value};
 
@@ -207,7 +208,7 @@ pub fn write_component<T: Component>(entity: &mut EntityDocument, c: &T) {
 
 /// The cooked files `roots`, and every one they need at runtime: the files a scene or prefab refers to, a mesh's
 /// materials, a material's textures and shader, a post effect's shaders, a sprite sheet's
-/// images, a tilemap's sheet. `read` returns a cooked file's bytes. Scripts are listed by their source path.
+/// images, a tilemap's sheet, what a timeline plays. `read` returns a cooked file's bytes. Scripts are listed by their source path.
 pub fn cooked_files(registry: &ComponentRegistry, roots: Vec<String>, read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<String> {
 	let refs = |doc: &Document| document_files(registry, doc).into_iter().map(|(p, _)| cooked_path(&p)).filter(|p| !p.starts_with("engine://"));
 	let mut pending = roots;
@@ -217,7 +218,7 @@ pub fn cooked_files(registry: &ComponentRegistry, roots: Vec<String>, read: impl
 			continue;
 		}
 		let extension = path.rsplit_once('.').map_or("", |(_, e)| e);
-		let Some(bytes) = matches!(extension, "mscene" | "mprefab" | "mmesh" | "mmaterial" | "mpost" | "msprite" | "mtilemap").then(|| read(&path)).flatten() else {
+		let Some(bytes) = matches!(extension, "mscene" | "mprefab" | "mmesh" | "mmaterial" | "mpost" | "msprite" | "mtilemap" | "mtimeline").then(|| read(&path)).flatten() else {
 			continue;
 		};
 		match extension {
@@ -226,6 +227,7 @@ pub fn cooked_files(registry: &ComponentRegistry, roots: Vec<String>, read: impl
 			"mmesh" => pending.extend(MeshFile::load(&bytes).iter().flat_map(|m| m.meta().slots.iter().map(|s| s.material.clone()))),
 			"mpost" => pending.extend(PostEffect::from_bytes(&bytes).iter().flat_map(|e| e.files().into_iter().map(str::to_string))),
 			"msprite" => pending.extend(SpriteSheet::from_bytes(&bytes).iter().flat_map(|s| s.files().into_iter().map(cooked_path))),
+			"mtimeline" => pending.extend(Timeline::from_bytes(&bytes).iter().flat_map(Timeline::cooked_files)),
 			"mtilemap" => pending.extend(TilemapFile::from_bytes(&bytes).iter().map(|t| cooked_path(&t.sheet))),
 			_ => pending.extend(Material::from_bytes(&bytes).iter().flat_map(|m| m.files().into_iter().map(str::to_string))),
 		}

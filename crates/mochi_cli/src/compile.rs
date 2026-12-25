@@ -445,7 +445,9 @@ fn collect_sources(project_dir: &Path, dir: &Path, out: &mut Sources) {
 			match AssetKind::of(&rel) {
 				// A shader without an entry point is a module of others.
 				Some(AssetKind::Shader) if name.ends_with(".qw") && !import::has_entry_point(&path) => {}
-				Some(AssetKind::Material | AssetKind::Shader | AssetKind::PostEffect | AssetKind::SpriteSheet | AssetKind::Tilemap) => out.assets.push(path),
+				Some(AssetKind::Material | AssetKind::Shader | AssetKind::PostEffect | AssetKind::SpriteSheet | AssetKind::Tilemap | AssetKind::Timeline) => {
+					out.assets.push(path)
+				},
 				Some(AssetKind::Scene) => out.mscenes.push(path),
 				Some(AssetKind::Prefab) => out.mprefabs.push(path),
 				Some(AssetKind::AnimGraph) => out.manimgraphs.push(path),

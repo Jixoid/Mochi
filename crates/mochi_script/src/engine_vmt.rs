@@ -266,6 +266,13 @@ engine_vmt! {
 	tile_has_tag => mochi_tile_has_tag(entity_id: u64, x: i32, y: i32, tag_ptr: *const u8, tag_len: usize) -> bool;
 	cell_at => mochi_cell_at(entity_id: u64, point: *const CVec3, out_x: *mut i32, out_y: *mut i32) -> bool;
 	cell_center => mochi_cell_center(entity_id: u64, x: i32, y: i32, out_pos: *mut CVec3) -> bool;
+	timeline_play => mochi_timeline_play(entity_id: u64, path_ptr: *const u8, path_len: usize);
+	timeline_pause => mochi_timeline_pause(entity_id: u64, paused: bool);
+	timeline_seek => mochi_timeline_seek(entity_id: u64, time: f32);
+	timeline_set_speed => mochi_timeline_set_speed(entity_id: u64, speed: f32);
+	timeline_time => mochi_timeline_time(entity_id: u64) -> f32;
+	timeline_finished => mochi_timeline_finished(entity_id: u64) -> bool;
+	timeline_event_fired => mochi_timeline_event_fired(entity_id: u64, name_ptr: *const u8, name_len: usize) -> bool;
 }
 
 
