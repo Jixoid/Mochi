@@ -18,7 +18,7 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
-use crate::asset_path::{AssetKind, cooked_path, sidecar_path, split_label};
+use crate::asset_path::{AssetKind, cooked_path, is_project_file, sidecar_path, split_label, view_name};
 use crate::mmaterial::{AlphaMode, Material};
 use crate::mpost::PostEffect;
 use crate::msprite::SpriteSheet;
@@ -232,7 +232,7 @@ pub fn dependencies(project_dir: &Path, source: &str) -> Vec<String> {
 		_ => return Vec::new(),
 	}
 	.unwrap_or_default();
-	files.iter().filter(|f| !f.starts_with("engine://")).map(|f| split_label(f).0.to_string()).collect()
+	files.iter().filter(|f| is_project_file(f)).map(|f| split_label(f).0.to_string()).collect()
 }
 
 /// Whether the cooked files of `source` exist in the current format and are newer than it and its sidecar. A cooked
@@ -276,6 +276,9 @@ pub fn read_material(project_dir: &Path, source: &str) -> Result<Material, Impor
 		let Some(file) = file.as_deref().filter(|f| !f.is_empty()) else { return Ok(()) };
 		if AssetKind::of(file) != Some(kind) {
 			return Err(ImportError::Material(format!("{source}: '{file}' is not a {} file", kind.name())));
+		}
+		if view_name(file).is_some() {
+			return Ok(());
 		}
 		resolve_in_project(&root, &root, split_label(file).0).map(|_| ())
 	};
@@ -338,7 +341,7 @@ pub fn read_timeline(project_dir: &Path, source: &str) -> Result<Timeline, Impor
 	if let Some(sound) = timeline.sounds.iter().find(|s| AssetKind::of(&s.path) != Some(AssetKind::Audio)) {
 		return Err(ImportError::Timeline(format!("{source}: '{}' is not a sound file", sound.path)));
 	}
-	for file in timeline.files().into_iter().filter(|f| !f.starts_with("engine://")) {
+	for file in timeline.files().into_iter().filter(|f| is_project_file(f)) {
 		resolve_in_project(&root, &root, split_label(file).0)?;
 	}
 	Ok(timeline)
@@ -351,7 +354,7 @@ pub fn read_post_effect(project_dir: &Path, source: &str) -> Result<PostEffect, 
 	let effect: PostEffect = ron::from_str(&text).map_err(|e| ImportError::Ron(source.to_string(), e))?;
 	effect.validate().map_err(|e| ImportError::PostEffect(format!("{source}: {e}")))?;
 	// Engine shaders are built into the engine.
-	for shader in effect.files().into_iter().filter(|s| !s.starts_with("engine://")) {
+	for shader in effect.files().into_iter().filter(|s| is_project_file(s)) {
 		resolve_in_project(&root, &root, split_label(shader).0)?;
 	}
 	Ok(effect)

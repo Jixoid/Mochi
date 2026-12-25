@@ -19,6 +19,10 @@ use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder
 /// How many slots there are at least before those of dropped materials are looked for.
 const MIN_SLOTS: usize = 64;
 
+/// Every view of a frame updates the storage, and two frames are in flight.
+const KEEP_UPDATES: u32 = 32;
+
+
 pub struct MaterialStorage {
 	materials: HashMap<u32, (Arc<MaterialInstance>, usize)>,
 	gpu_data: Vec<PbrMaterialGpuData>,
@@ -30,6 +34,8 @@ pub struct MaterialStorage {
 	/// The parameters of each slot, `MAX_PARAM_BYTES` for every one; what a material does not set is zero.
 	params: Vec<u8>,
 	params_buffer: Option<Box<dyn rhi::Buffer>>,
+	/// Buffers that got too small, which the GPU may still read, with the updates left until they go.
+	retired: Vec<(u32, Box<dyn rhi::Buffer>)>,
 	dirty_slots: Vec<usize>,
 	full_upload_needed: bool,
 }
@@ -44,6 +50,7 @@ impl MaterialStorage {
 			gpu_buffer: None,
 			params: Vec::new(),
 			params_buffer: None,
+			retired: Vec::new(),
 			dirty_slots: Vec::new(),
 			full_upload_needed: false,
 		}
@@ -102,6 +109,10 @@ impl MaterialStorage {
 	}
 
 	pub fn update_gpu(&mut self, alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader) {
+		self.retired.retain_mut(|(left, _)| {
+			*left -= 1;
+			*left > 0
+		});
 		if self.gpu_data.is_empty() {
 			return;
 		}
@@ -113,7 +124,7 @@ impl MaterialStorage {
 				.create(AllocationCreate::Mapped)
 				.location(AllocationLocation::Auto)
 				.build(alloc);
-			self.params_buffer = Some(buffer);
+			self.retired.extend(self.params_buffer.replace(buffer).map(|old| (KEEP_UPDATES, old)));
 			self.full_upload_needed = true;
 		}
 
@@ -146,7 +157,7 @@ impl MaterialStorage {
 				.create(AllocationCreate::Mapped)
 				.location(AllocationLocation::Auto)
 				.build(alloc);
-			self.gpu_buffer = Some(new_buffer);
+			self.retired.extend(self.gpu_buffer.replace(new_buffer).map(|old| (KEEP_UPDATES, old)));
 			self.full_upload_needed = true;
 		}
 

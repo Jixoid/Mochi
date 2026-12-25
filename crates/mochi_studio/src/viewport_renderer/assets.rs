@@ -7,6 +7,7 @@
 // Copyright Kadir Aydın
 
 
+use mochi_files::asset_path::is_project_file;
 use mochi_files::manimgraph::AnimGraphDesc;
 
 use super::*;
@@ -60,7 +61,7 @@ impl ProjectAssets {
 	/// stale. Prefabs are cooked with the files they refer to.
 	pub(crate) fn cook_source(&self, source: &str) {
 		let source = split_label(source).0;
-		if source.starts_with("engine://") {
+		if !is_project_file(source) {
 			return;
 		}
 		if AssetKind::of(source) == Some(AssetKind::Prefab) {

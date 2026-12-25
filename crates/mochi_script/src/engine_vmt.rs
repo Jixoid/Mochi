@@ -181,6 +181,8 @@ engine_vmt! {
 	get_up => mochi_get_up(entity_id: u64, out_dir: *mut CVec3);
 	get_camera_fov => mochi_get_camera_fov(entity_id: u64) -> f32;
 	set_camera_fov => mochi_set_camera_fov(entity_id: u64, fov_deg: f32);
+	set_view_update => mochi_set_view_update(entity_id: u64, update: i32);
+	redraw_view => mochi_redraw_view(entity_id: u64);
 	set_time_scale => mochi_set_time_scale(scale: f32);
 	get_time_scale => mochi_get_time_scale() -> f32;
 	trigger_hitstop => mochi_trigger_hitstop(seconds: f32);

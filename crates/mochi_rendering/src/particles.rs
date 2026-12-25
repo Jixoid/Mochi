@@ -169,6 +169,10 @@ struct Room {
 }
 
 impl Room {
+	fn fits(&self, e: &ParticleEmitter) -> bool {
+		self.capacity == e.capacity() && self.trail_points == e.trail_points()
+	}
+
 	fn events(&self) -> u32 {
 		self.capacity.min(MAX_EVENTS)
 	}
@@ -286,17 +290,24 @@ impl ParticleRenderer {
 		}
 	}
 
-	/// Plans the steps that the emitters have made since the last frame.
-	pub(crate) fn prepare(&mut self, alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader, slot: usize, scene: &Scene) {
-		self.frame += 1;
+	/// Plans the steps that the emitters have made since the last frame. Without `moves` the particles stay as they are, for
+	/// another view of the scene.
+	pub(crate) fn prepare(&mut self, alloc: &dyn rhi::Allocator, uploader: &dyn rhi::Uploader, slot: usize, scene: &Scene, moves: bool) {
 		self.plan = Plan::default();
-		let frame = self.frame;
-		self.retired.retain(|(at, _)| frame - at < KEEP_FRAMES);
-		self.pools.retain(|_, pool| frame - pool.seen < KEEP_FRAMES);
+		if moves {
+			self.frame += 1;
+			let frame = self.frame;
+			self.retired.retain(|(at, _)| frame - at < KEEP_FRAMES);
+			self.pools.retain(|_, pool| frame - pool.seen < KEEP_FRAMES);
+		}
 
 		let world = scene.world();
 		let mut query = world.query::<&ParticleEmitter>().without::<&InactiveInHierarchy>();
 		let mut emitters: Vec<(Entity, &ParticleEmitter)> = query.iter().collect();
+		if !moves {
+			let is_there = |e: &ParticleEmitter| self.pools.get(&e.id()).is_some_and(|p| p.generation == e.generation() && p.room.fits(e));
+			emitters.retain(|(_, e)| is_there(e));
+		}
 		if emitters.is_empty() {
 			return;
 		}
@@ -320,7 +331,7 @@ impl ParticleRenderer {
 		};
 		let (deaths, hits) = (waits_for(ParticleTrigger::ParentDeath), waits_for(ParticleTrigger::ParentCollision));
 
-		for (i, (_, e)) in emitters.iter().enumerate() {
+		for (i, (_, e)) in emitters.iter().enumerate().filter(|_| moves) {
 			let room = Room {
 				capacity: e.capacity(),
 				trail_points: e.trail_points(),
@@ -365,7 +376,7 @@ impl ParticleRenderer {
 			}
 
 			let pool = self.pools.get_mut(&e.id()).expect("the emitter's pool");
-			let mut steps: Vec<&ParticleStep> = e.steps().filter(|step| step.index > pool.step).collect();
+			let mut steps: Vec<&ParticleStep> = e.steps().filter(|step| moves && step.index > pool.step).collect();
 			let paused = ParticleStep {
 				index: pool.step,
 				dt: 0.0,
@@ -376,7 +387,7 @@ impl ParticleRenderer {
 				playing: false,
 				spawns: Vec::new(),
 			};
-			if steps.is_empty() && pool.clear {
+			if steps.is_empty() && pool.clear && moves {
 				steps.push(&paused);
 			}
 			let interval = e.settings.trail_time / e.trail_points().saturating_sub(2).max(1) as f32;

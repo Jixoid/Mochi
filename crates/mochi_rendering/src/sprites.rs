@@ -20,6 +20,7 @@ use mochi_rhi::{
 	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, ShaderStage, TransferTime, UploadBufferBuilder, VT,
 };
 
+use crate::system::FRAME_SLOTS;
 use crate::graph::GraphTexture;
 use crate::shaders::{SPRITE_FRAG, SPRITE_SHADOW_FRAG, SPRITE_SHADOW_VERT, SPRITE_VERT};
 use crate::{HDR_COLOR_FORMAT, LitSprite, LitSpriteTextures, Sprite, SpriteAnimatorState, SpriteFilter, SpriteTexture, TilemapState};
@@ -131,13 +132,13 @@ pub(crate) struct SpriteRenderer {
 	pipeline: Arc<dyn PipelineGraphics>,
 	_shadow_layout: Arc<dyn PipelineLayout>,
 	shadow_pipeline: Arc<dyn PipelineGraphics>,
-	buffers: [FrameBuffer; 2],
-	counts: [u32; 2],
+	buffers: [FrameBuffer; FRAME_SLOTS],
+	counts: [u32; FRAME_SLOTS],
 	/// They follow the visible sprites in the buffer.
-	caster_counts: [u32; 2],
+	caster_counts: [u32; FRAME_SLOTS],
 	/// The cells of the tilemaps, and which ones the buffers hold.
-	tile_buffers: [FrameBuffer; 2],
-	uploaded_maps: [Vec<MapKey>; 2],
+	tile_buffers: [FrameBuffer; FRAME_SLOTS],
+	uploaded_maps: [Vec<MapKey>; FRAME_SLOTS],
 	collected: Collected,
 	items: Vec<GpuSprite>,
 }
@@ -178,8 +179,8 @@ impl SpriteRenderer {
 			_shadow_layout: shadow_layout,
 			shadow_pipeline,
 			buffers: Default::default(),
-			counts: [0; 2],
-			caster_counts: [0; 2],
+			counts: [0; FRAME_SLOTS],
+			caster_counts: [0; FRAME_SLOTS],
 			tile_buffers: Default::default(),
 			uploaded_maps: Default::default(),
 			collected: Collected::default(),

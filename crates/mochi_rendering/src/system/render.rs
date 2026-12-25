@@ -124,7 +124,7 @@ impl RenderingSystem {
 			cmd.record_graphics(target_no_depth.as_ref(), |pass| {
 				pass.set_viewport_and_scissor(width, height);
 				pass.bind_pipeline(fg.blit_pipeline.as_ref());
-				let pc = FullscreenBlitPushConstants { texture_id: fg_targets.color_descriptor_ids[self.fg_curr_idx], _pad0: 0, _pad1: 0, _pad2: 0 };
+				let pc = FullscreenBlitPushConstants { texture_id: fg_targets.color_descriptor_ids[self.fg_curr_idx], to_linear: 0, _pad1: 0, _pad2: 0 };
 				pass.push_constant(rhi::ShaderStage::Pixel, 0, &pc);
 				pass.draw(3, 1, 0, 0);
 			});

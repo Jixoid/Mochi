@@ -91,13 +91,20 @@ impl PostProcessManager {
 
 			let pc = crate::FullscreenBlitPushConstants {
 				texture_id: tex_id,
-				_pad0: 0,
+				to_linear: 0,
 				_pad1: 0,
 				_pad2: 0,
 			};
 			pass.push_constant(ShaderStage::Pixel, 0, &pc);
 			pass.draw(3, 1, 0, 0);
 		});
+	}
+
+	/// Goes on with the exposure of another view.
+	pub(crate) fn swap_exposure(&mut self, other: &mut crate::auto_exposure::ExposureState) {
+		if let Some(ae) = &mut self.auto_exposure {
+			std::mem::swap(&mut ae.state, other);
+		}
 	}
 
 	/// Measures the HDR image and adapts the exposure (when `settings.auto` is on). Record before the effects that read

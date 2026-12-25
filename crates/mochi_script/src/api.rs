@@ -18,7 +18,7 @@ use mochi_phi::{BodyHandle, Ray};
 use mochi_animation::{AnimationPlayer, AnimatorState, InverseKinematics, LookAtIkConstraint, TwoBoneIkConstraint, Skeleton, TimelinePlayer, TimelineState};
 use mochi_audio::AudioSource;
 use mochi_nav::NavAgent;
-use mochi_rendering::{Camera, LitSprite, MeshRenderer, ParticleEmitter, PointLight, SpotLight, Sprite, SpriteAnimator, SpriteAnimatorState, SubmeshPart, Tilemap, TilemapState};
+use mochi_rendering::{Camera, LitSprite, MeshRenderer, ParticleEmitter, PointLight, SpotLight, Sprite, SpriteAnimator, SpriteAnimatorState, SubViewport, SubmeshPart, Tilemap, TilemapState, ViewUpdate};
 use mochi_physics::{BodyKind, BoxCollider, CapsuleCollider, CharacterController, CylinderCollider, DistanceJoint, FixedJoint, HingeJoint, Physics, RigidBody,
 	SphereCollider, SpringJoint, TilemapCollider};
 use mochi_ecs::{Children, Name, Parent, Tag, LocalTransform};
@@ -455,6 +455,34 @@ pub extern "C" fn mochi_get_up(entity_id: u64, out_dir: *mut CVec3) {
 			*out_dir = CVec3 { x: u.x, y: u.y, z: u.z };
 		}
 	});
+}
+
+fn with_sub_viewport(entity_id: u64, f: impl FnOnce(&mut SubViewport)) {
+	let Some(entity) = hecs::Entity::from_bits(entity_id) else {
+		return;
+	};
+	CURRENT_CONTEXT.with(|ctx| {
+		if let Some(ctx) = ctx.borrow().as_ref() {
+			let world = unsafe { &*ctx.world.as_ptr() };
+			if let Ok(mut view) = world.get::<&mut SubViewport>(entity) {
+				f(&mut view);
+			}
+		}
+	});
+}
+
+pub extern "C" fn mochi_set_view_update(entity_id: u64, update: i32) {
+	with_sub_viewport(entity_id, |view| {
+		view.update = match update {
+			1 => ViewUpdate::Once,
+			2 => ViewUpdate::Never,
+			_ => ViewUpdate::Always,
+		};
+	});
+}
+
+pub extern "C" fn mochi_redraw_view(entity_id: u64) {
+	with_sub_viewport(entity_id, SubViewport::redraw);
 }
 
 pub extern "C" fn mochi_get_camera_fov(entity_id: u64) -> f32 {

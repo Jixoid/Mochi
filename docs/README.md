@@ -22,6 +22,7 @@ instead of copying it.
 | [Post effects](game/post-effects.md) | The post-process effect list, `.mpost.ron` files and pass shaders |
 | [Global illumination](game/global-illumination.md) | Light that goes on from surface to surface |
 | [Particles](game/particles.md) | Emitters, collision, turbulence, trails, emitters that react to others |
+| [Sub viewports](game/sub-viewports.md) | Cameras that draw into an image: monitors, maps, photos |
 | [Fog](game/fog.md) | Height fog, volumetric fog with light shafts, fog in one place |
 | [Surface shaders](game/surface-shaders.md) | Material shaders, the engine shader library, replacing the PBR shader |
 | [Mochi Studio](game/studio.md) | The editor: scenes, Play, and the editors for materials, animation, sprites, tiles and pixels |

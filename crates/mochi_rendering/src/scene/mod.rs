@@ -17,6 +17,7 @@ mod mesh;
 mod settings;
 mod skin;
 mod sprite;
+mod sub_viewport;
 mod sprite_animator;
 mod tilemap;
 
@@ -30,6 +31,7 @@ pub use settings::*;
 pub use mochi_files::primitive::MeshSource;
 pub(crate) use skin::SkinCache;
 pub use sprite::*;
+pub use sub_viewport::*;
 pub use sprite_animator::*;
 pub use tilemap::*;
 
@@ -38,6 +40,7 @@ pub use tilemap::*;
 pub fn register(registry: &mut mochi_ecs::ComponentRegistry) {
 	registry.register::<Model>();
 	registry.register::<Camera>();
+	registry.register::<SubViewport>();
 	registry.register::<DirectionalLight>();
 	registry.register::<PointLight>();
 	registry.register::<SpotLight>();

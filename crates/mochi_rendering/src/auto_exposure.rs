@@ -56,35 +56,44 @@ unsafe impl rhi::NoUninit for HistogramPushConstants {}
 unsafe impl rhi::NoUninit for AveragePushConstants {}
 
 
-pub struct AutoExposure {
-	state_buffer: Box<dyn rhi::Buffer>,
-	histogram_pipeline: Arc<dyn PipelineCompute>,
-	_histogram_layout: Arc<dyn PipelineLayout>,
-	avg_pipeline: Arc<dyn PipelineCompute>,
-	_avg_layout: Arc<dyn PipelineLayout>,
+/// How bright one view has got used to.
+pub(crate) struct ExposureState {
+	buffer: Box<dyn rhi::Buffer>,
 	active: bool,
 }
 
-impl AutoExposure {
-	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Result<Self, String> {
-		let state_buffer = BufferBuilder::new(STATE_BUFFER_SIZE)
+impl ExposureState {
+	pub(crate) fn new(alloc: &dyn rhi::Allocator) -> Self {
+		let buffer = BufferBuilder::new(STATE_BUFFER_SIZE)
 			.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
 			.create(AllocationCreate::Dedicated)
 			.location(AllocationLocation::PreferDevice)
 			.build(alloc);
+		Self { buffer, active: false }
+	}
+}
 
+pub struct AutoExposure {
+	pub(crate) state: ExposureState,
+	histogram_pipeline: Arc<dyn PipelineCompute>,
+	_histogram_layout: Arc<dyn PipelineLayout>,
+	avg_pipeline: Arc<dyn PipelineCompute>,
+	_avg_layout: Arc<dyn PipelineLayout>,
+}
+
+impl AutoExposure {
+	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Result<Self, String> {
 		let (histogram_pipeline, histogram_layout) =
 			Self::build_pipeline::<HistogramPushConstants>(pipemng, LUMINANCE_HISTOGRAM_COMP, "luminance histogram")?;
 		let (avg_pipeline, avg_layout) =
 			Self::build_pipeline::<AveragePushConstants>(pipemng, LUMINANCE_AVG_COMP, "luminance average")?;
 
 		Ok(Self {
-			state_buffer,
+			state: ExposureState::new(alloc),
 			histogram_pipeline,
 			_histogram_layout: histogram_layout,
 			avg_pipeline,
 			_avg_layout: avg_layout,
-			active: false,
 		})
 	}
 
@@ -103,7 +112,7 @@ impl AutoExposure {
 	}
 
 	pub fn state_address(&self) -> u64 {
-		self.state_buffer.address()
+		self.state.buffer.address()
 	}
 
 	pub fn record(
@@ -116,7 +125,7 @@ impl AutoExposure {
 		settings: &ExposureSettings,
 	) -> Option<u64> {
 		if !settings.auto || width == 0 || height == 0 {
-			self.active = false;
+			self.state.active = false;
 			return None;
 		}
 
@@ -146,8 +155,8 @@ impl AutoExposure {
 			_pad: [0.0; 3],
 		};
 
-		let reset = !self.active;
-		self.active = true;
+		let reset = !self.state.active;
+		self.state.active = true;
 
 		cmd.record_compute(|pass| {
 			if reset {

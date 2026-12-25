@@ -278,10 +278,11 @@ impl Clone for MeshRenderer {
 }
 
 
-/// The first active camera, with its local transform.
+/// The first active camera that draws into the window, with its local transform.
 pub fn active_camera(world: &World) -> Option<(Entity, LocalTransform, Camera)> {
 	world
 		.query::<(&LocalTransform, &Camera)>()
+		.without::<&super::SubViewport>()
 		.iter()
 		.find(|(_, (_, camera))| camera.is_active)
 		.map(|(e, (t, c))| (e, *t, *c))

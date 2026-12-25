@@ -92,6 +92,7 @@ root qstd::vbox {
             { text: "2D Camera", action: "CreateCamera2d" },
             "-",
             { text: "Camera", action: "CreateCamera" },
+            { text: "Sub Viewport", action: "CreateSubViewport" },
             { text: "Directional Light", action: "CreateDirLight" },
             { text: "Point Light", action: "CreatePointLight" },
             { text: "Spot Light", action: "CreateSpotLight" },

@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use mochi_material::{BlendMode, MaterialInstance, MaterialStorage, PassKind};
 use mochi_rhi::{self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, TransferTime, UploadBufferBuilder};
+use crate::system::FRAME_SLOTS;
 use crate::{FrameAddresses, Mesh, MeshRenderer, ObjectPushConstants};
 use mochi_ecs::{Entity, InactiveInHierarchy, WorldTransform, Scene, LocalTransform};
 use mochi_animation::Skeleton;
@@ -100,12 +101,10 @@ struct InstanceBuffer {
 	capacity: usize,
 }
 
-const INSTANCE_FRAMES: usize = 2;
-
 pub struct RenderQueue {
 	pub packets: Vec<RenderPacket>,
 	pub batches: Vec<DrawBatch>,
-	instance_buffers: [InstanceBuffer; INSTANCE_FRAMES],
+	instance_buffers: [InstanceBuffer; FRAME_SLOTS],
 	instance_scratch: Vec<GpuInstance>,
 	instance_address: u64,
 	views: Vec<Vec<DrawBatch>>,
@@ -243,6 +242,11 @@ impl RenderQueue {
 		&self.moved
 	}
 
+	/// Swaps the matrices of the last frame with those of another view, for [`Self::find_moved`].
+	pub(crate) fn swap_last_matrices(&mut self, other: &mut HashMap<Entity, [f32; 16]>) {
+		std::mem::swap(&mut self.last_matrices, other);
+	}
+
 	/// Must run after the last culled view and before `upload_instances`. What a vertex shader moves counts as standing
 	/// still, since only the shader knows its motion. Not `wanted`, the matrices are not kept.
 	pub(crate) fn find_moved(&mut self, wanted: bool, skins: &crate::scene::SkinCache) {
@@ -308,7 +312,7 @@ impl RenderQueue {
 		self.instance_scratch.extend_from_slice(&self.view_instances);
 		self.instance_scratch.extend(self.view_matrices.iter().map(|m| GpuInstance { model: *m, joint_addr: 0, _pad: 0 }));
 		self.instance_scratch.extend_from_slice(&self.moved_instances);
-		let slot = &mut self.instance_buffers[frame % INSTANCE_FRAMES];
+		let slot = &mut self.instance_buffers[frame];
 		if self.instance_scratch.is_empty() {
 			self.instance_address = slot.buffer.as_ref().map_or(0, |b| b.address());
 			return;

@@ -13,7 +13,7 @@ use mochi::project::ProjectConfig;
 use mochi::math::{Quat, Rad, Vec3};
 use mochi::ecs::Component;
 use mochi::physics::{BodyKind, BoxCollider, RigidBody};
-use mochi::rendering::{Camera, DirectionalLight, MeshSource, Model, FogVolume, ParticleEmitter, PointLight, SpotLight, Sprite, SpriteAnimator, Tilemap, VoxelGiVolume};
+use mochi::rendering::{Camera, DirectionalLight, MeshSource, Model, FogVolume, ParticleEmitter, PointLight, SpotLight, Sprite, SpriteAnimator, SubViewport, Tilemap, VoxelGiVolume};
 use mochi_editor::scene_doc::{component, new_entity};
 use mochi_files::document::EntityDocument;
 use mochi_server::ClientScene;
@@ -306,6 +306,7 @@ pub enum EntityPreset {
 	PointLight,
 	SpotLight,
 	Camera,
+	SubViewport,
 	PhysicsCube,
 	ParticleEmitter,
 	FogVolume,
@@ -360,6 +361,11 @@ impl EntityPreset {
 					is_active: false,
 					..Default::default()
 				})],
+			),
+			Self::SubViewport => new_entity(
+				format!("SubViewport_{index:02}"),
+				Vec3::new(0.0, 2.0, 6.0),
+				vec![component(Camera::default()), component(SubViewport::new(format!("view_{index:02}"), 512, 512))],
 			),
 			Self::ParticleEmitter => new_entity(
 				format!("ParticleEmitter_{index:02}"),
@@ -653,6 +659,8 @@ pub fn entity_display_name(entity: &EntityDocument, index: usize) -> String {
 pub fn entity_badge_and_color(entity: &EntityDocument) -> (&'static str, DColor) {
 	if entity.prefab.is_some() {
 		("Prefab", DColor::from(Color::new(0.45, 0.80, 0.85, 1.0)))
+	} else if entity.has(SubViewport::NAME) {
+		("View", DColor::from(Color::new(0.73, 0.53, 0.98, 1.0)))
 	} else if entity.has(Camera::NAME) {
 		("Cam", DColor::from(Color::new(0.73, 0.53, 0.98, 1.0)))
 	} else if [DirectionalLight::NAME, PointLight::NAME, SpotLight::NAME].iter().any(|n| entity.has(n)) {

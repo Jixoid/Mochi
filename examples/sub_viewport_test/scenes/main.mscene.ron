@@ -1,0 +1,213 @@
+(
+    entities: [
+        (
+            id: Entity(2331008639077372733),
+            components: {
+                "Name": "Environment",
+                "Environment": (),
+                "AmbientLight": (0.08, 0.085, 0.1, 1.0),
+                "Sky": (mode: SolidColor, ibl_intensity: 0.0),
+                "Exposure": (auto: false),
+            },
+        ),
+        (
+            id: Entity(1819903414242285023),
+            components: {
+                "Name": "Camera",
+                "Transform": (translation: (0.4, 2.0, 2.9)),
+                "Camera": (fov_deg: 60.0, far: 200.0, clear_color: (0.01, 0.012, 0.02, 1.0)),
+                "Scripts": (slots: [(path: "scripts/free_cam.qw", is_active: true), (path: "scripts/views.qw", is_active: true)]),
+            },
+        ),
+        (
+            id: Entity(1781311474863504300),
+            components: {
+                "Name": "Room Floor",
+                "Transform": (translation: (0, -0.1, 2)),
+                "Model": (mesh: Box(size: (12, 0.2, 10)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(8666853229261423978),
+            components: {
+                "Name": "Room Wall",
+                "Transform": (translation: (0, 2.5, -3)),
+                "Model": (mesh: Box(size: (12, 5, 0.2)), materials: ["materials/plaster.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(2696222268097608988),
+            components: {
+                "Name": "Desk",
+                "Transform": (translation: (0, 0.45, -1.6)),
+                "Model": (mesh: Box(size: (8, 0.9, 0.9)), materials: ["materials/dark.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(8790274906935437091),
+            components: {
+                "Name": "Frame hall",
+                "Transform": (translation: (-2.9, 2.2, -2.85)),
+                "Model": (mesh: Box(size: (2.72, 1.62, 0.1)), materials: ["materials/dark.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(9220592435201192029),
+            components: {
+                "Name": "Screen hall",
+                "Transform": (translation: (-2.9, 2.2, -2.78)),
+                "Model": (mesh: Box(size: (2.56, 1.44, 0.02)), materials: ["materials/screen_hall.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(2193414950012080867),
+            components: {
+                "Name": "Frame slow",
+                "Transform": (translation: (0.0, 2.2, -2.85)),
+                "Model": (mesh: Box(size: (2.72, 1.62, 0.1)), materials: ["materials/dark.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(5127187956926094896),
+            components: {
+                "Name": "Screen slow",
+                "Transform": (translation: (0.0, 2.2, -2.78)),
+                "Model": (mesh: Box(size: (2.56, 1.44, 0.02)), materials: ["materials/screen_slow.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(6097761009247867138),
+            components: {
+                "Name": "Frame photo",
+                "Transform": (translation: (2.9, 2.2, -2.85)),
+                "Model": (mesh: Box(size: (2.72, 1.62, 0.1)), materials: ["materials/dark.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(22377310043282994),
+            components: {
+                "Name": "Screen photo",
+                "Transform": (translation: (2.9, 2.2, -2.78)),
+                "Model": (mesh: Box(size: (2.56, 1.44, 0.02)), materials: ["materials/screen_photo.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(2581995103465958541),
+            components: {
+                "Name": "Room Lamp",
+                "Transform": (translation: (0, 4.4, 2.5)),
+                "PointLight": (color: (1.0, 0.8, 0.6), intensity: 14.0, radius: 16.0),
+            },
+        ),
+        (
+            id: Entity(7705438269953148642),
+            components: {
+                "Name": "Hall Floor",
+                "Transform": (translation: (30, -0.1, 0)),
+                "Model": (mesh: Box(size: (12, 0.2, 12)), materials: ["materials/stone.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(4585400028117957455),
+            components: {
+                "Name": "Hall Wall",
+                "Transform": (translation: (30, 2.5, -6)),
+                "Model": (mesh: Box(size: (12, 5, 0.2)), materials: ["materials/plaster.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(7308955666087198492),
+            components: {
+                "Name": "Hall Wall Left",
+                "Transform": (translation: (24, 2.5, 0)),
+                "Model": (mesh: Box(size: (0.2, 5, 12)), materials: ["materials/red.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1763792138219818235),
+            components: {
+                "Name": "Hall Wall Right",
+                "Transform": (translation: (36, 2.5, 0)),
+                "Model": (mesh: Box(size: (0.2, 5, 12)), materials: ["materials/green.mmaterial.ron"]),
+            },
+        ),
+        (
+            id: Entity(1081977927682009487),
+            components: {
+                "Name": "Carousel",
+                "Transform": (translation: (30, 0.9, 0)),
+                "Scripts": (slots: [(path: "scripts/spin.qw", is_active: true)]),
+            },
+            children: [
+                (
+                    id: Entity(9202398128884376451),
+                    components: {
+                        "Name": "Red",
+                        "Transform": (translation: (2.4, 0, 0)),
+                        "Model": (mesh: Box(size: (0.8, 1.6, 0.8)), materials: ["materials/red.mmaterial.ron"]),
+                    },
+                ),
+                (
+                    id: Entity(3583770850524923152),
+                    components: {
+                        "Name": "Blue",
+                        "Transform": (translation: (-1.2, 0, 2.1)),
+                        "Model": (mesh: Box(size: (0.8, 1.6, 0.8)), materials: ["materials/blue.mmaterial.ron"]),
+                    },
+                ),
+                (
+                    id: Entity(3057446975240721674),
+                    components: {
+                        "Name": "Ball",
+                        "Transform": (translation: (-1.2, 0, -2.1)),
+                        "Model": (mesh: Sphere(radius: 0.6), materials: ["materials/chrome.mmaterial.ron"]),
+                    },
+                ),
+            ],
+        ),
+        (
+            id: Entity(5081963862309311799),
+            components: {
+                "Name": "Hall Lamp",
+                "Transform": (translation: (30, 4.6, 1.5)),
+                "PointLight": (color: (1.0, 0.9, 0.75), intensity: 14.0, radius: 16.0),
+            },
+        ),
+        (
+            id: Entity(2401342151550706628),
+            components: {
+                "Name": "Hall View",
+                "Transform": (translation: (30, 3.0, 7.5), rotation: (-0.14781, 0.0, 0.0, 0.98902)),
+                "Camera": (fov_deg: 55.0, far: 60.0),
+                "SubViewport": (name: "hall", width: 768, height: 432),
+            },
+        ),
+        (
+            id: Entity(4331887996810962160),
+            components: {
+                "Name": "Slow View",
+                "Transform": (translation: (25.5, 3.6, 5.0), rotation: (-0.20206, -0.34987, -0.07757, 0.91145)),
+                "Camera": (fov_deg: 55.0, far: 60.0),
+                "SubViewport": (name: "slow", width: 512, height: 288, every: 15),
+            },
+        ),
+        (
+            id: Entity(2080777485309006663),
+            components: {
+                "Name": "Photo View",
+                "Transform": (translation: (34.5, 2.0, 5.0), rotation: (-0.08137, 0.357, 0.03123, 0.93003)),
+                "Camera": (fov_deg: 55.0, far: 60.0),
+                "SubViewport": (name: "photo", width: 512, height: 288, update: Once),
+            },
+        ),
+        (
+            id: Entity(663005177364772348),
+            components: {
+                "Name": "Map View",
+                "Transform": (translation: (30, 20, 0), rotation: (-0.70711, 0.0, 0.0, 0.70711)),
+                "Camera": (projection: Orthographic, ortho_height: 12.4, far: 60.0),
+                "SubViewport": (name: "map", width: 320, height: 320, every: 2),
+            },
+        ),
+    ],
+)

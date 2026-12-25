@@ -1,0 +1,34 @@
+use mochi::*;
+
+
+// R takes a new photo, P pauses the monitor on the left, and the hall is on the map in the corner.
+struct Views {
+	photo: Entity = Entity::NULL;
+	hall: Entity = Entity::NULL;
+	paused: bool = false;
+}
+
+![C, export]
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Views {}); }
+
+
+impl Views: Script {
+	fun start(&uniq self, me: Entity) {
+		self.photo = Entity::find("Photo View");
+		self.hall = Entity::find("Hall View");
+	}
+
+	fun update(&uniq self, me: Entity, dt: f32) {
+		if key_pressed(Key::R) { self.photo.redraw_view(); }
+		if key_pressed(Key::P) {
+			self.paused = !self.paused;
+			self.hall.set_view_update(if self.paused { ViewUpdate::Never } else { ViewUpdate::Always });
+		}
+
+		hud_rect(12.0, 12.0, 560.0, 72.0, Color::BLACK.with_alpha(0.55));
+		hud_text_shadow(22.0, 22.0, 2.0, Color::rgb(1.0, 0.85, 0.3), "SUB VIEWPORT TEST");
+		hud_text(22.0, 50.0, 1.4, Color::WHITE, "R: new photo  P: pause the left monitor");
+		hud_rect(12.0, 326.0, 208.0, 208.0, Color::BLACK.with_alpha(0.7));
+		hud_image("view://map", 16.0, 330.0, 200.0, 200.0, Color::WHITE);
+	}
+}

@@ -167,6 +167,7 @@ impl AudioSync {
 		if pose.is_none() {
 			pose = world
 				.query::<(&Camera, &WorldTransform)>()
+				.without::<&mochi_rendering::SubViewport>()
 				.iter()
 				.find(|(_, (c, _))| c.is_active)
 				.map(|(_, (_, g))| from_global(g));

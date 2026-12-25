@@ -33,6 +33,7 @@ use mochi_rhi::{
 use crate::{Camera, DirectionalLight, PointLight, SpotLight};
 use mochi_ecs::{WorldTransform, Scene, LocalTransform};
 mod effects;
+mod views;
 mod frame_graph;
 mod nodes;
 mod render;
@@ -121,9 +122,10 @@ struct Renderers {
 
 pub struct RenderingSystem {
 	cmd_buffers: Vec<Box<dyn rhi::Command>>,
-	frame_buffers: [SceneFrameBuffer; Self::MAX_FRAMES_IN_FLIGHT as usize],
+	frame_buffers: [SceneFrameBuffer; FRAME_SLOTS],
 	prev_view_proj: Option<[f32; 16]>,
 	prev_jitter: [f32; 2],
+	views: views::Views,
 	material_storage: MaterialStorage,
 	skins: crate::scene::SkinCache,
 	texture_manager: Option<TextureManager>,
@@ -160,6 +162,10 @@ pub enum FrameGenPhase {
 	PresentReal,
 }
 
+/// The buffers that the CPU writes for a view are there once for each view and frame in flight: first those of the frame's own
+/// image, then those of each [`SubViewport`](crate::SubViewport).
+pub(crate) const FRAME_SLOTS: usize = RenderingSystem::MAX_FRAMES_IN_FLIGHT as usize * (1 + views::MAX_SUB_VIEWPORTS);
+
 impl RenderingSystem {
 	/// The engine architecture is fixed at MAX_FRAMES_IN_FLIGHT = 2 for full double buffering.
 	pub const MAX_FRAMES_IN_FLIGHT: u32 = 2;
@@ -177,7 +183,8 @@ impl RenderingSystem {
 
 		Ok(Self {
 			cmd_buffers,
-			frame_buffers: [SceneFrameBuffer::new(), SceneFrameBuffer::new()],
+			frame_buffers: std::array::from_fn(|_| SceneFrameBuffer::new()),
+			views: views::Views::default(),
 			prev_view_proj: None,
 			prev_jitter: [0.0; 2],
 			material_storage: MaterialStorage::new(),
@@ -361,7 +368,7 @@ impl RenderingSystem {
 		self.renderers.debug_renderer = Some(DebugDrawRenderer::new(pipemng, color_format, depth_format, rhi::MsaaSamples::Off));
 		self.renderers.hud_renderer = Some(HudRenderer::new(pipemng, color_format));
 
-		match ClusterManager::new(pipemng, alloc) {
+		match ClusterManager::new(pipemng) {
 			Ok(cm) => {
 				mochi_verb!("Clustered Forward light manager initialized");
 				self.renderers.cluster_manager = Some(cm);

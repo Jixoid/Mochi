@@ -58,6 +58,17 @@ struct FrameGenInputs {
 	clear_color: [f32; 4],
 }
 
+/// Where a view keeps what the CPU writes for it.
+#[derive(Copy, Clone)]
+pub(super) struct ViewSlot {
+	/// The frame's command buffer.
+	pub(super) frame: usize,
+	/// One of [`FRAME_SLOTS`].
+	pub(super) slot: usize,
+	/// The frame's own image, and not that of a [`SubViewport`](crate::SubViewport).
+	pub(super) main: bool,
+}
+
 /// Everything [`build_frame_graph`] decides the frame's passes from.
 struct FrameGraphInputs<'g> {
 	scene: &'g Scene,
@@ -155,12 +166,31 @@ impl RenderingSystem {
 	/// Records one frame into its slot's command buffer, which is left open; returns the slot.
 	pub(super) fn record_frame(&mut self, scene: &Scene, view: &FrameView<'_>, targets: &FrameTargets<'_>, time: f32, delta_time: f32) -> usize {
 		let gpu = Arc::clone(&self.gpu);
-		let device = gpu.device.as_ref();
+		let frame = self.next_slot();
+		let cmd = self.cmd_buffers[frame].as_mut();
+		cmd.begin();
+		self.gpu_profiler.begin(gpu.device.as_ref(), cmd, frame);
+		self.skins.update(scene.world(), gpu.allocator.as_ref(), gpu.uploader.as_ref(), frame);
+
+		let output_format = targets.color.color_formats().first().copied().unwrap_or(Format::V4Norm8U);
+		self.record_sub_viewports(scene, frame, output_format, time, delta_time);
+		self.graph_pool.set_view("");
+		self.record_view(scene, view, targets, time, delta_time, ViewSlot { frame, slot: frame, main: true });
+
+		self.gpu_profiler.finish();
+		self.renderers.debug_draw.clear();
+		self.renderers.hud_draw.clear();
+		frame
+	}
+
+	/// Records the image of one camera into the frame's command buffer.
+	pub(super) fn record_view(&mut self, scene: &Scene, view: &FrameView<'_>, targets: &FrameTargets<'_>, time: f32, delta_time: f32, at: ViewSlot) {
+		let gpu = Arc::clone(&self.gpu);
 		let alloc = gpu.allocator.as_ref();
 		let pipemng = gpu.pipeline_manager.as_ref();
 		let uploader = gpu.uploader.as_ref();
 
-		let frame = self.next_slot();
+		let ViewSlot { frame: frame_slot, slot: frame, main } = at;
 		let (width, height) = (targets.width, targets.height);
 		let aspect = if height > 0 { width as f32 / height as f32 } else { 1.0 };
 		let (render_w, render_h) = self.aa_mode.render_extent(width, height);
@@ -170,8 +200,8 @@ impl RenderingSystem {
 		let (grid_addr, pt_index_addr, spot_index_addr) = self
 			.renderers
 			.cluster_manager
-			.as_ref()
-			.map_or((0, 0, 0), |cm| (cm.grid_address(frame), cm.point_index_list_address(frame), cm.spot_index_list_address(frame)));
+			.as_mut()
+			.map_or((0, 0, 0), |cm| cm.addresses(alloc, frame));
 
 		self.frame_index += 1;
 		let jitter = if self.aa_mode.needs_camera_jitter() {
@@ -191,7 +221,7 @@ impl RenderingSystem {
 
 		let output_format = targets.color.color_formats().first().copied().unwrap_or(Format::V4Norm8U);
 		let samples = self.pipeline_samples;
-		let debug = self.renderers.debug_draw.draw_grid || !self.renderers.debug_draw.is_empty();
+		let debug = main && (self.renderers.debug_draw.draw_grid || !self.renderers.debug_draw.is_empty());
 		let debug_depth_fmt = if (render_w, render_h) == (width, height) { targets.depth_format } else { Format::Undefined };
 		let r = &mut self.renderers;
 		if let Some(post) = &mut r.post_process {
@@ -218,16 +248,16 @@ impl RenderingSystem {
 		{
 			smaa.update_swapchain_format(pipemng, output_format);
 		}
-		if let Some(dr) = &mut r.debug_renderer {
+		if main && let Some(dr) = &mut r.debug_renderer {
 			dr.ensure_format(pipemng, output_format, debug_depth_fmt, rhi::MsaaSamples::Off);
 			dr.upload(alloc, uploader, frame, &r.debug_draw);
 		}
-		if let Some(hr) = &mut r.hud_renderer {
+		if main && let Some(hr) = &mut r.hud_renderer {
 			hr.ensure_format(pipemng, targets.present.map_or(output_format, |t| t.color_formats().first().copied().unwrap_or(output_format)));
 			hr.upload(alloc, uploader, frame, &r.hud_draw);
 		}
 		if let Some(pr) = &mut r.particle_renderer {
-			pr.prepare(alloc, uploader, frame, scene);
+			pr.prepare(alloc, uploader, frame, scene, main);
 		}
 
 		let frame_gen = targets.present.and(r.frame_gen_manager.as_ref()).and_then(|fg| {
@@ -269,13 +299,16 @@ impl RenderingSystem {
 			fog: VolumetricFog::active(&mochi_ecs::environment::<FogSettings>(scene.world())) && r.fog.is_some(),
 			velocity: self.aa_mode.needs_velocity() || frame_gen.is_some() || effects.iter().any(|e| e.reads(INPUT_VELOCITY)),
 			debug,
-			hud: !r.hud_draw.is_empty(),
+			hud: main && !r.hud_draw.is_empty(),
 			frame_gen,
 		};
 		let world_gi = self.renderers.world_gi.as_mut().map_or(0, |m| {
+			if !main {
+				return m.share(&gpu, frame);
+			}
 			m.update(&gpu, &mut self.graph_pool, &mut self.material_storage, frame, scene, cam_transform.translation, &gi_settings)
 		});
-		let inputs = FrameGraphInputs { world_gi: world_gi != 0, ..inputs };
+		let inputs = FrameGraphInputs { world_gi: main && world_gi != 0, ..inputs };
 		let (velocity, volumetric) = (inputs.velocity, inputs.fog);
 		let (graph, handles) = build_frame_graph(&inputs);
 		let graph = graph.compile(&gpu, &mut self.graph_pool, frame);
@@ -317,7 +350,6 @@ impl RenderingSystem {
 		self.prev_view_proj = Some(curr_vp);
 		self.prev_jitter = curr_jitter;
 
-		self.skins.update(scene.world(), alloc, uploader, frame);
 		let camera_frustum = crate::queue::Frustum::from_view_proj(&curr_vp);
 		let r = &mut self.renderers;
 		if let Some(sprites) = &mut r.sprite_renderer {
@@ -347,9 +379,7 @@ impl RenderingSystem {
 		r.shadow_queue.upload_instances(alloc, uploader, frame);
 		r.render_queue.upload_instances(alloc, uploader, frame);
 
-		let cmd = self.cmd_buffers[frame].as_mut();
-		cmd.begin();
-		self.gpu_profiler.begin(device, cmd, frame);
+		let cmd = self.cmd_buffers[frame_slot].as_mut();
 		let mut state = PassState {
 			r: &mut self.renderers,
 			addresses: FrameAddresses { scene: self.frame_buffers[frame].address(), materials: self.material_storage.buffer_address() },
@@ -357,12 +387,11 @@ impl RenderingSystem {
 			slot: frame,
 		};
 		let profiler = &mut self.gpu_profiler;
-		graph.execute(cmd, &gpu, &mut self.graph_pool, &mut state, |cmd, name| profiler.mark(cmd, name));
-		self.gpu_profiler.finish();
-
-		self.renderers.debug_draw.clear();
-		self.renderers.hud_draw.clear();
-		frame
+		graph.execute(cmd, &gpu, &mut self.graph_pool, &mut state, |cmd, name| {
+			if main {
+				profiler.mark(cmd, name);
+			}
+		});
 	}
 
 	/// Places the shadow maps of the shadow-casting lights for this camera.
@@ -585,7 +614,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 		p.write(light_clusters);
 	}, move |ctx, s| {
 		if let Some(cm) = &mut s.r.cluster_manager {
-			cm.update_camera(ctx.cmd, inv_proj, near, far, orthographic);
+			cm.update_camera(ctx.cmd, s.slot, inv_proj, near, far, orthographic);
 			cm.cull_lights(ctx.cmd, s.addresses.scene, s.slot);
 		}
 	});
@@ -961,7 +990,7 @@ fn build_frame_graph<'g, 's>(i: &FrameGraphInputs<'g>) -> (FrameGraph<'g, 's>, F
 				};
 				fullscreen(ctx.cmd, rt.as_ref(), w, h, fgm.frame_gen_pipeline.as_ref(), ShaderStage::Pixel, &pc);
 			} else {
-				let pc = FullscreenBlitPushConstants { texture_id: fg.curr_color_id, _pad0: 0, _pad1: 0, _pad2: 0 };
+				let pc = FullscreenBlitPushConstants { texture_id: fg.curr_color_id, to_linear: 0, _pad1: 0, _pad2: 0 };
 				fullscreen(ctx.cmd, rt.as_ref(), w, h, fgm.blit_pipeline.as_ref(), ShaderStage::Pixel, &pc);
 			}
 		});

@@ -364,6 +364,8 @@ trait Engine {
 	fun get_up(&self, entity: Entity, out_dir: &uniq Vec3);
 	fun get_camera_fov(&self, entity: Entity) -> f32;
 	fun set_camera_fov(&self, entity: Entity, fov_deg: f32);
+	fun set_view_update(&self, entity: Entity, update: i32);
+	fun redraw_view(&self, entity: Entity);
 	fun set_time_scale(&self, scale: f32);
 	fun get_time_scale(&self) -> f32;
 	fun trigger_hitstop(&self, seconds: f32);
@@ -1067,6 +1069,21 @@ impl Entity {
 	/// How many world units an orthographic camera shows from the bottom to the top of the screen.
 	pub fun ortho_height(self) -> f32 { self.get("ortho_height")[0] }
 	pub fun set_ortho_height(self, height: f32) { self.set_value("ortho_height", height); }
+
+	/// When the `SubViewport` of this entity draws its image.
+	pub fun set_view_update(self, update: ViewUpdate) { engine().set_view_update(self, update as i32); }
+	/// Draws the image of a `SubViewport` anew that updates `Once`.
+	pub fun redraw_view(self) { engine().redraw_view(self); }
+}
+
+/// When a `SubViewport` draws its image.
+![derive(Copy, PartialEq)]
+pub enum ViewUpdate: i32 {
+	Always = 0,
+	/// Until the image has settled, and again after `redraw_view`.
+	Once   = 1,
+	/// Keeps the image as it is.
+	Never  = 2,
 }
 
 /// Sprites.

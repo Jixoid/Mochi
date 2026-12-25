@@ -8,7 +8,7 @@
 
 
 use mochi_ecs::{Component, ComponentRegistry, Environment, World};
-use mochi_files::asset_path::{AssetKind, cooked_path, split_label};
+use mochi_files::asset_path::{AssetKind, cooked_path, is_project_file, split_label};
 use mochi_files::document::{Document, DocumentKind, EntityDocument};
 use mochi_files::mmaterial::Material;
 use mochi_files::mpost::PostEffect;
@@ -210,7 +210,7 @@ pub fn write_component<T: Component>(entity: &mut EntityDocument, c: &T) {
 /// materials, a material's textures and shader, a post effect's shaders, a sprite sheet's
 /// images, a tilemap's sheet, what a timeline plays. `read` returns a cooked file's bytes. Scripts are listed by their source path.
 pub fn cooked_files(registry: &ComponentRegistry, roots: Vec<String>, read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<String> {
-	let refs = |doc: &Document| document_files(registry, doc).into_iter().map(|(p, _)| cooked_path(&p)).filter(|p| !p.starts_with("engine://"));
+	let refs = |doc: &Document| document_files(registry, doc).into_iter().map(|(p, _)| cooked_path(&p)).filter(|p| is_project_file(p));
 	let mut pending = roots;
 	let mut out = std::collections::BTreeSet::new();
 	while let Some(path) = pending.pop() {
@@ -231,7 +231,7 @@ pub fn cooked_files(registry: &ComponentRegistry, roots: Vec<String>, read: impl
 			"mtilemap" => pending.extend(TilemapFile::from_bytes(&bytes).iter().map(|t| cooked_path(&t.sheet))),
 			_ => pending.extend(Material::from_bytes(&bytes).iter().flat_map(|m| m.files().into_iter().map(str::to_string))),
 		}
-		pending.retain(|p| !p.is_empty() && !p.starts_with("engine://"));
+		pending.retain(|p| !p.is_empty() && is_project_file(p));
 		pending.iter_mut().for_each(|p| p.truncate(split_label(p).0.len()));
 	}
 	out.into_iter().collect()

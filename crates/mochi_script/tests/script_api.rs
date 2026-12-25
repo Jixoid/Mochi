@@ -13,14 +13,14 @@ use mochi_input::Input;
 use mochi_math::Vec3;
 use mochi_phi::{PhysicsConfig, PhysicsWorld};
 use mochi_phi_baryon::BaryonBackend;
-use mochi_rendering::{Camera, ParticleEmitter, ParticleEmitterSettings, Sprite, SpriteAnimator};
+use mochi_rendering::{Camera, ParticleEmitter, ParticleEmitterSettings, Sprite, SpriteAnimator, SubViewport, ViewUpdate};
 use mochi_physics::{BodyKind, BoxCollider, CapsuleCollider, CharacterController, Physics, RigidBody};
 use mochi_ecs::{Scene, LocalTransform};
 use mochi_script::{EngineCommand, EngineLink, ScriptSystem};
 use mochi_script::api::{
 	CRaycastHit, CVec3, ContextGuard, SoundPlayRequest, mochi_clone_entity, mochi_despawn_entity, mochi_find_entity_by_name,
 	mochi_get_camera_fov, mochi_get_f32, mochi_get_forward, mochi_get_position, mochi_get_time_scale, mochi_has_f32, mochi_has_tag,
-	mochi_overlap_sphere, mochi_play_sound, mochi_play_sound_3d, mochi_raycast_ignore, mochi_set_camera_fov, mochi_set_f32,
+	mochi_overlap_sphere, mochi_play_sound, mochi_redraw_view, mochi_set_view_update, mochi_play_sound_3d, mochi_raycast_ignore, mochi_set_camera_fov, mochi_set_f32,
 	mochi_has_particle_emitter, mochi_particle_burst, mochi_particle_count, mochi_particle_is_playing, mochi_particle_play,
 	mochi_particle_restart, mochi_particle_set_intensity, mochi_particle_set_rate, mochi_particle_set_start_color, mochi_particle_stop,
 	mochi_set_point_light_color, mochi_set_tag, mochi_set_time_scale, mochi_set_visible, mochi_sweep_capsule, mochi_trigger_hitstop,
@@ -194,6 +194,23 @@ fn script_physics_queries_camera_and_clone_despawn() {
 
 	let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 1.0);
 	assert!(!mochi_despawn_entity(cloned_id));
+}
+
+#[test]
+fn scripts_say_when_a_view_draws() {
+	let mut scene = Scene::new();
+	let mut physics = Physics::new(PhysicsWorld::new(&BaryonBackend, PhysicsConfig::default()).unwrap());
+	let input = Input::new();
+	let view = scene.world_mut().spawn((LocalTransform::default(), Camera::default(), SubViewport::new("map", 64, 64)));
+	let before = {
+		let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 1.0);
+		mochi_set_view_update(view.to_bits().get(), 1);
+		SubViewport::clone(&scene.world().get::<&SubViewport>(view).unwrap())
+	};
+	assert_eq!(before.update, ViewUpdate::Once);
+	let _guard = ContextGuard::new(scene.world_mut(), &mut physics, &input, 1.0);
+	mochi_redraw_view(view.to_bits().get());
+	assert_ne!(*scene.world().get::<&SubViewport>(view).unwrap(), before);
 }
 
 #[test]

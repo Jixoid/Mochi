@@ -14,6 +14,7 @@ use mochi_rhi::{
 	self as rhi, AllocationCreate, AllocationLocation, BufferBuilder, BufferUsage, Format, PipelineCompute, PipelineComputeBuilder,
 	PipelineLayout, PipelineLayoutBuilder, PushConstantSlot, ShaderStage, TransferTime, UploadBufferBuilder, VT,
 };
+use crate::system::FRAME_SLOTS;
 use crate::{FogSettings, FogVolume, FogVolumeShape, Frustum};
 use crate::graph::{GraphTexture, TextureDesc};
 use crate::shaders::{BuiltinShader, FOG_INTEGRATE_COMP, FOG_SCATTER_COMP};
@@ -127,7 +128,7 @@ pub struct VolumetricFog {
 	scatter: Stage,
 	integrate: Stage,
 	/// One per frame in flight.
-	buffers: [Option<Box<dyn rhi::Buffer>>; 2],
+	buffers: [Option<Box<dyn rhi::Buffer>>; FRAME_SLOTS],
 	count: u32,
 }
 
@@ -136,7 +137,7 @@ impl VolumetricFog {
 		Self {
 			scatter: Stage::new::<ScatterPushConstants>(pipemng, FOG_SCATTER_COMP),
 			integrate: Stage::new::<IntegratePushConstants>(pipemng, FOG_INTEGRATE_COMP),
-			buffers: [None, None],
+			buffers: Default::default(),
 			count: 0,
 		}
 	}

@@ -37,7 +37,8 @@ pub struct Fsr3FrameGenPushConstants {
 #[derive(Copy, Clone, Debug)]
 pub struct FullscreenBlitPushConstants {
 	pub texture_id: u32,
-	pub _pad0: u32,
+	/// Not 0 to turn sRGB values into linear ones.
+	pub to_linear: u32,
 	pub _pad1: u32,
 	pub _pad2: u32,
 }

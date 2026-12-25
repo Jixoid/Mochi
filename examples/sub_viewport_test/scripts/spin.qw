@@ -1,0 +1,15 @@
+use mochi::*;
+
+
+// Turns the things that the cameras watch.
+struct Spin {
+	speed: f32 = 0.8;
+}
+
+![C, export]
+pub fun mochi_script(slot: &uniq Slot) { slot.fill(Spin {}); }
+
+
+impl Spin: Script {
+	fun update(&uniq self, me: Entity, dt: f32) { me.rotate(0.0, self.speed * dt, 0.0); }
+}

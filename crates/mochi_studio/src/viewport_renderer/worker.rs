@@ -252,6 +252,7 @@ pub(super) fn mochi_render_thread_main(
 			}
 			ctx.engine.scene.propagate_transforms();
 			pa.resolve(&mut ctx.engine);
+			ctx.engine.rendering.redraw_sub_viewports();
 			let gravity = mochi::ecs::environment::<mochi::physics::PhysicsSettings>(ctx.engine.scene.world()).gravity;
 			ctx.engine.physics.set_gravity(gravity);
 			needs_render = true;
@@ -456,9 +457,14 @@ pub(super) fn mochi_render_thread_main(
 		effects_animating = world.query::<&ParticleEmitter>().iter().any(|(_, e)| e.is_alive())
 			|| (volumetric && world.query::<&FogVolume>().iter().any(|(_, v)| v.noise_strength > 0.0 && v.wind != Vec3::ZERO));
 		if had_commands {
-			let lit = volumetric || mochi::ecs::environment::<GlobalIlluminationSettings>(world).mode != GiMode::Off;
+			if game.is_none() {
+				ctx.engine.rendering.redraw_sub_viewports();
+			}
+			let adapts = volumetric
+				|| world.query::<&SubViewport>().iter().next().is_some()
+				|| mochi::ecs::environment::<GlobalIlluminationSettings>(world).mode != GiMode::Off;
 			let exposed = mochi::ecs::environment::<mochi::rendering::ExposureSettings>(world).auto;
-			settle_until = match (exposed, lit) {
+			settle_until = match (exposed, adapts) {
 				(true, _) => Some(now + EXPOSURE_SETTLE_TIME),
 				(false, true) => Some(now + LIGHT_SETTLE_TIME),
 				(false, false) => None,

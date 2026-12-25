@@ -17,6 +17,7 @@ use mochi_rhi::{
 	self as rhi, AccessFlags, AllocationCreate, AllocationLocation, BlendState, BufferBuilder, BufferUsage, Format, ImageBarrier, ImageLayout,
 	PipelineGraphics, PipelineGraphicsBuilder, PipelineLayout, PipelineStage, ShaderStage, TransferTime, UploadBufferBuilder,
 };
+use crate::system::FRAME_SLOTS;
 use crate::compute::{Stage, layout};
 use crate::graph::{GraphTexture, TextureDesc, TexturePool};
 use crate::shaders::{
@@ -412,8 +413,9 @@ pub struct WorldGi {
 	debug: Option<Arc<dyn PipelineGraphics>>,
 	grids: Vec<Grid>,
 	mode: GiMode,
-	/// One per frame in flight.
-	buffers: [Option<Box<dyn rhi::Buffer>>; 2],
+	buffers: [Option<Box<dyn rhi::Buffer>>; FRAME_SLOTS],
+	/// The grids of the last frame, 0 of them if there are none.
+	world: GpuWorldGi,
 	instances: u64,
 	work: Vec<Work>,
 	frame: u32,
@@ -430,7 +432,8 @@ impl WorldGi {
 			debug: None,
 			grids: Vec::new(),
 			mode: GiMode::Off,
-			buffers: [None, None],
+			buffers: Default::default(),
+			world: GpuWorldGi::default(),
 			instances: 0,
 			work: Vec::new(),
 			frame: 0,
@@ -447,6 +450,7 @@ impl WorldGi {
 			grid.free(pool);
 		}
 		self.work.clear();
+		self.world = GpuWorldGi::default();
 	}
 
 	/// Places the grids for a frame and uploads what its passes read. Returns the address of the grids for the shaders, or
@@ -525,9 +529,25 @@ impl WorldGi {
 		for (id, mip) in world.mip_ids.iter_mut().zip(self.grids.iter().flat_map(|g| &g.mips)) {
 			*id = mip.id();
 		}
+		self.world = world;
 		let head = bytes_of(std::slice::from_ref(&world));
 		data[..head.len()].copy_from_slice(head);
 
+		let address = self.upload(gpu, slot, &data);
+		self.instances = address + instances_at;
+		for work in &mut self.work {
+			work.voxelize = work.voxelize.map(|at| address + at);
+		}
+		address
+	}
+
+	/// The grids as the last frame left them, for another view of the scene.
+	pub(crate) fn share(&mut self, gpu: &rhi::GpuContext, slot: usize) -> u64 {
+		let world = self.world;
+		if world.grid_count == 0 { 0 } else { self.upload(gpu, slot, bytes_of(std::slice::from_ref(&world))) }
+	}
+
+	fn upload(&mut self, gpu: &rhi::GpuContext, slot: usize, data: &[u8]) -> u64 {
 		if self.buffers[slot].as_ref().is_none_or(|b| b.size() < data.len() as u64) {
 			self.buffers[slot] = Some(
 				BufferBuilder::new((data.len() as u64).next_power_of_two().max(16384))
@@ -538,13 +558,8 @@ impl WorldGi {
 			);
 		}
 		let Some(buffer) = &mut self.buffers[slot] else { return 0 };
-		UploadBufferBuilder::new(buffer.as_mut(), &data).time(TransferTime::Now).upload(gpu.uploader.as_ref());
-		let address = buffer.address();
-		self.instances = address + instances_at;
-		for work in &mut self.work {
-			work.voxelize = work.voxelize.map(|at| address + at);
-		}
-		address
+		UploadBufferBuilder::new(buffer.as_mut(), data).time(TransferTime::Now).upload(gpu.uploader.as_ref());
+		buffer.address()
 	}
 
 	/// Returns the grids to renew in this frame.

@@ -61,6 +61,7 @@ pub const COMMANDS: &[Command] = &[
 	command("CreateTilemap", "Create: Tilemap", ""),
 	command("CreateCamera", "Create: Camera", ""),
 	command("CreateCamera2d", "Create: 2D Camera", ""),
+	command("CreateSubViewport", "Create: Sub Viewport", ""),
 	command("CreateDirLight", "Create: Directional Light", ""),
 	command("CreatePointLight", "Create: Point Light", ""),
 	command("CreateSpotLight", "Create: Spot Light", ""),

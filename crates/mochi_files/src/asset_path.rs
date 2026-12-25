@@ -61,6 +61,9 @@ impl AssetKind {
 	}
 
 	pub fn of(path: &str) -> Option<Self> {
+		if view_name(path).is_some() {
+			return Some(Self::Texture);
+		}
 		if let (file, Some(label)) = split_label(path) {
 			return match Self::of(file)? {
 				Self::Mesh => label_kind(label),
@@ -144,11 +147,24 @@ pub fn split_label(path: &str) -> (&str, Option<&str>) {
 	}
 }
 
+/// The name in the path of a `SubViewport`'s image (`view://map`).
+pub fn view_name(path: &str) -> Option<&str> {
+	path.strip_prefix("view://")
+}
+
+/// Whether `path` names a file of the project, not one of the engine or an image that is made while the game runs.
+pub fn is_project_file(path: &str) -> bool {
+	!path.starts_with("engine://") && view_name(path).is_none()
+}
+
 /// The cooked file of a project path: own text formats drop `.ron` (`a.mmaterial.ron` -> `a.mmaterial`), imported
 /// files gain the cooked extension (`smoke.png` -> `smoke.png.mtexture`), labeled parts get their own file
 /// (`car.glb#material0` -> `car.glb.material0.mmaterial`), entry points of a shader keep their label
 /// (`cloth.qw#wave` -> `cloth.qw.mshader#wave`). Other paths are used as they are.
 pub fn cooked_path(path: &str) -> String {
+	if view_name(path).is_some() {
+		return path.to_string();
+	}
 	if let Some(stripped) = path.strip_suffix(".ron") {
 		return stripped.to_string();
 	}
@@ -164,6 +180,9 @@ pub fn cooked_path(path: &str) -> String {
 /// The project path a cooked file comes from, the inverse of [`cooked_path`] for scenes, prefabs, materials, meshes,
 /// textures, shaders, post effects and animation graphs (`models/car.glb.image0.mtexture` -> `models/car.glb#image0`).
 pub fn source_path(cooked: &str) -> String {
+	if view_name(cooked).is_some() {
+		return cooked.to_string();
+	}
 	if let (file, Some(label)) = split_label(cooked) {
 		return format!("{}#{label}", source_path(file));
 	}
@@ -209,6 +228,7 @@ mod tests {
 			("scenes/main.mscene.ron", Some(AssetKind::Scene), "scenes/main.mscene"),
 			("materials/gold.mmaterial.ron", Some(AssetKind::Material), "materials/gold.mmaterial"),
 			("textures/smoke.png", Some(AssetKind::Texture), "textures/smoke.png.mtexture"),
+			("view://map", Some(AssetKind::Texture), "view://map"),
 			("sky/studio.hdr", Some(AssetKind::Texture), "sky/studio.hdr.mtexture"),
 			("models/car.glb", Some(AssetKind::Mesh), "models/car.glb.mmesh"),
 			("models/car.glb#material2", Some(AssetKind::Material), "models/car.glb.material2.mmaterial"),

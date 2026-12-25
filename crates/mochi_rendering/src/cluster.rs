@@ -69,43 +69,49 @@ unsafe impl rhi::NoUninit for BuildPushConstants {}
 unsafe impl rhi::NoUninit for CullPushConstants {}
 
 
+/// The clusters of one view of a frame and their lights.
+struct ClusterLists {
+	bounds: Box<dyn rhi::Buffer>,
+	/// The inverse projection that `bounds` were made for.
+	built_for: Option<[f32; 16]>,
+	grid: Box<dyn rhi::Buffer>,
+	points: Box<dyn rhi::Buffer>,
+	spots: Box<dyn rhi::Buffer>,
+}
+
+impl ClusterLists {
+	fn new(alloc: &dyn rhi::Allocator) -> Self {
+		let clusters = u64::from(TOTAL_CLUSTERS);
+		let indices = |most: u32| gpu_buffer(alloc, clusters * u64::from(most) * std::mem::size_of::<u32>() as u64);
+		Self {
+			bounds: gpu_buffer(alloc, clusters * std::mem::size_of::<GpuClusterAABB>() as u64),
+			built_for: None,
+			grid: gpu_buffer(alloc, clusters * std::mem::size_of::<GpuClusterRecord>() as u64),
+			points: indices(MAX_POINT_LIGHTS_PER_CLUSTER),
+			spots: indices(MAX_SPOT_LIGHTS_PER_CLUSTER),
+		}
+	}
+}
+
+fn gpu_buffer(alloc: &dyn rhi::Allocator, size: u64) -> Box<dyn rhi::Buffer> {
+	BufferBuilder::new(size)
+		.usage(BufferUsage::StorageBuffer | BufferUsage::DeviceAddress)
+		.create(AllocationCreate::Dedicated)
+		.location(AllocationLocation::PreferDevice)
+		.build(alloc)
+}
+
 pub struct ClusterManager {
-	aabb_buffer: Box<dyn rhi::Buffer>,
-	grid_buffers: [Box<dyn rhi::Buffer>; 2],
-	point_index_list_buffers: [Box<dyn rhi::Buffer>; 2],
-	spot_index_list_buffers: [Box<dyn rhi::Buffer>; 2],
+	/// By slot.
+	lists: Vec<ClusterLists>,
 	build_pipeline: Arc<dyn PipelineCompute>,
 	_build_layout: Arc<dyn PipelineLayout>,
 	cull_pipeline: Arc<dyn PipelineCompute>,
 	_cull_layout: Arc<dyn PipelineLayout>,
-	last_proj: [f32; 16],
-	needs_rebuild: bool,
 }
 
 impl ClusterManager {
-	pub fn new(pipemng: &dyn rhi::PipelineManager, alloc: &dyn rhi::Allocator) -> Result<Self, String> {
-		let aabb_size = (TOTAL_CLUSTERS as usize * std::mem::size_of::<GpuClusterAABB>()) as u64;
-		let grid_size = (TOTAL_CLUSTERS as usize * std::mem::size_of::<GpuClusterRecord>()) as u64;
-		let pt_index_size = (TOTAL_CLUSTERS as usize * MAX_POINT_LIGHTS_PER_CLUSTER as usize * std::mem::size_of::<u32>()) as u64;
-		let spot_index_size = (TOTAL_CLUSTERS as usize * MAX_SPOT_LIGHTS_PER_CLUSTER as usize * std::mem::size_of::<u32>()) as u64;
-
-		let buffer_usage = BufferUsage::StorageBuffer | BufferUsage::DeviceAddress;
-		let alloc_buf = |size: u64| {
-			BufferBuilder::new(size)
-				.usage(buffer_usage)
-				.create(AllocationCreate::Dedicated)
-				.location(AllocationLocation::PreferDevice)
-				.build(alloc)
-		};
-
-		let aabb_buffer = alloc_buf(aabb_size);
-		let grid_buffer_0 = alloc_buf(grid_size);
-		let grid_buffer_1 = alloc_buf(grid_size);
-		let point_index_list_buffer_0 = alloc_buf(pt_index_size);
-		let point_index_list_buffer_1 = alloc_buf(pt_index_size);
-		let spot_index_list_buffer_0 = alloc_buf(spot_index_size);
-		let spot_index_list_buffer_1 = alloc_buf(spot_index_size);
-
+	pub fn new(pipemng: &dyn rhi::PipelineManager) -> Result<Self, String> {
 		let build_shader = CLUSTER_BUILD_COMP.build(pipemng)
 			.map_err(|e| format!("Failed to create cluster build shader: {e}"))?;
 
@@ -145,42 +151,32 @@ impl ClusterManager {
 			.map_err(|e| format!("Failed to create cluster cull pipeline: {e}"))?;
 
 		Ok(Self {
-			aabb_buffer,
-			grid_buffers: [grid_buffer_0, grid_buffer_1],
-			point_index_list_buffers: [point_index_list_buffer_0, point_index_list_buffer_1],
-			spot_index_list_buffers: [spot_index_list_buffer_0, spot_index_list_buffer_1],
+			lists: Vec::new(),
 			build_pipeline,
 			_build_layout: build_layout,
 			cull_pipeline,
 			_cull_layout: cull_layout,
-			last_proj: [0.0; 16],
-			needs_rebuild: true,
 		})
 	}
 
-	pub fn grid_address(&self, frame_idx: usize) -> u64 {
-		self.grid_buffers[frame_idx].address()
+	/// The addresses of the grid and of the lists of point and spot lights in `slot`.
+	pub(crate) fn addresses(&mut self, alloc: &dyn rhi::Allocator, slot: usize) -> (u64, u64, u64) {
+		while self.lists.len() <= slot {
+			self.lists.push(ClusterLists::new(alloc));
+		}
+		let lists = &self.lists[slot];
+		(lists.grid.address(), lists.points.address(), lists.spots.address())
 	}
 
-	pub fn point_index_list_address(&self, frame_idx: usize) -> u64 {
-		self.point_index_list_buffers[frame_idx].address()
-	}
-
-	pub fn spot_index_list_address(&self, frame_idx: usize) -> u64 {
-		self.spot_index_list_buffers[frame_idx].address()
-	}
-
-	pub fn update_camera(&mut self, cmd: &mut dyn rhi::Command, inv_proj: [f32; 16], z_near: f32, z_far: f32, orthographic: bool) {
-		if !self.needs_rebuild && self.last_proj == inv_proj {
+	pub fn update_camera(&mut self, cmd: &mut dyn rhi::Command, slot: usize, inv_proj: [f32; 16], z_near: f32, z_far: f32, orthographic: bool) {
+		let lists = &mut self.lists[slot];
+		if lists.built_for.replace(inv_proj) == Some(inv_proj) {
 			return;
 		}
 
-		self.last_proj = inv_proj;
-		self.needs_rebuild = false;
-
 		let pc = BuildPushConstants {
 			inv_proj,
-			aabb_buffer_address: self.aabb_buffer.address(),
+			aabb_buffer_address: lists.bounds.address(),
 			z_near,
 			z_far,
 			dim_x: CLUSTER_DIM_X,
@@ -200,10 +196,10 @@ impl ClusterManager {
 	pub fn cull_lights(&mut self, cmd: &mut dyn rhi::Command, scene_address: u64, frame_idx: usize) {
 		let pc = CullPushConstants {
 			scene_address,
-			aabb_buffer_address: self.aabb_buffer.address(),
-			grid_buffer_address: self.grid_buffers[frame_idx].address(),
-			point_index_list_address: self.point_index_list_buffers[frame_idx].address(),
-			spot_index_list_address: self.spot_index_list_buffers[frame_idx].address(),
+			aabb_buffer_address: self.lists[frame_idx].bounds.address(),
+			grid_buffer_address: self.lists[frame_idx].grid.address(),
+			point_index_list_address: self.lists[frame_idx].points.address(),
+			spot_index_list_address: self.lists[frame_idx].spots.address(),
 			max_point_lights: MAX_POINT_LIGHTS_PER_CLUSTER,
 			max_spot_lights: MAX_SPOT_LIGHTS_PER_CLUSTER,
 		};

@@ -260,6 +260,13 @@ they draw into belong to the graph. Shadow maps and baked environment maps stay 
 are reused across frames. The GPU profiler times every pass that ran, by name. Frame generation's second present, which
 shows the real frame after the generated one, runs outside the graph.
 
+Before the frame's own image, [`views.rs`](../../crates/mochi_rendering/src/system/views.rs) draws the
+[sub viewports](../game/sub-viewports.md) that are due, with the same graph and into the same command buffer. What
+changes from view to view exists once per view: the buffers that the CPU writes (`FRAME_SLOTS`), the history textures
+(their keys start with the name of the view), the last frame's matrices and the exposure. What belongs to the scene
+happens once per frame, for the frame's own image: moving particles, updating the grids of the global illumination.
+Nodes run for every view.
+
 Engine code and plugins add passes with `RenderingSystem::add_node(stage, node)`. A
 [`RenderNode`](../../crates/mochi_rendering/src/system/nodes.rs) is called every frame with the image at its
 `NodeStage` and returns the image later passes use. It can create textures and history textures, add passes, and read

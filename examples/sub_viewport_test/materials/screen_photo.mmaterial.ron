@@ -1,0 +1,6 @@
+(
+	base_color: (0.0, 0.0, 0.0, 1.0),
+	roughness: 0.35,
+	emissive: (1.0, 1.0, 1.0),
+	emissive_texture: Some("view://photo"),
+)

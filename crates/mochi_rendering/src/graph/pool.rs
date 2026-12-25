@@ -36,7 +36,7 @@ struct TextureObjects {
 pub struct GraphTexture {
 	objects: Arc<TextureObjects>,
 	pub desc: TextureDesc,
-	/// For history textures: whether last frame wrote it.
+	/// For history textures: whether the last frame of this view wrote it.
 	pub has_history: bool,
 }
 
@@ -121,7 +121,9 @@ struct HistoryEntry {
 	desc: TextureDesc,
 	halves: [Arc<TextureObjects>; 2],
 	current: usize,
-	last_frame: Option<u64>,
+	/// The last frame that used it, and the last run of its view that wrote it.
+	last_frame: u64,
+	last_run: Option<u64>,
 	swapped_in: Option<u64>,
 }
 
@@ -136,11 +138,28 @@ pub struct TexturePool {
 	free_storage: Vec<u32>,
 	released: Vec<(u64, Arc<TextureObjects>)>,
 	frame: u64,
+	/// The view that histories belong to, and how often each view was drawn.
+	view: String,
+	runs: HashMap<String, u64>,
 }
 
 impl TexturePool {
 	pub fn new() -> Self {
 		Self::default()
+	}
+
+	/// Goes on with the histories of `view`: "" for the frame's own image, which has to be the last one of a frame.
+	pub(crate) fn set_view(&mut self, view: &str) {
+		self.view.clear();
+		self.view.push_str(view);
+	}
+
+	fn history_key(&self, key: &str) -> String {
+		format!("{}/{key}", self.view)
+	}
+
+	fn run(&self) -> u64 {
+		self.runs.get(&self.view).copied().unwrap_or(0)
 	}
 
 	pub(crate) fn slot_descs(&self, slot: usize) -> Vec<TextureDesc> {
@@ -259,32 +278,32 @@ impl TexturePool {
 	}
 
 	fn history(&mut self, gpu: &rhi::GpuContext, key: &str, desc: TextureDesc, previous: bool) -> GraphTexture {
-		let frame = self.frame;
-		if self.histories.get(key).is_none_or(|h| h.desc != desc) {
+		let (key, run, frame) = (self.history_key(key), self.run(), self.frame);
+		if self.histories.get(&key).is_none_or(|h| h.desc != desc) {
 			let halves = [self.create(gpu, desc), self.create(gpu, desc)];
-			if let Some(old) = self.histories.insert(key.to_string(), HistoryEntry { desc, halves, current: 0, last_frame: None, swapped_in: None }) {
+			if let Some(old) = self.histories.insert(key.clone(), HistoryEntry { desc, halves, current: 0, last_frame: frame, last_run: None, swapped_in: None }) {
 				let [a, b] = old.halves;
 				self.release(a);
 				self.release(b);
 			}
 		}
-		let entry = self.histories.get_mut(key).expect("inserted above");
-		if entry.swapped_in != Some(frame) {
+		let entry = self.histories.get_mut(&key).expect("inserted above");
+		if entry.swapped_in != Some(run) {
 			entry.current = 1 - entry.current;
-			entry.swapped_in = Some(frame);
+			entry.swapped_in = Some(run);
 		}
-		let has_history = entry.last_frame.is_some_and(|last| last + 1 == frame);
+		let has_history = entry.last_run.is_some_and(|last| last + 1 == run);
 		let half = if previous { 1 - entry.current } else { entry.current };
 		GraphTexture { objects: Arc::clone(&entry.halves[half]), desc, has_history }
 	}
 
 	pub(crate) fn end_frame(&mut self, slot: usize, resources: &[Resource<'_>]) {
-		let frame = self.frame;
+		let (frame, run) = (self.frame, self.run());
 		for resource in resources {
 			if let ResourceKind::History { key, .. } = &resource.kind
-				&& let Some(entry) = self.histories.get_mut(key)
+				&& let Some(entry) = self.histories.get_mut(&format!("{}/{key}", self.view))
 			{
-				entry.last_frame = Some(frame);
+				(entry.last_frame, entry.last_run) = (frame, Some(run));
 			}
 		}
 
@@ -295,7 +314,7 @@ impl TexturePool {
 		for entry in evicted {
 			self.release(entry.objects);
 		}
-		let old_keys: Vec<String> = self.histories.iter().filter(|(_, h)| h.last_frame.is_none_or(stale)).map(|(k, _)| k.clone()).collect();
+		let old_keys: Vec<String> = self.histories.iter().filter(|(_, h)| stale(h.last_frame)).map(|(k, _)| k.clone()).collect();
 		for key in old_keys {
 			if let Some(entry) = self.histories.remove(&key) {
 				let [a, b] = entry.halves;
@@ -303,7 +322,10 @@ impl TexturePool {
 				self.release(b);
 			}
 		}
-		self.destroy_released();
-		self.frame += 1;
+		*self.runs.entry(self.view.clone()).or_default() += 1;
+		if self.view.is_empty() {
+			self.destroy_released();
+			self.frame += 1;
+		}
 	}
 }

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use mochi_except::*;
-use mochi_files::asset_path::{cooked_path, navmesh_path_for_scene, split_label};
+use mochi_files::asset_path::{cooked_path, navmesh_path_for_scene, split_label, view_name};
 use mochi_files::document::{Document, DocumentKind, EntityDocument};
 use mochi_files::mmaterial::{AlphaMode, Material};
 use mochi_files::mpost::PostEffect;
@@ -345,6 +345,9 @@ impl AssetManager {
 		uploader: &dyn rhi::Uploader,
 		rendering: &mut RenderingSystem,
 	) -> Result<u32, AssetError> {
+		if let Some(name) = view_name(path) {
+			return Ok(rendering.view_texture(name, srgb));
+		}
 		let key = (cooked_path(path), srgb);
 		if let Some(&id) = self.textures.get(&key) {
 			return Ok(id);
@@ -582,6 +585,7 @@ impl AssetManager {
 		let spawned = self.spawn_document(&doc, scene)?;
 		self.warn_misplaced_settings(path, scene);
 		self.resolve(device, alloc, uploader, rendering, scene);
+		rendering.redraw_sub_viewports();
 
 		mochi_nav::set_navmesh(scene, None);
 		if mochi_nav::scene_nav_settings(&doc).is_some() {
