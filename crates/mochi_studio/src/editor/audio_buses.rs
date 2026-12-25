@@ -16,6 +16,7 @@ use nimbus::math::Color;
 use nimbus::theme::{DColor, MonetRole};
 use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, FloatSpinBox, HBox, Switch, Text, VBox};
 
+use super::sheet::soft_box;
 use super::state::clear_children;
 
 
@@ -102,10 +103,9 @@ fn build_bus_card(
 	let is_master = bus.name == MASTER_BUS;
 	let card = tree.insert_child(
 		container,
-		VBox::builder()
+		soft_box()
 			.spacing(6.0)
 			.paddings(10.0)
-			.color(DColor::from(MonetRole::SurfaceContainer))
 			.build(),
 	);
 	tree.set_anchor(card, Some(Anchor::TopFill));
@@ -282,10 +282,9 @@ fn build_effect(
 ) {
 	let fx = tree.insert_child(
 		card,
-		VBox::builder()
+		soft_box()
 			.spacing(4.0)
 			.paddings(8.0)
-			.color(DColor::from(MonetRole::SurfaceContainerHigh))
 			.build(),
 	);
 	tree.set_anchor(fx, Some(Anchor::TopFill));

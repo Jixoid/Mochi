@@ -17,7 +17,7 @@ use nimbus::core::{
 use nimbus::math::{Color, Rect, Vec2};
 use nimbus::render2d::{Canvas2D, Font, RectShape, TextShape};
 use nimbus::theme::{DColor, MonetRole};
-use nimbus::ui::{Dialog, HBox, VBox};
+use nimbus::ui::{Dialog, HBox, VBox, VBoxBuilder};
 
 
 const SIDE: f32 = 176.0;
@@ -170,8 +170,7 @@ pub(super) fn open_sheet(tree: &mut UiTree, tasks: &TaskQueue, title: &str, on_c
 	tree.set_anchor(top, Some(Anchor::TopFill));
 	let middle = tree.insert_child(body, row().spacing(14.0).build());
 	tree.set_anchor(middle, Some(Anchor::Fill));
-	let side = VBox::builder().padding(6.0).width(SIDE + 12.0).scrollable(true).color(DColor::from(MonetRole::SurfaceContainerLow)).corner_radius(6.0);
-	let side = tree.insert_child(middle, side.build());
+	let side = tree.insert_child(middle, soft_box().padding(6.0).width(SIDE + 12.0).scrollable(true).build());
 	tree.set_anchor(side, Some(Anchor::LeftFill));
 	let page = tree.insert_child(middle, VBox::builder().color(Color::TRANSPARENT).build());
 	tree.set_anchor(page, Some(Anchor::Fill));
@@ -180,6 +179,11 @@ pub(super) fn open_sheet(tree: &mut UiTree, tasks: &TaskQueue, title: &str, on_c
 	tree.needs_layout = true;
 	tree.needs_redraw = true;
 	Some(Sheet { top, side, page, footer, close })
+}
+
+/// A box a little apart from the dialog: the full color of a lower surface is too strong on it.
+pub(super) fn soft_box() -> VBoxBuilder {
+	VBox::builder().color(DColor::new_monet(MonetRole::SurfaceContainerLow, 0.5)).corner_radius(6.0)
 }
 
 /// A scrolling column for the settings of one page.
