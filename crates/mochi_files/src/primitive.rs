@@ -95,7 +95,7 @@ impl MeshSource {
 		                 normal: [f32; 3],
 		                 tangent: [f32; 3]| {
 			let base = positions.len() as u32;
-			let uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+			let uvs = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
 			let n_oct = encode_oct_snorm16(normal);
 			let t_oct = encode_oct_snorm16(tangent);
 			for i in 0..4 {
@@ -183,7 +183,7 @@ impl MeshSource {
 							attrs.push(VertexAttr {
 								normal_oct: encode_oct_snorm16([0.0, side, 0.0]),
 								tangent_oct: encode_oct_snorm16([1.0, 0.0, 0.0]),
-								uv: [u, v],
+								uv: [u, 1.0 - v],
 								color: [255, 255, 255, 255],
 							});
 						}
@@ -220,8 +220,8 @@ impl MeshSource {
 						});
 						attrs.push(VertexAttr {
 							normal_oct: encode_oct_snorm16([nx, ny, nz]),
-							tangent_oct: encode_oct_snorm16([-theta.sin(), 0.0, theta.cos()]),
-							uv: [u, v],
+							tangent_oct: encode_oct_snorm16([theta.sin(), 0.0, -theta.cos()]),
+							uv: [1.0 - u, v],
 							color: [255, 255, 255, 255],
 						});
 					}
@@ -247,7 +247,7 @@ impl MeshSource {
 					let theta = u * TAU;
 					let (ct, st) = (theta.cos(), theta.sin());
 					let n_oct = encode_oct_snorm16([ct, 0.0, st]);
-					let t_oct = encode_oct_snorm16([-st, 0.0, ct]);
+					let t_oct = encode_oct_snorm16([st, 0.0, -ct]);
 
 					positions.push(Position {
 						pos: [ct * r, -hh, st * r],
@@ -255,7 +255,7 @@ impl MeshSource {
 					attrs.push(VertexAttr {
 						normal_oct: n_oct,
 						tangent_oct: t_oct,
-						uv: [u, 0.0],
+						uv: [1.0 - u, 1.0],
 						color: [255, 255, 255, 255],
 					});
 
@@ -263,7 +263,7 @@ impl MeshSource {
 					attrs.push(VertexAttr {
 						normal_oct: n_oct,
 						tangent_oct: t_oct,
-						uv: [u, 1.0],
+						uv: [1.0 - u, 0.0],
 						color: [255, 255, 255, 255],
 					});
 				}
@@ -292,7 +292,7 @@ impl MeshSource {
 						attrs.push(VertexAttr {
 							normal_oct: n_oct,
 							tangent_oct: t_oct,
-							uv: [0.5 + ct * 0.5, 0.5 + st * 0.5],
+							uv: [0.5 + ct * 0.5, 0.5 + st * 0.5 * ny],
 							color: [255, 255, 255, 255],
 						});
 					}
@@ -364,16 +364,41 @@ mod tests {
 		assert_eq!((grid.positions.len(), grid.indices.len()), (32, 108));
 	}
 
-	/// Every triangle turns to the side of its normals.
-	#[test]
-	fn shapes_show_their_outside() {
-		let shapes = [
+	fn shapes() -> [MeshSource; 4] {
+		[
 			MeshSource::cube(2.0),
 			MeshSource::Plane { size: Vec2::new(4.0, 2.0), double_sided: true, segments: 3 },
 			MeshSource::Sphere { radius: 1.0, segments: 0, rings: 0 },
 			MeshSource::Cylinder { radius: 1.0, height: 2.0, segments: 0 },
-		];
-		for shape in shapes {
+		]
+	}
+
+	/// The right of an image is along the tangent, and its top along the bitangent of the shaders.
+	#[test]
+	fn shapes_show_images_upright() {
+		for shape in shapes() {
+			let mesh = shape.shape_geometry().unwrap();
+			for triangle in mesh.indices.as_chunks::<3>().0 {
+				let [a, b, c] = triangle.map(|i| Vec3::from(mesh.positions[i as usize].pos));
+				let [ta, tb, tc] = triangle.map(|i| mesh.attributes[i as usize].uv);
+				let (e1, e2) = (b - a, c - a);
+				let (u1, v1, u2, v2) = (tb[0] - ta[0], tb[1] - ta[1], tc[0] - ta[0], tc[1] - ta[1]);
+				let det = u1 * v2 - u2 * v1;
+				if e1.cross(&e2).length() < 1e-4 || det.abs() < 1e-9 {
+					continue;
+				}
+				let (right, down) = ((e1 * v2 - e2 * v1) * det.signum(), (e2 * u1 - e1 * u2) * det.signum());
+				let at = &mesh.attributes[triangle[0] as usize];
+				let (normal, tangent) = (Vec3::from(decode_oct_snorm16(at.normal_oct)), Vec3::from(decode_oct_snorm16(at.tangent_oct)));
+				assert!(right.dot(&tangent) > 0.0 && down.dot(&normal.cross(&tangent)) < 0.0, "{shape:?}");
+			}
+		}
+	}
+
+	/// Every triangle turns to the side of its normals.
+	#[test]
+	fn shapes_show_their_outside() {
+		for shape in shapes() {
 			let mesh = shape.shape_geometry().unwrap();
 			for triangle in mesh.indices.as_chunks::<3>().0 {
 				let [a, b, c] = triangle.map(|i| Vec3::from(mesh.positions[i as usize].pos));
