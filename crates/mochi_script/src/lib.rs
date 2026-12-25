@@ -60,7 +60,7 @@ impl ScriptSlot {
 
 /// The QW scripts of an entity, run in order.
 #[derive(mochi_ecs::Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[component(name = "Scripts")]
+#[component(name = "Scripts", category = "Scripting")]
 pub struct ScriptComponent {
 	pub slots: Vec<ScriptSlot>,
 }

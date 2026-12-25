@@ -23,6 +23,7 @@ pub enum FogVolumeShape {
 /// Fog in one place: mist over a lake, smoke in a room, light around a lamp. The scene's fog must be volumetric
 /// ([`FogSettings::volumetric`](crate::FogSettings)) for it to show.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[component(category = "Rendering")]
 pub struct FogVolume {
 	pub shape: FogVolumeShape,
 	/// Full size; the entity's scale applies too.

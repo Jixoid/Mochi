@@ -44,6 +44,7 @@ pub const COMMANDS: &[Command] = &[
 	command("EditPaste", "Paste Entities", "Ctrl+V"),
 	command("EditPasteChild", "Paste as Children", "Ctrl+Shift+V"),
 	command("EditDuplicateEntity", "Duplicate Entities", "Ctrl+D"),
+	command("EditAddComponent", "Add Component...", "Ctrl+Shift+A"),
 	command("EditRenameEntity", "Rename Entity", "F2"),
 	command("EditGroup", "Group Entities", "Ctrl+G"),
 	command("EditUnparent", "Move to the Top of the Scene", "Shift+P"),

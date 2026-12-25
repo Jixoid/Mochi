@@ -337,6 +337,7 @@ pub fn open_entity_menu(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, at: 
 		on(menu_item("Paste as Children", "EditPasteChild"), clip && any),
 		on(menu_item("Duplicate", "EditDuplicateEntity"), any),
 		PopupItem::separator(),
+		on(menu_item("Add Component...", "EditAddComponent"), any),
 		on(menu_item("Rename...", "EditRenameEntity"), any),
 		on(menu_item("Group", "EditGroup"), any),
 		on(menu_item("Move to the Top", "EditUnparent"), any),

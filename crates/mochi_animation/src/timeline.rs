@@ -29,6 +29,7 @@ pub enum TimelineMode {
 
 /// Plays a timeline (`.mtimeline.ron`) on the entity and what is below it.
 #[derive(Component, Clone, Debug, PartialEq)]
+#[component(category = "Animation")]
 pub struct TimelinePlayer {
 	#[reflect(asset = "timeline")]
 	pub timeline: String,

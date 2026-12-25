@@ -84,6 +84,7 @@ macro_rules! collider {
 	($(#[$doc:meta])* $name:ident { $($(#[$fattr:meta])* $field:ident: $ty:ty = $default:expr),* $(,)? } => |$s:ident| $shape:expr) => {
 		$(#[$doc])*
 		#[derive(Component, Copy, Clone, Debug, PartialEq)]
+		#[component(category = "Physics")]
 		pub struct $name {
 			$($(#[$fattr])* pub $field: $ty,)*
 			/// Offset from the entity's origin, in the entity's local space.
@@ -167,6 +168,7 @@ collider!(
 
 /// Makes the solid tiles of the entity's tilemap collide. Their shapes come from its sprite sheet.
 #[derive(Component, Copy, Clone, Debug, PartialEq)]
+#[component(category = "Physics")]
 pub struct TilemapCollider {
 	/// How far it reaches along the entity's Z axis, half of it to each side.
 	#[reflect(range(0.0, 1000.0))]

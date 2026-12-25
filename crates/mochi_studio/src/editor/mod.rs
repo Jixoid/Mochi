@@ -14,6 +14,7 @@ mod audio_buses;
 pub mod code_qw;
 pub mod code_tab;
 pub mod commands;
+pub mod component_picker;
 pub mod console;
 pub mod export;
 pub mod files;
@@ -132,7 +133,6 @@ pub fn open_editor(
 		theme,
 		launch_options,
 		vp_ctrl: vp_ctrl.clone(),
-		add_component_choice: 0,
 		overlays: ViewportOverlayOptions::default(),
 		settings_window: None,
 		open_scenes: Vec::new(),
@@ -467,7 +467,6 @@ pub(crate) fn test_state(project_dir: std::path::PathBuf, scene: mochi_files::do
 		theme,
 		launch_options: Arc::new(Mutex::new(LaunchOptions::default())),
 		vp_ctrl: ViewportController::dummy(),
-		add_component_choice: 0,
 		overlays: ViewportOverlayOptions::default(),
 		settings_window: None,
 		open_scenes: Vec::new(),

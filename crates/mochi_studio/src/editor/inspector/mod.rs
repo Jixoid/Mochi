@@ -21,8 +21,10 @@ use mochi::nav::NavigationSettings;
 use mochi::rendering::{Model, ParticleEmitter};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::theme::{DColor, MonetRole};
-use nimbus::ui::{Button, ButtonVariant, ComboBox, Edit, Text};
+use nimbus::ui::{Button, ButtonVariant, Edit, Text};
 
+use super::commands::refuse;
+use super::component_picker::open_component_picker;
 use super::console::push_console_log;
 use super::hierarchy::rebuild_hierarchy;
 use super::scene::NodeSource;
@@ -86,8 +88,7 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 	};
 	let source = node.source.clone();
 	let top_level = source == NodeSource::Own(vec![idx]);
-	let environment = top_level && node.entity.prefab.is_none() && node.entity.has(Environment::NAME);
-	let settings_allowed = environment && !state.lock().unwrap().editing_prefab();
+	let environment = is_environment(idx, &node);
 
 	if !others.is_empty() {
 		insert_label(tree, ids.inspector_content, &others);
@@ -192,10 +193,6 @@ pub fn rebuild_inspector(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tas
 			let res = st.lock().unwrap().edit(&format!("Restore {name}"), None, |tx| tx.revert_node_component(&src, name));
 			refresh_after_structure_change(&st, &tk, res.map(|()| format!("Restored {}", title_case(name))));
 		});
-	}
-
-	if source != NodeSource::ReadOnly {
-		build_add_component_section(tree, ids.inspector_content, &node.entity, &source, settings_allowed, state, tasks);
 	}
 
 	tree.needs_layout = true;
@@ -310,74 +307,39 @@ fn refresh_after_structure_change(state: &Arc<Mutex<EditorState>>, tasks: &TaskQ
 }
 
 
-fn build_add_component_section(
-	tree: &mut UiTree,
-	parent: ObjectID,
-	entity: &mochi_files::document::EntityDocument,
-	source: &NodeSource,
-	settings_allowed: bool,
-	state: &Arc<Mutex<EditorState>>,
-	tasks: &TaskQueue,
-) {
-	let source = source.clone();
+/// Offers the components that the selected entity does not have.
+pub fn open_add_component(state: &Arc<Mutex<EditorState>>, tasks: &TaskQueue) {
+	let (index, node, in_prefab) = {
+		let mut guard = state.lock().unwrap();
+		let Some((index, node)) = guard.selected_index.zip(guard.selected_node()) else {
+			drop(guard);
+			return refuse(state, tasks, "Select an entity first");
+		};
+		(index, node, guard.editing_prefab())
+	};
+	if node.source == NodeSource::ReadOnly {
+		return refuse(state, tasks, "This entity cannot be changed here");
+	}
+	let settings_allowed = is_environment(index, &node) && !in_prefab;
 	// The Environment marker belongs to one entity per scene; it is added with the scene, not by hand.
-	let mut missing: Vec<&'static str> = registry()
+	let missing: Vec<&'static str> = registry()
 		.iter()
 		.filter(|info| settings_allowed || !info.is_scene_setting())
 		.map(|info| info.name())
-		.filter(|name| !entity.has(name) && *name != Name::NAME && *name != Environment::NAME)
+		.filter(|name| !node.entity.has(name) && *name != Name::NAME && *name != Environment::NAME)
 		.collect();
-	missing.sort_unstable();
-	if missing.is_empty() {
-		return;
-	}
+	let (state, own) = (Arc::clone(state), tasks.clone());
+	tasks.push_tree(move |tree| {
+		let tasks = own.clone();
+		open_component_picker(tree, &own, &missing, move |name| {
+			let Some(info) = registry().get(name) else { return };
+			let res = state.lock().unwrap().set_node_component(&format!("Add {name}"), None, &node.source, name, info.default_value());
+			refresh_after_structure_change(&state, &tasks, res.map(|()| format!("Added {} component", title_case(name))));
+		});
+	});
+}
 
-	let labels: Vec<String> = missing.iter().map(|n| title_case(n)).collect();
-	let selected = {
-		let mut guard = state.lock().unwrap();
-		if guard.add_component_choice >= missing.len() {
-			guard.add_component_choice = 0;
-		}
-		guard.add_component_choice
-	};
-
-	let sec = insert_section(tree, parent, "+ Add Component", false);
-
-	let state_sel = Arc::clone(state);
-	let cb_id = tree.insert_child(
-		sec,
-		ComboBox::builder()
-			.title("Component Type")
-			.items(labels)
-			.selected(selected)
-			.on_changed(move |sel: usize, _label: String| {
-				state_sel.lock().unwrap().add_component_choice = sel;
-			})
-			.build(),
-	);
-	tree.set_anchor(cb_id, Some(Anchor::TopFill));
-
-	let state_add = Arc::clone(state);
-	let tasks_add = tasks.clone();
-	let add_btn = tree.insert_child(
-		sec,
-		Button::builder()
-			.text("+ Add Selected Component")
-			.variant(ButtonVariant::Tonal)
-			.on_click(move || {
-				let res = {
-					let mut guard = state_add.lock().unwrap();
-					let name = missing[guard.add_component_choice.min(missing.len() - 1)];
-					let Some(info) = registry().get(name) else {
-						return;
-					};
-					guard
-						.set_node_component(&format!("Add {name}"), None, &source, name, info.default_value())
-						.map(|()| format!("Added {} component", title_case(name)))
-				};
-				refresh_after_structure_change(&state_add, &tasks_add, res);
-			})
-			.build(),
-	);
-	tree.set_anchor(add_btn, Some(Anchor::TopFill));
+/// Whether the node holds the settings of the scene.
+fn is_environment(index: usize, node: &super::scene::Node) -> bool {
+	node.source == NodeSource::Own(vec![index]) && node.entity.prefab.is_none() && node.entity.has(Environment::NAME)
 }

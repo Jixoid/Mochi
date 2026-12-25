@@ -33,6 +33,8 @@ pub fn derive_reflect(input: TokenStream) -> TokenStream {
 /// Implements `mochi_ecs::Component` and `mochi_reflect::Reflect` (see `Reflect` for the supported shapes).
 ///
 /// `#[component(name = "...")]` sets the stable name used in scene files; it defaults to the type name.
+/// `#[component(category = "...")]` is the group that Studio offers it in, `#[component(scene_setting)]` makes it a
+/// setting of the whole scene. The doc comment is its description in Studio.
 #[proc_macro_derive(Component, attributes(reflect, component))]
 pub fn derive_component(input: TokenStream) -> TokenStream {
 	let input = parse_macro_input!(input as DeriveInput);
@@ -46,26 +48,34 @@ fn expand_component(input: &DeriveInput) -> syn::Result<TokenStream2> {
 	let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
 	let mut name = LitStr::new(&ident.to_string(), ident.span());
+	let mut category = LitStr::new("Other", ident.span());
 	let mut scene_setting = false;
 	for attr in input.attrs.iter().filter(|a| a.path().is_ident("component")) {
 		attr.parse_nested_meta(|meta| {
 			if meta.path.is_ident("name") {
 				name = meta.value()?.parse()?;
 				Ok(())
+			} else if meta.path.is_ident("category") {
+				category = meta.value()?.parse()?;
+				Ok(())
 			} else if meta.path.is_ident("scene_setting") {
 				scene_setting = true;
 				Ok(())
 			} else {
-				Err(meta.error("unknown component attribute, expected `name` or `scene_setting`"))
+				Err(meta.error("unknown component attribute, expected `name`, `category` or `scene_setting`"))
 			}
 		})?;
 	}
+
+	let about = doc_string(&input.attrs).unwrap_or_default();
 
 	Ok(quote! {
 		#reflect
 
 		impl #impl_generics ::mochi_ecs::Component for #ident #ty_generics #where_clause {
 			const NAME: &'static str = #name;
+			const CATEGORY: &'static str = #category;
+			const ABOUT: &'static str = #about;
 			const SCENE_SETTING: bool = #scene_setting;
 		}
 	})

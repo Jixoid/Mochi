@@ -67,6 +67,7 @@ root qstd::vbox {
             { text: "Paste", shortcut: "Ctrl+V", action: "EditPaste" },
             { text: "Paste as Children", shortcut: "Ctrl+Shift+V", action: "EditPasteChild" },
             { text: "Duplicate", shortcut: "Ctrl+D", action: "EditDuplicateEntity" },
+            { text: "Add Component...", shortcut: "Ctrl+Shift+A", action: "EditAddComponent" },
             { text: "Rename...", shortcut: "F2", action: "EditRenameEntity" },
             { text: "Group", shortcut: "Ctrl+G", action: "EditGroup" },
             { text: "Select All", shortcut: "Ctrl+A", action: "EditSelectAll" },
@@ -501,6 +502,12 @@ root qstd::vbox {
             text: "Components"
             anchor: "fill"
             color: "monet(OnSurfaceVariant)"
+          }
+
+          node qstd::button "btn_add_component" {
+            text: "+ Add"
+            variant: "tonal"
+            on_click: "EditorAddComponent"
           }
 
           node qstd::button "btn_delete_entity" {

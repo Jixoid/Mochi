@@ -13,6 +13,7 @@ use mochi_math::Vec3;
 
 /// Welds this entity's body to the target's body.
 #[derive(Component, Copy, Clone, Debug, Default, PartialEq)]
+#[component(category = "Physics")]
 pub struct FixedJoint {
 	pub target: Option<EntityId>,
 	/// Attachment point in this entity's local space.
@@ -23,6 +24,7 @@ pub struct FixedJoint {
 
 /// Lets the two bodies turn around one axis only, like a door hinge.
 #[derive(Component, Copy, Clone, Debug, PartialEq)]
+#[component(category = "Physics")]
 pub struct HingeJoint {
 	pub target: Option<EntityId>,
 	pub anchor: Vec3<f32>,
@@ -55,6 +57,7 @@ impl Default for HingeJoint {
 
 /// Keeps the anchors `distance` apart, like a rod (or a soft rope with low stiffness).
 #[derive(Component, Copy, Clone, Debug, PartialEq)]
+#[component(category = "Physics")]
 pub struct DistanceJoint {
 	pub target: Option<EntityId>,
 	pub anchor: Vec3<f32>,
@@ -79,6 +82,7 @@ impl Default for DistanceJoint {
 
 /// Pulls the anchors toward `rest_length` apart with a damped spring.
 #[derive(Component, Copy, Clone, Debug, PartialEq)]
+#[component(category = "Physics")]
 pub struct SpringJoint {
 	pub target: Option<EntityId>,
 	pub anchor: Vec3<f32>,

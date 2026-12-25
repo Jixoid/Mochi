@@ -23,6 +23,7 @@ pub enum SpriteFilter {
 /// A flat image on the entity's XY plane. Lights only change it if the entity has a [`LitSprite`] too. Sprites are drawn by `layer`, then by `order`, then from the
 /// farthest to the nearest, and 3D objects in front of them hide them.
 #[derive(Component, Clone, Debug, PartialEq)]
+#[component(category = "2D")]
 pub struct Sprite {
 	/// Without an image the sprite is a rectangle of its color.
 	#[reflect(asset = "texture")]
@@ -68,6 +69,7 @@ impl Default for Sprite {
 /// Lets the lights of the scene fall on the [`Sprite`] of the entity. With [`SpriteFilter::Nearest`], light has the same
 /// hard pixels as the image.
 #[derive(Component, Clone, Debug, PartialEq)]
+#[component(category = "2D")]
 pub struct LitSprite {
 	/// Which way each pixel of the image faces: red to the right, green up, blue out of the image. Laid out like
 	/// [`Sprite::texture`], as are the other maps.

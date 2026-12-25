@@ -26,6 +26,7 @@ pub struct SubmeshPart;
 /// Draws a mesh file or a built shape. The asset manager loads it and adds the [`MeshRenderer`]s (one per submesh)
 /// and, for skinned models, the skeleton and animation player.
 #[derive(Component, Clone, Debug, PartialEq)]
+#[component(category = "Rendering")]
 pub struct Model {
 	pub mesh: MeshSource,
 	/// Material per slot of the mesh; an empty or missing entry keeps the mesh's own material.
@@ -77,7 +78,9 @@ pub enum Projection {
 	Orthographic,
 }
 
+/// Shows the scene from where the entity is, along its -Z axis.
 #[derive(Component, Copy, Clone, Debug)]
+#[component(category = "Rendering")]
 pub struct Camera {
 	pub projection: Projection,
 	/// Vertical angle of view of a perspective camera.
@@ -172,7 +175,9 @@ impl Camera {
 	}
 }
 
+/// Light from far away that falls the same way everywhere, like the sun.
 #[derive(Component, Copy, Clone, Debug)]
+#[component(category = "Lights")]
 pub struct DirectionalLight {
 	#[reflect(color)]
 	pub color: Vec3<f32>,
@@ -192,7 +197,9 @@ impl Default for DirectionalLight {
 	}
 }
 
+/// Light in all directions from one place, like a bulb.
 #[derive(Component, Copy, Clone, Debug)]
+#[component(category = "Lights")]
 pub struct PointLight {
 	#[reflect(color)]
 	pub color: Vec3<f32>,
@@ -212,7 +219,9 @@ impl Default for PointLight {
 	}
 }
 
+/// A cone of light, like a torch.
 #[derive(Component, Copy, Clone, Debug)]
+#[component(category = "Lights")]
 pub struct SpotLight {
 	#[reflect(color)]
 	pub color: Vec3<f32>,

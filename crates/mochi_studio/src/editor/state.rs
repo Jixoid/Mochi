@@ -461,7 +461,6 @@ pub struct EditorState {
 	pub theme: Theme,
 	pub launch_options: Arc<Mutex<LaunchOptions>>,
 	pub vp_ctrl: ViewportController,
-	pub add_component_choice: usize,
 	pub overlays: ViewportOverlayOptions,
 	pub settings_window: Option<WindowHandle>,
 	pub open_scenes: Vec<OpenSceneTab>,

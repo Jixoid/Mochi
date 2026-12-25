@@ -21,6 +21,7 @@ use super::{LoadedSpriteSheet, Sprite};
 /// Shows a layer of tiles as the image of the [`Sprite`] of the entity. The sprite's `size` is that of one tile, and its
 /// `pivot` a point of the whole map. The maps of a [`LitSprite`](super::LitSprite) come from the sprite sheet.
 #[derive(Component, Clone, Debug, Default, PartialEq)]
+#[component(category = "2D")]
 pub struct Tilemap {
 	#[reflect(asset = "tilemap")]
 	pub map: String,

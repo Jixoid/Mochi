@@ -34,6 +34,7 @@ pub struct AxisLock {
 /// Makes the entity a physics body. Colliders on the entity and on descendants without their own body make up its
 /// shape.
 #[derive(Component, Copy, Clone, Debug, PartialEq)]
+#[component(category = "Physics")]
 pub struct RigidBody {
 	pub kind: BodyKind,
 	/// Kilograms; only dynamic bodies use it.

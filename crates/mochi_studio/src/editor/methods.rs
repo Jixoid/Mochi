@@ -93,6 +93,7 @@ pub(super) fn build_editor_methods(
 	}
 	for (method, command) in [
 		("EditorDeleteEntity", "EditDeleteEntity"),
+		("EditorAddComponent", "EditAddComponent"),
 		("EditorPause", "ScenePause"),
 		("EditorStep", "SceneStep"),
 		("EditorFreeView", "SceneFreeView"),
@@ -163,6 +164,7 @@ pub(super) fn build_editor_methods(
 			"CreateVoxelGiVolume" => add_entity_preset(&state, &tasks, EntityPreset::VoxelGiVolume),
 			"EditCut" | "EditCopy" | "EditPaste" | "EditPasteChild" | "EditDuplicateEntity" | "EditDeleteEntity" | "EditGroup" | "EditUnparent"
 			| "EditSelectAll" | "EditSavePrefab" | "CreateChild" => super::selection::run(&state, &tasks, action),
+			"EditAddComponent" => super::inspector::open_add_component(&state, &tasks),
 			"EditRenameEntity" => {
 				let (st, tk) = (Arc::clone(&state), tasks.clone());
 				tasks.push_tree(move |tree| super::selection::open_rename(tree, &st, &tk));

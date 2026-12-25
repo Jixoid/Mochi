@@ -19,7 +19,7 @@ use crate::Component;
 /// This is the transform that scenes store and that scripts, physics sync and the editor write. The engine turns it
 /// into a [`WorldTransform`] every frame; read that one when you need where the entity actually is.
 #[derive(Component, Copy, Clone, Debug, PartialEq)]
-#[component(name = "Transform")]
+#[component(name = "Transform", category = "General")]
 pub struct LocalTransform(pub Transform<f32>);
 
 impl Default for LocalTransform {

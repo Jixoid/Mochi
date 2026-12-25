@@ -229,6 +229,7 @@ struct LayerRuntime {
 /// Plays an animation graph on the entity's skinned meshes, taking precedence over their `AnimationPlayer`. The asset
 /// manager loads the graph and adds an [`AnimatorState`] to every skinned mesh of the entity.
 #[derive(Component, Clone, Debug, Default, PartialEq)]
+#[component(category = "Animation")]
 pub struct Animator {
 	#[reflect(asset = "animgraph")]
 	pub graph: String,

@@ -14,6 +14,7 @@ use mochi_math::Vec3;
 /// The place that `GlobalIllumination` lights in mode `Voxel`: a box along the axes of the world around its entity. With
 /// more of them the one nearest to the camera counts.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
+#[component(category = "Rendering")]
 pub struct VoxelGiVolume {
 	/// Full size; the entity's scale applies too.
 	pub size: Vec3<f32>,

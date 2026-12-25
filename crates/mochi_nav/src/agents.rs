@@ -36,6 +36,7 @@ pub enum NavAgentRequest {
 /// An entity steered over the scene's navmesh by the crowd: path following, local avoidance and separation.
 /// Moves through its `CharacterController` when it has one, otherwise sets its position directly.
 #[derive(Component, Clone, Debug, PartialEq)]
+#[component(category = "Navigation")]
 pub struct NavAgent {
 	pub radius: f32,
 	pub height: f32,
@@ -154,6 +155,7 @@ impl NavAgent {
 /// Carves its shape out of the scene's navmesh and follows the entity (position and yaw).
 /// Needs a navmesh baked with `runtime_rebuild`, which baking enables when a scene has obstacles.
 #[derive(Component, Clone, Debug, Default, PartialEq)]
+#[component(category = "Navigation")]
 pub struct NavObstacle {
 	pub shape: ObstacleShape,
 	#[reflect(skip)]
@@ -184,6 +186,7 @@ impl NavObstacle {
 
 /// An off-mesh link baked into the navmesh, from the entity to `end` (entity-local): jumps, ladders, drops.
 #[derive(Component, Copy, Clone, Debug, PartialEq)]
+#[component(category = "Navigation")]
 pub struct OffMeshLink {
 	pub end: Vec3<f32>,
 	pub radius: f32,

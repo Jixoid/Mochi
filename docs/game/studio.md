@@ -62,6 +62,9 @@ map from the shape and shades of the sprite, so that lights give it depth.
 **Painting tiles:** drag over the sheet to pick one tile or a block of them, then paint, or fill a rectangle or an area
 with it. `X`, `Y` and `R` flip and turn what is painted, and **Pick** takes a block from the map.
 
+**Adding components:** **+ Add** at the top of the Inspector (`Ctrl+Shift+A`) opens a window with all components the entity
+does not have, by category and with a description. Type to search in all categories; `Enter` or a double click adds one.
+
 **Writing code:** scripts, shaders, `mochi.ron` and other text files open in the code editor. **Open as Text** in the
 right-click menu opens any `.ron` file there, and keeps its comments. A saved shader shows in the scene at once, a saved
 script with the next Play.

@@ -39,6 +39,7 @@ impl Children {
 /// Switches the entity off, with everything below it: it is not drawn, gives no light, sound or particles, has no body
 /// and its scripts do not run. See [`set_active`].
 #[derive(Component, Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[component(category = "General")]
 pub struct Inactive;
 
 /// On every entity that is [`Inactive`] or is below one that is. Derived data, never saved: kept by [`set_active`] and

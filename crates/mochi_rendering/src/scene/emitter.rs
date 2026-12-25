@@ -260,6 +260,8 @@ impl Reflect for ParticleEmitter {
 
 impl Component for ParticleEmitter {
 	const NAME: &'static str = "ParticleEmitter";
+	const CATEGORY: &'static str = "Rendering";
+	const ABOUT: &'static str = "Emits particles: smoke, fire, sparks, rain.";
 }
 
 impl ParticleEmitter {

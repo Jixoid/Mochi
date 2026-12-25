@@ -23,6 +23,7 @@ const DOWN: Vec3<f32> = Vec3 { x: 0.0, y: -1.0, z: 0.0 };
 /// Moves the entity as a capsule that slides along walls, climbs steps and slopes up to `max_slope_deg`, and sticks
 /// to the ground; driven by scripts (`move_and_slide`) or navigation agents.
 #[derive(Component, Clone, Debug, PartialEq)]
+#[component(category = "Physics")]
 pub struct CharacterController {
 	pub height: f32,
 	pub radius: f32,

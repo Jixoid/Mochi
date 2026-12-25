@@ -15,6 +15,7 @@ use crate::{Component, Name};
 /// Marks the entity that holds scene-wide settings: components that exist once per scene, such as post-processing,
 /// sky and fog (`mochi_rendering`), gravity (`mochi_physics`) or navmesh baking (`mochi_nav`).
 #[derive(Component, Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[component(category = "General")]
 pub struct Environment;
 
 /// The scene's setting of type `T` (a [`Component::SCENE_SETTING`]), read from the [`Environment`] entity, or its default

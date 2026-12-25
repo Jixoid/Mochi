@@ -25,6 +25,7 @@ pub enum ViewUpdate {
 /// Lets the camera of its entity draw into an image instead of the window. Everything that takes a texture can show the
 /// image as `view://` and its name.
 #[derive(Component, Debug, Clone, PartialEq)]
+#[component(category = "Rendering")]
 pub struct SubViewport {
 	pub name: String,
 	/// The size of the image in pixels.

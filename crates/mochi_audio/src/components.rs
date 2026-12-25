@@ -23,6 +23,7 @@ pub enum AudioRequest {
 
 /// A positional sound emitter. Playback is driven by the engine's audio sync each frame.
 #[derive(Component, Clone, Debug, PartialEq)]
+#[component(category = "Audio")]
 pub struct AudioSource {
 	/// Project path of the clip.
 	#[reflect(asset = "audio")]
@@ -127,6 +128,7 @@ impl AudioSource {
 
 /// Marks the entity whose transform the audio listener follows.
 #[derive(Component, Copy, Clone, Debug, PartialEq, Eq)]
+#[component(category = "Audio")]
 pub struct AudioListener {
 	pub active: bool,
 }

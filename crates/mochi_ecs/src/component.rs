@@ -24,6 +24,10 @@ use mochi_reflect::{Reflect, ReflectError, TypeInfo, Value};
 pub trait Component: Reflect + Default + Send + Sync + 'static {
 	/// Stable name used in scene files. Renaming it breaks existing scenes.
 	const NAME: &'static str;
+	/// The group that Studio offers it in.
+	const CATEGORY: &'static str = "Other";
+	/// Its doc comment, the description in Studio.
+	const ABOUT: &'static str = "";
 	/// A scene-wide setting: allowed only on the scene's [`Environment`](crate::Environment) entity, at most once per scene.
 	const SCENE_SETTING: bool = false;
 }
@@ -58,6 +62,8 @@ impl From<ReflectError> for ComponentError {
 /// Type-erased access to one registered component type.
 pub struct ComponentInfo {
 	name: &'static str,
+	category: &'static str,
+	about: &'static str,
 	scene_setting: bool,
 	type_id: TypeId,
 	type_info: fn() -> TypeInfo,
@@ -75,6 +81,8 @@ impl ComponentInfo {
 	fn of<T: Component>() -> Self {
 		Self {
 			name: T::NAME,
+			category: T::CATEGORY,
+			about: T::ABOUT,
 			scene_setting: T::SCENE_SETTING,
 			type_id: TypeId::of::<T>(),
 			type_info: T::type_info,
@@ -105,6 +113,14 @@ impl ComponentInfo {
 
 	pub fn name(&self) -> &'static str {
 		self.name
+	}
+
+	pub fn category(&self) -> &'static str {
+		self.category
+	}
+
+	pub fn about(&self) -> &'static str {
+		self.about
 	}
 
 	pub fn is_scene_setting(&self) -> bool {

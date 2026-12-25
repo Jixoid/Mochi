@@ -12,6 +12,7 @@ use crate::Component;
 
 /// Display name; scripts can look entities up by it.
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[component(category = "General")]
 pub struct Name(pub String);
 
 impl Name {
@@ -26,6 +27,7 @@ impl Name {
 
 /// Free-form group label (`"enemy"`, `"pickup"`) for script queries.
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[component(category = "General")]
 pub struct Tag(pub String);
 
 impl Tag {

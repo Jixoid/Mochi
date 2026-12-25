@@ -21,6 +21,7 @@ use super::{LitSprite, Sprite};
 /// Plays the clips of a sprite sheet on the [`Sprite`] of the entity. The sheet decides the image and the region of the
 /// sprite, and the maps of its [`LitSprite`].
 #[derive(Component, Clone, Debug, PartialEq)]
+#[component(category = "2D")]
 pub struct SpriteAnimator {
 	#[reflect(asset = "spritesheet")]
 	pub sheet: String,
