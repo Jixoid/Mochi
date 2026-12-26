@@ -202,7 +202,11 @@ pub fn run_android(android_app: winit::platform::android::activity::AndroidApp) 
 		project: intent_extra("project"),
 		..StudioOptions::default()
 	};
-	let app = start(options)?;
+	let mut app = start(options)?;
+	// The viewport shows images of the engine's device, which only the same driver can read.
+	if let Some(driver) = mochi::core::bundled_driver() {
+		app.set_vulkan(driver);
+	}
 	app.run_android(android_app).map_err(|e| format!("Android application error: {e}"))?;
 	Ok(())
 }

@@ -51,6 +51,9 @@ We built 72 pipelines from the engine's shaders without any workaround:
 - The engine asks the driver of the system for the name of the GPU first and takes Turnip for Adreno 6xx and 7xx only. Other GPUs,
   and phones where Turnip does not start, keep the driver of the system
   ([`android_driver.rs`](../../crates/mochi_rhi_vulkan/src/manager/device/android_driver.rs)).
+- The APK of Studio always brings it ([`build_apk.sh`](../../packaging/android/build_apk.sh) builds it when it is missing). There
+  Nimbus draws with it too: the viewport passes images from the engine's device to Nimbus' one, and only the same driver can read
+  them. The Hub has no engine in it and keeps the driver of the system.
 - The licenses (MIT and BSD-2-Clause) are in the APK, in `assets/licenses`.
 - Google Play forbids apps to *download* native code
   ([Device and Network Abuse](https://support.google.com/googleplay/android-developer/answer/16559646)). This driver is part of

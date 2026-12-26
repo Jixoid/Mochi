@@ -24,4 +24,6 @@ pub(crate) use pipeline::*;
 pub(crate) use render_pass_cache::*;
 pub(crate) use sync::*;
 
+#[cfg(target_os = "android")]
+pub use manager::bundled_driver;
 pub use manager::VkDeviceBuilder;

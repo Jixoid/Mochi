@@ -22,6 +22,8 @@ pub use backends::*;
 #[cfg(feature = "dev_hooks")]
 pub use capture::{ImageTarget, RecordOptions};
 pub use mochi_display::show_error;
+#[cfg(all(target_os = "android", feature = "rhi_vulkan"))]
+pub use mochi_rhi_vulkan::bundled_driver;
 pub use engine::{Engine, EngineOptions, StepOptions, StepOutcome};
 pub use engine_shaders::{engine_shader_cache, engine_shader_pak_entries, prepare_engine_shaders};
 pub use systems::{Frame, System};

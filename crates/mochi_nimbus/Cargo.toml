@@ -5,7 +5,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
-nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "4e58166f2213f434bc1822bc573df107302761c3", default-features = false }
+nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "aae184e12fc8a431fd2528ad6240551964557efd", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png"] }
 ron = "0.8"
 serde = { version = "1.0", features = ["derive"] }

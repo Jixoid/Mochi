@@ -128,6 +128,8 @@ Platform installers and packaging scripts live in [`packaging/`](../../packaging
 - **Android Studio APK:** [`packaging/android/build_apk.sh`](../../packaging/android/build_apk.sh). The APK has two
   activities ([`AndroidManifest.xml`](../../packaging/android/AndroidManifest.xml)): the Hub (`libmochi_hub.so`, the
   launcher entry) and the editor (`libmochi_studio.so`, in its own process), which the Hub starts with intent extras.
+  It brings the Turnip driver for Adreno GPUs; see [Adreno driver notes](adreno.md#the-driver-in-the-game) for what building
+  that needs.
 - **Linux desktop entries:** [`org.qaos.mochi.hub.desktop`](../../crates/mochi_hub/linux/org.qaos.mochi.hub.desktop)
   (the Hub) and [`org.qaos.mochi.studio.desktop`](../../crates/mochi_studio/linux/org.qaos.mochi.studio.desktop)
   (opens scene files in the editor).

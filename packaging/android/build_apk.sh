@@ -36,6 +36,13 @@ for SO_PATH in "$JNI_DIR/$ABI/libmochi_hub.so" "$JNI_DIR/$ABI/libmochi_studio.so
     fi
 done
 
+# The driver exists for this ABI only. libadrenotools opens it as a file, so the manifest asks for extracted libraries.
+ADRENO_DIR=""
+if [[ "$ABI" == "arm64-v8a" ]]; then
+    ADRENO_DIR="$ROOT_DIR/target/export-templates/android/adreno-driver"
+    [[ -f "$ADRENO_DIR/libmochi_vulkan.so" ]] || "$ANDROID_DIR/adreno-driver/build.sh"
+fi
+
 READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
 if "$READELF" -d "$JNI_DIR/$ABI/"libmochi_*.so | grep -q "libc++_shared.so"; then
     case "$ABI" in
@@ -116,26 +123,25 @@ fi
     "${AAPT2_RES_ARGS[@]}" \
     -o "$UNALIGNED_APK"
 
-echo "==> [4/6] Packaging classes.dex and lib/$ABI/*.so into APK..."
-python3 - "$UNALIGNED_APK" "$JNI_DIR/$ABI" "$ABI" "$DEX_DIR/classes.dex" <<'PY'
+echo "==> [4/6] Packaging classes.dex, lib/$ABI/*.so and the Adreno driver into APK..."
+python3 - "$UNALIGNED_APK" "$JNI_DIR/$ABI" "$ABI" "$DEX_DIR/classes.dex" "$ADRENO_DIR" <<'PY'
 import os
 import sys
 import zipfile
 
-apk_path, so_dir, abi, dex_path = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+apk_path, so_dir, abi, dex_path, adreno_dir = sys.argv[1:]
 with zipfile.ZipFile(apk_path, "a") as zf:
     zf.write(dex_path, "classes.dex", compress_type=zipfile.ZIP_DEFLATED)
     print("    added classes.dex (deflated)")
-    for fname in sorted(os.listdir(so_dir)):
-        if fname.endswith(".so"):
-            src = os.path.join(so_dir, fname)
-            arc = f"lib/{abi}/{fname}"
-            zf.write(src, arc, compress_type=zipfile.ZIP_STORED)
-            print(f"    added {arc} (stored)")
+    for folder in filter(None, [so_dir, adreno_dir]):
+        for fname in sorted(os.listdir(folder)):
+            arc = f"lib/{abi}/{fname}" if fname.endswith(".so") else f"assets/licenses/{fname}"
+            zf.write(os.path.join(folder, fname), arc, compress_type=zipfile.ZIP_DEFLATED)
+            print(f"    added {arc} (deflated)")
 PY
 
-echo "==> [5/6] Aligning APK (16 KiB .so alignment)..."
-"$ZIPALIGN" -f -P 16 4 "$UNALIGNED_APK" "$ALIGNED_APK"
+echo "==> [5/6] Aligning APK..."
+"$ZIPALIGN" -f 4 "$UNALIGNED_APK" "$ALIGNED_APK"
 
 KEYSTORE="$OUT_DIR/debug.keystore"
 if [[ ! -f "$KEYSTORE" ]]; then

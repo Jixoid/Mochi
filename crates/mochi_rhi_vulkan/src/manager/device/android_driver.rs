@@ -6,10 +6,11 @@
 //
 // Copyright Kadir Aydın
 
-//! The Vulkan driver for Adreno GPUs that a game can bring along (`export.android.adreno_driver`).
+//! The Vulkan driver for Adreno GPUs that Studio and, with `export.android.adreno_driver`, a game bring along.
 
 
 use std::ffi::{CStr, c_char, c_int, c_void};
+use std::sync::OnceLock;
 
 use ash::vk;
 
@@ -21,10 +22,20 @@ unsafe extern "C" {
 
 const RTLD_NOW: c_int = 2;
 
-/// The driver in this package, if it is made for the GPU of the device and works there.
-pub(super) fn bundled(system: &ash::Entry) -> Option<ash::Entry> {
+/// The driver in this package, if it is made for the GPU of the device and works there. Every device of the process that
+/// shares images with the engine has to use it too.
+pub fn bundled_driver() -> Option<vk::PFN_vkGetInstanceProcAddr> {
+	static DRIVER: OnceLock<Option<vk::PFN_vkGetInstanceProcAddr>> = OnceLock::new();
+	*DRIVER.get_or_init(open_bundled)
+}
+
+fn open_bundled() -> Option<vk::PFN_vkGetInstanceProcAddr> {
 	let library = unsafe { dlopen(c"libmochi_vulkan.so".as_ptr(), RTLD_NOW) };
-	if library.is_null() || !gpus(system).iter().any(|gpu| is_supported(gpu)) {
+	if library.is_null() {
+		return None;
+	}
+	let system = unsafe { ash::Entry::load() }.ok()?;
+	if !gpus(&system).iter().any(|gpu| is_supported(gpu)) {
 		return None;
 	}
 	let open = unsafe { dlsym(library, c"mochi_open_vulkan".as_ptr()) };
@@ -39,7 +50,7 @@ pub(super) fn bundled(system: &ash::Entry) -> Option<ash::Entry> {
 		Some(gpu) => mochi_except::mochi_log!("Vulkan: the driver of this package runs {gpu}"),
 		None => mochi_except::mochi_warn!("Vulkan: the driver of this package does not work here, the one of the system is used"),
 	}
-	(!found.is_empty()).then_some(entry)
+	(!found.is_empty()).then_some(get_instance_proc_addr)
 }
 
 /// The names of the GPUs that `entry` offers.

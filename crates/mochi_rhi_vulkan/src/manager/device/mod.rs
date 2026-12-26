@@ -15,6 +15,8 @@ mod instance;
 mod physical;
 mod rhi_impl;
 
+#[cfg(target_os = "android")]
+pub use android_driver::bundled_driver;
 pub(crate) use bindless::VkBindlessHeap;
 pub(crate) use features::DeviceCompat;
 pub use rhi_impl::VkDeviceBuilder;
