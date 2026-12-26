@@ -108,7 +108,8 @@ the dialog again shows it. Only saved files are exported.
 - **Android:** an APK. It needs the Android SDK and NDK, a JDK, Python and `cargo-ndk`; the page tells what is missing.
   The first export also builds the engine for Android, which takes some minutes. Without a keystore the game gets a
   debug key and can be debugged; for a store, give your keystore and its key alias, and raise the version code with
-  each release.
+  each release. If a phone with an Adreno GPU (Qualcomm Snapdragon) cannot show the game, let it bring its own graphics driver;
+  see [Adreno driver notes](../engine/adreno.md#the-driver-in-the-game). A game that cannot start says why on the screen.
 
 The settings are saved in `mochi.ron` under `export`, except the passwords, which are never written. `mochi export` uses
 the same settings on the command line; it takes the passwords from `MOCHI_KEYSTORE_PASSWORD` and `MOCHI_KEY_PASSWORD`.

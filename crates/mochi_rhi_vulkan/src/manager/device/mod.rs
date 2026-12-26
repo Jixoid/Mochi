@@ -7,6 +7,8 @@
 // Copyright Kadir Aydın
 
 
+#[cfg(target_os = "android")]
+mod android_driver;
 mod bindless;
 mod features;
 mod instance;

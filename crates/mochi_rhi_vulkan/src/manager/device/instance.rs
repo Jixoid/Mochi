@@ -80,8 +80,17 @@ unsafe extern "system" fn vulkan_debug_callback(
 }
 
 
+fn load_vulkan() -> RhiResult<ash::Entry> {
+	let system = unsafe { ash::Entry::load() }.map_err(|e| RhiError::InitializationFailed(format!("{e}")))?;
+	#[cfg(target_os = "android")]
+	if let Some(bundled) = super::android_driver::bundled(&system) {
+		return Ok(bundled);
+	}
+	Ok(system)
+}
+
 pub(crate) fn create_instance(app_name: &str, major: u16, minor: u16, patch: u16, validation: bool) -> RhiResult<InstanceBundle> {
-	let entry = unsafe { ash::Entry::load().map_err(|e| RhiError::InitializationFailed(format!("{e}")))? };
+	let entry = load_vulkan()?;
 
 	let api_version = unsafe { entry.try_enumerate_instance_version() }
 		.map_err(|e| RhiError::InitializationFailed(format!("{e}")))?

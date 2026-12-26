@@ -429,6 +429,11 @@ impl Exporter {
 			insert_row(tree, body, spin.on_changed(move |v: i64| set(&mut draft.lock().unwrap(), v as u32)).build());
 		}
 
+		let draft = Arc::clone(&self.draft);
+		let driver = Switch::builder().text("Bring a graphics driver for Adreno 6xx and 7xx").checked(android.adreno_driver);
+		insert_row(tree, body, driver.on_changed(move |on: bool| draft.lock().unwrap().export.android.adreno_driver = on).build());
+		insert_label(tree, body, "Adds 9 MB. The game then also runs where the phone's own driver is too faulty for it.");
+
 		insert_label(tree, body, "Signing: without a keystore the game gets a debug key, which is good for tests but not for stores.");
 		self.text(tree, body, ("Keystore", "A .jks or .keystore file"), &android.keystore, |c, text| c.export.android.keystore = text);
 		self.text(tree, body, ("Key Alias", ""), &android.key_alias, |c, text| c.export.android.key_alias = text);

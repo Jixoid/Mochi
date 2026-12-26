@@ -43,6 +43,8 @@ pub struct AndroidExport {
 	/// The file with the signing key, from the project folder. Without one the game is signed for tests only.
 	pub keystore: String,
 	pub key_alias: String,
+	/// Brings the Turnip driver for Adreno 6xx and 7xx GPUs along. Their own drivers refuse some valid shaders.
+	pub adreno_driver: bool,
 }
 
 impl Default for AndroidExport {
@@ -55,6 +57,7 @@ impl Default for AndroidExport {
 			min_api: 29,
 			keystore: String::new(),
 			key_alias: String::new(),
+			adreno_driver: false,
 		}
 	}
 }

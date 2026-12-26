@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.14)
+project(mochi_vulkan CXX C)
+add_subdirectory(${ADRENOTOOLS} adrenotools)
+add_library(mochi_vulkan SHARED loader.cpp)
+target_link_libraries(mochi_vulkan adrenotools log)

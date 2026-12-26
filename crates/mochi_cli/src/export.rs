@@ -53,7 +53,10 @@ impl ExportInfo {
 		let config = ProjectConfig::load(project.join("mochi.ron")).unwrap_or_else(|e| exit_panic!("{e}"));
 		if self.check {
 			let missing = match self.target {
-				ExportTarget::Android => self.missing_for_android(self.abi.as_deref().unwrap_or(&config.export.android.abi)),
+				ExportTarget::Android => {
+					let settings = &config.export.android;
+					self.missing_for_android(self.abi.as_deref().unwrap_or(&settings.abi), settings.adreno_driver)
+				}
 				ExportTarget::Desktop => game_runtime().err().into_iter().collect(),
 			};
 			for line in &missing {
@@ -68,13 +71,16 @@ impl ExportInfo {
 	}
 
 	/// What an Android export needs and this computer does not have.
-	fn missing_for_android(&self, abi: &str) -> Vec<String> {
+	fn missing_for_android(&self, abi: &str, adreno_driver: bool) -> Vec<String> {
 		let mut missing: Vec<String> = AndroidSdk::detect().and_then(|sdk| sdk.ld_lld()).err().into_iter().collect();
 		if !in_path("java") || !in_path("keytool") {
 			missing.push("Java (a JDK) is not installed; it signs the game".into());
 		}
 		if !in_path("python3") {
 			missing.push("Python 3 is not installed".into());
+		}
+		if adreno_driver {
+			missing.extend(adreno_driver_files(abi).err());
 		}
 		if self.runtime_so.is_some() || cached_runtime(abi).1.is_file() {
 			return missing;
@@ -215,9 +221,21 @@ impl ExportInfo {
 		}
 		native_libs.extend(script_libs);
 
+		let mut assets = vec![("game.mpak".to_string(), game_mpak_path)];
+		if settings.adreno_driver {
+			eprintln!("{:>12} the Turnip driver for Adreno GPUs", "Bundling".cyan().bold());
+			for file in adreno_driver_files(&abi).unwrap_or_else(|e| exit_panic!("{e}")) {
+				let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+				match name.ends_with(".so") {
+					true => native_libs.push((name, file)),
+					false => assets.push((format!("licenses/{name}"), file)),
+				}
+			}
+		}
+
 		// Package assets/game.mpak and lib/<abi>/*.so into APK (stored uncompressed)
 		eprintln!("{:>12} assets/game.mpak & lib/{}/*.so", "Packaging".cyan().bold(), abi);
-		package_apk_entries(&unaligned_apk, &game_mpak_path, &abi, &native_libs);
+		package_apk_entries(&unaligned_apk, &assets, &abi, &native_libs);
 
 		// zipalign (16 KiB .so alignment)
 		eprintln!("{:>12} APK (16 KiB page alignment)", "Aligning".cyan().bold());
@@ -371,6 +389,19 @@ fn cached_runtime(abi: &str) -> (PathBuf, PathBuf) {
 	(folder, file)
 }
 
+/// The Turnip driver, what loads it, and their licenses.
+fn adreno_driver_files(abi: &str) -> Result<Vec<PathBuf>, String> {
+	if abi != "arm64-v8a" {
+		return Err(format!("The driver for Adreno GPUs exists for arm64-v8a only, not for {abi}"));
+	}
+	let folder = cached_runtime(abi).0.join("adreno-driver");
+	let files: Vec<_> = fs::read_dir(&folder).into_iter().flatten().flatten().map(|file| file.path()).collect();
+	if !files.iter().any(|file| file.ends_with("libmochi_vulkan.so")) {
+		return Err("The driver for Adreno GPUs is not built yet: run `packaging/android/adreno-driver/build.sh` in the folder of Mochi".into());
+	}
+	Ok(files)
+}
+
 fn in_path(program: &str) -> bool {
 	let file = format!("{program}{}", std::env::consts::EXE_SUFFIX);
 	std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(&file).is_file()))
@@ -441,6 +472,7 @@ fn generate_manifest(manifest: &Manifest) -> String {
     <application
         android:label="{label}"
         android:hasCode="false"
+        android:extractNativeLibs="true"
         android:debuggable="{debuggable}">
 
         <activity
@@ -465,22 +497,22 @@ fn generate_manifest(manifest: &Manifest) -> String {
 }
 
 
-fn package_apk_entries(apk_path: &Path, game_mpak: &Path, abi: &str, native_libs: &[(String, PathBuf)]) {
+fn package_apk_entries(apk_path: &Path, assets: &[(String, PathBuf)], abi: &str, native_libs: &[(String, PathBuf)]) {
 	let script = r#"
 import sys, zipfile
-apk_path, mpak_path, abi = sys.argv[1], sys.argv[2], sys.argv[3]
-libs = sys.argv[4:]
-with zipfile.ZipFile(apk_path, "a") as zf:
-    zf.write(mpak_path, "assets/game.mpak", compress_type=zipfile.ZIP_STORED)
-    for i in range(0, len(libs), 2):
-        name, src = libs[i], libs[i + 1]
-        zf.write(src, f"lib/{abi}/{name}", compress_type=zipfile.ZIP_STORED)
+files = sys.argv[2:]
+with zipfile.ZipFile(sys.argv[1], "a") as zf:
+    for i in range(0, len(files), 2):
+        zf.write(files[i + 1], files[i], compress_type=zipfile.ZIP_STORED)
 "#;
 
 	let mut cmd = Command::new("python3");
-	cmd.arg("-c").arg(script).arg(apk_path).arg(game_mpak).arg(abi);
+	cmd.arg("-c").arg(script).arg(apk_path);
+	for (name, path) in assets {
+		cmd.arg(format!("assets/{name}")).arg(path);
+	}
 	for (name, path) in native_libs {
-		cmd.arg(name).arg(path);
+		cmd.arg(format!("lib/{abi}/{name}")).arg(path);
 	}
 	run_checked(&mut cmd, "APK zip packaging");
 }

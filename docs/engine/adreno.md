@@ -11,7 +11,8 @@ Everything here was seen on one phone: an Adreno 642L (Snapdragon 778G+) with Vu
 ## Rules
 
 - The shaders are right and the driver is wrong: they pass `spirv-val` and run on Mesa's Turnip driver on the same phone.
-- Workarounds do not go into the QW compiler. A shader may get one if it stays readable; say in a comment why it is there.
+- Workarounds do not go into the QW compiler, and not into the shaders either.
+- A game that has to run on these phones brings [its own driver](#the-driver-in-the-game).
 
 ## Known faults
 
@@ -31,9 +32,6 @@ let v = vbuf[i];        // refused
 let c = vbuf[i].color;  // works
 ```
 
-[`debug_line.qw`](../../res/shaders/debug_line.qw) and `ViewMatrix` in [`lib/mesh.qw`](../../res/shaders/lib/mesh.qw) are written
-around these faults.
-
 ## How often it matters
 
 We built 72 pipelines from the engine's shaders without any workaround:
@@ -42,6 +40,22 @@ We built 72 pipelines from the engine's shaders without any workaround:
 |---|---|---|---|
 | Qualcomm | 26 | 26 | 20 |
 | Turnip (Mesa) | 72 | 0 | 0 |
+
+## The driver in the game
+
+`adreno_driver: true` under `export.android` in `mochi.ron` (Studio: *Export → Android*) puts Turnip into the APK, which adds
+9 MB. It exists for `arm64-v8a` only.
+
+- Build it once with [`packaging/android/adreno-driver/build.sh`](../../packaging/android/adreno-driver/build.sh). The script
+  pins the commits of Mesa and of [libadrenotools](https://github.com/bylaws/libadrenotools), which loads a driver without root.
+- The engine asks the driver of the system for the name of the GPU first and takes Turnip for Adreno 6xx and 7xx only. Other GPUs,
+  and phones where Turnip does not start, keep the driver of the system
+  ([`android_driver.rs`](../../crates/mochi_rhi_vulkan/src/manager/device/android_driver.rs)).
+- The licenses (MIT and BSD-2-Clause) are in the APK, in `assets/licenses`.
+- Google Play forbids apps to *download* native code
+  ([Device and Network Abuse](https://support.google.com/googleplay/android-developer/answer/16559646)). This driver is part of
+  the package, and we found no rule against that, but nobody has published a Mochi game with it yet. libadrenotools goes around the
+  linker's limits on system libraries, so an update of Android can break it.
 
 ## Finding the next one
 
