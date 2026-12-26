@@ -50,12 +50,7 @@ mochi_physics = { path = "crates/mochi_physics" }
 mochi_material = { path = "crates/mochi_material" }
 
 [patch.crates-io]
-# Local until its pen events are pushed.
-winit = { path = "../winit" }
+winit = { git = "https://github.com/Jixoid/winit", branch = "nimbus-csd" }
 
 [lints]
 workspace = true
-
-# Local Nimbus until its newer revision is pushed; then bump `rev` in the crates and remove this.
-[patch."https://github.com/Jixoid/Nimbus.git"]
-nimbus = { path = "../Nimbus" }
