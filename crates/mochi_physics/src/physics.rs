@@ -275,7 +275,11 @@ impl Physics {
 			let Some(body) = self.bodies.get(&owner).map(|b| b.handle) else {
 				continue;
 			};
-			let def = def.relative_to(&world_pose(world, owner), &world_pose(world, entity));
+			let def = if owner == entity {
+				def.on_owner()
+			} else {
+				def.relative_to(&world_pose(world, owner), &world_pose(world, entity))
+			};
 			let key = (entity, slot);
 			seen.insert(key);
 			if self
@@ -320,7 +324,7 @@ impl Physics {
 				continue;
 			};
 			self.missing_targets.remove(&key);
-			if self.joints.get(&key).is_some_and(|j| j.bodies == bodies && j.def == def) {
+			if self.joints.get(&key).is_some_and(|j| j.bodies == bodies && same_joint(&j.def, &def)) {
 				continue;
 			}
 			self.remove_joint(key);
@@ -466,8 +470,14 @@ impl Physics {
 		let body_a = self.bodies.get(&owner)?.handle;
 		let body_b = self.bodies.get(&target_owner)?.handle;
 
-		let rel_a = world_pose(world, owner).inverse() * world_pose(world, entity);
-		let rel_b = world_pose(world, target_owner).inverse() * world_pose(world, target);
+		let relative = |owner: Entity, entity: Entity| {
+			if owner == entity {
+				Transform::default()
+			} else {
+				world_pose(world, owner).inverse() * world_pose(world, entity)
+			}
+		};
+		let (rel_a, rel_b) = (relative(owner, entity), relative(target_owner, target));
 		let (anchor_a, anchor_b) = (rel_a * request.anchor, rel_b * request.target_anchor);
 		let def = match request.kind {
 			JointKindRequest::Fixed => JointDef::Fixed(FixedJointDef {
@@ -582,6 +592,11 @@ impl ColliderRequest {
 			},
 			center: p.center,
 		}
+	}
+
+	fn on_owner(mut self) -> ColliderDef {
+		self.def.offset_position = self.center;
+		self.def
 	}
 
 	/// The collider placed on the owner's body: `entity`'s pose relative to the owner, then `center`.
@@ -740,7 +755,31 @@ fn unscaled(t: &Transform<f32>) -> Transform<f32> {
 }
 
 fn same_pose(a: (Vec3<f32>, Quat<f32>), b: (Vec3<f32>, Quat<f32>)) -> bool {
-	(a.0 - b.0).length() <= POSE_EPSILON && a.1.dot(b.1).abs() >= 1.0 - POSE_EPSILON * POSE_EPSILON
+	// `1 - |dot|` is too coarse in `f32` for so small an angle. `q` and `-q` are the same rotation.
+	let sign = if a.1.dot(b.1) < 0.0 { -1.0 } else { 1.0 };
+	let turn = |a: f32, b: f32| (a - b * sign).abs() <= POSE_EPSILON;
+	(a.0 - b.0).length() <= POSE_EPSILON
+		&& turn(a.1.x, b.1.x)
+		&& turn(a.1.y, b.1.y)
+		&& turn(a.1.z, b.1.z)
+		&& turn(a.1.w, b.1.w)
+}
+
+/// The anchors and axes come from world poses, so they carry rounding errors; the other values are compared exactly.
+fn same_joint(a: &JointDef, b: &JointDef) -> bool {
+	let near = |a: Vec3<f32>, b: Vec3<f32>| (a - b).length() <= POSE_EPSILON;
+	macro_rules! same {
+		($a:ident, $b:ident, $($field:ident),+) => {
+			$(near($a.$field, $b.$field))&&+ && { let mut b = $b.clone(); $(b.$field = $a.$field;)+ *$a == b }
+		};
+	}
+	match (a, b) {
+		(JointDef::Fixed(a), JointDef::Fixed(b)) => same!(a, b, local_anchor_a, local_anchor_b),
+		(JointDef::Hinge(a), JointDef::Hinge(b)) => same!(a, b, local_anchor_a, local_anchor_b, local_axis_a, local_axis_b),
+		(JointDef::Distance(a), JointDef::Distance(b)) => same!(a, b, local_anchor_a, local_anchor_b),
+		(JointDef::Spring(a), JointDef::Spring(b)) => same!(a, b, local_anchor_a, local_anchor_b),
+		_ => false,
+	}
 }
 
 fn same_collider(a: &ColliderDef, b: &ColliderDef) -> bool {
@@ -749,4 +788,40 @@ fn same_collider(a: &ColliderDef, b: &ColliderDef) -> bool {
 		&& a.is_trigger == b.is_trigger
 		&& a.filter == b.filter
 		&& same_pose((a.offset_position, a.offset_rotation), (b.offset_position, b.offset_rotation))
+}
+
+
+#[cfg(test)]
+mod tests {
+	use mochi_math::Rad;
+
+	use super::*;
+
+
+	#[test]
+	fn a_moved_joint_is_told_from_rounding() {
+		let hinge = |x: f32, upper: f32| {
+			JointDef::Hinge(RevoluteJointDef {
+				local_anchor_a: Vec3::new(x, 0.0, 0.0),
+				upper_angle_rad: upper,
+				..Default::default()
+			})
+		};
+		assert!(same_joint(&hinge(1.0, 0.5), &hinge(1.00001, 0.5)));
+		assert!(!same_joint(&hinge(1.0, 0.5), &hinge(1.01, 0.5)));
+		assert!(!same_joint(&hinge(1.0, 0.5), &hinge(1.0, 0.6)));
+	}
+
+	#[test]
+	fn rounding_does_not_count_as_a_new_pose() {
+		let axis = Vec3::new(0.3, -0.8, 0.52).normalize();
+		let still = (Vec3::ZERO, Quat::default());
+		for i in 0..1000 {
+			let q = Quat::from_axis_angle(axis, Rad::new(i as f32 * 0.0137));
+			assert!(same_pose(still, (Vec3::ZERO, q.inverse() * q)), "step {i}");
+			assert!(same_pose((Vec3::ZERO, q), (Vec3::ZERO, -q)), "step {i}");
+			let turned = q * Quat::from_axis_angle(axis, Rad::new(0.001));
+			assert!(!same_pose((Vec3::ZERO, q), (Vec3::ZERO, turned)), "step {i}");
+		}
+	}
 }
