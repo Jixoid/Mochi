@@ -298,7 +298,8 @@ impl ExportInfo {
 		}
 
 		let (template_root, cached_so) = cached_runtime(abi);
-		if cached_so.is_file() && !self.force {
+		// Cargo builds only what changed, so a cached one is used as it is only where it cannot be built.
+		if cached_so.is_file() && !in_path("cargo-ndk") {
 			eprintln!("{:>12} cached template {}", "Using".cyan().bold(), cached_so.display());
 			return cached_so;
 		}

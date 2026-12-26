@@ -112,7 +112,8 @@ already cache pipelines themselves. On Android a game has no user cache folder y
 ## Cross-compiling
 
 - **Android:** `rustup target add aarch64-linux-android`, install `cargo-ndk` and the Android SDK/NDK (`ANDROID_HOME`,
-  `ANDROID_NDK_HOME`). Games are exported with `mochi export`, which builds `mochi_runtime` as `libmochi_runtime.so`.
+  `ANDROID_NDK_HOME`). Games are exported with `mochi export`, which builds `mochi_runtime` as `libmochi_runtime.so`
+  each time; Cargo only compiles what changed.
 - **Windows:** build natively on Windows; CI covers it (see [Self-test & CI](self-test-and-ci.md)).
 
 ## Packaging
