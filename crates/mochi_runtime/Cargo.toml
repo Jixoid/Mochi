@@ -13,6 +13,7 @@ mochi = { path = "../.." }
 
 [target.'cfg(target_os = "android")'.dependencies]
 libc = "0.2"
+jni = "0.21"
 winit = { version = "0.30", features = ["android-native-activity"] }
 
 [lints]
