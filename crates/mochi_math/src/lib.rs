@@ -6,9 +6,6 @@
 //
 // Copyright Kadir Aydın
 
-#![feature(const_trait_impl)]
-#![feature(const_ops)]
-#![feature(f16)]
 
 
 mod aabb;

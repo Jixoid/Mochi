@@ -8,7 +8,7 @@
 
 
 use core::ops::{Add, AddAssign, Div, DivAssign, Index, IndexMut, Mul, MulAssign, Neg, Sub, SubAssign};
-use crate::{Number, Vec2};
+use crate::{ConstNegOne, Number, Vec2};
 
 
 #[repr(C)]
@@ -20,7 +20,7 @@ pub struct Vec3<T: Number = f32> {
 }
 
 
-impl<T: Number + const Neg<Output = T>> Vec3<T> {
+impl<T: Number + ConstNegOne> Vec3<T> {
 	pub const UP: Self = Self {
 		x: T::ZERO,
 		y: T::ONE,
@@ -28,12 +28,12 @@ impl<T: Number + const Neg<Output = T>> Vec3<T> {
 	};
 	pub const DOWN: Self = Self {
 		x: T::ZERO,
-		y: -T::ONE,
+		y: T::NEG_ONE,
 		z: T::ZERO,
 	};
 
 	pub const LEFT: Self = Self {
-		x: -T::ONE,
+		x: T::NEG_ONE,
 		y: T::ZERO,
 		z: T::ZERO,
 	};
@@ -46,7 +46,7 @@ impl<T: Number + const Neg<Output = T>> Vec3<T> {
 	pub const FORWARD: Self = Self {
 		x: T::ZERO,
 		y: T::ZERO,
-		z: -T::ONE,
+		z: T::NEG_ONE,
 	};
 	pub const BACK: Self = Self {
 		x: T::ZERO,
