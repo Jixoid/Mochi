@@ -23,7 +23,7 @@ dev_hooks = []
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "hdr", "bmp", "tga"] }
 clap = { version = "4.6.10", features = ["derive"] }
 mochi_nimbus = { path = "../mochi_nimbus" }
-nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "aae184e12fc8a431fd2528ad6240551964557efd", default-features = false, features = ["external_memory"] }
+nimbus = { git = "https://github.com/Jixoid/Nimbus.git", rev = "6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d", default-features = false, features = ["external_memory"] }
 ron = "0.8"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

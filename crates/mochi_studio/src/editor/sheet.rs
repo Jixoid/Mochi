@@ -80,9 +80,14 @@ pub(super) fn open_sheet(tree: &mut UiTree, tasks: &TaskQueue, title: &str, on_c
 	Some(Sheet { top, side, page, footer, close })
 }
 
-/// A box a little apart from the dialog: the full color of a lower surface is too strong on it.
+/// A box a little apart from the dialog.
 pub(super) fn soft_box() -> VBoxBuilder {
-	VBox::builder().color(DColor::new_monet(MonetRole::SurfaceContainerLow, 0.5)).corner_radius(6.0)
+	VBox::builder().color(soft_color()).corner_radius(6.0)
+}
+
+/// For `SurfaceContainerHigh`, the color of dialogs: the full color of a lower surface is too strong on it.
+pub(super) fn soft_color() -> DColor {
+	DColor::new_monet(MonetRole::SurfaceContainerLow, 0.5)
 }
 
 /// A scrolling column for the settings of one page.

@@ -26,6 +26,7 @@ use super::console::push_console_log;
 use super::code_qw;
 use super::highlight::{self, Language};
 use super::lsp::Lines;
+use super::sheet::soft_color;
 use super::state::EditorState;
 
 
@@ -124,7 +125,10 @@ pub fn open_code_tab(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: 
 		});
 	};
 	let editor = CodeEditor::builder().text(text).line_comment(language.line_comment()).on_changed(changed).on_request(asked).read_only(is_library);
-	let editor = tree.insert_child(page, editor.build());
+	// Together the color of the index in the Project Settings.
+	let ground = tree.insert_child(page, VBox::builder().color(MonetRole::SurfaceContainerHigh).build());
+	tree.set_anchor(ground, Some(Anchor::Fill));
+	let editor = tree.insert_child(ground, editor.color(soft_color()).build());
 	tree.set_anchor(editor, Some(Anchor::Fill));
 
 	let tab = CodeTab { path, pane, editor, language, doc, find };

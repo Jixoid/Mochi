@@ -2380,7 +2380,7 @@ dependencies = [
 [[package]]
 name = "nimbus"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "nimbus_core",
  "nimbus_except",
@@ -2402,7 +2402,7 @@ dependencies = [
 [[package]]
 name = "nimbus_core"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "ash",
  "nimbus_except",
@@ -2419,17 +2419,17 @@ dependencies = [
 [[package]]
 name = "nimbus_except"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 
 [[package]]
 name = "nimbus_math"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 
 [[package]]
 name = "nimbus_platform"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "arboard",
  "jni 0.21.1",
@@ -2444,7 +2444,7 @@ dependencies = [
 [[package]]
 name = "nimbus_qdl"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "nimbus_core",
  "nimbus_except",
@@ -2455,7 +2455,7 @@ dependencies = [
 [[package]]
 name = "nimbus_render2d"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "fontdue",
  "nimbus_except",
@@ -2466,7 +2466,7 @@ dependencies = [
 [[package]]
 name = "nimbus_rhi"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "bitflags 2.13.2",
  "nimbus_math",
@@ -2476,7 +2476,7 @@ dependencies = [
 [[package]]
 name = "nimbus_rhi_vk"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "ash",
  "ash-window",
@@ -2491,7 +2491,7 @@ dependencies = [
 [[package]]
 name = "nimbus_theme"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "mundy",
  "nimbus_math",
@@ -2500,7 +2500,7 @@ dependencies = [
 [[package]]
 name = "nimbus_ui"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "nimbus_core",
  "nimbus_except",
@@ -2512,7 +2512,7 @@ dependencies = [
 [[package]]
 name = "nimbus_ui_code"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "nimbus_core",
  "nimbus_math",
@@ -2524,7 +2524,7 @@ dependencies = [
 [[package]]
 name = "nimbus_ui_dock"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "nimbus_core",
  "nimbus_math",
@@ -2535,7 +2535,7 @@ dependencies = [
 [[package]]
 name = "nimbus_ui_gizmo"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "nimbus_core",
  "nimbus_math",
@@ -2546,7 +2546,7 @@ dependencies = [
 [[package]]
 name = "nimbus_ui_inspector"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "nimbus_core",
  "nimbus_math",
@@ -2559,7 +2559,7 @@ dependencies = [
 [[package]]
 name = "nimbus_ui_purple_print"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "nimbus_core",
  "nimbus_math",
@@ -2570,7 +2570,7 @@ dependencies = [
 [[package]]
 name = "nimbus_ui_timeline"
 version = "0.1.0"
-source = "git+https://github.com/Jixoid/Nimbus.git?rev=aae184e12fc8a431fd2528ad6240551964557efd#aae184e12fc8a431fd2528ad6240551964557efd"
+source = "git+https://github.com/Jixoid/Nimbus.git?rev=6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d#6fcbaa3bfc37cf860e3fdf4f72b40e1474f74f3d"
 dependencies = [
  "nimbus_core",
  "nimbus_math",
