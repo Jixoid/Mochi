@@ -11,9 +11,9 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use ash::vk;
 
-use mochi_rhi::{Format, RhiError, RhiResult, StoreOp};
+use mochi_rhi::{Format, RhiError, RhiResult};
 
-use crate::{to_vk_format, to_vk_sample_count};
+use crate::{to_vk_format, to_vk_load_op, to_vk_sample_count, to_vk_store_op};
 use crate::VkRenderTarget;
 
 
@@ -23,8 +23,10 @@ pub(crate) struct RenderPassKey {
 	pub depth_format: vk::Format,
 	pub samples: vk::SampleCountFlags,
 	pub has_color_resolve: bool,
-	pub depth_store: bool,
-	pub clear: bool,
+	pub color_load: vk::AttachmentLoadOp,
+	pub color_store: vk::AttachmentStoreOp,
+	pub depth_load: vk::AttachmentLoadOp,
+	pub depth_store: vk::AttachmentStoreOp,
 }
 
 impl RenderPassKey {
@@ -34,32 +36,25 @@ impl RenderPassKey {
 			depth_format,
 			samples,
 			has_color_resolve: samples != vk::SampleCountFlags::TYPE_1 && color_format != vk::Format::UNDEFINED,
-			depth_store: color_format == vk::Format::UNDEFINED,
-			clear: true,
+			color_load: vk::AttachmentLoadOp::CLEAR,
+			color_store: vk::AttachmentStoreOp::STORE,
+			depth_load: vk::AttachmentLoadOp::CLEAR,
+			depth_store: vk::AttachmentStoreOp::STORE,
 		}
 	}
 
-	pub(crate) fn for_target(target: &VkRenderTarget, clear: bool) -> Self {
-		let is_depth_only = target.color.is_empty();
-		let color_format = target
-			.color
-			.first()
-			.map(|c| to_vk_format(c.format))
-			.unwrap_or(vk::Format::UNDEFINED);
-		let has_color_resolve = target.color.first().is_some_and(|c| c.resolve.1 != vk::ImageView::null());
-		let depth_format = target.depth.map(|d| to_vk_format(d.format)).unwrap_or(vk::Format::UNDEFINED);
-		let has_depth_resolve = target.depth.is_some_and(|d| d.resolve.1 != vk::ImageView::null());
-		let depth_store = target.depth.is_some_and(|d| d.store_op == StoreOp::Store)
-			|| is_depth_only
-			|| (!has_depth_resolve && target.final_layout == vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
-
+	pub(crate) fn for_target(target: &VkRenderTarget) -> Self {
+		let color = target.color.first();
+		let depth = target.depth.as_ref();
 		Self {
-			color_format,
-			depth_format,
+			color_format: color.map_or(vk::Format::UNDEFINED, |c| to_vk_format(c.format)),
+			depth_format: depth.map_or(vk::Format::UNDEFINED, |d| to_vk_format(d.format)),
 			samples: to_vk_sample_count(target.samples),
-			has_color_resolve,
-			depth_store,
-			clear,
+			has_color_resolve: color.is_some_and(|c| c.resolve.1 != vk::ImageView::null()),
+			color_load: color.map_or(vk::AttachmentLoadOp::DONT_CARE, |c| to_vk_load_op(c.load_op)),
+			color_store: color.map_or(vk::AttachmentStoreOp::DONT_CARE, |c| to_vk_store_op(c.store_op)),
+			depth_load: depth.map_or(vk::AttachmentLoadOp::DONT_CARE, |d| to_vk_load_op(d.load_op)),
+			depth_store: depth.map_or(vk::AttachmentStoreOp::DONT_CARE, |d| to_vk_store_op(d.store_op)),
 		}
 	}
 }
@@ -103,24 +98,14 @@ impl RenderPassCache {
 		let mut resolve_ref = None;
 		let mut depth_ref = None;
 
-		let load_op = if key.clear {
-			vk::AttachmentLoadOp::CLEAR
-		} else {
-			vk::AttachmentLoadOp::LOAD
-		};
-
 		if key.color_format != vk::Format::UNDEFINED {
 			let idx = attachments.len() as u32;
 			attachments.push(
 				vk::AttachmentDescription::default()
 					.format(key.color_format)
 					.samples(key.samples)
-					.load_op(load_op)
-					.store_op(if key.has_color_resolve {
-						vk::AttachmentStoreOp::DONT_CARE
-					} else {
-						vk::AttachmentStoreOp::STORE
-					})
+					.load_op(key.color_load)
+					.store_op(key.color_store)
 					.stencil_load_op(vk::AttachmentLoadOp::DONT_CARE)
 					.stencil_store_op(vk::AttachmentStoreOp::DONT_CARE)
 					.initial_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
@@ -164,12 +149,8 @@ impl RenderPassCache {
 				vk::AttachmentDescription::default()
 					.format(key.depth_format)
 					.samples(key.samples)
-					.load_op(load_op)
-					.store_op(if key.depth_store {
-						vk::AttachmentStoreOp::STORE
-					} else {
-						vk::AttachmentStoreOp::DONT_CARE
-					})
+					.load_op(key.depth_load)
+					.store_op(key.depth_store)
 					.stencil_load_op(vk::AttachmentLoadOp::DONT_CARE)
 					.stencil_store_op(vk::AttachmentStoreOp::DONT_CARE)
 					.initial_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
@@ -263,5 +244,50 @@ impl RenderPassCache {
 				device.destroy_render_pass(rp, None);
 			}
 		}
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use mochi_rhi::{LoadOp, MsaaSamples, StoreOp};
+
+	use super::*;
+	use crate::pipeline::{VkColorAttachment, VkDepthAttachment};
+
+	#[test]
+	fn a_pass_clears_the_color_and_keeps_the_depth() {
+		let nothing = (vk::Image::null(), vk::ImageView::null());
+		let target = VkRenderTarget {
+			extent: vk::Extent2D { width: 4, height: 4 },
+			samples: MsaaSamples::Off,
+			color: vec![VkColorAttachment {
+				image: nothing.0,
+				view: nothing.1,
+				format: Format::V4Norm8U,
+				resolve: nothing,
+				load_op: LoadOp::Clear,
+				store_op: StoreOp::Store,
+				clear_color: [0.0; 4],
+				base_mip_level: 0,
+				base_array_layer: 0,
+			}],
+			depth: Some(VkDepthAttachment {
+				image: nothing.0,
+				view: nothing.1,
+				format: Format::Depth32f,
+				resolve: nothing,
+				load_op: LoadOp::Load,
+				store_op: StoreOp::DontCare,
+				clear_depth: 1.0,
+				clear_stencil: 0,
+				base_mip_level: 0,
+				base_array_layer: 0,
+			}),
+			final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+		};
+		let key = RenderPassKey::for_target(&target);
+		assert_eq!((key.color_load, key.color_store), (vk::AttachmentLoadOp::CLEAR, vk::AttachmentStoreOp::STORE));
+		assert_eq!((key.depth_load, key.depth_store), (vk::AttachmentLoadOp::LOAD, vk::AttachmentStoreOp::DONT_CARE));
 	}
 }

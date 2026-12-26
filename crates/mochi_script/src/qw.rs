@@ -322,9 +322,20 @@ impl ScriptUnits {
 		}
 	}
 
+	/// QW's `core`, which a link without QW has to add: QW leaves it next to each library that it links.
+	fn core_object(&self) -> PathBuf {
+		self.mochi.dir.join("core/out.o")
+	}
+
 	fn objects(&self) -> impl Iterator<Item = PathBuf> + '_ {
 		[&self.mochi].into_iter().chain(self.std.iter().flatten()).map(|unit| unit.dir.join("out.o"))
 	}
+}
+
+/// What the processor cannot do itself, such as 128-bit division, for a link without QW.
+fn builtins(target: &str) -> Option<PathBuf> {
+	let file = mochi_files::qw::library_dir("rtl")?.join(target).join("obj/libclang_rt.builtins.a");
+	file.is_file().then_some(file)
 }
 
 /// Where the crates of this version of the engine are compiled for all projects of the user.
@@ -432,6 +443,8 @@ pub fn compile_qw_script_for_android(
 		.arg(output_so_path)
 		.arg(&script_obj)
 		.args(units.objects())
+		.arg(units.core_object())
+		.args(builtins(target))
 		.output()
 		.map_err(|e| format!("Failed to execute {}: {e}", ld_lld.display()))?;
 

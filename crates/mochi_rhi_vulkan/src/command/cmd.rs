@@ -311,8 +311,7 @@ impl Command for VkCommand {
 			}
 		} else {
 			let first_color = target.color.first();
-			let is_clear = first_color.is_some_and(|c| c.load_op == LoadOp::Clear) || target.depth.is_some_and(|d| d.load_op == LoadOp::Clear);
-			let rp_key = RenderPassKey::for_target(target, is_clear);
+			let rp_key = RenderPassKey::for_target(target);
 			let render_pass = self
 				.compat
 				.render_pass_cache
