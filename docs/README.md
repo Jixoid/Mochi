@@ -36,6 +36,7 @@ instead of copying it.
 | [Building](engine/building.md) | Toolchain, external tools, cargo features, cross-compiling |
 | [Architecture](engine/architecture.md) | Crate layers, dependency rules, the frame loop |
 | [Self-test & CI](engine/self-test-and-ci.md) | What `cargo self-test` checks and how CI runs it |
+| [Adreno driver notes](engine/adreno.md) | Faults of Qualcomm's Vulkan driver and how to find more |
 | [Writing docs](engine/writing-docs.md) | How these pages are organized and kept accurate |
 
 ## Stability tags
