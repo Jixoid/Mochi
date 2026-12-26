@@ -150,7 +150,7 @@ pub fn engine_library(cache: &Path, target: QwShaderTarget) -> Result<PathBuf, S
 	write_engine_library(&source).map_err(failed)?;
 	fs::create_dir_all(&dir).map_err(failed)?;
 	let mut cmd = command();
-	cmd.args(["compile", "--target", target.triple(), "--krate-name", ENGINE_CRATE, "--outdir"]).arg(&dir);
+	cmd.args(["compile", "-O2", "--target", target.triple(), "--krate-name", ENGINE_CRATE, "--outdir"]).arg(&dir);
 	let output = cmd.arg("--path").arg(source.join("src/lib.qw")).output();
 	let output = output.map_err(|e| format!("could not run the QW compiler (`qw`): {e}"))?;
 	if !output.status.success() {
@@ -175,7 +175,7 @@ pub fn compile_shader(source: &Path, target: QwShaderTarget, library: Option<&Pa
 	let work = WorkDir::new()?;
 	let dep = library.map(|dir| format!("--dep={ENGINE_CRATE}={}", dir.display()));
 	let output = command()
-		.args(["compile", "--target", target.triple()])
+		.args(["compile", "-O2", "--target", target.triple()])
 		.args(dep)
 		.arg("--outdir")
 		.arg(&work.0)

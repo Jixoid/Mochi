@@ -280,7 +280,7 @@ fn check_shaders(qw_envs: &[(&'static str, String)]) -> Result<(), ()> {
 fn compile_shader(src: &Path, target: &str, out_dir: &Path, qw_envs: &[(&'static str, String)], spirv_val: bool) -> Result<(), String> {
 	let out = out_dir.join(target).join(src.file_stem().unwrap_or_default());
 	let output = Command::new("qw")
-		.args(["compile", "--target", target, "--outdir"])
+		.args(["compile", "-O2", "--target", target, "--outdir"])
 		.arg(&out)
 		.arg("--path")
 		.arg(src)

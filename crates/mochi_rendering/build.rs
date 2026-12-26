@@ -107,7 +107,7 @@ fn collect_sources(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
 fn compile(src: &Path, target: &str, out_dir: &Path) {
 	let output = Command::new("qw")
 		.envs(library_env())
-		.args(["compile", "--target", target, "--outdir"])
+		.args(["compile", "-O2", "--target", target, "--outdir"])
 		.arg(out_dir)
 		.arg("--path")
 		.arg(src)
