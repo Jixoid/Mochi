@@ -141,6 +141,11 @@ generic<T> reqs T: Copy {
 }
 
 ![layout: scalar, derive(Copy)]
+pub struct ViewMatrix {
+	pub view_proj: mat4;
+}
+
+![layout: scalar, derive(Copy)]
 pub struct ObjectPushConstants {
 	pub scene_address: BufPtr<SceneFrameData>;
 	pub vertex_address: BufPtr<[Vertex]>;
@@ -149,7 +154,7 @@ pub struct ObjectPushConstants {
 	pub material_id: u32;
 	pub p_flags: u32;
 	/// The matrix from the world to the image that is drawn: the camera, or the light in a shadow pass.
-	pub view_address: BufPtr<mat4>;
+	pub view_address: BufPtr<ViewMatrix>;
 }
 
 impl ObjectPushConstants {
@@ -196,7 +201,7 @@ impl ObjectPushConstants {
 	pub fun project(&self, v: SurfaceVertex) -> VsOut {
 		let view = self.view_address;
 		VsOut {
-			pos: rm_mul_vec4(view.^, vec4::new(v.world_pos.x, v.world_pos.y, v.world_pos.z, 1.0)),
+			pos: rm_mul_vec4(view.view_proj, vec4::new(v.world_pos.x, v.world_pos.y, v.world_pos.z, 1.0)),
 			world_pos: v.world_pos,
 			normal: v.normal,
 			color: v.color,

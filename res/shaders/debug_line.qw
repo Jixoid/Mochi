@@ -38,10 +38,11 @@ pub fun place(
 ) -> VsOut {
 	let scene_ptr = pc.scene_address;
 	let vbuf = pc.data_address;
-	let v = vbuf[vid as usize];
+	// Member by member: Adreno drivers fail on a whole small struct that is read through an address.
+	let i = vid as usize;
 	VsOut {
-		pos: rm_mul_vec4(scene_ptr.view_proj, vec4::new(v.position.x, v.position.y, v.position.z, 1.0)),
-		color: v.color,
+		pos: rm_mul_vec4(scene_ptr.view_proj, vec4::new(vbuf[i].position.x, vbuf[i].position.y, vbuf[i].position.z, 1.0)),
+		color: vbuf[i].color,
 	}
 }
 
