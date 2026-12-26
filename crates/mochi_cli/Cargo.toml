@@ -21,6 +21,8 @@ mochi_server = { path = "../mochi_server" }
 mochi_nav = { path = "../mochi_nav" }
 owo-colors = "4.4.2"
 ron = "0.12.3"
+sha2 = "0.10.9"
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [lints]
 workspace = true

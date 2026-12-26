@@ -57,6 +57,7 @@ jobs:
             crates/mochi_studio/linux/org.qaos.mochi.studio.desktop crates/mochi_hub/linux/org.qaos.mochi.hub.desktop \
             packaging/linux/org.qaos.mochi.studio.png packaging/linux/mochi-server.service "$PKG_DIR/"
           tar -czf "dist/${PKG_DIR}.tar.gz" "$PKG_DIR"
+          zip -j "dist/mochi-${RELEASE_TAG}-template-${{ matrix.target }}.zip" target/release/mochi-game
 
       - name: Package Windows archive
         if: runner.os == 'Windows'
@@ -66,6 +67,19 @@ jobs:
           New-Item -ItemType Directory -Force -Path $pkgDir, dist | Out-Null
           Copy-Item target/release/mochi-studio.exe, target/release/mochi-hub.exe, target/release/mochi.exe, target/release/mochi-server.exe, target/release/mochi-game.exe, LICENSE, README.md, README.tr.md $pkgDir/
           Compress-Archive -Path $pkgDir -DestinationPath "dist/$pkgDir.zip"
+
+      # A game brings the Visual C++ libraries along, because its players may not have them.
+      - name: Package Windows export template
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName | Select-Object -Last 1
+          if (-not $crt) { throw "The Visual C++ libraries were not found in $vs" }
+          $files = @("target/release/mochi-game.exe")
+          $files += "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll" | ForEach-Object { Join-Path $crt.FullName $_ }
+          Compress-Archive -Path $files -DestinationPath "dist/mochi-$env:RELEASE_TAG-template-${{ matrix.target }}.zip"
 
       - name: Build Windows installer
         if: runner.os == 'Windows'
@@ -93,8 +107,74 @@ jobs:
           name: mochi-${{ matrix.target }}
           path: dist/*
 
+  android-templates:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+          - abi: x86_64
+            target: x86_64-linux-android
+
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Rust toolchain
+        run: |
+          rustup show active-toolchain
+          rustup target add ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.target }}
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Build the export template
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
+          export ANDROID_JAR="$(ls -d "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
+          cargo ndk -t ${{ matrix.abi }} -P 29 -o out build -p mochi_runtime --lib --release
+          LLVM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          cp "$LLVM/sysroot/usr/lib/${{ matrix.target }}/libc++_shared.so" out/${{ matrix.abi }}/
+          "$LLVM/bin/llvm-strip" out/${{ matrix.abi }}/*.so
+          mkdir -p dist
+          zip -j "dist/mochi-${RELEASE_TAG}-template-${{ matrix.target }}.zip" out/${{ matrix.abi }}/*.so
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: template-${{ matrix.target }}
+          path: dist/*
+
+  adreno-driver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build glslang-tools bison flex zip python3-mako python3-yaml python3-packaging python3-lxml pipx
+          pipx install meson
+
+      - name: Build the driver
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          packaging/android/adreno-driver/build.sh
+          mkdir -p dist
+          zip -j "dist/mochi-${RELEASE_TAG}-template-adreno-driver.zip" target/export-templates/android/adreno-driver/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: template-adreno-driver
+          path: dist/*
+
   release:
-    needs: build
+    needs: [build, android-templates, adreno-driver]
     runs-on: ubuntu-latest
     permissions:
       contents: write

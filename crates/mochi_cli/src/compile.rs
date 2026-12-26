@@ -46,6 +46,8 @@ impl From<TextureFormatArg> for TextureCompression {
 #[derive(Clone, Copy, Debug)]
 pub enum ScriptTarget<'a> {
 	Host,
+	/// Another desktop.
+	Desktop { target: &'a str, extension: &'a str },
 	Android {
 		target: &'a str,
 		ld_lld: &'a Path,
@@ -106,6 +108,7 @@ impl CompileInfo {
 		collect_sources(project_dir, project_dir, &mut sources);
 		let script_ext = match script_target {
 			ScriptTarget::Android { .. } => "so",
+			ScriptTarget::Desktop { extension, .. } => extension,
 			ScriptTarget::Host => std::env::consts::DLL_EXTENSION,
 		};
 
@@ -138,7 +141,7 @@ impl CompileInfo {
 							&& is_up_to_date(&src, &out_path)
 							&& match script_target {
 								ScriptTarget::Android { runtime_so, .. } => is_up_to_date(runtime_so, &out_path),
-								ScriptTarget::Host => true,
+								ScriptTarget::Host | ScriptTarget::Desktop { .. } => true,
 							}
 					}
 				};
@@ -406,6 +409,8 @@ fn compile_script(job: &Job, script_target: ScriptTarget<'_>) -> Result<(), Stri
 		ScriptTarget::Host => {
 			mochi::script::qw::compile_qw_script(&job.src, &job.out_path).map_err(|e| format!("failed to compile script `{rel}`: {e}"))
 		}
+		ScriptTarget::Desktop { target, .. } => mochi::script::qw::compile_qw_script_for_target(&job.src, &job.out_path, Some(target))
+			.map_err(|e| format!("failed to compile script `{rel}` for {target}: {e}")),
 		ScriptTarget::Android {
 			target,
 			ld_lld,

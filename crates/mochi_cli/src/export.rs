@@ -11,32 +11,26 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use clap::ValueEnum;
-use mochi::project::ProjectConfig;
+use mochi::project::{Platform, ProjectConfig};
 use mochi_files::import::TextureCompression;
 use mochi_files::mpak::MPakWriter;
 use owo_colors::OwoColorize;
 
 use crate::compile::{CompileInfo, ScriptTarget};
 use crate::exit_panic;
+use crate::templates::{Template, in_path};
 
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub enum ExportTarget {
-	Android,
-	/// A folder with the game for this platform
-	Desktop,
-}
 
 pub struct ExportInfo {
 	pub path: PathBuf,
-	pub target: ExportTarget,
+	pub target: Platform,
 	pub output: Option<PathBuf>,
 	pub check: bool,
 	pub abi: Option<String>,
 	pub api_level: Option<u32>,
 	pub package_id: Option<String>,
-	pub runtime_so: Option<PathBuf>,
+	/// A folder with the engine to use instead of the template.
+	pub template: Option<PathBuf>,
 	pub validation_layer: Option<PathBuf>,
 	pub no_compile: bool,
 	pub force: bool,
@@ -49,78 +43,106 @@ pub struct ExportInfo {
 impl ExportInfo {
 	pub fn doit(self) {
 		let start = self.path.canonicalize().unwrap_or_else(|e| exit_panic!("path could not be resolved (`{}`): {e}", self.path.display()));
+		let start = without_verbatim_prefix(start);
 		let project = ProjectConfig::find_project_root(&start).unwrap_or_else(|| exit_panic!("cannot find `mochi.ron` in `{}`", start.display()));
 		let config = ProjectConfig::load(project.join("mochi.ron")).unwrap_or_else(|e| exit_panic!("{e}"));
 		if self.check {
-			let missing = match self.target {
-				ExportTarget::Android => {
-					let settings = &config.export.android;
-					self.missing_for_android(self.abi.as_deref().unwrap_or(&settings.abi), settings.adreno_driver)
-				}
-				ExportTarget::Desktop => game_runtime().err().into_iter().collect(),
-			};
+			let missing = self.missing(&config);
 			for line in &missing {
 				println!("{line}");
 			}
 			std::process::exit(i32::from(!missing.is_empty()));
 		}
 		match self.target {
-			ExportTarget::Android => self.export_android(&project, &config),
-			ExportTarget::Desktop => self.export_desktop(&project, &config),
+			Platform::Android => self.export_android(&project, &config),
+			Platform::Linux | Platform::Windows => self.export_desktop(&project, &config),
 		}
 	}
 
-	/// What an Android export needs and this computer does not have.
-	fn missing_for_android(&self, abi: &str, adreno_driver: bool) -> Vec<String> {
-		let mut missing: Vec<String> = AndroidSdk::detect().and_then(|sdk| sdk.ld_lld()).err().into_iter().collect();
-		if !in_path("java") || !in_path("keytool") {
-			missing.push("Java (a JDK) is not installed; it signs the game".into());
+	fn missing(&self, config: &ProjectConfig) -> Vec<String> {
+		let mut missing = Vec::new();
+		if !in_path("qw") {
+			missing.push("The QW compiler (`qw`) is not installed; it compiles scripts and shaders".into());
 		}
-		if !in_path("python3") {
-			missing.push("Python 3 is not installed".into());
-		}
-		if adreno_driver {
-			missing.extend(adreno_driver_files(abi).err());
-		}
-		if self.runtime_so.is_some() || cached_runtime(abi).1.is_file() {
-			return missing;
-		}
-		let Some(workspace) = find_mochi_workspace_root() else {
-			missing.push("The source code of Mochi was not found; the engine is built from it for Android".into());
-			return missing;
-		};
-		if !in_path("cargo-ndk") {
-			missing.push("cargo-ndk is not installed: run `cargo install cargo-ndk`".into());
-		}
-		let target = android_abi_to_qw_target(abi);
-		let sysroot = Command::new("rustc").current_dir(workspace).args(["--print", "sysroot"]).output();
-		let sysroot = sysroot.map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string()).unwrap_or_default();
-		if !Path::new(&sysroot).join("lib/rustlib").join(target).is_dir() {
-			missing.push(format!("Rust cannot build for {abi} yet: run `rustup target add {target}` in the folder of Mochi"));
+		match self.target {
+			Platform::Android => {
+				let settings = &config.export.android;
+				missing.extend(AndroidSdk::detect().and_then(|sdk| sdk.ld_lld()).err());
+				if !in_path("java") || !in_path("keytool") {
+					missing.push("Java (a JDK) is not installed; it signs the game".into());
+				}
+				match Template::for_android(self.abi.as_deref().unwrap_or(&settings.abi)) {
+					Err(e) => missing.push(e),
+					Ok(_) if self.template.is_some() => {}
+					Ok(template) => missing.extend(template.missing()),
+				}
+				if settings.adreno_driver {
+					missing.extend(Template::AdrenoDriver.missing());
+				}
+			}
+			Platform::Linux | Platform::Windows => {
+				if self.target == Platform::Windows && !in_path("dxc") {
+					missing.push("The DirectX Shader Compiler (`dxc`) is not installed; games for Windows need its shaders".into());
+				}
+				if self.template.is_none() {
+					missing.extend(desktop_template(self.target).missing());
+				}
+			}
 		}
 		missing
 	}
 
-	/// The runtime and the pak of the game. Scripts are native code, so only the platform it runs on can be exported.
-	fn export_desktop(self, project: &Path, config: &ProjectConfig) {
-		let runtime = game_runtime().unwrap_or_else(|e| exit_panic!("{e}"));
-		let folder = self.output.unwrap_or_else(|| project.join(config.desktop_output()));
-		if folder.is_file() {
-			exit_panic!("the output of a desktop export is a folder, but '{}' is a file", folder.display());
+	/// The folder with the engine for the game: the given one, or the template.
+	fn template_folder(&self, template: Template) -> PathBuf {
+		let Some(custom) = &self.template else {
+			return template.folder().unwrap_or_else(|e| exit_panic!("{e}"));
+		};
+		if !custom.join(template.main_file()).is_file() {
+			exit_panic!("the template '{}' has no {}", custom.display(), template.main_file());
 		}
-		let output = folder.join("game.mpak");
-		crate::pack::PackInfo { path: self.path, output, no_compile: self.no_compile, force: self.force }.doit();
+		custom.clone()
+	}
+
+	fn export_desktop(self, project: &Path, config: &ProjectConfig) {
+		let folder = self.output.clone().unwrap_or_else(|| project.join(config.export_output(self.target)));
+		if folder.is_file() {
+			exit_panic!("the output of an export for {} is a folder, but '{}' is a file", self.target.name(), folder.display());
+		}
+		let template = desktop_template(self.target);
+		let engine = self.template_folder(template);
+		let is_host = Platform::host() == Some(self.target);
+		let compiled = project.join("target").join(if is_host { String::new() } else { format!("{}_target", self.target.id()) });
+		if !self.no_compile {
+			let script_target = match self.target {
+				_ if is_host => ScriptTarget::Host,
+				Platform::Windows => ScriptTarget::Desktop { target: "x86_64-pc-windows-gnu", extension: "dll" },
+				_ => ScriptTarget::Desktop { target: "x86_64-unknown-linux-gnu", extension: "so" },
+			};
+			CompileInfo::compile_project_for_target(project, &compiled, self.force, TextureCompression::default(), script_target);
+		}
+		crate::pack::pack_desktop(project, &compiled, config, self.target, &folder.join("game.mpak"));
 
 		let name: String = config.name.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_')).collect();
 		let name = if name.trim().is_empty() { "game" } else { name.trim() };
-		let game = folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-		fs::copy(&runtime, &game).unwrap_or_else(|e| exit_panic!("could not write `{}`: {e}", game.display()));
+		let game = folder.join(if self.target == Platform::Windows { format!("{name}.exe") } else { name.to_string() });
+		let copy = |from: &Path, to: &Path| {
+			fs::copy(from, to).unwrap_or_else(|e| exit_panic!("could not write `{}`: {e}", to.display()));
+		};
+		copy(&engine.join(template.main_file()), &game);
+		#[cfg(unix)]
+		{
+			use std::os::unix::fs::PermissionsExt;
+			fs::set_permissions(&game, fs::Permissions::from_mode(0o755)).unwrap_or_else(|e| exit_panic!("could not make `{}` executable: {e}", game.display()));
+		}
+		for library in RUNTIME_LIBRARIES.iter().map(|file| engine.join(file)).filter(|file| self.target == Platform::Windows && file.is_file()) {
+			copy(&library, &folder.join(library.file_name().unwrap_or_default()));
+		}
 		eprintln!("{:>12} {}", "Exported".green().bold(), game.display());
 	}
 
 	fn export_android(self, project_dir: &Path, config: &ProjectConfig) {
 		let settings = &config.export.android;
-		let output = self.output.clone().unwrap_or_else(|| project_dir.join(config.android_output()));
+		let output = self.output.clone().unwrap_or_else(|| project_dir.join(config.export_output(Platform::Android)));
 		match output.extension().and_then(|e| e.to_str()) {
 			Some("apk") => {}
 			Some(ext) => exit_panic!("output file is not compatible. expected `.apk` but found `.{ext}`"),
@@ -133,9 +155,10 @@ impl ExportInfo {
 		let keystore = self.keystore.clone().or_else(|| config.android_keystore(project_dir));
 		let signing = Signing::new(&self, keystore, &settings.key_alias);
 
-		// Locate Android SDK / NDK tools and libmochi_runtime.so template first (scripts link against it)
+		// Scripts are linked against the engine, so it comes first.
 		let sdk = AndroidSdk::detect().unwrap_or_else(|e| exit_panic!("{e}"));
-		let runtime_so = self.resolve_runtime_so(&sdk, &abi, api_level);
+		let template = Template::for_android(&abi).unwrap_or_else(|e| exit_panic!("{e}"));
+		let runtime_so = self.template_folder(template).join(template.main_file());
 		let ld_lld = sdk.ld_lld().unwrap_or_else(|e| exit_panic!("{e}"));
 
 		// Compile project assets/scenes (ASTC 4x4) and QW scripts (linked against libmochi_runtime.so)
@@ -199,7 +222,9 @@ impl ExportInfo {
 
 		// Collect native libs (libmochi_runtime.so + optional Khronos validation layer + optional libc++_shared.so + compiled QW scripts)
 		let mut native_libs: Vec<(String, PathBuf)> = vec![("libmochi_runtime.so".to_string(), runtime_so.clone())];
-		let mut libcxx_path = sdk.find_libcxx_if_needed(&runtime_so, &abi);
+		// A template brings the one that it was built with.
+		let bundled_libcxx = Some(runtime_so.with_file_name("libc++_shared.so")).filter(|file| file.is_file());
+		let mut libcxx_path = bundled_libcxx.or_else(|| sdk.find_libcxx_if_needed(&runtime_so, &abi));
 
 		if let Some(ref layer_so) = self.validation_layer {
 			if !layer_so.is_file() {
@@ -288,55 +313,6 @@ impl ExportInfo {
 		let _ = fs::remove_dir_all(&stage_dir);
 		eprintln!("{:>12} {}", "Finished".green().bold(), output.display());
 	}
-
-	fn resolve_runtime_so(&self, sdk: &AndroidSdk, abi: &str, api_level: u32) -> PathBuf {
-		if let Some(ref custom) = self.runtime_so {
-			if !custom.is_file() {
-				exit_panic!("specified --runtime-so not found: '{}'", custom.display());
-			}
-			return custom.clone();
-		}
-
-		let (template_root, cached_so) = cached_runtime(abi);
-		// Cargo builds only what changed, so a cached one is used as it is only where it cannot be built.
-		if cached_so.is_file() && !in_path("cargo-ndk") {
-			eprintln!("{:>12} cached template {}", "Using".cyan().bold(), cached_so.display());
-			return cached_so;
-		}
-
-		let Some(ws) = find_mochi_workspace_root() else {
-			exit_panic!("could not locate Mochi workspace to build `mochi_runtime`; pass `--runtime-so <path/to/libmochi_runtime.so>`");
-		};
-
-		fs::create_dir_all(&template_root).unwrap_or_else(|e| exit_panic!("could not create template dir `{}`: {e}", template_root.display()));
-
-		eprintln!(
-			"{:>12} libmochi_runtime.so ({}, API {}) via cargo-ndk",
-			"Building".cyan().bold(),
-			abi,
-			api_level
-		);
-
-		let mut cmd = Command::new("cargo");
-		cmd
-			.current_dir(&ws)
-			.env("ANDROID_HOME", &sdk.home)
-			.env("ANDROID_SDK_ROOT", &sdk.home)
-			.env("ANDROID_NDK_HOME", &sdk.ndk_home)
-			.env("ANDROID_NDK_ROOT", &sdk.ndk_home)
-			.env("ANDROID_JAR", &sdk.platform_jar)
-			.args(["ndk", "-t", abi, "-P", &api_level.to_string(), "-o"])
-			.arg(&template_root)
-			.args(["build", "-p", "mochi_runtime", "--lib", "--release"]);
-
-		run_checked(&mut cmd, "cargo ndk build mochi_runtime");
-
-		if !cached_so.is_file() {
-			exit_panic!("expected `{}` was not produced by cargo-ndk", cached_so.display());
-		}
-
-		cached_so
-	}
 }
 
 
@@ -374,38 +350,26 @@ impl Signing {
 	}
 }
 
-fn game_runtime() -> Result<PathBuf, String> {
-	let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-	let runtime = exe.with_file_name(format!("mochi-game{}", std::env::consts::EXE_SUFFIX));
-	if runtime.is_file() {
-		return Ok(runtime);
-	}
-	Err(format!("the game runtime is missing: '{}' (build it with `cargo build -p mochi_runtime`)", runtime.display()))
+/// `C:\game` for `\\?\C:\game`, which is how Windows resolves paths and what Java does not open.
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+	let plain = path.to_str().and_then(|text| text.strip_prefix(r"\\?\")).filter(|text| text.as_bytes().get(1) == Some(&b':'));
+	plain.map(PathBuf::from).unwrap_or(path)
 }
 
-/// The folder of the engine built for Android, and its file for `abi`.
-fn cached_runtime(abi: &str) -> (PathBuf, PathBuf) {
-	let folder = find_mochi_workspace_root().unwrap_or_default().join("target/export-templates/android");
-	let file = folder.join(abi).join("libmochi_runtime.so");
-	(folder, file)
+fn desktop_template(platform: Platform) -> Template {
+	if platform == Platform::Windows { Template::Windows } else { Template::Linux }
 }
 
-/// The Turnip driver, what loads it, and their licenses.
+/// What `mochi-game.exe` needs of Visual C++, which not every Windows has.
+const RUNTIME_LIBRARIES: [&str; 3] = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"];
+
 fn adreno_driver_files(abi: &str) -> Result<Vec<PathBuf>, String> {
 	if abi != "arm64-v8a" {
 		return Err(format!("The driver for Adreno GPUs exists for arm64-v8a only, not for {abi}"));
 	}
-	let folder = cached_runtime(abi).0.join("adreno-driver");
-	let files: Vec<_> = fs::read_dir(&folder).into_iter().flatten().flatten().map(|file| file.path()).collect();
-	if !files.iter().any(|file| file.ends_with("libmochi_vulkan.so")) {
-		return Err("The driver for Adreno GPUs is not built yet: run `packaging/android/adreno-driver/build.sh` in the folder of Mochi".into());
-	}
-	Ok(files)
-}
-
-fn in_path(program: &str) -> bool {
-	let file = format!("{program}{}", std::env::consts::EXE_SUFFIX);
-	std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(&file).is_file()))
+	let folder = Template::AdrenoDriver.folder()?;
+	let files = fs::read_dir(&folder).map_err(|e| format!("could not read `{}`: {e}", folder.display()))?;
+	Ok(files.flatten().map(|file| file.path()).collect())
 }
 
 
@@ -499,54 +463,27 @@ fn generate_manifest(manifest: &Manifest) -> String {
 
 
 fn package_apk_entries(apk_path: &Path, assets: &[(String, PathBuf)], abi: &str, native_libs: &[(String, PathBuf)]) {
-	let script = r#"
-import sys, zipfile
-files = sys.argv[2:]
-with zipfile.ZipFile(sys.argv[1], "a") as zf:
-    for i in range(0, len(files), 2):
-        zf.write(files[i + 1], files[i], compress_type=zipfile.ZIP_STORED)
-"#;
-
-	let mut cmd = Command::new("python3");
-	cmd.arg("-c").arg(script).arg(apk_path);
-	for (name, path) in assets {
-		cmd.arg(format!("assets/{name}")).arg(path);
-	}
-	for (name, path) in native_libs {
-		cmd.arg(format!("lib/{abi}/{name}")).arg(path);
-	}
-	run_checked(&mut cmd, "APK zip packaging");
-}
-
-
-fn find_mochi_workspace_root() -> Option<PathBuf> {
-	// Check compile-time CARGO_MANIFEST_DIR
-	let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-	if let Some(root) = manifest_dir.parent().and_then(|p| p.parent())
-		&& root.join("crates/mochi_runtime/Cargo.toml").is_file()
-	{
-		return Some(root.to_path_buf());
-	}
-
-	// Walk up from current_exe()
-	if let Ok(exe) = std::env::current_exe() {
-		let mut cur = exe.parent();
-		while let Some(dir) = cur {
-			if dir.join("crates/mochi_runtime/Cargo.toml").is_file() {
-				return Some(dir.to_path_buf());
-			}
-			cur = dir.parent();
+	let assets = assets.iter().map(|(name, path)| (format!("assets/{name}"), path));
+	let libs = native_libs.iter().map(|(name, path)| (format!("lib/{abi}/{name}"), path));
+	let write = || -> Result<(), Box<dyn std::error::Error>> {
+		let mut apk = zip::ZipWriter::new_append(fs::OpenOptions::new().read(true).write(true).open(apk_path)?)?;
+		for (name, path) in assets.chain(libs) {
+			let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+			let mut file = fs::File::open(path)?;
+			apk.start_file(name, options.large_file(file.metadata()?.len() > u64::from(u32::MAX)))?;
+			std::io::copy(&mut file, &mut apk)?;
 		}
-	}
-
-	None
+		apk.finish()?;
+		Ok(())
+	};
+	write().unwrap_or_else(|e| exit_panic!("could not write the APK: {e}"));
 }
 
 
-struct AndroidSdk {
-	home: PathBuf,
-	ndk_home: PathBuf,
-	platform_jar: PathBuf,
+pub(crate) struct AndroidSdk {
+	pub(crate) home: PathBuf,
+	pub(crate) ndk_home: PathBuf,
+	pub(crate) platform_jar: PathBuf,
 	platform_api: u32,
 	aapt2: PathBuf,
 	zipalign: PathBuf,
@@ -554,12 +491,16 @@ struct AndroidSdk {
 }
 
 impl AndroidSdk {
-	fn detect() -> Result<Self, String> {
+	pub(crate) fn detect() -> Result<Self, String> {
 		let home = std::env::var_os("ANDROID_HOME")
 			.or_else(|| std::env::var_os("ANDROID_SDK_ROOT"))
 			.map(PathBuf::from)
-			.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Android/Sdk")))
-			.ok_or("ANDROID_HOME is not set and ~/Android/Sdk was not found")?;
+			.or_else(|| {
+				// Where Android Studio puts it.
+				let (variable, folder) = if cfg!(windows) { ("LOCALAPPDATA", "Android/Sdk") } else { ("HOME", "Android/Sdk") };
+				std::env::var_os(variable).map(|dir| PathBuf::from(dir).join(folder))
+			})
+			.ok_or("The Android SDK was not found; set ANDROID_HOME to its folder")?;
 
 		if !home.is_dir() {
 			return Err(format!("Android SDK directory not found: '{}'", home.display()));
@@ -582,7 +523,7 @@ impl AndroidSdk {
 
 		let aapt2 = build_tools.join("aapt2");
 		let zipalign = build_tools.join("zipalign");
-		let apksigner = build_tools.join("apksigner");
+		let apksigner = build_tools.join(if cfg!(windows) { "apksigner.bat" } else { "apksigner" });
 
 		Ok(Self {
 			home,
@@ -690,5 +631,18 @@ fn run_checked(cmd: &mut Command, label: &str) {
 	let status = cmd.status().unwrap_or_else(|e| exit_panic!("failed to execute {label}: {e}"));
 	if !status.success() {
 		exit_panic!("{label} exited with status {status}");
+	}
+}
+
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn resolved_windows_paths_become_plain() {
+		for (path, plain) in [(r"\\?\C:\game", r"C:\game"), (r"\\?\UNC\pc\game", r"\\?\UNC\pc\game"), ("/home/game", "/home/game")] {
+			assert_eq!(without_verbatim_prefix(path.into()), PathBuf::from(plain));
+		}
 	}
 }

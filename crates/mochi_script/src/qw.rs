@@ -278,7 +278,10 @@ impl Unit {
 			for dep in deps {
 				cmd.arg("--dep").arg(dep.arg());
 			}
-			run_qw(cmd, &format!("failed to compile `{name}` for scripts"))?;
+			run_qw(cmd, &format!("failed to compile `{name}` for scripts")).inspect_err(|_| {
+				// Written before the link, and the next run would take them for a finished unit.
+				let _ = fs::remove_file(dir.join("out.qwu"));
+			})?;
 		}
 		Ok(Self { name, dir })
 	}
@@ -429,8 +432,9 @@ pub fn compile_qw_script_for_android(
 		.ok_or_else(|| format!("Invalid runtime_so path: {}", runtime_so.display()))?;
 	let runtime_name = runtime_so.file_name().and_then(|n| n.to_str()).unwrap_or("libmochi_runtime.so");
 
+	let emulation = if target.starts_with("x86_64") { "elf_x86_64" } else { "aarch64linux" };
 	let link_out = Command::new(ld_lld)
-		.arg("-shared")
+		.args(["-m", emulation, "-shared"])
 		.args(["-z", "max-page-size=16384"])
 		.arg("--allow-shlib-undefined")
 		.arg("--no-as-needed")

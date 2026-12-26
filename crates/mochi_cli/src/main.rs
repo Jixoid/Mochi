@@ -14,6 +14,7 @@ use std::{
 use clap::{Parser, Subcommand};
 use owo_colors::OwoColorize;
 
+use mochi::project::Platform;
 use mochi_cli::{compile, debug, export, init, pack, run, unpack};
 
 
@@ -194,7 +195,7 @@ pub enum MainCommands {
 		backend_phi: Option<String>,
 	},
 
-	/// Export project to a standalone platform package (Android APK or a desktop folder)
+	/// Export project to a standalone platform package (a folder for Linux or Windows, an APK for Android)
 	Export(ExportArgs),
 
 	/// Connect an MCP client (on stdin/stdout) to a running Mochi Studio started with `--mcp`
@@ -271,17 +272,21 @@ fn parse_size(text: &str) -> Result<(u32, u32), String> {
 	}
 }
 
+fn parse_platform(text: &str) -> Result<Platform, String> {
+	Platform::from_id(text).ok_or_else(|| "expected `linux`, `windows` or `android`".to_string())
+}
+
 #[derive(clap::Args, Debug)]
 pub struct ExportArgs {
 	/// Project directory
 	#[arg(default_value = ".")]
 	path: PathBuf,
 
-	/// Target platform
-	#[arg(short, long, value_enum, default_value_t = export::ExportTarget::Android)]
-	target: export::ExportTarget,
+	/// Target platform: `linux`, `windows` or `android`
+	#[arg(short, long, value_parser = parse_platform)]
+	target: Platform,
 
-	/// Output file (e.g. `game.apk`), or a folder for `desktop` [default: the project's export settings]
+	/// Output file (e.g. `game.apk`), or a folder for Linux and Windows [default: the project's export settings]
 	#[arg(short, long)]
 	output: Option<PathBuf>,
 
@@ -301,9 +306,10 @@ pub struct ExportArgs {
 	#[arg(long)]
 	package_id: Option<String>,
 
-	/// Optional prebuilt `libmochi_runtime.so` export template
+	/// Folder with the engine for the target (`mochi-game`, `mochi-game.exe` or `libmochi_runtime.so`) [default: the
+	/// export template of this version, downloaded once]
 	#[arg(long)]
-	runtime_so: Option<PathBuf>,
+	template: Option<PathBuf>,
 
 	/// Optional path to `libVkLayer_khronos_validation.so` (for the target ABI) to bundle Vulkan validation layers
 	#[arg(long)]
@@ -313,7 +319,7 @@ pub struct ExportArgs {
 	#[arg(long)]
 	no_compile: bool,
 
-	/// Force recompilation of assets, scenes, and runtime template
+	/// Force recompilation of assets, scenes and scripts
 	#[arg(short, long)]
 	force: bool,
 
@@ -512,7 +518,7 @@ fn main_cmd(cmd: MainCommands) {
 				abi: a.abi,
 				api_level: a.api_level,
 				package_id: a.package_id,
-				runtime_so: a.runtime_so,
+				template: a.template,
 				validation_layer: a.validation_layer,
 				no_compile: a.no_compile,
 				force: a.force,

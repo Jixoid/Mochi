@@ -16,4 +16,4 @@ mod export;
 pub use bins::sibling_binary;
 pub use config::{ProjectConfig, RenderingConfig, SceneConfig, WindowConfig};
 pub use dirs::UserDirs;
-pub use export::{AndroidExport, DesktopExport, ExportConfig, check_package_id};
+pub use export::{AndroidExport, DesktopExport, ExportConfig, Platform, check_package_id};

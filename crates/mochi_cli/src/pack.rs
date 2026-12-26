@@ -10,7 +10,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use mochi::project::ProjectConfig;
+use mochi::project::{Platform, ProjectConfig};
 use mochi::rhi::ShaderFormat;
 use mochi_files::mpak::MPakWriter;
 use mochi_files::asset_path::{AssetKind, cooked_path, navmesh_path_for_scene, split_label};
@@ -55,28 +55,32 @@ impl PackInfo {
 			CompileInfo::compile_project(&project_dir, self.force);
 		}
 
-		let target_dir = project_dir.join("target");
-		eprintln!("{:>12} {}", "Packing".cyan().bold(), self.output.display());
-
-		let mut mpak = MPakWriter::default();
-
-		push_game_files(&mut mpak, &project_dir, &target_dir, &config, mochi::script::ScriptSystem::compiled_script_key);
-
-		let formats: &[ShaderFormat] = if cfg!(windows) { &[ShaderFormat::Spirv, ShaderFormat::Dxil] } else { &[ShaderFormat::Spirv] };
-		push_engine_shaders(&mut mpak, formats);
-
-		if let Some(parent) = self.output.parent()
-			&& !parent.as_os_str().is_empty()
-		{
-			fs::create_dir_all(parent).unwrap_or_else(|e| exit_panic!("could not create output directory (`{}`): {e}", parent.display()));
-		}
-
-		fs::write(&self.output, mpak.save()).unwrap_or_else(|e| exit_panic!("could not write file (`{}`): {e}", self.output.display()));
-
+		let host = Platform::host().unwrap_or_else(|| exit_panic!("games cannot be packed for this system"));
+		pack_desktop(&project_dir, &project_dir.join("target"), &config, host, &self.output);
 		eprintln!("{:>12}", "Finished".green().bold());
 	}
 }
 
+
+/// Writes the pak of the game for a desktop from what was compiled for it into `target_dir`.
+pub(crate) fn pack_desktop(project_dir: &Path, target_dir: &Path, config: &ProjectConfig, platform: Platform, output: &Path) {
+	eprintln!("{:>12} {}", "Packing".cyan().bold(), output.display());
+	let (extension, formats): (_, &[ShaderFormat]) = match platform {
+		Platform::Windows => ("dll", &[ShaderFormat::Spirv, ShaderFormat::Dxil]),
+		Platform::Linux | Platform::Android => ("so", &[ShaderFormat::Spirv]),
+	};
+	let script_key = |path: &str| Path::new(path).with_extension(extension).to_string_lossy().replace('\\', "/");
+	let mut mpak = MPakWriter::default();
+	push_game_files(&mut mpak, project_dir, target_dir, config, script_key);
+	push_engine_shaders(&mut mpak, formats);
+
+	if let Some(parent) = output.parent()
+		&& !parent.as_os_str().is_empty()
+	{
+		fs::create_dir_all(parent).unwrap_or_else(|e| exit_panic!("could not create output directory (`{}`): {e}", parent.display()));
+	}
+	fs::write(output, mpak.save()).unwrap_or_else(|e| exit_panic!("could not write file (`{}`): {e}", output.display()));
+}
 
 /// Everything of the project that the game loads, from its start scene and from the strings in its scripts. Returns the
 /// scripts by their source path, each with its compiled file, whose key `script_key` gives.
@@ -107,6 +111,9 @@ pub(crate) fn push_game_files(
 	let registry = mochi::asset::engine_components();
 	let mut scripts = Vec::new();
 	for cooked in mochi::asset::cooked_files(&registry, roots, |p| fs::read(target_dir.join(p)).ok()) {
+		if is_raw(&cooked) {
+			continue;
+		}
 		let key = if cooked.ends_with(".qw") { script_key(&cooked) } else { cooked.clone() };
 		let file = target_dir.join(&key);
 		if !file.is_file() {
@@ -134,6 +141,11 @@ pub(crate) fn push_game_files(
 	scripts
 }
 
+/// Never compiled: [`collect_raw_files`] takes them from the project.
+fn is_raw(path: &str) -> bool {
+	matches!(AssetKind::of(path), Some(AssetKind::Audio | AssetKind::Font))
+}
+
 fn collect_raw_files(project_dir: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
 	let Ok(entries) = fs::read_dir(dir) else {
 		return;
@@ -147,7 +159,7 @@ fn collect_raw_files(project_dir: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
 				continue;
 			}
 			collect_raw_files(project_dir, &path, out);
-		} else if matches!(AssetKind::of(&name), Some(AssetKind::Audio | AssetKind::Font))
+		} else if is_raw(&name)
 			&& let Ok(rel) = path.strip_prefix(project_dir)
 		{
 			out.push(rel.to_path_buf());

@@ -14,7 +14,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use mochi::project::{ProjectConfig, check_package_id};
+use mochi::project::{Platform, ProjectConfig, check_package_id};
 use nimbus::core::{Anchor, ObjectID, TaskQueue, UiTree};
 use nimbus::ext::inspector::{PageEntry, PageList};
 use nimbus::math::Color;
@@ -32,42 +32,6 @@ use super::viewport::update_header_and_status;
 use crate::projects;
 
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Platform {
-	Linux,
-	Windows,
-	Android,
-}
-
-const PLATFORMS: [Platform; 3] = [Platform::Linux, Platform::Windows, Platform::Android];
-
-impl Platform {
-	fn name(self) -> &'static str {
-		match self {
-			Self::Linux => "Linux",
-			Self::Windows => "Windows",
-			Self::Android => "Android",
-		}
-	}
-
-	/// Why this computer cannot export for the platform.
-	fn unavailable(self) -> Option<String> {
-		if self == Self::Android || self.name().eq_ignore_ascii_case(std::env::consts::OS) {
-			return None;
-		}
-		let name = self.name();
-		Some(format!("Scripts become native code, so a game for {name} is exported from Studio on {name}."))
-	}
-
-	fn target(self) -> &'static str {
-		if self == Self::Android { "android" } else { "desktop" }
-	}
-
-	fn output(self, config: &ProjectConfig) -> String {
-		if self == Self::Android { config.android_output() } else { config.desktop_output() }
-	}
-}
-
 /// What stops the project from being exported.
 fn check(project: &Path, config: &ProjectConfig, platform: Platform) -> Result<(), String> {
 	let start = config.scene.start_scene.trim();
@@ -80,7 +44,7 @@ fn check(project: &Path, config: &ProjectConfig, platform: Platform) -> Result<(
 	if platform != Platform::Android {
 		return Ok(());
 	}
-	if !config.android_output().ends_with(".apk") {
+	if !config.export_output(Platform::Android).ends_with(".apk") {
 		return Err("The output for Android is a file that ends with .apk".into());
 	}
 	check_package_id(&config.android_package_id())?;
@@ -243,7 +207,7 @@ struct Exporter {
 	passwords: Arc<Mutex<Passwords>>,
 	force: Arc<AtomicBool>,
 	platform: Mutex<Platform>,
-	pages: Mutex<[Option<ObjectID>; PLATFORMS.len()]>,
+	pages: Mutex<[Option<ObjectID>; Platform::ALL.len()]>,
 	parent: ObjectID,
 	view: View,
 }
@@ -320,7 +284,7 @@ pub fn open_export(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &T
 	tree.set_visible(show, false);
 
 	let view = View { log, status, export, stop, show };
-	let first = PLATFORMS.iter().position(|p| p.unavailable().is_none()).unwrap_or(0);
+	let first = Platform::ALL.iter().position(|p| Some(*p) == Platform::host()).unwrap_or(0);
 	let exporter = Arc::new(Exporter {
 		state: Arc::clone(state),
 		tasks: tasks.clone(),
@@ -328,17 +292,14 @@ pub fn open_export(tree: &mut UiTree, state: &Arc<Mutex<EditorState>>, tasks: &T
 		draft,
 		passwords: Arc::default(),
 		force: Arc::default(),
-		platform: Mutex::new(PLATFORMS[first]),
+		platform: Mutex::new(Platform::ALL[first]),
 		pages: Mutex::default(),
 		parent: settings,
 		view,
 	});
 	*export_slot.lock().unwrap() = Some(Arc::clone(&exporter));
 
-	let entries = PLATFORMS.iter().enumerate().map(|(i, platform)| match platform.unavailable() {
-		None => PageEntry::Page(i, platform.name().to_string()),
-		Some(_) => PageEntry::Dim(i, platform.name().to_string()),
-	});
+	let entries = Platform::ALL.iter().enumerate().map(|(i, platform)| PageEntry::Page(i, platform.name().to_string()));
 	let entries = std::iter::once(PageEntry::Heading("Platform".into())).chain(entries).collect();
 	let (shown, own) = (Arc::clone(&exporter), tasks.clone());
 	let index = PageList::new(entries, first, move |page| {
@@ -369,17 +330,16 @@ fn save(state: &Arc<Mutex<EditorState>>, project: &Path, draft: &Mutex<ProjectCo
 
 impl Exporter {
 	fn show(self: &Arc<Self>, tree: &mut UiTree, page: usize) {
-		*self.platform.lock().unwrap() = PLATFORMS[page];
+		*self.platform.lock().unwrap() = Platform::ALL[page];
 		let mut pages = self.pages.lock().unwrap();
 		for id in pages.iter().flatten() {
 			tree.set_visible(*id, false);
 		}
 		let id = *pages[page].get_or_insert_with(|| {
 			let body = insert_page(tree, self.parent);
-			match PLATFORMS[page].unavailable() {
-				Some(reason) => insert_label(tree, body, &reason),
-				None if PLATFORMS[page] == Platform::Android => self.build_android(tree, body),
-				None => self.build_desktop(tree, body),
+			match Platform::ALL[page] {
+				Platform::Android => self.build_android(tree, body),
+				platform => self.build_desktop(tree, body, platform),
 			}
 			body
 		});
@@ -394,19 +354,27 @@ impl Exporter {
 		insert_row(tree, body, edit.on_changed(move |text: String| set(&mut draft.lock().unwrap(), text)).build());
 	}
 
-	fn build_desktop(&self, tree: &mut UiTree, body: ObjectID) {
+	fn build_desktop(&self, tree: &mut UiTree, body: ObjectID, platform: Platform) {
+		self.insert_missing(tree, body, platform);
 		let config = self.draft.lock().unwrap().clone();
-		self.text(tree, body, ("Folder", &config.desktop_output()), &config.export.desktop.output, |c, text| c.export.desktop.output = text);
+		let default = config.export_output(platform);
+		if platform == Platform::Windows {
+			self.text(tree, body, ("Folder", &default), &config.export.windows.output, |c, text| c.export.windows.output = text);
+		} else {
+			self.text(tree, body, ("Folder", &default), &config.export.linux.output, |c, text| c.export.linux.output = text);
+		}
 		insert_label(tree, body, "A folder with the game and all it needs, to zip and share.");
-		self.insert_force(tree, body, "Compile everything again");
-		self.insert_missing(tree, body, Platform::Linux);
+		if platform == Platform::Linux && cfg!(windows) {
+			insert_label(tree, body, "Windows cannot mark the game as a program: players run `chmod +x` on it once, or pack the folder on Linux.");
+		}
+		self.insert_force(tree, body);
 	}
 
 	fn build_android(&self, tree: &mut UiTree, body: ObjectID) {
 		self.insert_missing(tree, body, Platform::Android);
 		let config = self.draft.lock().unwrap().clone();
 		let android = &config.export.android;
-		self.text(tree, body, ("APK File", &config.android_output()), &android.output, |c, text| c.export.android.output = text);
+		self.text(tree, body, ("APK File", &config.export_output(Platform::Android)), &android.output, |c, text| c.export.android.output = text);
 		self.text(tree, body, ("Package Id", &config.android_package_id()), &android.package_id, |c, text| c.export.android.package_id = text);
 
 		let mut abis = vec![("ARM64 (phones and tablets)", "arm64-v8a"), ("x86-64 (emulators)", "x86_64")];
@@ -446,12 +414,12 @@ impl Exporter {
 			insert_row(tree, body, edit.on_changed(move |text: String| set(&mut passwords.lock().unwrap(), text)).build());
 		}
 		insert_label(tree, body, "Passwords are not saved.");
-		self.insert_force(tree, body, "Compile everything again, the engine too");
+		self.insert_force(tree, body);
 	}
 
-	fn insert_force(&self, tree: &mut UiTree, body: ObjectID, text: &str) {
+	fn insert_force(&self, tree: &mut UiTree, body: ObjectID) {
 		let force = Arc::clone(&self.force);
-		let switch = Switch::builder().text(text).checked(force.load(Ordering::Acquire));
+		let switch = Switch::builder().text("Compile everything again").checked(force.load(Ordering::Acquire));
 		insert_row(tree, body, switch.on_changed(move |on: bool| force.store(on, Ordering::Release)).build());
 	}
 
@@ -460,7 +428,7 @@ impl Exporter {
 		let list = tree.insert_child(body, VBox::builder().spacing(4.0).color(Color::TRANSPARENT).build());
 		tree.set_anchor(list, Some(Anchor::TopFill));
 		tree.set_visible(list, false);
-		let mut command = projects::export_command(&self.project, platform.target());
+		let mut command = projects::export_command(&self.project, platform.id());
 		let tasks = self.tasks.clone();
 		std::thread::spawn(move || {
 			let missing = match command.arg("--check").stdin(Stdio::null()).output() {
@@ -486,7 +454,7 @@ impl Exporter {
 		}
 		let platform = *self.platform.lock().unwrap();
 		let config = self.draft.lock().unwrap().clone();
-		if let Err(e) = platform.unavailable().map_or_else(|| check(&self.project, &config, platform), Err) {
+		if let Err(e) = check(&self.project, &config, platform) {
 			let status = self.view.status;
 			return self.tasks.push_tree(move |tree| {
 				if let Some(status) = tree.get_widget_mut::<Text>(status) {
@@ -497,7 +465,7 @@ impl Exporter {
 			});
 		}
 		let job = Arc::new(Job {
-			output: self.project.join(platform.output(&config)),
+			output: self.project.join(config.export_output(platform)),
 			log: Mutex::default(),
 			pid: Mutex::default(),
 			is_stopped: AtomicBool::new(false),
@@ -507,7 +475,7 @@ impl Exporter {
 		});
 		self.state.lock().unwrap().export = Some(Arc::clone(&job));
 
-		let mut command = projects::export_command(&self.project, platform.target());
+		let mut command = projects::export_command(&self.project, platform.id());
 		if self.force.load(Ordering::Acquire) {
 			command.arg("--force");
 		}
@@ -559,12 +527,6 @@ mod tests {
 		std::fs::write(dir.join("game.jks"), "").unwrap();
 		assert!(check(&dir, &config, Platform::Android).unwrap_err().contains("alias"));
 		let _ = std::fs::remove_dir_all(&dir);
-	}
-
-	#[test]
-	fn only_android_and_this_system_are_available() {
-		let available = PLATFORMS.iter().filter(|p| p.unavailable().is_none()).count();
-		assert_eq!(available, if cfg!(any(target_os = "linux", target_os = "windows")) { 2 } else { 1 });
 	}
 
 	#[test]

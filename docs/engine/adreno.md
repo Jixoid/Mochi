@@ -46,7 +46,8 @@ We built 72 pipelines from the engine's shaders without any workaround:
 `adreno_driver: true` under `export.android` in `mochi.ron` (Studio: *Export → Android*) puts Turnip into the APK, which adds
 9 MB. It exists for `arm64-v8a` only.
 
-- Build it once with [`packaging/android/adreno-driver/build.sh`](../../packaging/android/adreno-driver/build.sh). The script
+- `mochi export` downloads it with the [export templates](building.md#export-templates). It is built with
+  [`packaging/android/adreno-driver/build.sh`](../../packaging/android/adreno-driver/build.sh), needed only after a change in that folder. The script
   pins the commits of Mesa and of [libadrenotools](https://github.com/bylaws/libadrenotools), which loads a driver without root.
 - The engine asks the driver of the system for the name of the GPU first and takes Turnip for Adreno 6xx and 7xx only. Other GPUs,
   and phones where Turnip does not start, keep the driver of the system

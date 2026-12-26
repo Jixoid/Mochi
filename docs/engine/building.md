@@ -19,7 +19,8 @@ Clippy and rustfmt come with it.
 | [QW compiler](https://github.com/Jixoid/QW) and LLVM's `ld.lld` | Compiling `.qw` scripts at runtime and rebuilding engine shaders |
 | `spirv-val` (optional) | Extra SPIR-V validation in `cargo self-test` |
 | `cargo-deny`, `cargo-audit` | `cargo self-test` |
-| `cargo-ndk` + Android SDK/NDK (optional) | `mochi export` for Android |
+| `cargo-ndk` + Android SDK/NDK (optional) | the export template for Android |
+| `cargo-xwin` (optional) | the export template for Windows on Linux |
 
 Setting up QW is described in [Getting started](../game/getting-started.md#setting-up-qw).
 
@@ -112,9 +113,24 @@ already cache pipelines themselves. On Android a game has no user cache folder y
 ## Cross-compiling
 
 - **Android:** `rustup target add aarch64-linux-android`, install `cargo-ndk` and the Android SDK/NDK (`ANDROID_HOME`,
-  `ANDROID_NDK_HOME`). Games are exported with `mochi export`, which builds `mochi_runtime` as `libmochi_runtime.so`
-  each time; Cargo only compiles what changed.
-- **Windows:** build natively on Windows; CI covers it (see [Self-test & CI](self-test-and-ci.md)).
+  `ANDROID_NDK_HOME`).
+- **Windows:** build natively on Windows; CI covers it (see [Self-test & CI](self-test-and-ci.md)). On Linux,
+  [`cargo-xwin`](https://github.com/rust-cross/cargo-xwin) builds `mochi-game.exe` for exports.
+
+## Export templates
+
+`mochi export` puts an engine that is already built next to the game
+([`templates.rs`](../../crates/mochi_cli/src/templates.rs)). The [release workflow](../../.github/workflows/release.yml)
+adds one `mochi-<tag>-template-<target>.zip` per target and one with the Adreno driver, and the tool downloads the one
+of its own version.
+
+A `mochi` that runs from its source code compares the engine with the release tag (`git diff`). If something differs,
+it builds the template with Cargo: `cargo-ndk` for Android, `cargo-xwin` for Windows on Linux. Crates that no game has
+(Studio, the Hub, the server, ...; `TOOL_CRATES`) do not count. Linux templates cannot be built on Windows; give one
+with `--template`.
+
+The Adreno driver is compared by its own folder, so a changed engine still downloads it. After a change in that folder,
+run the [driver script](../../packaging/android/adreno-driver/build.sh) by hand.
 
 ## Packaging
 

@@ -14,11 +14,50 @@ use serde::{Deserialize, Serialize};
 use crate::ProjectConfig;
 
 
+/// What a game can be exported for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+	Linux,
+	Windows,
+	Android,
+}
+
+impl Platform {
+	pub const ALL: [Self; 3] = [Self::Linux, Self::Windows, Self::Android];
+
+	pub fn name(self) -> &'static str {
+		match self {
+			Self::Linux => "Linux",
+			Self::Windows => "Windows",
+			Self::Android => "Android",
+		}
+	}
+
+	/// The name for commands and files, the same as [`std::env::consts::OS`].
+	pub fn id(self) -> &'static str {
+		match self {
+			Self::Linux => "linux",
+			Self::Windows => "windows",
+			Self::Android => "android",
+		}
+	}
+
+	pub fn from_id(id: &str) -> Option<Self> {
+		Self::ALL.into_iter().find(|platform| platform.id() == id)
+	}
+
+	/// The one that this program runs on.
+	pub fn host() -> Option<Self> {
+		Self::from_id(std::env::consts::OS)
+	}
+}
+
 /// What an export asks for. Empty texts stand for the defaults that [`ProjectConfig`] gives.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExportConfig {
-	pub desktop: DesktopExport,
+	pub linux: DesktopExport,
+	pub windows: DesktopExport,
 	pub android: AndroidExport,
 }
 
@@ -74,13 +113,14 @@ impl ProjectConfig {
 		if slug.starts_with(|c: char| c.is_ascii_alphabetic()) { slug } else { format!("game_{slug}").trim_end_matches('_').to_string() }
 	}
 
-	/// The output of a desktop export as it is written in the settings.
-	pub fn desktop_output(&self) -> String {
-		or(&self.export.desktop.output, &format!("dist/{}-{}", self.slug(), std::env::consts::OS)).to_string()
-	}
-
-	pub fn android_output(&self) -> String {
-		or(&self.export.android.output, &format!("dist/{}.apk", self.slug())).to_string()
+	/// The file or folder that an export writes, as it is written in the settings.
+	pub fn export_output(&self, platform: Platform) -> String {
+		let folder = || format!("dist/{}-{}", self.slug(), platform.id());
+		match platform {
+			Platform::Linux => or(&self.export.linux.output, &folder()).to_string(),
+			Platform::Windows => or(&self.export.windows.output, &folder()).to_string(),
+			Platform::Android => or(&self.export.android.output, &format!("dist/{}.apk", self.slug())).to_string(),
+		}
 	}
 
 	pub fn android_package_id(&self) -> String {
@@ -110,7 +150,8 @@ mod tests {
 	#[test]
 	fn empty_settings_have_defaults() {
 		let mut config = ProjectConfig { name: "Mochi - Shader Test!".into(), ..Default::default() };
-		assert_eq!(config.android_output(), "dist/mochi_shader_test.apk");
+		assert_eq!(config.export_output(Platform::Android), "dist/mochi_shader_test.apk");
+		assert_eq!(config.export_output(Platform::Windows), "dist/mochi_shader_test-windows");
 		assert_eq!(config.android_package_id(), "org.qaos.mochi.mochi_shader_test");
 		assert_eq!(config.android_keystore(Path::new("/p")), None);
 		config.name = "2048".into();

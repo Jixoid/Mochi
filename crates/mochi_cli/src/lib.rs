@@ -17,6 +17,7 @@ pub mod init;
 pub mod pack;
 mod progress;
 pub mod run;
+mod templates;
 pub mod unpack;
 
 macro_rules! exit_panic {

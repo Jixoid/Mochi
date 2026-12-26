@@ -103,13 +103,24 @@ takes it back.
 the game and shows its log below; **Stop** ends it. The dialog can be closed meanwhile: the export goes on, and opening
 the dialog again shows it. Only saved files are exported.
 
-- **Linux, Windows:** a folder with the game and everything it needs, to zip and share. Scripts are native code, so a
-  Linux build is made on Linux and a Windows build on Windows.
-- **Android:** an APK. It needs the Android SDK and NDK, a JDK, Python and `cargo-ndk`; the page tells what is missing.
-  The first export also builds the engine for Android, which takes some minutes. Without a keystore the game gets a
+Studio on Linux and on Windows exports for all of them:
+
+- **Linux, Windows:** a folder with the game and everything it needs, to zip and share. A Windows game needs `dxc` (the
+  [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler/releases)) in the `PATH`. Windows cannot
+  mark files as programs, so players of a Linux game made there run `chmod +x` on it once.
+- **Android:** an APK. It needs the Android SDK and NDK and a JDK. Without a keystore the game gets a
   debug key and can be debugged; for a store, give your keystore and its key alias, and raise the version code with
   each release. If a phone with an Adreno GPU (Qualcomm Snapdragon) cannot show the game, let it bring its own graphics driver;
   see [Adreno driver notes](../engine/adreno.md#the-driver-in-the-game). A game that cannot start says why on the screen.
+
+QW and its linker (`ld.lld`; for Android the one of the NDK) compile the scripts on your computer. The page of a platform tells what is missing.
+
+The engine for the platform is an *export template*. The first export downloads it from the
+[release](https://github.com/Jixoid/Mochi/releases) of your Mochi version, checks it and keeps it in your data folder
+(`~/.local/share/mochi/templates`, on Windows `%APPDATA%\Mochi\data\templates`), so later exports work offline. Two
+ways around the download: `mochi export --template <folder>` uses an engine you give, and `MOCHI_TEMPLATE_URL` names
+another place with the files of the release. A Mochi that you built from changed source code builds its templates too,
+because those of the release would not fit; see [Export templates](../engine/building.md#export-templates).
 
 The settings are saved in `mochi.ron` under `export`, except the passwords, which are never written. `mochi export` uses
 the same settings on the command line; it takes the passwords from `MOCHI_KEYSTORE_PASSWORD` and `MOCHI_KEY_PASSWORD`.
